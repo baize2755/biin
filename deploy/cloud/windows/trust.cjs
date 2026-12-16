@@ -14,7 +14,8 @@ function trust(r){
      x.ca||!x.checkIP(endpoint.hostname)||Date.now()<Date.parse(x.validFrom)||Date.now()>=Date.parse(x.validTo)||
      !x.verify(x.publicKey)||!x.keyUsage?.includes('1.3.6.1.5.5.7.3.1'))return -2;
   if(r.errorCode===0)return -3;
-  return r.errorCode===-202 ? 0 : -2
+  // Accept only the already pinned, self-verified leaf under the private IP deployment.
+  return [-202,-207].includes(r.errorCode) ? 0 : -2
  }catch{return -2}
 }
 module.exports={ours,trust,origin}

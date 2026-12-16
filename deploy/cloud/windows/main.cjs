@@ -9,7 +9,14 @@ require('fs').mkdirSync(profile,{recursive:true});
 app.setPath('userData',profile);
 const home=origin+'/ledger/';
 const icon=path.join(__dirname,'icon.png');
-let main,cloud;
+let main,cloud,certStatus='';
+function explain(w,code,detail){
+ const reason=String(detail||code).replace(/^net::/,'');
+ const safe=/^ERR_[A-Z0-9_]+$/.test(reason)?reason:'LOAD_FAILED';
+ const n=Number.isInteger(code)?code:0;
+ const identity=safe.includes('CERT')||certStatus.startsWith('REJECT');
+ offline(w,identity?'identity':'network',[safe,n||'',certStatus].filter(Boolean).join(' · '));
+}
 function openElsewhere(raw){
  try{
   const url=new URL(raw);
@@ -25,7 +32,7 @@ function makeWindow(parent){
     icon,show:false,title:'柏策 · 云端工作台',backgroundColor:'#f6f8f7',autoHideMenuBar:true,
     webPreferences:{session:cloud,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,webviewTag:false,devTools:false,allowRunningInsecureContent:false}});
  const c=w.webContents;
- c.on('did-fail-load',(_e,code,reason,url,top)=>{if(top&&code!==-3&&ours(url))offline(w,reason.includes('CERT')?'identity':'network')});
+ c.on('did-fail-load',(_e,code,reason,url,top)=>{if(top&&code!==-3&&ours(url))explain(w,code,reason)});
  w.once('ready-to-show',()=>w.show());
  w.on('page-title-updated',e=>e.preventDefault());
  if(!parent)w.on('closed',()=>app.quit());
@@ -36,7 +43,7 @@ function makeWindow(parent){
   if(url)openElsewhere(url);
  };
  c.on('will-navigate',nav);
- c.on('will-redirect',(e,url)=>{if(!ours(url))e.preventDefault()});
+ c.on('will-redirect',(e,url)=>{if(!ours(typeof url==='object'?url.url:url))e.preventDefault()});
  c.on('will-attach-webview',e=>e.preventDefault());
  c.setWindowOpenHandler(({url})=>{
   if(ours(url)||url.startsWith('blob:'+origin+'/')){const n=makeWindow(true);load(n,url)}
@@ -47,12 +54,12 @@ function makeWindow(parent){
  c.on('before-input-event',(e,k)=>{if(k.type==='keyDown'&&k.key==='F5'&&c.getURL().startsWith('file:')){e.preventDefault();load(w,home)}});
  return w
 }
-function offline(w,reason){
+function offline(w,reason,code){
  if(w.isDestroyed())return;
- if(w.__showing)return;w.__showing=true;w.loadFile(path.join(__dirname,'offline.html'),{query:{reason}}).catch(()=>{}).finally(()=>w.__showing=false);w.show()
+ if(w.__showing)return;w.__showing=true;w.loadFile(path.join(__dirname,'offline.html'),{query:{reason,code}}).catch(()=>{}).finally(()=>w.__showing=false);w.show()
 }
 async function load(w,url){
- try{await w.loadURL(url)}catch(e){if(e.code!=='ERR_ABORTED')offline(w,String(e.code||'').includes('CERT')?'identity':'network')}
+ try{await w.loadURL(url)}catch(e){if(e.code!=='ERR_ABORTED')explain(w,e.errno,e.code)}
 }
 if(!app.requestSingleInstanceLock()){app.quit()}else{
 app.on('second-instance',()=>{if(main&&!main.isDestroyed()){if(main.isMinimized())main.restore();main.show();main.focus()}});
@@ -60,7 +67,11 @@ app.whenReady().then(()=>{
  cloud=session.fromPartition('cloud-workspace',{cache:false});
  cloud.setPermissionRequestHandler((wc,p,cb)=>cb(p==='clipboard-sanitized-write'&&ours(wc.getURL())));
  cloud.setPermissionCheckHandler((wc,p,requesting)=>p==='clipboard-sanitized-write'&&ours(requesting));
- cloud.setCertificateVerifyProc((request,done)=>done(trust(request)));
+ cloud.setCertificateVerifyProc((request,done)=>{
+  const decision=trust(request);
+  if(request.hostname===new URL(origin).hostname)certStatus=(decision===-2?'REJECT':'TLS')+' '+(Number.isInteger(request.errorCode)?request.errorCode:'?');
+  done(decision);
+ });
  cloud.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*','ftp://*/*']},(d,cb)=>cb({cancel:!ours(d.url)}));
  cloud.on('will-download',(e,item)=>{
   const u=item.getURL();if(!ours(u)&&!u.startsWith('blob:'+origin+'/')&&!u.startsWith('data:'))e.preventDefault()
