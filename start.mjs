@@ -49,7 +49,8 @@ const link=origin+'/ledger/access/'+(initialActivation?'#setup='+initialActivati
 console.log('\n已启动工作台  '+origin+'/ledger/\n本机数据  '+base+'\n保持本窗口运行，按 Ctrl+C 安全关闭。');
 const noOpen=process.argv.includes('--no-open')||online||process.platform!=='win32';
 const manual=()=>console.log(initialActivation?'首次开通专用链接，仅本人打开，切勿转发。\n'+link:link);
-if(noOpen)manual();
+if(process.env.BIIN_INSTALLED_LOCAL==='1'){/* The desktop launcher opens the private setup page. */}
+else if(noOpen)manual();
 else{
  const child=spawn('rundll32.exe',['url.dll,FileProtocolHandler',link],{env:browserEnv(),shell:false,windowsHide:true,stdio:'ignore'});
  child.once('error',manual);child.unref();

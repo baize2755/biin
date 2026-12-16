@@ -1,0 +1,127 @@
+'use strict';
+// No bearer token, login data or setup URL is ever written to the connection profile.
+const http=require('node:http'),https=require('node:https'),tls=require('node:tls');
+const {X509Certificate,randomBytes}=require('node:crypto');
+const {isIP}=require('node:net');
+const {pipeline}=require('node:stream');
+const {once}=require('node:events');
+const rand=()=>randomBytes(32).toString('base64url');
+const local='127.0.0.1';
+const fail=msg=>{throw Object.assign(Error(msg),{friendly:true})};
+const basePath=kind=>kind==='hub'?'/admin/':'/ledger/access/';
+const filter=(key)=>!['connection','upgrade','expect','keep-alive','te','trailer','transfer-encoding','host','origin','referer','cookie','set-cookie','authorization','forwarded','x-real-ip','proxy-authorization','proxy-authenticate','clear-site-data','alt-svc','strict-transport-security'].includes(key)&&!/^x-(?:forwarded|internal)-/.test(key);
+function parse(kind,form){
+ const raw=String(form.address||'').trim();
+ if(raw.length>1600||/[\s\\]/.test(raw))fail('请填写完整的服务器地址，地址中不能含空格。');
+ let u;try{u=new URL(raw)}catch{fail('请从 https:// 开始填写地址。')}
+ const tunnel=kind==='hub'&&u.origin==='http://127.0.0.1:8790';
+ if(u.protocol!=='https:'&&!tunnel)fail('请使用 HTTPS。柏应私有管理可使用本机 8790 安全隧道。');
+ if(u.username||u.password||u.search||!['/',basePath(kind),...(kind==='cloud'?['/ledger/']:[])].includes(u.pathname))fail('请使用服务根地址或本应用的开通链接，不要附带密码或查询参数。');
+ if(u.hash&&!/^#setup=[a-zA-Z0-9_-]{12,160}$/.test(u.hash))fail('开通链接格式有误，请复制完整的管理员开通链接。');
+ const pin=String(form.pin||'').replace(/[:\s]/g,'').toLowerCase();
+ if(pin&&(!/^[a-f0-9]{64}$/.test(pin)||!isIP(u.hostname)||tunnel))fail('自签模式仅支持 HTTPS IPv4 和 64 位 SHA-256 证书指纹。');
+ const label=String(form.label||'').trim();
+ if([...label].length>40||/[\x00-\x1f]/.test(label))fail('工作室名称请控制在 40 字以内。');
+ return {profile:{kind,address:u.origin,label,pin},fragment:u.hash};
+}
+function trustedLeaf(url,pin){
+ // Only read the public certificate in the first handshake. Authenticate it before any HTTP request.
+ return new Promise((resolve,reject)=>{
+  const s=tls.connect({host:url.hostname,port:Number(url.port||443),rejectUnauthorized:false,minVersion:'TLSv1.2'});
+  s.setTimeout(8000,()=>s.destroy(Error('timeout')));s.on('error',reject);
+  s.once('secureConnect',()=>{
+   try{
+    const x=new X509Certificate(s.getPeerCertificate().raw);
+    const valid=Date.parse(x.validFrom)<=Date.now()&&Date.parse(x.validTo)>Date.now();
+    if(x.fingerprint256.replaceAll(':','').toLowerCase()!==pin||!valid||x.ca||!x.checkIP(url.hostname)||!x.verify(x.publicKey)||!x.keyUsage?.includes('1.3.6.1.5.5.7.3.1'))fail('证书指纹、有效期、用途或服务器 IP 不一致。已阻止连接，请用部署时的可信记录核对。');
+    resolve(x.toString());
+   }catch(e){reject(e)}finally{s.destroy()}
+  });
+ });
+}
+async function verify(profile){
+ const {address,pin,kind}=profile,u=new URL(address),secure=u.protocol==='https:';
+ const agent=secure?new https.Agent({keepAlive:true,minVersion:'TLSv1.2',rejectUnauthorized:true,...(pin?{ca:await trustedLeaf(u,pin),checkServerIdentity:(hostname,cert)=>cert.fingerprint256?.replaceAll(':','').toLowerCase()===pin?tls.checkServerIdentity(hostname,cert):Error('leaf change')}:{})}):new http.Agent({keepAlive:true});
+ const transport=secure?https:http;
+ try{
+  await new Promise((resolve,reject)=>{
+   const req=transport.get(address+basePath(kind),{agent,signal:AbortSignal.timeout(12000),headers:{accept:'text/html','accept-encoding':'identity'}},res=>{
+    if(res.statusCode!==200||!/^text\/html/i.test(res.headers['content-type']||'')){res.resume();return reject(Error('bad-entry'))}
+    let data='';res.setEncoding('utf8');res.on('data',chunk=>{data+=chunk;if(data.length>200000)res.destroy(Error('bad-entry'))});
+    res.on('error',reject);
+    res.on('end',()=>((kind==='hub'?data.includes('/admin/control-panel.mjs')&&data.includes('柏应'):data.includes('access.js')&&data.includes('name="username"')&&data.includes('name="password"'))?resolve():reject(Error('bad-entry'))));
+   });req.on('error',reject);
+  });
+ }catch(e){agent.destroy();throw e}
+ return {profile,agent,transport};
+}
+function diagnostic(e){
+ if(e.friendly)return e.message;
+ if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER|SSL/i.test(e.code||''))return '证书未通过验证。若使用自签 IP，请展开证书设置，填写部署时独立核验的 SHA-256 指纹。';
+ if(e.message==='bad-entry')return '没有找到对应的登录页。请核对服务类型、端口和反向代理配置。';
+ return '无法连接。请检查地址、服务状态和网络，使用私有中台时请先建立安全隧道。';
+}
+async function listen(server){
+ server.listen(0,local);await once(server,'listening');
+ return 'http://'+local+':'+server.address().port;
+}
+const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/json;charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(JSON.stringify(data))};
+async function reader(req){
+ let b='';req.setEncoding('utf8');for await(const s of req){b+=s;if(b.length>8192)throw Error('size')}
+ return JSON.parse(b);
+}
+// A separate random loopback origin per connection. Upstream credentials are kept only in process memory.
+async function bridge(client){
+ const {profile:{address,kind},agent,transport}=client,entry=basePath(kind),cookie='biin_'+rand().slice(0,18)+'='+rand();
+ const jar=new Map(),tickets=new Map();
+ let origin;
+ const server=http.createServer({requestTimeout:1800000,headersTimeout:12000},async(req,res)=>{
+  const deny=()=>json(res,403,{error:'该窗口已断开，请从桌面应用重新打开。'});
+  try{
+   if('http://'+req.headers.host!==origin||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||req.headers.origin&&req.headers.origin!==origin)return deny();
+   const u=new URL(req.url,origin),p=u.pathname;
+   if(u.origin!==origin)return deny();
+   if(p==='/.open'){
+    if(req.method==='GET'){
+     res.writeHead(200,{'content-type':'text/html;charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"});
+     return res.end('<!doctype html><meta charset="utf-8"><title>连接工作台</title><p>正在打开…</p><script>const token=location.hash.slice(1);history.replaceState(null,"",location.pathname);fetch("/.open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})}).then(r=>r.json()).then(x=>{if(x.next)location.replace(x.next);else document.querySelector("p").textContent="请从桌面应用重新打开。"})</script>');
+    }
+    if(req.method!=='POST'||req.headers.origin!==origin)return deny();
+    const {token}=await reader(req),v=tickets.get(token);tickets.delete(token);
+    if(!v||v.expire<Date.now())return deny();
+    res.setHeader('set-cookie',cookie+'; Path=/; HttpOnly; SameSite=Strict');
+    return json(res,200,{next:entry+v.fragment});
+   }
+   if(!(req.headers.cookie||'').split(/;\s*/).includes(cookie))return deny();
+   if(!['GET','HEAD','POST','PUT','PATCH','DELETE'].includes(req.method)||!['GET','HEAD'].includes(req.method)&&req.headers.origin!==origin)return deny();
+   if(req.headers['sec-fetch-site']&& !['same-origin','none'].includes(req.headers['sec-fetch-site']))return deny();
+   if(kind==='hub'?!p.startsWith('/admin/'):(!p.startsWith('/ledger/')&&p!=='/account-session.js')||/^\/ledger\/+(?:internal|admin)(\/|$)/.test(p))return deny();
+   const headers=Object.fromEntries(Object.entries(req.headers).filter(([k])=>filter(k)));
+   if(req.headers.origin)headers.origin=address;
+   if(jar.size)headers.cookie=[...jar].map(([k,v])=>k+'='+v).join('; ');
+   const request=transport.request(address+u.pathname+u.search,{method:req.method,headers,agent},r=>{
+    const h=Object.fromEntries(Object.entries(r.headers).filter(([k])=>filter(k)));
+    h['cache-control']='no-store';h['referrer-policy']='no-referrer';
+    for(const line of r.headers['set-cookie']||[]){
+     const m=line.match(/^((?:__Secure-)?(?:by_ops|baice)_[a-z0-9]+)=([a-zA-Z0-9_-]*);/);
+     if(m){if(m[2])jar.set(m[1],m[2]);else jar.delete(m[1])}
+    }
+    if(h.location){
+     let v;try{v=new URL(h.location,address+u.pathname)}catch{}
+     if(!v||v.origin!==address||v.pathname.startsWith('//')){r.resume();return deny()}
+     h.location=v.pathname+v.search+v.hash;
+    }
+    res.writeHead(r.statusCode,h);pipeline(r,res,()=>{});
+   });
+   request.setTimeout(900000,()=>request.destroy());
+   request.on('error',()=>{if(!res.headersSent)json(res,502,{error:'云端连接中断，请重试或通过托盘检查服务器。'});else res.destroy()});
+   req.once('aborted',()=>request.destroy());res.on('close',()=>{if(!res.writableFinished)request.destroy()});req.pipe(request);
+  }catch{if(!res.headersSent)deny();else res.destroy()}
+ });
+ origin=await listen(server);
+ return {origin,open(fragment=''){
+   for(const [k,v] of tickets)if(v.expire<Date.now())tickets.delete(k);
+   const t=rand();tickets.set(t,{fragment,expire:Date.now()+120000});return origin+'/.open#'+t
+  },close(){tickets.clear();jar.clear();server.close();server.closeAllConnections();agent.destroy()}};
+}
+module.exports={parse,verify,diagnostic,bridge,listen,rand,reader,json,basePath};

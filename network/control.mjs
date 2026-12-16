@@ -47,7 +47,10 @@ const eventInfo=data=>Object.fromEntries(Object.entries(data||{}).filter(([k,v])
 
 export function createControl({hub,get,all,run,commit,audit,invitation,disable,member,permissions}){
   hub.db.exec(schema);
-  const url=new URL(hub.origin),secure=url.protocol==='https:';
+  // A public signed API may coexist with a private administrator endpoint.
+  const localOnly=process.env.BAOYING_PRIVATE_ADMIN==='1';
+  const adminOrigin=localOnly?'http://127.0.0.1:'+(process.env.BAOYING_PORT||'8790'):hub.origin;
+  const url=new URL(adminOrigin),secure=url.protocol==='https:';
   const cookieName=(secure?'__Secure-':'')+'by_ops_'+digest(hub.origin).slice(0,12);
   const sessions=new Map(), attempts=new Map();
   const cookie=(res,value,age)=>res.setHeader('Set-Cookie',cookieName+'='+value+'; Path=/admin/; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''));
@@ -59,7 +62,7 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
      ON CONFLICT(username) DO UPDATE SET setup_hash=excluded.setup_hash,setup_until=excluded.setup_until,
      revision=revision+1,enabled=1,password_hash=NULL,salt=NULL`,username,role,digest(key),expires,at());
     audit(actor,'admin-activation',{username,role});
-    return hub.origin+'/admin/#setup='+key;
+    return adminOrigin+'/admin/#setup='+key;
   }
   function issueSetup(options={}){
     return commit(()=>{
@@ -98,6 +101,7 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
     attempts.set(ip,{count:!meter||meter.until<now?1:meter.count+1,until:meter?.until>now?meter.until:now+60000});
     if(inFlight>=3)fail('已有其他管理员正在验证，请稍后重试。',429);
     const user=setup?null:accountName(b.username),pw=b.password;
+    if(setup&&(typeof pw!=='string'||pw.length>128||!/[A-Za-z]/.test(pw)||!/[0-9]/.test(pw)))fail('新密码须为 12–128 位，包含英文字母和数字。');
     if(typeof pw!=='string'||pw.length<12||pw.length>256||pw.trim().length<12)fail('请设置或输入 12–256 位管理员密码。');
     const setupHash=setup?digest(str(b.ticket,'激活凭证',64)):'';
     const a=setup?get('SELECT * FROM by_admins WHERE setup_hash=? AND setup_until>?',setupHash,now):getAdmin(user);
@@ -207,15 +211,16 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
   }
   let releases;
   async function handleControl(req,res,reply){
-    const u=new URL(req.url,hub.origin),p=u.pathname,post=req.method==='POST';
+    const u=new URL(req.url,adminOrigin),p=u.pathname,post=req.method==='POST';
     const signed=p.startsWith('/v1/releases/'),ops=p.startsWith('/admin/releases/');
     if(!p.startsWith('/admin/')&&p!=='/admin'&&!signed)fail('页面不存在。',404);
     if(!['GET','POST'].includes(req.method))fail('请求方法不支持。',405);
     if(signed){
       if(req.headers.origin||!post)fail('需要工作台的签名请求。',403);
     }else{
-      if(req.headers.host?.toLowerCase()!==url.host||u.origin!==hub.origin)forbidden();
-      if((post||req.headers.origin)&&req.headers.origin!==hub.origin)forbidden();
+      if(localOnly&&req.socket.remoteAddress!=='127.0.0.1')forbidden();
+      if(req.headers.host?.toLowerCase()!==url.host||u.origin!==adminOrigin)forbidden();
+      if((post||req.headers.origin)&&req.headers.origin!==adminOrigin)forbidden();
       if(!post&&p==='/admin'){res.writeHead(302,{location:'/admin/','cache-control':'no-store'});return res.end()}
       if(!post&&p==='/admin/')return display(req,res,'control.html');
       if(!post&&['/admin/control-panel.mjs','/admin/control-panel.css'].includes(p))return display(req,res,p.slice(7));

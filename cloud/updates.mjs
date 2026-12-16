@@ -6,7 +6,7 @@ import {parentPort,workerData} from 'node:worker_threads';
 import {remote} from './opc-network.mjs';
 import {signedBytes} from '../network/protocol.mjs';
 import {cloudSecretStorage} from './secrets.mjs';
-import {validateRecord,fingerprint,digest,compare,reject,readBundle,maxPackage} from '../lib/update-format.mjs';
+import {validateRecord,hubOnly,fingerprint,digest,compare,reject,readBundle,maxPackage} from '../lib/update-format.mjs';
 
 export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
  const credentials=path.join(root,'opc-connection.bin'),trustFile=path.join(root,'release-trust.json');
@@ -15,7 +15,7 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
  const read=()=>fs.existsSync(credentials)?JSON.parse(seal.decryptString(fs.readFileSync(credentials))):null;
  const trust=()=>fs.existsSync(trustFile)?JSON.parse(fs.readFileSync(trustFile,'utf8')):null;
  const installEnabled=supervised&&process.env.BAICE_DISABLE_OTA!=='1';
- const meta=()=>({current:version,installEnabled,last:workerData?.last||null});
+ const meta=()=>({current:version,installEnabled,last:workerData?.last||null,mode:process.env.BAICE_PUBLIC_ORIGIN?'cloud':'local'});
  let working=false;
  if(supervised)parentPort.on('message',event=>{if(event?.type==='update-result'){workerData.last=event.last;working=false}});
  async function call(c,op,data={}){
@@ -26,10 +26,10 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   catch(e){if(e.status&&e.status<500)throw e;reject('无法连接发布中心，请确认网络和柏应版本。',409)}
  }
  async function catalog(c){
-  const list=await call(c,'releases/list'),saved=trust();
+  const list=await call(c,'releases/list',{catalog:2}),saved=trust();
   if(list.origin!==c.origin||!list.publicKey||!Array.isArray(list.items))reject('发布源信息不正确。',409);
   if(saved&&(saved.origin!==list.origin||saved.key!==list.publicKey))reject('发布方或密钥变更。请联系运营方核验，已停止安装。',409);
-  const items=list.items.map(m=>validateRecord(m,list.publicKey,c.origin)).sort((a,b)=>compare(b.version,a.version));
+  const items=list.items.map(m=>validateRecord(m,list.publicKey,c.origin)).filter(m=>!hubOnly(m.platform)).sort((a,b)=>compare(b.version,a.version));
   return {...meta(),connected:true,fingerprint:fingerprint(list.publicKey),origin:c.origin,publicKey:list.publicKey,trusted:!!saved,items};
  }
  async function download(c,m,res){
@@ -37,6 +37,7 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   if(m.platform==='workspace'&&m.size>maxPackage)reject('程序包过大。');
   let offset=0;
   while(offset<m.size){
+   if(res?.destroyed)return;
    const chunk=await call(c,'releases/file',{id:m.id,offset});
    const b=Buffer.from(chunk.base64||'','base64');
    if(chunk.id!==m.id||chunk.offset!==offset||b.length===0||offset+b.length>m.size)reject('下载数据不一致。',409);
@@ -57,7 +58,7 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   if(!connected)reject('请先在协作网络连接工作室。',409);
   if(p==='/api/updates/download'&&req.method==='GET'){
    const list=await catalog(c),item=list.items.find(m=>m.id===query.get('id'));
-   if(!list.trusted)reject('请先核对发布方签名指纹。',403);if(!item||item.url)reject('安装包不可用。',404);
+   if(!list.trusted)reject('请先核对发布方签名指纹。',403);if(!item||item.url||hubOnly(item.platform))reject('安装包不可用。',404);
    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+item.name+'"','Content-Length':item.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
    return await download(c,item,res)
   }

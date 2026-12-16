@@ -56,7 +56,7 @@ const lexical = (a: string, b: string) => a.localeCompare(b, 'zh-CN');
 
 function collaborationUrl(token: string) {
   const base = window.location.pathname.match(/^(.*?)\/ledger(?:\/|$)/)?.[1] || '';
-  const target = new URL(window.location.origin);
+  const target = new URL((window as any).BAICE_PUBLIC_ORIGIN || window.location.origin);
   target.pathname = `${base}/ledger/collaboration/`;
   target.hash = 'token=' + encodeURIComponent(token);
   return target.href;

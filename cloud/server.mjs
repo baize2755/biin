@@ -173,6 +173,7 @@ async function workspaceAPI(req,res,p,u,actor){
   return send(res,{error:valid?e.message:'操作未完成，请核对文件、服务配置和可用空间后重试。'},valid?e.status:500);
  }
 }
+const installedLocal=standalone&&process.env.BIIN_INSTALLED_LOCAL==='1'&&!process.env.BAICE_PUBLIC_ORIGIN;
 const firstOwner={source:'bootstrap',role:'admin',id:'system-first-run'};
 function prepareFirstOwner(){
  if(!standalone)return '';
@@ -186,8 +187,8 @@ export let initialActivation=prepareFirstOwner();
 const agencyPortal=createAgencySupplierPortal({store,operations});
 const safeStorage=cloudSecretStorage(bridgeToken);
 if(standalone)initWorkspaceAI(root,safeStorage,id=>{
- const row=store.sqlite.prepare("SELECT roles FROM agency_accounts WHERE id=? AND username='admin' AND status='active'").get(id);
- return !!row&&JSON.parse(row.roles).includes('admin');
+ const row=store.sqlite.prepare("SELECT roles FROM agency_accounts WHERE id=? AND status='active'").get(id);
+ return !!row&&accounts.isWorkspaceOwner(id)&&JSON.parse(row.roles).includes('admin');
 });
 const driveNaming=standalone?createDriveNaming({drive,store,safe:safeStorage}):null;
 const analyzed=(actor,input)=>driveNaming?.onAnalyzed(actor,input);
@@ -254,7 +255,7 @@ async function requestActor(req){
 }
 function publicActor(actor){
  const isLocal=localActor(actor),name=actor.displayName||actor.name||actor.username||(actor.role==='admin'?'管理员':'配套端账户');
- return {id:actor.id,userId:actor.userId??actor.id,username:actor.username,displayName:name,name,role:actor.role,
+ return {id:actor.id,userId:actor.userId??actor.id,isWorkspaceOwner:isLocal&&actor.isWorkspaceOwner===true,username:actor.username,displayName:name,name,role:actor.role,
   roles:isLocal?actor.roles:[actor.role],permissions:isLocal?actor.permissions:actor.role==='admin'?legacyAdminPermissions:baseLegacyPermissions,
   supplierIds:isLocal?actor.supplierIds:[],clientIds:isLocal?actor.clientIds:[],source:isLocal?'local':'xiaobai'};
 }
@@ -289,9 +290,16 @@ async function handleLocalAuth(req,res,path){
    if(token)await accounts.logout(token);
    return send(res,{ok:true},200,{...headers,'set-cookie':cookieHeader(req,'',null,origin)});
   }
-  const requestContext={ip:req.socket.remoteAddress||'unknown'};
+  const direct=req.socket.remoteAddress;
+  const fromGateway=direct==='127.0.0.1'&&process.env.BAICE_PUBLIC_ORIGIN&&forwardedProtocol(req)==='https';
+  const requestContext={ip:fromGateway&&isIP(req.headers['x-real-ip']||'')?req.headers['x-real-ip']:direct||'unknown'};
   const isFirst=standalone&&path==='/auth/activate'&&!!initialActivation&&secureEqual(body.token,initialActivation);
   if(isFirst&&(!/^.{1,40}$/u.test(String(body.brand||'').trim())||!/^20\d\d-(0[1-9]|1[0-2])$/.test(body.month||'')))throw fail('请填写工作室名称并选择启用月份');
+  if(isFirst){
+   if(typeof body.password!=='string'||!/[A-Za-z]/.test(body.password)||!/[0-9]/.test(body.password)||body.password.length<12||body.password.length>128)throw fail('新管理员密码应为 12–128 位，包含英文字母和数字。');
+   if(typeof body.brand!=='string'||/[\x00-\x1f\x7f]/.test(body.brand))throw fail('请填写有效的工作室名称。');
+   requestContext.firstOwnerName=body.username??'admin';
+  }
   const result=path==='/auth/login' ? await accounts.login(body,requestContext) : await accounts.activate(body,requestContext);
   if(isFirst){
    initialActivation='';
@@ -445,16 +453,19 @@ async function handleExternal(req,res,p){
   return send(res,result,200,headers);
  }catch(error){return send(res,{error:error.status?error.message:'操作暂未完成，请稍后重试。'},error.status||503,headers);}
 }
+import {isIP} from 'node:net';
 async function route(req,res){
  const u=new URL(req.url,'http://filmledger.local');
  if(standalone){
   const host=process.env.BAICE_PUBLIC_ORIGIN?new URL(process.env.BAICE_PUBLIC_ORIGIN).host:'127.0.0.1:'+process.env.LEDGER_PORT;
-  if(req.headers.host!==host)throw fail('请使用配置的工作台地址',403);
+  const localManagement=req.socket.remoteAddress==='127.0.0.1'&&req.headers.host==='127.0.0.1:'+process.env.LEDGER_PORT;
+  if(req.headers.host!==host&&!localManagement)throw fail('请使用配置的工作台地址',403);
+  if(localManagement)delete req.headers['x-forwarded-proto'];
   if(!process.env.BAICE_PUBLIC_ORIGIN)delete req.headers['x-forwarded-proto'];
   if(u.pathname==='/'||u.pathname==='/ledger')return send(res,Buffer.alloc(0),302,{location:'/ledger/'});
   if(['/account-session.js','/ledger/account-session.js'].includes(u.pathname)){
    if(localSession(req).present)try{bindWorkspaceActor(await requestActor(req))}catch{}
-   return send(res,Buffer.from('window.BAICE_STANDALONE=true;window.BAICE_AI='+workspaceAIStatus().configured+';'),200,{'content-type':'text/javascript'});
+   return send(res,Buffer.from('window.BAICE_STANDALONE=true;window.BAICE_PUBLIC_ORIGIN='+JSON.stringify(process.env.BAICE_PUBLIC_ORIGIN||null)+';window.BAICE_AI='+workspaceAIStatus().configured+';'),200,{'content-type':'text/javascript'});
   }
   if(u.pathname==='/health')return send(res,{ok:true,version:VERSION});
   if(!u.pathname.startsWith('/ledger/'))throw fail('页面不存在',404);
@@ -620,7 +631,7 @@ async function route(req,res){
     return send(res,localActor(actor)&&!has(actor,'finance.read')?projectProductionView(output,store,actor):output);
    }
    if(p==='/api/mobile'&&req.method==='GET')return send(res,{version:VERSION,projectLifecycle:true,projectRecognitionJobs:true,signatureVerification:true,projectDocumentDeletion:true,projectRecognitionProvider:'doubao',nativeContracts:true,sharedProjectIdentifiers:true,projectReimbursements:true,projectAddons:true,contactRecognition:true,attachmentPreview:true,originalFileStreaming:true,templateTextEditing:true,contactEmail:true,defaults:{...DEFAULTS,id:'settings',kind:'settings'}});
-   if(p==='/api/info'&&req.method==='GET')return send(res,{version:VERSION,cloud:true,data:'云端正式账套',records:store.snapshot().records.length,revision:store.revision(),lastBackupError:backupError,role:actor.role,actor:actor.id,receiptRecognition:true,...(localActor(actor)?{identity:publicActor(actor),localAccount:true}:{})});
+   if(p==='/api/info'&&req.method==='GET')return send(res,{version:VERSION,cloud:!installedLocal,data:installedLocal?'本机正式账套':'云端正式账套',records:store.snapshot().records.length,revision:store.revision(),lastBackupError:backupError,role:actor.role,actor:actor.id,receiptRecognition:true,...(localActor(actor)?{identity:publicActor(actor),localAccount:true}:{})});
    if(p==='/api/data'&&['GET','POST'].includes(req.method)){
     const body=req.method==='POST'?await bodyJSON(req):undefined;
     if(body){
@@ -638,7 +649,7 @@ async function route(req,res){
     if(req.method==='GET')return send(res,{rules:readRules(),snapshot:reminderSnapshot(store.snapshot().records,readRules())});
     if(req.method==='POST'){const b=await bodyJSON(req),r=validateRules(b);const old=store.snapshot().records.find(x=>x.kind==='settings')||{...DEFAULTS,id:'settings',kind:'settings'};await saveRecord({...old,reminderRules:r});return send(res,{ok:true,rules:r})}
    }
-   if(p==='/api/backup'&&req.method==='GET'){const dir=fs.mkdtempSync(path.join(root,'export-')),f=path.join(dir,'data.flbackup');try{makeBackup(store,f);return download(res,f,'片场账本_云端完整备份_'+new Date().toISOString().slice(0,10)+'.flbackup')}finally{fs.rmSync(dir,{recursive:true,force:true})}}
+   if(p==='/api/backup'&&req.method==='GET'){const dir=fs.mkdtempSync(path.join(root,'export-')),f=path.join(dir,'data.flbackup');try{makeBackup(store,f);return download(res,f,(installedLocal?'柏策_本机账套备份_':'柏策_云端账套备份_')+new Date().toISOString().slice(0,10)+'.flbackup')}finally{fs.rmSync(dir,{recursive:true,force:true})}}
    if(p==='/api/backup/preview'&&req.method==='POST'){
     const form=await multipart(req,256*1024*1024),file=form.get('file');if(!(file instanceof File)||!file.name.endsWith('.flbackup'))throw fail('请选择含附件的.flbackup完整备份');
     const directory=fs.mkdtempSync(path.join(root,'preview-')),dest=path.join(directory,'upload.flbackup');
@@ -646,7 +657,8 @@ async function route(req,res){
    }
    if(p==='/api/backup/restore'&&req.method==='POST'){
     const b=await bodyJSON(req),i=previews.get(b.confirmation);if(!i||i.expires<Date.now()||i.actor!==actor.id)throw fail('预览已过期，请重新上传',409);if(store.revision()!==i.revision)throw fail('账套在预览后有更新，请重新预览',409);
-    if(store.snapshot().records.length&&b.replace!=='替换云端账套')throw fail('已有云端数据，请输入“替换云端账套”确认替换',409);
+    const action=installedLocal?'替换本机账套':'替换云端账套';
+    if(store.snapshot().records.length&&b.replace!==action)throw fail('已有数据，请输入“'+action+'”确认替换',409);
     const before=path.join(root,'auto-backups','before-restore-'+Date.now()+'.flbackup');makeBackup(store,before,{reason:'before-cloud-restore'});
     const r=restoreBackup(store,i.file);externalReimbursements.invalidateOutstanding();previews.delete(b.confirmation);fs.rmSync(i.directory,{recursive:true,force:true});autoBackup();return send(res,{ok:true,...r});
    }
@@ -674,7 +686,15 @@ async function route(req,res){
  const n=assets.get(p);if(!n)throw fail('Not found',404);
  const file=path.join(source,'public',n),types={html:'text/html; charset=utf-8',js:'application/javascript; charset=utf-8',css:'text/css; charset=utf-8',png:'image/png',webmanifest:'application/manifest+json'};
  const collaboration=n.startsWith('collaboration/')||n.startsWith('portal/');
- send(res,fs.readFileSync(file),200,{'Content-Type':types[n.split('.').at(-1)]||'application/octet-stream','Content-Security-Policy':collaboration?collaborationCSP:"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(collaboration?collaborationHeaders:{}),...(n==='sw.js'?{'Service-Worker-Allowed':'/ledger/'}:{})});
+ let output=fs.readFileSync(file);
+ if(installedLocal&&['app.js','bridge.js','access.html','index.html','access.js'].includes(n)){
+  let text=output.toString('utf8');
+  const escaped=s=>s.replace(/[^\u0000-\u007f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).toUpperCase().padStart(4,'0'));
+  const changes=[['正式账务和附件保存在云端','正式账务和附件保存在本机'],['账务与附件保存在云端','账务与附件保存在本机'],['云端数据与完整备份','本机数据与完整备份'],['云端账套','本机账套'],['云端已有','本机已有'],['云端操作未完成','本机操作未完成'],['片场账本_云端完整备份_','柏策_本机账套备份_'],['云端正式账套','本机正式账套'],['云端加密保存','本机加密保存'],['正式数据由云端数据库管理，手机与电脑共用同一账套。','此账套保存在这台电脑上。请定期备份项目、附件和凭据。'],['服务器在账务变更后自动备份','本机在账务变更后自动备份'],['独立工作台</span>','本地版 · 数据保存在本机</span>'],['客户、项目、协作与账务，都在自己的工作室。','客户、项目与账务保存在当前电脑。请定期备份。'],['工作室 · 登录','本地工作台 · 登录']];
+  for(const [a,b] of changes)text=text.replaceAll(a,b).replaceAll(escaped(a),escaped(b));
+  output=Buffer.from(text);
+ }
+ send(res,output,200,{'Content-Type':types[n.split('.').at(-1)]||'application/octet-stream','Content-Security-Policy':collaboration?collaborationCSP:"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(collaboration?collaborationHeaders:{}),...(n==='sw.js'?{'Service-Worker-Allowed':'/ledger/'}:{})});
 }
 export const server=http.createServer((req,res)=>workspaceRequest(()=>route(req,res)).catch(e=>{
  if(e?.arkSafe||e?.receiptSafe===true)return send(res,{error:e.message},e.status||502);

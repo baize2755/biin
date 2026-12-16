@@ -1,18 +1,94 @@
-# 3.4.3 云端登录扩展
+# 3.5.0 独立工作台与柏应中台部署
 
-该目录适用于已用 deploy/linux-first-install.sh 安装的独立工作台。只向外提供柏策，不开放柏应管理页、内部摘要和程序原始端口。提供的是部署源文件，尚未包含任何已配置的服务器、证书或登录信息。
+每个工作室独立选择本地或云端。纯本地版在自己的电脑安装，无须运行本目录的脚本。已经有云端工作台的成员只需安装对应系统的云端客户端，填写工作室的 HTTPS 地址并登录。每家普通 OPC 只安装一个工作台。仅运营方另行建立柏应中台。
 
-- 先验证旧版可用并停写，备份整个工作台数据目录、原程序和服务配置。将原程序复制到隔离的新目录，运行 node configure.mjs /绝对路径/新目录。此步骤只对匹配的 3.4.3 服务和登录页生效。保留旧目录以便回滚。
-- 新实例继续使用原来的 LEDGER_DATA_DIR、端口与服务身份。通过服务环境设置 BAICE_PUBLIC_ORIGIN 为完整 HTTPS 根地址，无结尾斜杠。旧的回环管理入口保留，原始端口不得对公网开放。
-- front.mjs 使用 Node 24 的标准库。作为独立低权限服务管理，工作目录只包含服务脚本、tls.crt、tls.key。密钥留在服务器上，严禁提交。服务使用相同的 BAICE_PUBLIC_ORIGIN，BIIN_UPSTREAM_PORT 默认 8787。BIIN_TLS_LISTEN 默认仅回环，管理员确认后设置监听地址。低位端口只授予监听所需的 CAP_NET_BIND_SERVICE。只在已获授权的网络中发布。
-- windows 是专用客户端的 Electron 主进程。将 trust.cjs 内的示例 IP 和全零摘要替换成自己的 HTTPS IP 地址与经独立渠道核对的叶证书 SHA-256 小写十六进制指纹。该模式仅适用于自签且具备相符 IP SAN 和 serverAuth 的有效证书。更换证书须同步更新客户端。采用正式域名和公信证书时，改用常规 Chromium 证书链及域名验证。不要关闭验证或安装不必要的系统根证书。
-- 将 build/baice-icon.png 复制为 windows/icon.png，在可信 Windows Electron 运行时的 resources/app 中放置 windows 目录里的文件。不要复制旧工作台的数据库、私钥或登录缓存。客户端以独立内存会话加载工作台。外部客户的门户、日历及其他浏览器分享应使用已配置公信证书的正式域名。
-- 上线后分别检查 HTTPS 服务、未登录访问拒绝、两个独立会话的写入与读取、自启状态及备份。启用本扩展后请在每次服务器代码升级前复核入口及登录配置。
+## 部署前检查
 
-## 生成 Windows x64 单文件启动程序
+请使用已核对来源和 SHA-256 的完整 3.5.0 预构建包。在专用 Linux 主机上解压到独立、可信、不可由其他用户改写的目录。不要将业务备份、私钥、个人配置或旧版目录混入安装源。以下命令在发布包根目录运行。文档中的 IP 和域名都是示例。
 
-1. 准备独立的 Windows x64 Electron 发行目录（本版验证使用 45.2.1），保留运行库、许可证和所需语言包。将 Electron 可执行文件命名为 `柏策.exe`，将上文配置过的客户端代码与图标放入 `resources/app`。使用干净的构建目录，切勿从业务数据目录打包。
-2. 将发行目录的**内容**压缩为 ZIP，确保根目录直接含有 `柏策.exe` 和 `resources/app/package.json`。请保留中文路径的 UTF-8 编码。准备 Windows ICO 图标文件。
-3. 在本目录使用 Windows PowerShell 和 .NET Framework 4.8 构建。示例命令为 `.\sfx\build.ps1 -ZipPath .\client.zip -OutputPath .\BaiceCloud.exe -IconPath .\client.ico -VerifyOnly`。此选项构建后校验嵌入文件，不启动工作台。签名由发布方另行处理。
-4. 在普通用户桌面运行生成的程序。启动器核验嵌入的 ZIP 和各文件哈希，将运行时按包摘要存放在当前用户的 LocalAppData 下。启动器只启动客户端，数据与附件均留在服务端。使用者自己选择下载或导出的文件会保存在电脑上。
-5. 确认客户端能显示 HTTPS 登录页面。遇到错误可提供连接诊断码，请勿在故障报告中粘贴凭据或业务内容。证书指纹或有效期校验失败应检查部署配置，不要关闭证书校验。
+- 使用 Bash 4.4+、systemd、GNU 工具、OpenSSL 1.1.1+、curl、系统 CA 信任库、iproute2 和 Node.js 24.20 或更高的 24.x。Node.js 及其各级路径须由 root 管理，位于 /usr 或 /opt。找不到 node 时可在命令末尾追加 `--node /opt/node/bin/node`。
+- 先决定工作室名称、账套启用月份和管理员账号。新管理员默认 admin。本人在开通页输入至少 12 位、同时含字母和数字的独立密码。不要把密码、SSH 私钥、激活链接、豆包 API Key 或发布私钥发进聊天、工单和代码仓库。
+- 先确认部署地区、域名备案和证书情况。中国大陆服务器使用域名前，核实该域名的备案及接入要求。IP 内测不替代备案。若尚未准备好，可以使用仅限本人或可信团队的 IP 内测，或选择本地版。对外开放前另行确认适用要求。
+- 对外网关会监听全部 IPv4 接口。先在云安全组与主机防火墙限制入口来源。确认公网 HTTPS 端口空闲，服务器 8787、8790、数据库、管理面板和 SSH 管理端口不向无关来源开放。脚本不修改 DNS、云安全组和防火墙。已有网站占用 443 时选择独立的端口，切勿停掉其他服务。
+
+```bash
+sudo bash deploy/cloud/setup.sh check
+```
+
+检查已有服务和数据目录。发现同一角色已安装、旧版或部分安装残留时，先核对原部署，禁止重复首装。3.5.0 已内置 HTTPS 入口支持。`configure.mjs` 仅供 3.4.3 历史构建，不要对本版运行。
+
+## 普通工作室首次安装
+
+以下两条只选一条。第一条为内网 IP 内测。第二条为已完成备案和 DNS 解析、具备公信证书的域名。服务器经确认位于中国大陆以外时可用 `--outside-mainland` 替换 `--icp-confirmed`。完整证书链 PEM 的首张须为服务器叶证书。配套私钥须能由服务无人值守读取，原件仅限授权管理员。
+
+```bash
+sudo bash deploy/cloud/setup.sh install https://10.0.1.10:8443
+sudo bash deploy/cloud/setup.sh install https://studio.example.org --cert /etc/ssl/studio/fullchain.pem --key /etc/ssl/studio/privkey.pem --icp-confirmed
+```
+
+这会创建禁止交互登录的 biin-opc 和 biin-opc-edge 账户，并安装两个同名 systemd 单元。工作台仅监听 127.0.0.1:8787。TLS 网关只转发工作台路径，屏蔽内部接口和管理路由。工作台数据和已安装 OTA 保存在 /var/lib/biin-opc，程序在 /opt/biin-opc，证书与配置在 /etc/biin-opc。
+
+```bash
+sudo bash /opt/biin-opc/setup.sh status
+sudo bash /opt/biin-opc/setup.sh entry
+```
+
+1. `status` 输出 HTTPS 根地址、叶证书 SHA-256 和到期日。它验证本机回连，不代表其他电脑已可访问。IP 内测使用独立的自签证书，有效期 365 天。通过独立可信的管理员通道核对指纹。浏览器默认不信任此类证书，请用支持指纹校验的专用客户端。不要关闭 TLS 校验。
+2. `entry` 仅由管理员本人在交互式私密终端执行。首次将含 `/ledger/access/#setup=` 的完整链接粘贴到客户端，按界面完成工作室名、启用月份、管理员账号及密码设置。该链接一次性有效，开通后只用 HTTPS 根地址登录。原日志可能仍有已经用过的链接，请勿复用。未开通且链接到期时，在维护时段重启 biin-opc 后重新取用。
+3. 从授权网络用另一台电脑验证登录、账套和附件，确认匿名访问 `/ledger/api/data` 被拒绝、`/admin/` 与 `/ledger/internal/summary` 不可访问。客户端仅连接输入的工作台。跨工作室协作再按需要粘贴受邀的柏应网络邀请。
+4. 配置定期加密异地备份，实际恢复验证后再承载业务。停写备份应包含整个 /var/lib/biin-opc 和 /etc/biin-opc，包括 bridge.secret、已信任的发布源和托管附件。切勿只复制单个 SQLite 文件。主机快照与备份含敏感数据，不得上传至公开仓库。
+
+## 工作台从 IP 切换到域名
+
+先核对 DNS、备案、公信证书链、来源范围和授权终端。告知成员短暂停写，做好完整备份，再切换。命令会保留上一次配置，短暂重启工作台和网关，失败时尝试恢复原入口。不会重建账套。
+
+```bash
+sudo bash /opt/biin-opc/setup.sh switch https://studio.example.org --cert /etc/ssl/studio/fullchain.pem --key /etc/ssl/studio/privkey.pem --icp-confirmed
+sudo bash /opt/biin-opc/setup.sh status
+```
+
+成员在客户端更改连接地址并重新登录，核对原数据与权限。重新生成仍使用中的对外链接，验证后收回旧端口。需要退回上一份仍有效的配置时执行 `sudo bash /opt/biin-opc/setup.sh rollback`。此命令只回退 HTTPS 配置，不回退数据。
+
+证书不会从原路径自动续载。公信证书续签后以相同域名再次执行 switch。IP 模式执行 switch 和原 IP 会生成新的密钥与指纹，必须通知所有客户端重新核验。请在到期前安排更新。
+
+## 柏应运营方
+
+普通工作室无需执行。首次须选定稳定的网络根地址，成员邀请和签名均依赖它。仅单机管理或同服务器内网使用可选第一条。跨工作室协作选第二条，独立公信域名须解析到合适的对外地址并能从目标工作室访问。不要先创建回环网络再自行改库切域名。
+
+```bash
+sudo bash deploy/cloud/setup.sh hub-install
+sudo bash deploy/cloud/setup.sh hub-install https://network.example.org:9443 --cert /etc/ssl/network/fullchain.pem --key /etc/ssl/network/privkey.pem --icp-confirmed
+```
+
+柏应使用 biin-net 服务，私有管理入口始终位于服务器 127.0.0.1:8790。第二种方式另装 biin-net-edge，公网网关仅放行明确定义的签名 API 请求。管理员从授权设备建立私有隧道并保持在线，核对 SSH 主机身份后连接。
+
+```bash
+ssh -N -L 127.0.0.1:8790:127.0.0.1:8790 user@server
+```
+
+在另一个私密服务器终端执行以下命令。首次激活链接限时 30 分钟。重复领取会替换上一次未使用的激活凭证。后续从柏应管理端连接 `http://127.0.0.1:8790/admin/`，使用独立运营账号。
+
+```bash
+sudo bash /opt/biin-net/setup.sh hub-status
+sudo bash /opt/biin-net/setup.sh hub-entry
+```
+
+公信证书续签使用 `hub-renew`，与 hub-install 的域名、端口及证书参数保持对应。中台签名网络根地址不可直接更改。备份 /var/lib/biin-net 整个目录及 /etc/biin-net，特别是 releases/ 下的私钥、目录与包。发布工作台 OTA 前，管理员核对安装包来源和版本，成员再核对签名指纹。桌面安装包与工作台 OTA 为不同渠道。
+
+## 已有 3.4.3 双服务升级
+
+原始 `biin-hub` 与 `biin-baice` 双服务切勿执行新装。以下专用工具只升级原始回环柏应中台，保留原管理员、网络号码、工作台、中台数据库和发布密钥。不会直接更改柏策 HTTPS 网关、原工作台服务或防火墙。自定义路径、单元、域名网络及其他版本须先单独评审。
+
+1. 先核对发布来源和管理权限，执行预检。确认从其它节点隔离业务写入、停止版本发布、预留完整副本空间。加密异地备份 /var/lib/biin、/opt/biin、相关 systemd 单元及旧 HTTPS 配置，验证可恢复后安排维护。
+2. 执行 apply。工具在停写后复制并逐文件比对中台目录，检查 SQLite、一致的回环网络地址与旧签名、发布包摘要。通过 systemd 附加配置切换独立程序目录。保留原配置和副本，新服务健康检查失败时尝试回到原代码，不自动覆盖业务数据。
+3. 在原 SSH 隧道或管理员客户端登录，检查成员和协作单、发布签名指纹与版本渠道。确认成功后再发布。工作台通过已信任的原网络升级至 3.5.0 的 .bup。尚未关联网络的工作台需先私下接收邀请并核对发布源。绑定本机回环的原网络只适用于可达同一个回环端口的部署，不能将回环邀请直接发到其他服务器。
+4. 需要退回旧中台代码时，仍须停写、备份。仅在尚未发布新平台或采用新格式时执行 rollback。脚本会拒绝带有不兼容渠道的降级，包括已撤回但仍列在目录中的版本。此时保留新版，单独制定恢复方案，不删除渠道、私钥或数据。自动停止后请先核验维护目录和单元状态，再决定后续动作。
+
+```bash
+sudo bash deploy/cloud/upgrade-hub-343.sh check
+sudo bash deploy/cloud/upgrade-hub-343.sh apply --maintenance-confirmed
+# 仅在符合回退条件且确有需要时执行
+sudo bash deploy/cloud/upgrade-hub-343.sh rollback --maintenance-confirmed
+```
+
+首次上线前应在相同 Linux 发行版和 systemd 版本的隔离主机完成安装、恢复、切换和重启演练。可先执行 `node --test tests/cloud-gateway.test.mjs` 测试地址校验、管理隔离、管理员激活和 HTTPS 反代。最后一项需要 OpenSSL。不要把任何激活链接和私钥放到测试记录。

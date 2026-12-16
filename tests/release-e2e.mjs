@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,generateKeyPairSync,sign} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
 import {gunzipSync,gzipSync} from 'node:zlib';
 import {openHub,hubServer} from '../network/hub.mjs';
+import {signedBytes,readInvite} from '../network/protocol.mjs';
+import {remote} from '../cloud/opc-network.mjs';
 import {packProgram,digest,validateRecord} from '../lib/update-format.mjs';
 import {VERSION} from '../lib/ledger.mjs';
 import {restore} from '../tools/safecopy.mjs';
@@ -17,7 +19,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'ota-qa-')),company=path.join(ro
 const home=process.env.TEST_WORKSPACE_DIR||source;
 const host='http://127.0.0.1:',origin=host+'19492',workspace=host+'19491';
 const hub=openHub(path.join(root,'network'),{origin}),server=hubServer(hub);
-const password='Qx7+'+randomBytes(16).toString('hex'),wait=t=>new Promise(r=>setTimeout(r,t));
+const password='Qx7A'+randomBytes(4).toString('hex'),wait=t=>new Promise(r=>setTimeout(r,t));
 const headers={};let csrf,child;
 async function ask(base,p,body,expected=200){
  const binary=Buffer.isBuffer(body);
@@ -27,7 +29,53 @@ async function ask(base,p,body,expected=200){
 }
 const post=(p,body,status)=>ask(workspace,'/ledger/api/'+p,body,status);
 const list=()=>post('updates/status');
-const publish=(platform,version,name,bytes,expected,url='')=>ask(origin,'/admin/releases/publish?'+new URLSearchParams({platform,version,name,notes:'虚构网络版本联调',url}),bytes,expected);
+const publish=(platform,version,name,bytes,expected,url='',sha256='')=>ask(origin,'/admin/releases/publish?'+new URLSearchParams({platform,version,name,notes:'虚构网络版本联调',url,sha256}),bytes,expected);
+async function channels(){
+ const empty=Buffer.alloc(0),zip=Buffer.from([80,75,3,4,1,2,3,4]),msi=Buffer.from('d0cf11e0a1b11ae1','hex'),pkg=Buffer.from('xar!sample');
+ const exe=Buffer.alloc(2*1024*1024+23);
+ exe.write('MZ');exe.writeUInt32LE(64,60);exe.write('PE',64);
+ await publish('windows-cloud','1.0.0','fixture.pkg',pkg,400);
+ await publish('windows-cloud','1.0.0','fixture.exe',zip,400);
+ await publish('windows-cloud','1.0.0','fixture.exe',exe,409,'',digest(msi));
+ await publish('windows-cloud','1.0.0','fixture.exe',exe,200,'',digest(exe));
+ await publish('windows-local','1.0.0','fixture.msi',msi);
+ await publish('macos-local','1.0.0','fixture.pkg',pkg);
+ await publish('macos-cloud','1.0.0','',empty,400,'http://example.invalid/demo.pkg',digest(pkg));
+ await publish('macos-cloud','1.0.0','',empty,400,'https://example.invalid/demo.pkg');
+ await publish('macos-cloud','1.0.0','',empty,200,'https://example.invalid/demo.pkg',digest(pkg));
+ await publish('windows-hub','1.0.0','fixture.zip',zip);
+ await publish('macos-hub','1.0.0','fixture.pkg',pkg);
+ await publish('harmony','1.0.0','fixture.hap',zip);
+ const admin=await ask(origin,'/admin/releases/list'),hubPackage=admin.items.find(m=>m.platform==='macos-hub');
+ const ownerURL=origin+'/admin/releases/download?id='+hubPackage.id;
+ assert.equal((await fetch(ownerURL)).status,401);
+ const reply=await fetch(ownerURL,{headers:{cookie:headers[origin]}});
+ assert.equal(reply.status,200);assert.deepEqual(Buffer.from(await reply.arrayBuffer()),pkg);
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ function call(op,data){
+  const env={data,publicKey:publicKey.export({format:'der',type:'spki'}).toString('base64url'),time:Date.now(),nonce:randomBytes(20).toString('base64url')};
+  env.signature=sign(null,signedBytes(origin,op,env),privateKey).toString('base64url');
+  return remote(origin,op,env)
+ }
+ const {ticket}=readInvite(hub.invite({admin:false}));
+ await call('join',{ticket,name:'独立升级测试',city:'杭州'});
+ const legacy=await call('releases/list',{});
+ assert(legacy.items.some(m=>m.platform==='workspace'));
+ assert(legacy.items.every(m=>['workspace','harmony','ios','android'].includes(m.platform)));
+ const current=await call('releases/list',{catalog:2});
+ assert(!current.items.some(m=>m.platform.endsWith('-hub')));
+ await assert.rejects(call('releases/file',{id:hubPackage.id,offset:0}),e=>e.status===404);
+ if(!process.env.TEST_WORKSPACE_DIR){
+  const member=await list();assert(member.trusted);
+  const downloads=member.items.filter(m=>m.platform.includes('-'));
+  assert.equal(downloads.length,4);
+  const item=downloads.find(m=>m.platform==='windows-cloud');
+  await post('updates/install',{id:item.id,password,confirm:true,sha256:item.sha256},409);
+  const dl=await fetch(workspace+'/ledger/api/updates/download?id='+item.id,{headers:{cookie:headers[workspace]}});
+  assert.equal(dl.status,200);assert.deepEqual(Buffer.from(await dl.arrayBuffer()),exe);
+ }
+ console.log('Desktop and mobile channels, HTTPS and SHA-256, owner-only administration packages, old catalog and multichunk downloads checked');
+}
 const fake=(v,bad=false)=>{
  const doc=JSON.parse(gunzipSync(packProgram(source,VERSION)));
  doc.version=v;
@@ -97,6 +145,7 @@ try{
  const dl=await fetch(workspace+'/ledger/api/updates/download?id='+app.id,{headers:{cookie:headers[workspace]}});
  assert.deepEqual(Buffer.from(await dl.arrayBuffer()),appbytes);
  await ask(origin,'/admin/releases/withdraw',{id:app.id});assert(!(await list()).items.find(x=>x.id===app.id));
+ await channels();
  console.log('invalid package, altered manifest and untrusted publisher blocked; download/withdraw passed');
  const status=await change(release,v,true);
  assert.deepEqual((await post('data')).records,previous.records);

@@ -270,7 +270,7 @@ export default function AgencyAccounts({onChanged}:Props={}){
       const account=result.account;
       setEditor(null);setConfirmation(null);
       if(result.activationToken){
-        const url=new URL("/ledger/portal/",window.location.origin);
+        const url=new URL("/ledger/portal/",(window as any).BAICE_PUBLIC_ORIGIN || window.location.origin);
         url.hash="activation="+encodeURIComponent(result.activationToken);
         setReveal({link:url.href,displayName:account?.displayName||"账号持有人",expiresAt:result.activationExpiresAt});
       }

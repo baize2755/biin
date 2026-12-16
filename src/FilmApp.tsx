@@ -46,7 +46,7 @@ import React,{useState,useEffect,useMemo,useRef} from 'react';
 import { Clapperboard, FolderOpen, ArrowLeftRight, Users, ReceiptText, ChartNoAxesCombined, Plus, Search, ChevronDown, ChevronRight, ArrowUpRight, ArrowDownLeft, X, Check, CheckCircle2, CircleAlert, Info, Download, Upload, MoreHorizontal, Wallet, Landmark, TrendingUp, FileText, Copy, Trash2, Pencil, RefreshCw, LockKeyhole, UnlockKeyhole, CalendarDays, Play, ArrowRight, Paperclip, Layers, Menu, CloudCheck, CloudOff, LoaderCircle, Printer, Package, ShieldCheck, CheckCheck, Filter, ExternalLink, RotateCcw, Banknote, Calculator, Bell, Dot } from 'lucide-react';
 import { VERSION,DEFAULTS,ACCOUNTS,TYPES,typeInfo,cents,yuan,money,monthOf,monthEnd,addMonth,calculate,validateRecord,demoRecords,recordDates } from '../lib/ledger.mjs';
 type Row = Record<string,any>;
-type MemberIdentity = {id?:string; source?:string; role?:string; roles?:string[]; permissions?:string[]; name?:string; displayName?:string; username?:string};
+type MemberIdentity = {id?:string; source?:string; role?:string; roles?:string[]; permissions?:string[]; name?:string; displayName?:string; username?:string; isWorkspaceOwner?:boolean};
 type Page = 'calendar'|'drive'|'website'|'network'|'accounts'|'crm'|'contracts'|'overview'|'projects'|'entries'|'contacts'|'people'|'invoices'|'assets'|'reports'|'tax'|'settings'|'guide';
 const PAGE_TITLES:any={calendar:['全局日历','查看排期和项目档期'],drive:['工作云盘','作品、项目资料与私人文件'],website:['门户网站','用能力和作品搭建对外主页'],network:['协作网络','同伙伴直接发起委托，跟进交付和对账。'],accounts:['账号与权限','按职责授权，并为外部身份指定所属公司。'],crm:['商务与客户','客户、报价、制作和结算共享同一个项目。'],contracts:['合同中心','一份原件，一条项目线，管理每次签约与履约。'],overview:['工作台','把创作留给你，把账目理清楚。'],projects:['项目管理','从第一笔定金，到最后一笔结算。'],entries:['收支与报销','选对场景，剩下的交给账本。'],contacts:['合作方','谁欠公司，公司欠谁，一眼看清。'],people:['工资与劳务','正式员工与独立劳务，分别记录。'],invoices:['发票与凭证','发票、抵扣、附件，各有着落。'],assets:['固定资产','记录设备原值，按月自动计算折旧。'],reports:['财务报表','从真实业务，自动汇成每一张报表。'],tax:['税务与月结','先检查、再核对，最后锁定月份。'],settings:['公司与设置','管理品牌、门户、工作台偏好和账务设置。'],guide:['使用指南','查看工作台的常用操作。']};
 const prettyMonth=(m:string)=>m.replace('-',' 年 ')+' 月';
@@ -83,7 +83,7 @@ export default function FilmApp(){
  const useCRM=right('sales.read')||right('procurement.read')||right('delivery.read');
  const canLink=!!(cloud&&mode==='real'&&native&&identity?.roles?.includes('admin')&&manageAccounts&&right('settings.manage')&&seeFinance&&right('procurement.approve'));
  const [modalTask,setModalTask]=useState<AITask>();
- const taskAccess=!!(canLink&&standalone&&identity?.username==='admin'&&writeFinance&&seeProject);
+ const taskAccess=!!(canLink&&standalone&&(identity?.isWorkspaceOwner??identity?.username==='admin')&&writeFinance&&seeProject);
  useEffect(()=>{if(!modal)setModalTask(undefined)},[modal]);
  function viewTask(task:AITask){
   if(modal||saving)throw Error('请先收起当前表单，再查看其他任务。');

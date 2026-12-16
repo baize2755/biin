@@ -573,7 +573,7 @@ export default function WebsiteBuilder({records,notify,onProfile}:Props) {
     }finally{setBusy(false)}
   }
   const copy=async(url:string)=>{
-    const value=new URL(url,window.location.origin).href
+    const value=new URL(url,(window as any).BAICE_PUBLIC_ORIGIN || window.location.origin).href
     try{await navigator.clipboard.writeText(value);notify(local?'已复制本机链接':'网站链接已复制')}
     catch{window.prompt('请手动复制网站地址',value)}
   }

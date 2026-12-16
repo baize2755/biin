@@ -18,7 +18,7 @@ export function initWorkspaceAI(root,safe,verifyOwner){
 export function workspaceRequest(run,signal){return scope.run({actor:null,signal},run)}
 export function bindWorkspaceActor(actor){
  const entry=scope.getStore();
- if(entry)entry.actor=actor?.source==='local'&&actor.username==='admin'&&actor.roles?.includes('admin')?actor.id:null;
+ if(entry)entry.actor=actor?.source==='local'&&(actor.isWorkspaceOwner??(actor.username==='admin'))&&actor.roles?.includes('admin')?actor.id:null;
 }
 function authorized(id=scope.getStore()?.actor){
  return !storage?.verifyOwner||!!(id&&storage.verifyOwner(id));

@@ -12,7 +12,7 @@ const CHUNK=1024*1024, TAG=16, HEADER=MAGIC.length+16+8;
 const LOCK='.running', DB='data/filmledger.sqlite3';
 const label='密码错误、备份不完整或内容已损坏。';
 const stamp=()=>new Date().toISOString().replace(/[:.]/g,'-');
-const here=()=>path.resolve(process.env.LEDGER_DATA_DIR||path.join(os.homedir(),'BaiceData'));
+const here=()=>path.resolve(process.env.LEDGER_DATA_DIR||(fs.existsSync(new URL('../install/product.txt',import.meta.url))?path.join(os.homedir(),'BiinLocal','Workspace'):path.join(os.homedir(),'BaiceData')));
 const entry=p=>fs.lstatSync(p,{throwIfNoEntry:false});
 const count32=n=>{const b=Buffer.alloc(4);b.writeUInt32BE(n);return b};
 const check=(ok,message=label)=>{if (!ok) throw Error(message)};

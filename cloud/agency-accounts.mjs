@@ -304,12 +304,16 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
       createdAt: account.createdAt, updatedAt: account.updatedAt };
   }
 
+  function isWorkspaceOwner(id){
+    const row=db.prepare("SELECT account_id FROM agency_account_audit WHERE actor_id='system-first-run' AND action='invite' ORDER BY at LIMIT 1").get();
+    return row ? row.account_id===id : byId(id)?.username==='admin';
+  }
   function actorFor(account) {
     const supplierIds = liveIds(account.supplierIds, 'supplier');
     const clientIds = liveIds(account.clientIds, 'client');
     const permissions = effectiveAgencyPermissions({ ...account, supplierIds, clientIds });
     return { id: account.id, username: account.username, displayName: account.displayName, name: account.displayName,
-      assignedProjects: account.assignedProjects, role: account.roles[0] || '', roles: account.roles, permissions, supplierIds, clientIds, source: 'local' };
+      isWorkspaceOwner:isWorkspaceOwner(account.id), assignedProjects: account.assignedProjects, role: account.roles[0] || '', roles: account.roles, permissions, supplierIds, clientIds, source: 'local' };
   }
 
   function requireManager(actor) {
@@ -493,7 +497,7 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     });
   }
 
-  async function activate(input, { ip } = {}) {
+  async function activate(input, { ip, firstOwnerName } = {}) {
     const epoch = now();
     const key = hashSecret('activate-network', networkKey(ip));
     bumpAttempts([{ key, limit: 40 }], epoch);
@@ -512,6 +516,12 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
       const invitation = lookup(at);
       if (!invitation) activationError();
       const id = invitation.id;
+      if(firstOwnerName!==undefined){
+        const username=accountUsername(firstOwnerName);
+        if(!isWorkspaceOwner(id)||db.prepare("SELECT 1 FROM agency_account_audit WHERE action='activate' LIMIT 1").get())activationError();
+        if(byUsername(username)&&byUsername(username).id!==id)fail('该账号名已被占用。',409);
+        db.prepare('UPDATE agency_accounts SET username=? WHERE id=?').run(username,id);
+      }
       db.prepare("UPDATE agency_accounts SET status='active',password_hash=?,auth_generation=auth_generation+1,updated_at=? WHERE id=?")
         .run(encoded,stamp(at),id);
       revokeInvitations(id);
@@ -543,5 +553,5 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     });
   }
 
-  return { read: list, list, command, login, activate, authenticate, logout };
+  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner };
 }

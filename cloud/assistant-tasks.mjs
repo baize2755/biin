@@ -119,7 +119,7 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
  }
  function handle(actor,body){
   if(closed)fail('工作台正在停止。',409);
-  if(!actor?.id||actor.source!=='local'||actor.username!=='admin'||!actor.roles?.includes('admin'))fail('仅主账号可读取识别任务。',403);
+  if(!actor?.id||actor.source!=='local'||!(actor.isWorkspaceOwner??(actor.username==='admin'))||!actor.roles?.includes('admin'))fail('仅主账号可读取识别任务。',403);
   init();prune();
   const {action,id,kind,input,draft}=body;
   const owned=()=>[...jobs.values()].filter(j=>j.owner===actor.id);

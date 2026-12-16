@@ -1,3 +1,4 @@
+// Legacy 3.4.3 only. Do not run on 3.5.0, which already includes HTTPS support.
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';

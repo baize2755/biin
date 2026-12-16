@@ -53,7 +53,7 @@ export default function ExternalReimbursements({records,onBack,onOpenBill,onChan
         event.preventDefault();
         run('生成填写链接',async()=>{
             const result=await api.command({action:'create',projectId,label,hours:Number(hours)});
-            const url=new URL('/ledger/external-reimbursement/',location.origin);
+            const url=new URL('/ledger/external-reimbursement/',(window as any).BAICE_PUBLIC_ORIGIN || window.location.origin);
             url.hash=result.fragment;
             setCreated({id:result.item.id,url:url.href,expiresAt:result.item.expiresAt});
             setItems(current=>[result.item,...current]);

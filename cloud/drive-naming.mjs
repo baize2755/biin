@@ -4,7 +4,7 @@ import {askWorkspaceAI,workspaceAIStatus,workspaceRequest,bindWorkspaceActor} fr
 import {eligible,prepareName,askNames,composeName,analyzedTags} from './drive-topics.mjs';
 
 const active=j=>j.status==='running'||j.status==='queued';
-const owner=a=>!!a&&a.source==='local'&&a.username==='admin'&&a.roles?.includes('admin')&&typeof a.id==='string'&&!!a.id;
+const owner=a=>!!a&&a.source==='local'&&(a.isWorkspaceOwner??(a.username==='admin'))&&a.roles?.includes('admin')&&typeof a.id==='string'&&!!a.id;
 const fail=(text,status=400)=>{throw Object.assign(Error(text),{status})};
 const inContext=(actor,action,signal)=>workspaceRequest(()=>{bindWorkspaceActor(actor);return action()},signal);
 const week=7*86400000;
@@ -115,7 +115,7 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
    const batchTitle=title+(candidates.length>CHUNK?' · 第 '+(i/CHUNK+1)+' 批':'');
    const j={id,owner:actor.id,title:batchTitle,status:'queued',createdAt:clock(),total:part.length,...zeros(),automatic,items:[],seen:false,source:''};
    persist(j);
-   queue.push({id,actor:{source:'local',id:actor.id,username:'admin',roles:['admin']},files:idsOf(part)})
+   queue.push({id,actor:{source:'local',id:actor.id,username:actor.username,isWorkspaceOwner:true,roles:['admin']},files:idsOf(part)})
   }
   setImmediate(drain);return candidates.length
  }

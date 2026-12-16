@@ -9,7 +9,7 @@ import {randomUUID,generateKeyPairSync,randomBytes,sign} from 'node:crypto';
 import {openHub,hubServer} from '../network/hub.mjs';
 import {readInvite,signedBytes} from '../network/protocol.mjs';
 
-const secret=()=>randomBytes(18).toString('base64url');
+const secret=()=>'Q3'+randomBytes(18).toString('base64url');
 const activate=(s,p)=>({ticket:s.split('#setup=')[1],password:p});
 async function fixture(t){
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'baoying-control-'));

@@ -101,7 +101,7 @@ export function tagAnalysis(analyzed,actor,id,kind,result){
 // Accept only explicit successful extraction records tied to an exact file,
 // never a matching filename, inferred project relationship or model text.
 export function backfillAnalysisTags(store,analyzed,actor,assistantTasks){
- if(!actor?.id||actor.username!=='admin'||actor.source!=='local'||!actor.roles?.includes('admin')||typeof analyzed!=='function')return 0;
+ if(!actor?.id||!(actor.isWorkspaceOwner??(actor.username==='admin'))||actor.source!=='local'||!actor.roles?.includes('admin')||typeof analyzed!=='function')return 0;
  const db=store.sqlite;
  let count=0,started=false;
  try{
