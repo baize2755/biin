@@ -1,0 +1,8 @@
+{
+  "name": "biin-baice-cloud",
+  "productName": "柏策云端",
+  "version": "3.4.3",
+  "private": true,
+  "main": "main.cjs",
+  "license": "UNLICENSED"
+}
