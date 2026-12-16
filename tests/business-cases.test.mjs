@@ -1,0 +1,100 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {calculate} from '../lib/ledger.mjs';
+import {businessCases,businessResponse,projectPosition,linkCandidates} from '../lib/business-view.mjs';
+import {validateBusinessLinks} from '../lib/business-links.mjs';
+import {emptyPlan} from '../lib/project-lifecycle.mjs';
+import {useServer} from './reimbursement-fixture.mjs';
+const entry=(id,type,amount,date,more={})=>({id,kind:'entry',doc:'doc-'+id,type,amount,date,projectId:'project',contactId:'advancer',rate:'0',...more});
+const link=(rootId,entryId)=>({kind:'businessLink',id:'link-'+entryId,rootId,entryId});
+const rows=[{kind:'settings',id:'settings',startDate:'2026-01-01'},{kind:'project',id:'project',name:'影片',budget:1800},{kind:'contact',id:'advancer',name:'甲方'}];
+const invoice=entry('invoice','sale_ar','1000.00','2026-10-30',{invoice:'0000000567'});
+const paid=entry('pay1','receive_ar','300.00','2026-11-05');
+const tail=entry('pay2','receive_ar','700.00','2026-12-01');
+const metric=(data,key)=>data.metrics.find(m=>m.key===key).value;
+test('跨月开票与实际回款归集，保留独立原件和每月的会计结果',()=>{
+ const before=[...rows,invoice,paid,tail],partial=[...before,link('invoice','pay1')],all=[...partial,link('invoice','pay2')];
+ assert.equal(businessCases(before).length,3);assert.deepEqual(validateBusinessLinks(all),[]);
+ assert.equal(businessCases(partial).find(g=>g.id==='invoice').state,'部分回款');
+ const [row]=businessCases(all);assert.equal(row.amount,100000);assert.equal(row.state,'已收齐');assert.equal(row.invoiceStatus,'已开票');assert.equal(row.events.length,3);
+ assert.deepEqual(row.measures.map(m=>m.value),[100000,100000,0]);
+ for(const month of ['2026-10','2026-11','2026-12'])assert.deepEqual(calculate(before,month),calculate(all,month));
+ const nov=projectPosition(all,'project','2026-11-30');assert.equal(metric(nov,'ar'),70000);assert.equal(metric(nov,'received'),30000);
+ assert.equal(metric(projectPosition(all,'project','2026-12-01'),'ar'),0);
+ assert.equal(businessResponse([row],new URLSearchParams('month=2026-10&q=0000000567')).total,1);
+});
+test('三笔垫付和一次整单还款归入同一张业务卡，项目只计一次成本',()=>{
+ const costs=[['hotel',600],['prop',320],['parking',30]].map(([id,a])=>entry(id,'employee_expense',a,'2026-11-10',{reimbursementId:'bill'}));
+ const payment=entry('return','repay_employee',950,'2026-11-20',{projectId:''});
+ const lines=costs.map(e=>({entryId:e.id,date:e.date,amount:String(e.amount),receiptStatus:e.id==='parking'?'待补票':'已取得发票'}));
+ const bill={id:'bill',kind:'projectReimbursement',code:'BX-example',status:'paid',lines,payment:{entryId:payment.id},projectId:'project',contactId:'advancer'};
+ const all=[...rows,...costs,payment,bill];
+ const [group]=businessCases(all);
+ assert.equal(businessCases(all).length,1);assert.equal(group.amount,95000);assert.equal(group.events.length,4);assert.equal(group.invoiceStatus,'有待补票');
+ const p=projectPosition(all,'project','2026-11-15');
+ assert.equal(metric(p,'cost'),95000);assert.equal(metric(p,'employee'),95000);assert.equal(metric(p,'paid'),0);
+ const q=projectPosition(all,'project','2026-11-30');
+ assert.equal(metric(q,'cost'),95000);assert.equal(metric(q,'paid'),95000);assert.equal(metric(q,'employee'),0);
+ assert.ok(validateBusinessLinks([...all,link('hotel','return')]).length);
+});
+test('预付款以合同或履约目标判定，退款、未匹配与无目标区分',()=>{
+ const contract={kind:'contract',id:'c1',role:'乙方',status:'履约中',contactId:'advancer',projectId:'project',name:'客户合同',amount:2000,depositRate:30};
+ const received=entry('advance','receive_advance',600,'2026-10-30',{contractId:'c1'});
+ const values=[...rows,contract,received];
+ const d=projectPosition(values,'project','2026-11-30');assert.equal(d.target,60000);assert.equal(d.advance,60000);assert.equal(d.status,'预付款已到位');
+ assert.equal(d.contractWait.text,'¥ 1,400.00');
+ const event={id:'allocate',kind:'contractEvent',eventType:'payment',amount:600,contractId:'c1',entryId:'advance',date:'2026-10-30'};
+ assert.equal(projectPosition([...values,event],'project','2026-11-30').contractWait.text,'¥ 1,400.00');
+ const unmatched={...paid,date:'2026-11-10'};
+ assert.equal(projectPosition([...values,unmatched],'project','2026-11-30').contractWait.unmatched,true);
+ const refund=entry('refund','refund_advance',200,'2026-11-12',{contractId:'c1'});assert.equal(projectPosition([...values,refund],'project','2026-11-30').status,'部分到位');
+ assert.equal(projectPosition([...rows,received],'project','2026-11-30').target,null);
+ const plan=emptyPlan('project');plan.nodes=[{id:'node',preset:'client_deposit',contractId:'c1',category:'receivable',title:'客户首款',amountCents:60000,entryAllocations:[]}];
+ assert.equal(projectPosition([...values,plan],'project','2026-11-30').status,'已收款，待匹配');
+ plan.nodes[0].entryAllocations=[{entryId:'advance',amountCents:60000}];
+ assert.equal(projectPosition([...values,plan],'project','2026-11-30').status,'预付款已到位');
+ assert.equal(projectPosition([...values,plan,refund],'project','2026-11-30').status,'退款待核对');
+});
+test('同名、同金额、同项目不自动归集，不能跨往来方、重复、循环或串合同',()=>{
+ const unrelated={...paid,id:'other',contactId:'other-party'},foreign={...paid,id:'foreign',projectId:'other-project'};
+ const list=[...rows,invoice,paid,tail,unrelated,foreign,entry('s','pay_vendor',100,'2026-11-10')];
+ const groups=businessCases(list),group=groups.find(x=>x.id==='invoice');
+ assert.deepEqual(linkCandidates(group,groups).map(x=>x.id).sort(),['pay1','pay2']);
+ for(const links of [[link('invoice','other')],[link('invoice','foreign')],[link('invoice','s')],[link('invoice','pay1'),link('pay2','pay1')],[link('invoice','pay1'),link('pay1','invoice')],[link('missing','pay1')]])assert.ok(validateBusinessLinks([...list,...links]).length);
+ assert.ok(validateBusinessLinks([...rows,{...invoice,contractId:'c1'},{...paid,contractId:'c2'},link('invoice','pay1')]).length);
+});
+test('云端从现有账套只读投影，原流水和关联原子保存，拒绝陈旧版本与断裂引用',async()=>{
+ await useServer(async({request,put,ok,records,post})=>{
+  await put(invoice);const snap=await records();
+  assert.equal((await request('/api/business',{headers:{}})).status,401);
+  assert.equal((await request('/api/projects/position?id=project',{headers:{}})).status,401);
+  const info=await ok(await request('/api/business?id=invoice'));assert.equal(info.group.state,'待回款');
+  assert.equal((await records()).revision,snap.revision);
+  const ops=[{action:'save',record:paid},{action:'save',record:link('invoice','pay1')}];
+  await ok(await post('/api/data',{revision:snap.revision,ops}));
+  assert.equal((await post('/api/data',{revision:snap.revision,ops})).status,409);
+  const latest=await records();const bad=entry('another','receive_ar',12,'2026-11-29');
+  const failed=await post('/api/data',{revision:latest.revision,ops:[{action:'save',record:bad},{action:'save',record:link('other-project',bad.id)}]});
+  assert.equal(failed.status,400);assert.equal((await records()).revision,latest.revision);
+  assert.equal((await post('/api/data',{revision:latest.revision,reason:'test',ops:[{action:'delete',record:paid}]})).status,400);
+  assert.equal((await ok(await request('/api/business?id=invoice'))).group.remaining,70000);
+  const pos=await ok(await request('/api/projects/position?id=project'));assert.ok(pos.metrics.some(m=>m.key==='ar'));
+  await ok(await post('/api/data',{revision:latest.revision,reason:'解除关联',ops:[{action:'delete',record:link('invoice','pay1')}]}));
+  assert.ok((await records()).records.some(r=>r.id==='pay1'));
+ });
+});
+
+test('已月结的历史流水可添加展示关联，补记真实收款仍遵守月锁',async()=>{
+ await useServer(async({request,put,ok,records,post})=>{
+  await put(invoice,paid,{kind:'taxPeriod',id:'tax-2026-11',month:'2026-11',adjustment:0,confirmed:true});
+  await put({kind:'close',id:'close-2026-11',month:'2026-11',locked:true});
+  const snapshot=await records();
+  await ok(await post('/api/data',{revision:snapshot.revision,ops:[{action:'save',record:link(invoice.id,paid.id)}]}));
+  const group=(await ok(await request('/api/business?id=invoice'))).group;
+  assert.equal(group.remaining,70000);
+  const update=await records();
+  const dated=entry('old-pay','receive_ar',100,'2026-11-18');
+  assert.equal((await post('/api/data',{revision:update.revision,ops:[{action:'save',record:dated},{action:'save',record:link(invoice.id,dated.id)}]})).status,423);
+  assert.equal((await records()).revision,update.revision);
+ });
+});

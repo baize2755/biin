@@ -1,0 +1,89 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import {parentPort,workerData} from 'node:worker_threads';
+
+import {remote} from './opc-network.mjs';
+import {signedBytes} from '../network/protocol.mjs';
+import {cloudSecretStorage} from './secrets.mjs';
+import {validateRecord,fingerprint,digest,compare,reject,readBundle,maxPackage} from '../lib/update-format.mjs';
+
+export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
+ const credentials=path.join(root,'opc-connection.bin'),trustFile=path.join(root,'release-trust.json');
+ const supervised=!!(parentPort&&workerData?.baiceSupervisor===1);
+ const seal=cloudSecretStorage(bridgeToken);
+ const read=()=>fs.existsSync(credentials)?JSON.parse(seal.decryptString(fs.readFileSync(credentials))):null;
+ const trust=()=>fs.existsSync(trustFile)?JSON.parse(fs.readFileSync(trustFile,'utf8')):null;
+ const installEnabled=supervised&&process.env.BAICE_DISABLE_OTA!=='1';
+ const meta=()=>({current:version,installEnabled,last:workerData?.last||null});
+ let working=false;
+ if(supervised)parentPort.on('message',event=>{if(event?.type==='update-result'){workerData.last=event.last;working=false}});
+ async function call(c,op,data={}){
+  const key=crypto.createPrivateKey(c.key);
+  const envelope={publicKey:crypto.createPublicKey(key).export({type:'spki',format:'der'}).toString('base64url'),time:Date.now(),nonce:crypto.randomBytes(20).toString('base64url'),data};
+  envelope.signature=crypto.sign(null,signedBytes(c.origin,op,envelope),key).toString('base64url');
+  try{return await remote(c.origin,op,envelope)}
+  catch(e){if(e.status&&e.status<500)throw e;reject('无法连接发布中心，请确认网络和柏应版本。',409)}
+ }
+ async function catalog(c){
+  const list=await call(c,'releases/list'),saved=trust();
+  if(list.origin!==c.origin||!list.publicKey||!Array.isArray(list.items))reject('发布源信息不正确。',409);
+  if(saved&&(saved.origin!==list.origin||saved.key!==list.publicKey))reject('发布方或密钥变更。请联系运营方核验，已停止安装。',409);
+  const items=list.items.map(m=>validateRecord(m,list.publicKey,c.origin)).sort((a,b)=>compare(b.version,a.version));
+  return {...meta(),connected:true,fingerprint:fingerprint(list.publicKey),origin:c.origin,publicKey:list.publicKey,trusted:!!saved,items};
+ }
+ async function download(c,m,res){
+  const hash=crypto.createHash('sha256'),buffers=[];
+  if(m.platform==='workspace'&&m.size>maxPackage)reject('程序包过大。');
+  let offset=0;
+  while(offset<m.size){
+   const chunk=await call(c,'releases/file',{id:m.id,offset});
+   const b=Buffer.from(chunk.base64||'','base64');
+   if(chunk.id!==m.id||chunk.offset!==offset||b.length===0||offset+b.length>m.size)reject('下载数据不一致。',409);
+   hash.update(b);offset+=b.length;
+   if(res){
+    if(res.destroyed)return;
+    if(offset===m.size&&hash.digest('hex')!==m.sha256)reject('安装包校验失败。',409);
+    if(!res.write(b))await new Promise(resolve=>{const done=()=>{res.off('drain',done);res.off('close',done);resolve()};res.once('drain',done);res.once('close',done)});
+   }else buffers.push(b);
+  }
+  if(res){res.end();return}
+  if(hash.digest('hex')!==m.sha256)reject('升级包校验失败。',409);
+  return Buffer.concat(buffers)
+ }
+ return {async handle({req,res,path:p,query}){
+  const c=read(),connected=!!c?.code&&!c.revoked;
+  if(p==='/api/updates/status'&&req.method==='GET')return send(res,connected?await catalog(c):{...meta(),connected:false,items:[]});
+  if(!connected)reject('请先在协作网络连接工作室。',409);
+  if(p==='/api/updates/download'&&req.method==='GET'){
+   const list=await catalog(c),item=list.items.find(m=>m.id===query.get('id'));
+   if(!list.trusted)reject('请先核对发布方签名指纹。',403);if(!item||item.url)reject('安装包不可用。',404);
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+item.name+'"','Content-Length':item.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+   return await download(c,item,res)
+  }
+  if(req.method!=='POST')reject('无此操作。',405);
+  const body=await bodyJSON(req);
+  if(p==='/api/updates/trust'){
+   const list=await catalog(c);
+   if(body.fingerprint!==list.fingerprint||body.origin!==c.origin||body.verified!==true)reject('签名指纹校验未通过。',409);
+   if(!trust())fs.writeFileSync(trustFile,JSON.stringify({origin:list.origin,key:list.publicKey}),{flag:'wx',mode:0o600,flush:true});
+   return send(res,{...list,trusted:true});
+  }
+  if(p!=='/api/updates/install')reject('没有此操作。',404);
+  if(!installEnabled)reject('该服务由外部运维管理，请通过独立工作台启动入口使用在线升级。',409);
+  if(working)reject('正在升级，请等待当前任务完成。',409);
+  if(typeof body.password!=='string'||body.password.trim().length<12||body.password.length>512||body.confirm!==true)reject('请核对备份密码和升级提示。');
+  working=true;let queued=false;
+  try{
+   const list=await catalog(c);const item=list.items.find(m=>m.id===body.id&&m.platform==='workspace');
+   if(!list.trusted||!item||item.sha256!==body.sha256||compare(item.version,version)<=0)reject('请核对发布方，并选择高于当前版本的有效发布。',409);
+   const bytes=await download(c,item);
+   readBundle(bytes,item.version);
+   const current=read();
+   if(current?.origin!==c.origin||current?.code!==c.code||!(await catalog(current)).items.some(m=>m.id===item.id&&m.sha256===item.sha256))reject('发布已变更，升级取消。',409);
+   queued=true;
+   res.once('finish',()=>parentPort.postMessage({type:'install',bytes,record:item,password:body.password}));
+   return send(res,{accepted:true,version:item.version},202);
+  }finally{if(!queued)working=false}
+ }};
+}

@@ -1,0 +1,20 @@
+/* The 2.2.2 forms and report layouts remain the originals. The cloud shell shares one brand with CRM. */
+.baice-shell { --ink:#183229; --line:#e6ebe4; --purple:#265b4b; --soft-purple:#e6f1eb; --bg:#f8f7f3; color:var(--ink); background:var(--bg); }
+.baice-shell .sidebar { background:#102d27; border-right:1px solid #2d5247; }
+.baice-shell .sidebar .brand-mark { color:#fffaf0; background:#315c4d; box-shadow:0 0 0 1px #6e8b77 inset; }
+.baice-shell .sidebar .brand small { color:#c0d2c6; letter-spacing:.045em; }
+.baice-shell .sidebar nav button.active { background:#2c5548; color:#fffdf5; }
+.baice-shell .sidebar-help { background:#1b4338; }
+.baice-shell .workspace, .baice-shell .side-profile>span { background:#20463a; }
+.baice-shell .button.primary { background:#245847; border-color:#245847; color:#fff; box-shadow:0 3px 10px #163a2f24; }
+.baice-shell .button.primary:hover { background:#123d31; }
+.baice-shell .topbar { background:#fffefa; }
+.baice-shell .avatar { background:#e6eee7; color:#204c3e; }
+.baice-shell .badge.violet, .baice-shell .metric-icon.violet { background:#e5f0e8; color:#285543; }
+.baice-shell .welcome-banner, .baice-shell .guide-hero { background:#174337; border:1px solid #2b5648; }
+.baice-shell .welcome-banner h2 span { color:#edcf98; }
+.baice-shell .panel, .baice-shell .metric { border-color:#e2e7df; }
+.baice-shell .metric p, .baice-shell .panel-head p { color:#5e7168; }
+.baice-shell .section-toolbar { gap:10px; }
+.baice-preview-banner { display:flex; align-items:center; gap:8px; background:#f1ecda; border:1px solid #e6ddbf; color:#584a2f; border-radius:8px; padding:10px 13px; margin:0 0 19px; font-size:.82rem; }
+.baice-preview-banner svg { flex:none; }

@@ -1,0 +1,112 @@
+// Real loopback-only release test. All credentials and ledgers are disposable.
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {once} from 'node:events';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {openHub,hubServer} from '../network/hub.mjs';
+import {packProgram,digest,validateRecord} from '../lib/update-format.mjs';
+import {VERSION} from '../lib/ledger.mjs';
+import {restore} from '../tools/safecopy.mjs';
+const source=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const root=fs.mkdtempSync(path.join(os.tmpdir(),'ota-qa-')),company=path.join(root,'company');
+const home=process.env.TEST_WORKSPACE_DIR||source;
+const host='http://127.0.0.1:',origin=host+'19492',workspace=host+'19491';
+const hub=openHub(path.join(root,'network'),{origin}),server=hubServer(hub);
+const password='Qx7+'+randomBytes(16).toString('hex'),wait=t=>new Promise(r=>setTimeout(r,t));
+const headers={};let csrf,child;
+async function ask(base,p,body,expected=200){
+ const binary=Buffer.isBuffer(body);
+ const res=await fetch(base+p,{method:body===undefined?'GET':'POST',headers:{origin:base,...(headers[base]?{cookie:headers[base]}:{}),...(csrf&&base===origin?{'x-baoying-csrf':csrf}:{}),'content-type':binary?'application/octet-stream':'application/json'},body:binary?body:body!==undefined?JSON.stringify(body):undefined});
+ const cookie=res.headers.get('set-cookie');if(cookie)headers[base]=cookie.split(';')[0];
+ let data=await res.json();assert.equal(res.status,expected,p.split('?')[0]+' '+res.status+' '+(data.error||''));return data;
+}
+const post=(p,body,status)=>ask(workspace,'/ledger/api/'+p,body,status);
+const list=()=>post('updates/status');
+const publish=(platform,version,name,bytes,expected,url='')=>ask(origin,'/admin/releases/publish?'+new URLSearchParams({platform,version,name,notes:'虚构网络版本联调',url}),bytes,expected);
+const fake=(v,bad=false)=>{
+ const doc=JSON.parse(gunzipSync(packProgram(source,VERSION)));
+ doc.version=v;
+ for(const row of doc.files.filter(x=>['lib/ledger.mjs','cloud/public/app.js','cloud/server.mjs'].includes(x.path))){
+  let s=Buffer.from(row.base64,'base64').toString('utf8');
+  if(row.path==='cloud/server.mjs'){if(bad)s='throw Error("test preflight failure");\n'+s}
+  else s=s.replaceAll(VERSION,v);
+  row.hash=digest(s);row.base64=Buffer.from(s).toString('base64')
+ }
+ return gzipSync(JSON.stringify(doc))
+};
+async function start(){
+ const env={...process.env,BAICE_PUBLIC_ORIGIN:'',BAICE_DISABLE_OTA:'',AI_INTERNAL_URL:'',LEDGER_DATA_DIR:company,LEDGER_PORT:'19491'};
+ child=spawn(process.execPath,['start.mjs','--no-open'],{cwd:home,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
+ let output='';child.stdout.on('data',b=>{output+=b});child.stderr.on('data',b=>console.error(String(b).slice(0,220)));
+ for(let k=0;k<180;k++){
+  if(output.includes('/ledger/access/'))return output.match(/#setup=([\w-]+)/)?.[1]||'';
+  if(child.exitCode!=null)break;await wait(120)
+ }
+ throw Error('工作台未启动')
+}
+async function stop(){
+ if(!child||child.exitCode!==null||child.signalCode!==null)return;
+ const done=once(child,'exit');child.kill();await done;
+}
+async function change(item,version,success){
+ const data={id:item.id,password,confirm:true,sha256:item.sha256};
+ await post('updates/install',data,202);
+ for(let k=0;k<150;k++){
+  try{const s=await list();if(s.last?.version===item.version&&s.current===version&&s.last.status===(success?'installed':'failed'))return s.last}catch{}
+  await wait(250)
+ }
+ throw Error('升级超时 '+version)
+}
+try{
+ server.listen(19492,'127.0.0.1');await once(server,'listening');
+ let ticket=hub.issueSetup().split('#setup=')[1];
+ const auth=await ask(origin,'/admin/setup',{ticket,password});csrf=auth.csrf;
+ const token=await start();
+ await ask(workspace,'/ledger/auth/activate',{username:'admin',token,password,month:'2026-12',brand:'测试工作室'});
+ const j=await post('opc/join',{name:'测试工作室',city:'杭州',invitation:hub.invite({admin:false})});assert(j.connected);
+ const startData=await post('data');
+ await post('data',{revision:startData.revision,ops:[{action:'save',record:{id:'fixture-project',kind:'project',name:'本机升级验证项目',contract:1000,rate:6,status:'制作中',budget:200,categoryId:'tvc'}}]});
+ const bytes=Buffer.from('旧项目里的拍摄要求。2026-12。仅测试用。');
+ const fixture=await post('drive/upload?projectId=fixture-project&name=fixture-brief.txt',bytes);
+ const verifyFile=async()=>{
+   const r=await fetch(workspace+'/ledger/api/drive/file/'+fixture.id,{headers:{cookie:headers[workspace]}});
+   assert.equal(r.status,200);assert.deepEqual(Buffer.from(await r.arrayBuffer()),bytes);
+ };
+ await verifyFile();
+ const previous=await post('data');assert(previous.records.some(r=>r.id==='fixture-project'));console.log('enrolled');
+ const first=await list();assert(!first.trusted);
+ const [major,minor,patch]=VERSION.split('.'),real=!!process.env.BAICE_TEST_RELEASE_BUNDLE,
+ v=real?VERSION:major+'.'+minor+'.'+(Number(patch)+1),v2=major+'.'+minor+'.'+(Number(patch)+(real?1:2));
+ console.log('initial version',first.current);
+ await publish('workspace',v,'bogus.bup',Buffer.from('invalid'),400);
+ await publish('workspace',v,'Baice.bup',real?fs.readFileSync(process.env.BAICE_TEST_RELEASE_BUNDLE):fake(v));
+ const release=(await list()).items[0];assert(release.version===v);
+ assert.throws(()=>validateRecord({...release,version:v2},first.publicKey,origin));
+ await post('updates/install',{id:release.id,sha256:release.sha256,password,confirm:true},409);
+ await post('updates/trust',{fingerprint:'0'.repeat(64),origin,verified:true},409);
+ await post('updates/trust',{fingerprint:first.fingerprint,origin,verified:true});
+ await publish('ios','1.0.0','',Buffer.alloc(0),200,'https://apps.apple.com/');
+ const appbytes=Buffer.from([80,75,3,4,1,2,3,4]);
+ await publish('android','1.0.0','fixture.apk',appbytes);
+ const app=(await list()).items.find(x=>x.platform==='android');
+ const dl=await fetch(workspace+'/ledger/api/updates/download?id='+app.id,{headers:{cookie:headers[workspace]}});
+ assert.deepEqual(Buffer.from(await dl.arrayBuffer()),appbytes);
+ await ask(origin,'/admin/releases/withdraw',{id:app.id});assert(!(await list()).items.find(x=>x.id===app.id));
+ console.log('invalid package, altered manifest and untrusted publisher blocked; download/withdraw passed');
+ const status=await change(release,v,true);
+ assert.deepEqual((await post('data')).records,previous.records);
+ await verifyFile();console.log('3.2 fixture attachment bytes preserved');assert.equal((await post('assistant/status')).mode,'agent_plan');assert.equal((await post('drive/project?projectId=fixture-project')).project.id,'fixture-project');
+ restore({archive:status.archive,password,destination:path.join(root,'restored')});
+ console.log('upgrade '+v+' passed, encrypted restore OK');
+ await stop();assert.equal(await start(),'');
+ await ask(workspace,'/ledger/auth/login',{username:'admin',password});assert.equal((await list()).current,v);
+ await publish('workspace',v2,'bad-start.bup',fake(v2,true));
+ await change((await list()).items.find(x=>x.version===v2),v,false);
+ assert.deepEqual((await post('data')).records,previous.records);
+ await verifyFile();console.log('restart persistence and failed release preflight retained '+v);
+}finally{await stop();server.closeAllConnections();server.close();hub.close()}

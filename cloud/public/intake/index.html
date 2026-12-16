@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f4f6f3">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>提交项目报销 · 片场账本</title>
+  <link rel="stylesheet" href="./form.css?v=2.0.8">
+  <script defer src="./form.js?v=2.0.8"></script>
+</head>
+<body>
+  <main>
+    <header class="page-head">
+      <p class="brand">片场账本</p>
+      <h1>提交项目报销</h1>
+      <p id="project-label" hidden></p>
+      <p id="expires" hidden></p>
+    </header>
+
+    <p id="screen-status" class="status" role="status">正在打开报销表单…</p>
+    <noscript><p class="status">请用支持 JavaScript 的手机浏览器打开这个链接。</p></noscript>
+    <form id="expense-form" novalidate hidden>
+      <fieldset id="form-fields">
+        <section class="invoice-entry" aria-label="票据导入">
+          <button class="batch-upload" id="batch-upload" type="button" aria-labelledby="batch-title" aria-describedby="batch-note">
+            <span class="source-icon file-icon" aria-hidden="true"></span>
+            <span class="batch-copy"><strong id="batch-title">批量上传发票和凭证</strong><small id="batch-note">铁路票、收据和付款截图也可以一起选</small></span>
+            <span class="chevron" aria-hidden="true"></span>
+          </button>
+          <p id="batch-error" class="inline-error" role="alert" hidden></p>
+          <p id="batch-progress" class="hint" role="status" hidden></p>
+        </section>
+
+        <section class="expenses" aria-labelledby="expenses-title">
+          <div class="section-title expense-heading">
+            <h2 id="expenses-title" tabindex="-1">费用清单</h2>
+            <p id="expenses-count" class="section-caption" aria-live="polite" hidden></p>
+          </div>
+          <p id="empty-expenses" class="hint">上传票据自动带入费用，也可以手动添加。</p>
+          <p id="duplicate-invoice" class="inline-error" role="status" hidden></p>
+          <div id="expense-lines"></div>
+          <button class="button add-expense" id="add-expense" type="button"><span aria-hidden="true">＋</span> 手动添加一笔</button>
+        </section>
+
+        <details class="card disclosure payout" id="payout">
+          <summary><span class="payout-title">垫付人和收款账户</span><span id="payout-state" class="section-caption">待填写</span></summary>
+          <section class="contact" aria-labelledby="contact-title">
+            <div class="section-title">
+              <h2 id="contact-title">垫付人</h2>
+              <div class="segmented" role="group" aria-label="垫付人类型">
+                <label><input type="radio" name="contact-type" value="个人" checked><span>个人</span></label>
+                <label><input type="radio" name="contact-type" value="单位"><span>单位</span></label>
+              </div>
+            </div>
+            <label class="field">
+              <span id="contact-name-label">垫付人姓名</span>
+              <input name="contact-name" required maxlength="100" autocomplete="name" placeholder="填写实际垫付人的姓名">
+            </label>
+            <details class="disclosure" id="contact-details">
+              <summary>联系方式 <span class="optional">选填</span></summary>
+              <div class="fields optional-fields">
+                <label class="field"><span>联系电话</span><input name="contact-phone" type="tel" autocomplete="tel" maxlength="32"></label>
+                <label class="field"><span>邮箱</span><input name="contact-email" type="email" autocomplete="email" maxlength="254"></label>
+              </div>
+            </details>
+          </section>
+
+          <section class="payment" aria-labelledby="payment-title">
+            <h2 id="payment-title">收款账户</h2>
+            <p class="hint">供财务核对并打款，仅用于本次报销。</p>
+            <div class="fields payment-fields">
+              <label class="field"><span>收款户名</span><input name="bank-holder" maxlength="120" placeholder="和银行账户名称一致" required></label>
+              <label class="field"><span>开户行（含支行）</span><input name="bank-name" maxlength="120" placeholder="例如 中国银行杭州某支行" required></label>
+              <label class="field full"><span id="account-label">银行卡号</span><input name="bank-account" inputmode="numeric" maxlength="48" autocomplete="off" placeholder="可粘贴完整卡号" required></label>
+            </div>
+            <label class="payment-consent"><input name="bank-consent" type="checkbox" required><span>我已核对账户，并同意将收款资料用于本次打款。</span></label>
+          </section>
+        </details>
+
+        <div id="form-error" class="status error" role="alert" tabindex="-1" hidden></div>
+        <footer class="footer">
+          <div class="total">
+            <span id="line-count">报销合计</span>
+            <strong id="total">—</strong>
+          </div>
+          <button id="submit" class="button primary" type="submit">提交报销</button>
+        </footer>
+      </fieldset>
+    </form>
+
+    <section class="card confirmation" id="submitted" hidden tabindex="-1">
+      <h2>报销已提交</h2>
+      <p>发起人可在账本里核对。需要联系对方时，可提供回执编号。</p>
+      <strong id="receipt-code"></strong>
+    </section>
+  </main>
+
+  <template id="expense-template">
+    <section class="card expense">
+      <h3><button type="button" class="expense-toggle" aria-expanded="false">
+        <span class="expense-identity">
+          <span class="expense-name">费用</span>
+          <span class="expense-summary" hidden></span>
+        </span>
+        <span class="expense-value">
+          <span class="expense-amount">—</span>
+          <span class="expense-state" hidden></span>
+        </span>
+        <span class="chevron" aria-hidden="true"></span>
+      </button></h3>
+      <div class="expense-body" hidden>
+        <div class="recognition-result" hidden>
+          <p class="recognition-message" role="status"></p>
+          <button type="button" class="text-button retry-recognition" hidden>重试识别</button>
+        </div>
+        <div class="fields">
+          <label class="field field-amount"><span>报销金额（元）</span><input data-key="amount" required inputmode="decimal" pattern="[0-9]{1,11}([.][0-9]{1,2})?" placeholder="填写金额"></label>
+          <label class="field"><span>费用类别</span><select data-key="category" aria-label="费用类别" required><option value="">选择类别</option></select></label>
+          <label class="field full"><span>费用发生日</span><input type="date" data-key="date" required></label>
+          <label class="field full"><span>用途</span><input data-key="purpose" required maxlength="300" placeholder="比如 拍摄当晚住宿"></label>
+          <label class="field full"><span>原收款商家</span><input data-key="merchant" required maxlength="200" placeholder="实际收款方"></label>
+        </div>
+
+        <details class="disclosure proof">
+          <summary>票据与发票信息 <span class="proof-status">待补票</span></summary>
+          <ul class="proof-list" aria-label="已选附件" hidden></ul>
+          <div class="proof-tools"><button type="button" class="text-button add-proof">添加票据或凭证</button></div>
+          <p class="inline-error proof-error" role="alert" hidden></p>
+          <div class="invoice-details" hidden>
+            <div class="fields optional-fields">
+              <label class="field full"><span>发票号码</span><input data-key="invoiceNumber" maxlength="75" disabled></label>
+              <label class="field"><span>票面税额（元）</span><input data-key="invoiceTax" inputmode="decimal" pattern="[0-9]{1,11}([.][0-9]{1,2})?" disabled></label>
+              <label class="field"><span>开票日</span><input data-key="invoiceDate" type="date" disabled></label>
+            </div>
+          </div>
+        </details>
+        <div class="remove-wrap"><button type="button" class="text-button remove-line">移除这条费用</button></div>
+      </div>
+    </section>
+  </template>
+
+  <div class="picker-backdrop" id="picker-backdrop" hidden></div>
+  <dialog id="attachment-picker" aria-labelledby="picker-title" aria-describedby="picker-hint">
+    <div class="picker-panel">
+      <header class="section-title">
+        <h2 id="picker-title">添加附件</h2>
+        <button type="button" class="close-picker" id="close-picker" aria-label="关闭附件选择"><span aria-hidden="true">×</span></button>
+      </header>
+      <div id="picker-options">
+        <label class="source-choice">
+          <span class="source-icon file-icon" aria-hidden="true"></span>
+          <span class="source-copy"><strong>文件</strong><small>从手机文件中选 PDF</small></span>
+          <input type="file" data-source="file" accept="application/pdf,.pdf" aria-label="文件" multiple>
+        </label>
+        <label class="source-choice">
+          <span class="source-icon camera-icon" aria-hidden="true"></span>
+          <span class="source-copy"><strong>拍照</strong><small>现场拍一张票据</small></span>
+          <input type="file" data-source="camera" accept="image/*" capture="environment" aria-label="拍照">
+        </label>
+        <label class="source-choice">
+          <span class="source-icon photo-icon" aria-hidden="true"></span>
+          <span class="source-copy"><strong>照片</strong><small>从相册选图片</small></span>
+          <input type="file" data-source="photos" accept="image/*" aria-label="照片" multiple>
+        </label>
+      </div>
+      <label class="browse-all">混选 PDF 和图片<input type="file" data-source="all-files" aria-label="混选 PDF 和图片" multiple></label>
+      <p id="picker-hint">支持 PDF、JPG、PNG、WebP。每份最多 8 MB。</p>
+      <p id="wechat-hint" class="picker-help" hidden>微信里找不到文件时，可点右上角，在浏览器打开。</p>
+    </div>
+  </dialog>
+</body>
+</html>

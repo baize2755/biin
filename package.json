@@ -1,0 +1,34 @@
+{
+  "name": "filmledger-offline",
+  "productName": "独立广告工作台",
+  "version": "3.4.3",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "description": "离线影视制作财税工作台",
+  "author": "Filmledger",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "node build/build-renderer.mjs",
+    "start": "node start.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:browser": "node tests/receipt-browser.cjs",
+    "build:workspace": "node build/build-ark.mjs && npm run build && node cloud/build-cloud.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "1.31.0",
+    "openai": "7.76.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "electron": "45.2.1",
+    "esbuild": "0.28.0",
+    "playwright": "1.62.1",
+    "typescript": "5.9.3"
+  }
+}

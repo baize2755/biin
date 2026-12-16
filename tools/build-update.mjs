@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {packProgram,digest} from '../lib/update-format.mjs';
+import {VERSION} from '../lib/ledger.mjs';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const bytes=packProgram(root,VERSION);
+const out=path.resolve(process.argv[2]||('Baice-'+VERSION+'.bup'));
+fs.writeFileSync(out,bytes,{flag:'wx'});
+console.log(path.basename(out),bytes.length,digest(bytes));

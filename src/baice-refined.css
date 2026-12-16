@@ -1,0 +1,114 @@
+/* Slate and paper. Old accounting components keep their layouts and interactions. */
+.baice-shell {
+  color-scheme: light;
+  --ink:#172235; --muted:#526274; --line:#dce4ee; --purple:#34598e;
+  --soft-purple:#eaf0fa; --bg:#f5f7fb; --baice-blue:#345b94;
+  --baice-deep:#172c49; --baice-paper:#fff; --baice-line:#dce4ee;
+  background:var(--bg);color:var(--ink);
+  font-family:Inter,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+}
+.baice-shell .sidebar {
+  --sidebar-text:#28394e;
+  background:#fcfdff;
+  border-right:1px solid #e1e7ef;
+  color:var(--sidebar-text);
+}
+.baice-shell .sidebar .brand{color:#172c49;font-weight:720;letter-spacing:.01em}
+.baice-shell .sidebar .brand-mark{color:#f7faff;background:#24406b;box-shadow:none;border-radius:9px}
+.baice-shell .sidebar .brand-mark circle{fill:#a7badd}
+.baice-shell .sidebar .brand small{color:#5a6d87;font-weight:550;letter-spacing:.025em}
+.baice-shell .workspace{background:#f2f5fa;border:1px solid #e3e8f0;color:#3d536f;box-shadow:none}
+.baice-shell .workspace b{color:#20334d}
+.baice-shell .workspace small{color:#5c6d84}
+.baice-shell .workspace-icon{color:#335b92;background:#e7eef9}
+.baice-shell .nav-label{color:#677990;letter-spacing:.08em}
+.baice-shell .sidebar nav button{color:#42566e;border-radius:7px;font-weight:560}
+.baice-shell .sidebar nav button:hover,.baice-shell .sidebar .side-tool:hover{background:#f2f5fa;color:#223a59}
+.baice-shell .sidebar nav button.active{color:#1e3f71;background:#e8effa;font-weight:720}
+.baice-shell .sidebar nav button svg{color:currentColor;opacity:.82}
+.baice-shell .sidebar nav button.active::before{background:#345b94}
+.baice-shell .nav-count{color:#234e85;background:#e6edf8}
+.baice-shell .sidebar .side-tool{color:#445770;border-color:transparent;text-decoration:none}
+.baice-shell .sidebar .side-tool.selected{background:#ebf1f9;color:#234477}
+.baice-shell .side-profile{background:#f5f7fb;color:#435870;border-color:#e5ebf2;box-shadow:none}
+.baice-shell .side-profile>span{background:#e3ecf8;color:#254a80}
+.baice-shell .side-profile b{color:#263853}
+.baice-shell .side-profile small{color:#5d7089}
+.baice-shell .baice-sidebar-tools{padding-top:8px;display:grid;gap:4px}
+.baice-shell .sidebar .sidebar-help{display:none}
+.baice-shell .topbar{background:#fff;border-bottom:1px solid #e3e9f1;box-shadow:none}
+.baice-shell .breadcrumb{color:#566b85}
+.baice-shell .avatar{background:#e7eef9;color:#294a79}
+.baice-shell .global-search{background:#f3f6fa;border-color:#e4eaf2;color:#61728a}
+.baice-shell .baice-portal-link{display:inline-flex;align-items:center;padding:5px 9px;border:1px solid #d9e3f1;border-radius:6px;color:#345685;font-size:12px;font-weight:660;text-decoration:none;white-space:nowrap}
+.baice-shell .baice-portal-link:hover{background:#edf3fc}
+.baice-shell .button.primary{background:#345b94;border-color:#345b94;box-shadow:none;color:#fff}
+.baice-shell .button.primary:hover{background:#284a7c}
+.baice-shell .badge.violet,.baice-shell .metric-icon.violet{background:#eaf0fa;color:#345b94}
+.baice-shell .panel,.baice-shell .metric{border-color:#dfe6ef;background:#fff;box-shadow:none}
+.baice-shell .metric p,.baice-shell .panel-head p{color:#566a83}
+.baice-shell .welcome-banner,.baice-shell .guide-hero{background:#edf2fa;color:#213b63;border-color:#e0e7f2;box-shadow:none}
+.baice-shell .welcome-banner h2 span{color:#345b94}
+.baice-shell .welcome-banner p,.baice-shell .guide-hero p{color:#516985}
+.baice-shell .baice-preview-banner{background:#edf3fc;border-color:#dbe6f6;color:#385477}
+.baice-session-opening{min-height:100vh;display:flex;justify-content:center;align-items:center;gap:10px;background:#f5f7fb;color:#345b94;font:500 14px system-ui,sans-serif}
+.baice-project-list .panel-head h1{font-size:25px;line-height:1.18;letter-spacing:-.035em;margin:3px 0 6px}
+.baice-section-kicker{color:#527399!important;letter-spacing:.12em;font-size:10px!important;font-weight:700}
+.baice-project-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;padding:8px 16px 16px}
+.baice-project-cards article{border:1px solid #dce6f2;border-radius:8px;padding:14px;background:#fbfcff}
+.baice-project-cards article>span{color:#5a7190;font-size:11px;letter-spacing:.055em}
+.baice-project-cards h2{font-size:15px;margin:.3em 0}
+.baice-project-cards p{color:#536a83;font-size:12px;margin:0 0 10px}
+
+.baice-shell .acrm {
+  --acrm-pine:#31558a;--acrm-deep:#182b48;--acrm-gold:#5c7191;
+  --acrm-porcelain:#f5f7fb;--acrm-paper:#fff;--acrm-ink:#18263b;
+  --acrm-muted:#53657d;--acrm-line:#dce5f0;--acrm-soft:#eef3fb;
+  gap:16px;
+}
+.baice-shell .acrm-nav{padding:4px 5px;border-color:#e0e7f0;background:#fff;border-radius:8px}
+.baice-shell .acrm-nav button[aria-current=page]{background:#e8effb;color:#233f70}
+.baice-shell .acrm-hero{
+  background:#fff;color:#182c4a;border:1px solid #dfe7f2;border-radius:9px;
+  padding:18px 21px;box-shadow:none;align-items:flex-end;
+}
+.baice-shell .acrm-hero h3{font-weight:720;font-size:clamp(21px,2.35vw,30px);letter-spacing:-.045em}
+.baice-shell .acrm-hero small{color:#5d7290;font-size:10px;letter-spacing:.10em}
+.baice-shell .acrm-hero p{color:#546984;font-size:13px}
+.baice-shell .acrm-hero-stats>div{border-left-color:#dde5ef;padding-left:12px}
+.baice-shell .acrm-hero-stats>div>span{color:#556c88}
+.baice-shell .acrm-hero-stats strong{color:#203b61;font-size:clamp(15px,1.55vw,22px)}
+.baice-shell .acrm :is(table thead,thead th){background:#f1f5fa;color:#3e5677}
+.baice-shell .acrm-stage-grid button:hover,.baice-shell .acrm-stage-grid button[aria-pressed=true]{background:#ebf2fc}
+.baice-shell .acrm input:focus,.baice-shell .acrm select:focus,.baice-shell .acrm textarea:focus{outline-color:#5d82b4}
+.baice-shell .aops-shell,.baice-shell .aops-dialog {
+  --aops-pine:#31568a;--aops-deep:#1a2e4b;--aops-gold:#55729c;
+  --aops-paper:#fff;--aops-ink:#1b304d;--aops-muted:#566b86;--aops-line:#dce5f0;
+  --aops-soft:#edf3fb;
+}
+.baice-shell .aops-shell :is(thead,thead th){background:#f1f5fa;color:#3e5677}
+.baice-shell .aops-header,.baice-shell .aops-panel{background:#fff;border-color:#dfe8f3;box-shadow:none}
+.baice-shell .aops-metric{background:#fff;border-color:#e0e8f2;box-shadow:none}
+.baice-shell .aops-filters select{border-color:#d7e2f2}
+.baice-shell .aops-shell button:focus-visible,.baice-shell .aops-dialog button:focus-visible{outline-color:#5d82b4}
+@media(max-width:760px){
+ .baice-shell .acrm{gap:11px}
+ .baice-shell .acrm-hero{padding:13px 14px;align-items:initial}
+ .baice-shell .acrm-hero p{font-size:12px}
+ .baice-shell .baice-portal-link{font-size:11px;padding:4px 6px}
+ .baice-shell .breadcrumb{min-width:0}
+}
+
+.baice-shell .breadcrumb{margin-right:auto}
+.baice-shell .sidebar nav button.active{box-shadow:none}
+.baice-shell .aacc-hero{
+  background:#fff;border-color:#dfe7f2;color:#1c304d;
+  border-radius:9px;padding:16px 18px;
+}
+.baice-shell .aacc-hero p{color:#556b86}
+.baice-shell .aacc-hero :is(small,.aacc-kicker){color:#5d7493}
+.baice-shell .aacc-hero .aacc-primary{background:#345b94;border-color:#345b94}
+body:has(.baice-native) .fl-cloud-button,
+body:has(.baice-focus) .fl-cloud-button,
+body:has(.baice-focus) .fl-refresh{display:none}
+@media(max-width:740px){.baice-shell .aacc-hero{padding:10px 12px}}

@@ -1,0 +1,437 @@
+{
+  "model": "synthetic-fixture",
+  "fields": [
+    {
+      "id": "sample-field-01",
+      "part": "word/document.xml",
+      "paragraph": 0,
+      "start": 0,
+      "original": "虚构广告创意制作服务合同示例样稿    ",
+      "label": "合同名称",
+      "binding": "contract.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-02",
+      "part": "word/document.xml",
+      "paragraph": 1,
+      "start": 3,
+      "original": "虚构星河广告策划有限公司",
+      "label": "甲方名称",
+      "binding": "partyA.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-03",
+      "part": "word/document.xml",
+      "paragraph": 2,
+      "start": 3,
+      "original": "虚构云帆影视广告制作有限公司",
+      "label": "乙方名称",
+      "binding": "partyB.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-04",
+      "part": "word/document.xml",
+      "paragraph": 7,
+      "start": 18,
+      "original": "2040年1月1日-2040年1月31日",
+      "label": "其他测试字段 4",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-05",
+      "part": "word/document.xml",
+      "paragraph": 12,
+      "start": 0,
+      "original": "虚构品牌广告短片制作项目示例    ",
+      "label": "项目名称",
+      "binding": "project.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-06",
+      "part": "word/document.xml",
+      "paragraph": 18,
+      "start": 15,
+      "original": "￥50000.00",
+      "label": "不含税金额",
+      "binding": "finance.net",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-07",
+      "part": "word/document.xml",
+      "paragraph": 18,
+      "start": 29,
+      "original": "伍万元整，金额仅为虚构测试数据  ",
+      "label": "不含税金额大写",
+      "binding": "finance.netUpper",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-08",
+      "part": "word/document.xml",
+      "paragraph": 18,
+      "start": 56,
+      "original": "6%",
+      "label": "示例税率",
+      "binding": "finance.taxRate",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-09",
+      "part": "word/document.xml",
+      "paragraph": 18,
+      "start": 61,
+      "original": "￥53000",
+      "label": "含税金额",
+      "binding": "finance.gross",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-10",
+      "part": "word/document.xml",
+      "paragraph": 18,
+      "start": 72,
+      "original": "伍万叁仟元整（虚构",
+      "label": "含税金额大写",
+      "binding": "finance.grossUpper",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-11",
+      "part": "word/document.xml",
+      "paragraph": 20,
+      "start": 25,
+      "original": "30%",
+      "label": "预付款比例",
+      "binding": "finance.depositRate",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-12",
+      "part": "word/document.xml",
+      "paragraph": 20,
+      "start": 34,
+      "original": "¥15900",
+      "label": "预付款金额",
+      "binding": "finance.deposit",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-13",
+      "part": "word/document.xml",
+      "paragraph": 20,
+      "start": 45,
+      "original": "壹万伍仟玖佰元整（样例",
+      "label": "预付款金额大写",
+      "binding": "finance.depositUpper",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-14",
+      "part": "word/document.xml",
+      "paragraph": 21,
+      "start": 98,
+      "original": "70%",
+      "label": "尾款比例",
+      "binding": "finance.balanceRate",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-15",
+      "part": "word/document.xml",
+      "paragraph": 21,
+      "start": 107,
+      "original": "¥37100",
+      "label": "尾款金额",
+      "binding": "finance.balance",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-16",
+      "part": "word/document.xml",
+      "paragraph": 21,
+      "start": 119,
+      "original": "叁万柒仟壹佰元整（样例",
+      "label": "尾款金额大写",
+      "binding": "finance.balanceUpper",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-17",
+      "part": "word/document.xml",
+      "paragraph": 24,
+      "start": 7,
+      "original": "虚构云帆影视广告制作有限公司",
+      "label": "乙方账户名称",
+      "binding": "partyB.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-18",
+      "part": "word/document.xml",
+      "paragraph": 25,
+      "start": 9,
+      "original": "虚构云帆演示银行测试营业部（不可转账）    ",
+      "label": "乙方开户行",
+      "binding": "partyB.bank",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-19",
+      "part": "word/document.xml",
+      "paragraph": 26,
+      "start": 5,
+      "original": "DEMO-ACCOUNT-B ",
+      "label": "乙方测试账户",
+      "binding": "partyB.bankAccount",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-20",
+      "part": "word/document.xml",
+      "paragraph": 28,
+      "start": 3,
+      "original": "虚构星河广告策划有限公司",
+      "label": "甲方名称",
+      "binding": "partyA.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-21",
+      "part": "word/document.xml",
+      "paragraph": 29,
+      "start": 3,
+      "original": "DEMO-TAX-NOT-VALID",
+      "label": "甲方测试识别号",
+      "binding": "partyA.taxId",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-22",
+      "part": "word/document.xml",
+      "paragraph": 30,
+      "start": 3,
+      "original": "示例省虚构市测试区样板路壹号，仅供测试     ",
+      "label": "甲方地址",
+      "binding": "partyA.address",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-23",
+      "part": "word/document.xml",
+      "paragraph": 31,
+      "start": 3,
+      "original": "0000-00000000",
+      "label": "甲方电话",
+      "binding": "partyA.phone",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-24",
+      "part": "word/document.xml",
+      "paragraph": 32,
+      "start": 4,
+      "original": "虚构星河演示银行测试营业部（不可转账） ",
+      "label": "甲方开户行",
+      "binding": "partyA.bank",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-25",
+      "part": "word/document.xml",
+      "paragraph": 33,
+      "start": 5,
+      "original": "DEMO-ACCOUNT-A ",
+      "label": "甲方测试账户",
+      "binding": "partyA.bankAccount",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-26",
+      "part": "word/document.xml",
+      "paragraph": 77,
+      "start": 9,
+      "original": "示例省虚构市测试区未建成路甲号，仅供测试       ",
+      "label": "甲方邮寄地址",
+      "binding": "partyA.mailAddress",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-27",
+      "part": "word/document.xml",
+      "paragraph": 78,
+      "start": 6,
+      "original": "样例甲",
+      "label": "甲方联系人",
+      "binding": "partyA.contactName",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-28",
+      "part": "word/document.xml",
+      "paragraph": 78,
+      "start": 30,
+      "original": "000000",
+      "label": "甲方邮编",
+      "binding": "partyA.postcode",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-29",
+      "part": "word/document.xml",
+      "paragraph": 79,
+      "start": 5,
+      "original": "00000000000",
+      "label": "甲方联系人电话",
+      "binding": "partyA.contactPhone",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-30",
+      "part": "word/document.xml",
+      "paragraph": 81,
+      "start": 8,
+      "original": "示例省虚构市测试区未建成路乙号，仅供测试    ",
+      "label": "乙方邮寄地址",
+      "binding": "partyB.mailAddress",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-31",
+      "part": "word/document.xml",
+      "paragraph": 82,
+      "start": 4,
+      "original": "例乙",
+      "label": "乙方联系人",
+      "binding": "partyB.contactName",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-32",
+      "part": "word/document.xml",
+      "paragraph": 82,
+      "start": 18,
+      "original": "000001",
+      "label": "乙方邮编",
+      "binding": "partyB.postcode",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-33",
+      "part": "word/document.xml",
+      "paragraph": 83,
+      "start": 5,
+      "original": "00000000001",
+      "label": "乙方联系人电话",
+      "binding": "partyB.contactPhone",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-34",
+      "part": "word/document.xml",
+      "paragraph": 89,
+      "start": 3,
+      "original": "虚构星河广告策划有限公司",
+      "label": "甲方名称",
+      "binding": "partyA.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-35",
+      "part": "word/document.xml",
+      "paragraph": 89,
+      "start": 19,
+      "original": "虚构云帆影视广告制作有限公司",
+      "label": "乙方名称",
+      "binding": "partyB.name",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-36",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 47,
+      "original": "_______",
+      "label": "其他测试字段 36",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-37",
+      "part": "word/document.xml",
+      "paragraph": 90,
+      "start": 9,
+      "original": "                  ",
+      "label": "其他测试字段 37",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-38",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 3,
+      "original": "     ",
+      "label": "其他测试字段 38",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-39",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 9,
+      "original": "   ",
+      "label": "其他测试字段 39",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-40",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 13,
+      "original": "    ",
+      "label": "其他测试字段 40",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-41",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 18,
+      "original": "                ",
+      "label": "其他测试字段 41",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-42",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 37,
+      "original": "    ",
+      "label": "其他测试字段 42",
+      "binding": "",
+      "enabled": true
+    },
+    {
+      "id": "sample-field-43",
+      "part": "word/document.xml",
+      "paragraph": 92,
+      "start": 42,
+      "original": "    ",
+      "label": "其他测试字段 43",
+      "binding": "",
+      "enabled": true
+    }
+  ],
+  "reviewed": true,
+  "note": "完全虚构的测试模板。内容、人物、公司和账户均不可用于真实业务。"
+}

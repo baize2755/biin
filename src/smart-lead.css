@@ -1,0 +1,53 @@
+.acrm .sl-modal{width:min(748px,calc(100vw - 24px))}
+.acrm .sl-card{min-width:0;border:1px solid #d6e8e1;border-radius:13px;background:#f3f9f6;color:#1b4137;padding:15px 17px;display:grid;gap:10px;align-content:start;font-size:14px}
+.acrm .sl-card.sl-drag{box-shadow:inset 0 0 0 2px #238671;background:#e4f6eb}
+.acrm .sl-head,.acrm .sl-head strong,.acrm .sl-head small,.acrm .sl-actions,.acrm .sl-process,.acrm .sl-process label,.acrm .sl-files,.acrm .sl-original,.acrm .sl-original b,.acrm .sl-original a{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.acrm .sl-process,.acrm .sl-head{justify-content:space-between}
+.acrm .sl-head strong{font-size:15px;font-weight:650}
+.acrm .sl-card :where(small,p){margin:0;font-size:12px;line-height:1.65;color:#59766c;overflow-wrap:anywhere}
+.acrm .sl-card button,.acrm .sl-original a{display:inline-flex;gap:6px;align-items:center;justify-content:center;color:#164f43;background:#fff;border:1px solid #cbded5;border-radius:8px;min-height:34px;font:inherit;font-size:13px;line-height:1.4;padding:6px 12px;cursor:pointer}
+.acrm .sl-card button:hover,.acrm .sl-original a:hover,.acrm .sl-card button[aria-pressed=true]{background:#dfeee6}
+.acrm .sl-card .sl-main{background:#096c60;border-color:#096c60;color:#fff;font-weight:600}
+.acrm .sl-card .sl-main:hover{background:#04564c}
+.acrm .sl-card button:disabled{cursor:default;opacity:.55}
+.acrm .sl-card textarea,.acrm .sl-cloud input{padding:10px 12px;border-radius:8px;background:#fff;width:100%;border:1px solid #cbded5;color:#132e25;resize:vertical;font:inherit;font-size:14px}
+.acrm .sl-process{border-top:1px solid #d6e6dc;padding-top:10px;font-size:13px}
+.acrm .sl-process label,.acrm .sl-row{cursor:pointer}
+.acrm .sl-card input[type=checkbox]{height:16px;width:16px;accent-color:#096c60;min-height:0;margin:0}
+.acrm .sl-cloud,.acrm .sl-review{border-radius:10px;background:#fff;border:1px solid #d5e7dc;padding:12px;display:grid;gap:8px;min-width:0}
+.acrm .sl-cloud label{display:flex;gap:7px;align-items:center}
+.acrm .sl-cloud-list{max-height:200px;overflow-y:auto;display:grid;gap:4px}
+.acrm .sl-cloud-list button{display:grid;grid-template-columns:18px minmax(0,1fr) auto;text-align:left;width:100%;border-color:#e2ede8;min-height:38px}
+.acrm .sl-files>div,.acrm .sl-files a{display:flex;align-items:center;min-width:0;gap:6px}
+.acrm .sl-files>div{border:1px solid #c9e0d8;background:#fff;border-radius:7px;max-width:100%;padding-left:9px}
+.acrm .sl-files a{color:#155f52;text-decoration:none;font-size:13px}
+.acrm .sl-files span,.acrm .sl-cloud-list button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acrm .sl-files button{border:none;min-height:29px;padding:5px}
+.acrm .sl-card .sl-warn[role=alert],.acrm .sl-review .sl-warn{color:#8d4817}
+.acrm .sl-card .sl-warn[role=status]{color:#087265}
+.acrm .sl-review strong{font-size:14px}
+.acrm .sl-row{display:grid;grid-template-columns:17px 76px minmax(0,1fr);align-items:start;gap:7px;font-size:13px;line-height:1.65;padding-block:5px;border-top:1px solid #e9efec}
+.acrm .sl-row span{overflow-wrap:anywhere;white-space:pre-wrap;max-height:125px;overflow:auto}
+.acrm .sl-row input[type=checkbox]{margin-top:3px}
+.acrm .sl-original{margin:12px 0;padding:12px;border-radius:10px;background:#f2f8f6;font-size:13px}
+.acrm .sl-original a{font-size:12px;text-decoration:none;overflow-wrap:anywhere}
+.acrm .sl-modal .acrm-dialog-head,.acrm .sl-modal .acrm-edit footer{z-index:2}
+.acrm .acrm-filter .ct-compact{max-width:230px}
+@media(max-width:620px){
+ .acrm .sl-card{padding:11px;gap:9px}
+ .acrm .sl-actions button{padding:7px 9px;font-size:12px;min-height:37px}
+ .acrm .sl-actions{gap:6px}
+ .acrm .sl-process button{width:100%}
+ .acrm .sl-head small{display:none}
+ .acrm .sl-row{grid-template-columns:17px 62px minmax(0,1fr);gap:4px}
+ .acrm .sl-cloud-list button{padding:5px 7px}
+ .acrm .sl-cloud-list button small{font-size:10px}
+ .acrm .sl-card input[type=checkbox]{flex:none}
+ .acrm .sl-process label{display:grid;grid-template-columns:18px 1fr}
+ .acrm .sl-modal .acrm-fields{grid-template-columns:minmax(0,1fr)}
+ .acrm .acrm-filter .ct-compact{max-width:100%}
+}
+
+.acrm .sl-card .sl-route{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;padding:4px 0}
+.acrm .sl-card .sl-route small{flex:1 1 200px;margin:0}
+.acrm .sl-card .sl-route button{color:#155f52;padding:5px 10px;background:white;border:1px solid #cbded5;border-radius:8px;font-size:12px;line-height:1.5;cursor:pointer}

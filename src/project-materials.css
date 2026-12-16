@@ -1,0 +1,95 @@
+/* Project shelves and curated packages share the work drive's preview UI. */
+dialog.pm-dialog{width:min(1140px,96vw);overscroll-behavior:contain}
+.pm-dialog .pm{container:pack / inline-size;min-width:0;min-height:420px;max-height:none}
+.drv .pm-drive-title,.drv .pm-drive-title b,.drv .pm-heading,.drv .pm-overview,.drv .pm-context b,.drv .pm-scope,.drv .pm-batch,.drv .pm-batch div,.drv .pm-batch label,.drv .pm-row,.drv .pm-foot,.drv .pm-side h4,.drv .pm-edit,.drv .pm-file em{display:flex;align-items:center;gap:7px}
+.drv .pm-drive-title,.drv .pm-heading,.drv .pm-batch,.drv .pm-foot{justify-content:space-between}
+.drv .pm-drive-title span,.drv .pm-title h2,.drv .pm-filename b,.drv .pm-filename small,.drv .pm-context b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.drv .pm-drive-title{padding-bottom:8px}
+.drv .pm-drive-title b{color:var(--drv-green);font-size:14px}
+.drv .pm-drive-title button{flex-shrink:0}
+.drv .pm-drive-stages,.drv .pm-categories{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;margin-bottom:11px;padding:3px 0}
+.drv .pm-drive-stages button,.drv .pm-categories button{flex:none;font-size:12px;line-height:1.6;padding:4px 10px;height:auto;min-height:30px;border-radius:8px;background:#f1f5f4;border-color:transparent;color:#46635b}
+.drv .pm-drive-stages button[aria-pressed=true],.drv .pm-categories button[aria-pressed=true]{background:var(--drv-green);color:#fff}
+.drv .pm-categories small{font-size:11px;color:inherit;opacity:.9}
+.drv .pm-heading{padding:20px 24px 15px}
+.drv .pm-title{flex:1}
+.drv .pm-title small{color:#4e7771;font-size:12px}
+.drv .pm-title h2{display:block;margin-top:4px;font-size:21px}
+.drv .pm-heading .drv-actions{flex-shrink:0}
+.drv .pm-heading .pm-close{border-color:transparent;padding:6px}
+.drv .pm-context{padding:10px 24px;background:#f1f7f4;border-block:1px solid #e1eee8}
+.drv .pm-context b{font-size:13px;color:#163f34;display:block}
+.drv .pm-context b svg{vertical-align:text-bottom;margin-right:6px}
+.drv .pm-overview{flex-wrap:wrap}
+.drv .pm-context p{font-size:12px;margin-top:3px;color:#526e66}
+.drv .pm-overview button{min-height:27px;padding:2px 9px;border-color:#d3e5dd;color:var(--drv-green)}
+.drv .pm-overview button[aria-pressed=true],.drv .pm-side button[aria-pressed=true]{background:#d8eee4;border-color:#b3dccb}
+.drv .pm-layout{height:clamp(407px,calc(93dvh - 212px),665px);position:relative;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.drv .pm-has-side{grid-template-columns:minmax(0,1fr) minmax(295px,32%)}
+.drv .pm-main{min-height:0;display:flex;flex-direction:column;padding:14px 23px 0;overflow-y:auto}
+.drv .pm-main>*{flex-shrink:0}
+.drv .pm-main .pm-list{flex:1 0 130px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin}
+.drv .pm-find label{flex:1 1 110px}
+.drv .pm-find select{flex:0 1 125px}
+.drv .pm-scope{margin-bottom:12px;font-weight:550;color:#335650;white-space:nowrap}
+.drv .pm-scope select{flex:1;max-width:450px}
+.drv .pm-batch{padding:7px 3px;min-height:48px;flex-wrap:wrap;border-bottom:1px solid var(--drv-line);font-size:12px;color:#48635b}
+.drv .pm-batch div{flex-wrap:wrap;gap:4px}
+.drv .pm-batch button{font-size:12px;padding:4px 7px;min-height:30px}
+.drv .pm-batch label,.drv .pm-row input{cursor:pointer}
+.drv.pm input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--drv-green);padding:0;margin:0}
+.drv .pm-row{padding:4px 4px 4px 3px;border-bottom:1px solid #edf2ef}
+.drv .pm-row:hover{background:#f5f8f6}
+.drv .pm-row[data-selected=true]{background:#ebf6f1;border-color:#dcefe7}
+.drv .pm-row a{color:#355a51;padding:7px}
+.drv .pm-row .pm-file,.drv .pm-row .pm-file:hover{padding:6px 3px;flex:1;justify-content:flex-start;border:0;background:transparent;gap:11px;text-align:left}
+.drv .pm-filename{flex:1;display:grid;gap:2px}
+.drv .pm-filename b{font-size:13px;color:#153d35;font-weight:560}
+.drv .pm-filename small{font-size:11px}
+.drv .pm-file svg{flex:none}
+.drv .pm-file em{flex:none;font-style:normal;color:#105c4a;background:#e1f1e9;font-weight:550;font-size:11px;padding:3px 6px;gap:3px;border-radius:6px}
+.drv .pm-foot{border-top:1px solid var(--drv-line);padding:11px 0;min-height:44px}
+.drv .pm-foot button{flex-shrink:0}
+.drv .pm-side{padding:18px 19px;overflow-wrap:anywhere}
+.drv .pm-side h4{font-size:13px;margin:20px 0 9px;color:var(--drv-green)}
+.drv .pm-edit{flex-wrap:wrap}
+.drv .pm-edit select{flex:0 1 106px}
+.drv .pm-edit input{flex:1 0 124px}
+.drv .pm-edit small{flex:1 0 100%}
+.drv .pm-bulk{padding:6px 0}
+.drv .pm-record{display:grid;padding:7px 0;border-bottom:1px solid #edf1ef;gap:2px}
+.drv .pm-record b{font-size:12px}
+.drv .pm-record small{font-size:11px;line-height:1.45}
+.drv .pm-side .pm-out{color:#993e2d;margin-top:14px}
+@container pack (max-width:810px){
+ .drv .pm-has-side{grid-template-columns:minmax(0,1fr)}
+ .drv .pm-has-side .pm-side{position:absolute;inset:0;background:white;z-index:2;border:0}
+ .drv .pm-heading{padding:15px 16px 12px}
+ .drv .pm-context{padding:10px 16px}
+ .drv .pm-main{padding:12px 16px 0}
+ .drv .pm-heading .drv-actions{flex-wrap:nowrap}
+}
+@container pack (max-width:570px){
+ .drv .pm-heading{position:relative;display:block;padding:12px}
+ .drv .pm-title{padding-right:31px;margin-bottom:8px}
+ .drv .pm-title h2{font-size:17px;margin-top:1px}
+ .drv .pm-heading .pm-close{position:absolute;right:11px;top:10px}
+ .drv .pm-context{padding:8px 12px}
+ .drv .pm-context p{font-size:11px;line-height:1.5}
+ .drv .pm-layout{height:clamp(437px,calc(93dvh - 240px),650px)}
+ .drv .pm-main{padding:8px 12px 0}
+ .drv .pm-find label{flex-basis:100%}
+ .drv .pm-find select{max-width:44%;flex:1}
+ .drv .pm-categories{margin-bottom:6px}
+ .drv .pm-categories button{padding:5px 8px}
+ .drv .pm-batch{row-gap:5px;min-height:38px}
+ .drv .pm-row .pm-file{gap:6px}
+ .drv .pm-file .drv-icon{width:32px;height:35px}
+ .drv .pm-file .drv-icon svg{width:15px}
+ .drv .pm-row{gap:5px}
+ .drv .pm-filename small{font-size:11px}
+ .drv .pm-foot{padding:9px 0}
+}
+@media(max-width:580px){
+ dialog.pm-dialog{max-height:98dvh;width:98vw;max-width:98vw;border-radius:12px}
+}

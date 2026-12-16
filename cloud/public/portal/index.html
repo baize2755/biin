@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111d2b">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>柏策work · 账号与协作门户</title>
+  <link rel="stylesheet" href="./portal.css">
+  <script defer src="./portal.js"></script>
+</head>
+<body>
+  <main id="startup" class="startup" aria-live="polite"><strong>柏策work</strong><p>正在核对登录状态…</p><noscript><p>请启用 JavaScript，以登录并打开协作门户。</p></noscript></main>
+  <main id="gate" class="gate" hidden>
+    <aside class="gate-story" aria-label="柏策work 产品简介">
+      <div class="brand"><span class="symbol" aria-hidden="true"><svg viewBox="0 0 40 40" width="28" height="28" fill="none"><path d="M20 7 12 18h5L10 27h10m0-20 8 11h-5l7 9H20m0-20v26" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="30" cy="9" r="1.4" fill="currentColor"/></svg></span><strong>柏策work</strong><small>广告项目工作台</small></div>
+      <div class="gate-story-copy"><p class="eyebrow">账号 · 项目协作</p><h1>从公司工作台<br>到项目协作</h1><p>用同一个账号登录，按分配的身份处理项目和交付。</p></div>
+      <div class="gate-steps" aria-hidden="true"><span>公司工作台</span><span>客户审核</span><span>供应商确认</span></div>
+      <div class="gate-grid" aria-hidden="true"></div>
+    </aside>
+    <section class="gate-panel" aria-labelledby="gate-title">
+      <p id="gate-eyebrow" class="eyebrow">账号登录</p>
+      <h2 id="gate-title">登录柏策work</h2>
+      <p id="gate-copy" class="gate-intro">使用管理员分配的账号登录。登录后只显示你可以访问的工作空间。</p>
+      <form id="login-form" class="auth-form" method="post" hidden>
+        <label class="field"><span>登录账号</span><input id="username" name="username" autocomplete="username" maxlength="160" spellcheck="false" autocapitalize="none" required placeholder="输入你的账号"></label>
+        <label class="field"><span>密码</span><input id="password" name="password" type="password" autocomplete="current-password" maxlength="256" required placeholder="输入登录密码"></label>
+        <button id="login-button" type="submit" class="button primary">登录</button>
+      </form>
+      <form id="activation-form" class="auth-form" method="post" hidden>
+        <label class="field"><span>设置密码</span><input id="new-password" name="new-password" type="password" autocomplete="new-password" maxlength="256" required placeholder="设置一个新密码"></label>
+        <label class="field"><span>再次输入密码</span><input id="confirm-password" name="confirm-password" type="password" autocomplete="new-password" maxlength="256" required placeholder="再次输入以确认"></label>
+        <button id="activation-button" type="submit" class="button primary">激活并登录</button>
+        <button id="back-to-login" type="button" class="quiet-button">返回登录</button>
+      </form>
+      <p id="gate-status" class="status" role="status" aria-live="polite"></p>
+      <a id="legacy-workspace" class="button legacy-workspace" href="../" hidden>返回已有小柏会话的公司工作台 ↗</a>
+      <p id="gate-footnote" class="gate-footnote">没有账号或忘记密码？请联系给你分配权限的管理员。</p>
+    </section>
+  </main>
+  <div id="workspace" class="workspace" hidden>
+    <header class="workspace-bar">
+      <div class="brand"><span class="symbol" aria-hidden="true"><svg viewBox="0 0 40 40" width="24" height="24" fill="none"><path d="M20 7 12 18h5L10 27h10m0-20 8 11h-5l7 9H20m0-20v26" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/><circle cx="30" cy="9" r="1.4" fill="currentColor"/></svg></span><strong>柏策work</strong><small>协作门户</small></div>
+      <div class="profile"><span id="profile-name"></span><button id="logout" class="button" type="button">退出登录</button></div>
+    </header>
+    <div class="workspace-grid">
+      <aside class="workspace-nav"><h2>工作空间</h2><nav id="nav" aria-label="切换工作空间"></nav></aside>
+      <main id="workspace-content" class="workspace-content" aria-labelledby="workspace-title">
+        <header class="workspace-header"><div><p id="workspace-kicker" class="eyebrow"></p><h1 id="workspace-title"></h1><p id="workspace-description"></p></div><button id="refresh" type="button" class="button" hidden>刷新</button></header>
+        <div id="workspace-toolbar" class="workspace-toolbar" hidden></div>
+        <p id="workspace-status" class="status" role="status" aria-live="polite"></p>
+        <div id="workspace-results" class="workspace-results"></div>
+      </main>
+    </div>
+  </div>
+  <dialog id="action-dialog" class="action-dialog" aria-labelledby="dialog-title">
+    <form id="action-form" method="post">
+      <header><h2 id="dialog-title"></h2><p id="dialog-summary"></p></header>
+      <label id="dialog-feedback-field" class="field"><span id="dialog-feedback-label">反馈意见</span><textarea id="dialog-feedback" rows="4" maxlength="1000"></textarea></label>
+      <p id="dialog-status" class="status" role="status" aria-live="polite"></p>
+      <footer><button id="dialog-cancel" type="button" class="button">取消</button><button id="dialog-submit" type="submit" class="button primary">确认</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>

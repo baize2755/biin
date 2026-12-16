@@ -1,0 +1,22 @@
+.bw-home .bw-heading-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bw-home .bw-count-alert{font-size:13px;font-weight:650;gap:6px;background:#fff0ee;color:#a32822;padding:5px 12px;min-height:34px;border:1px solid #f7d4ce;border-radius:18px}
+.bw-home .bw-count-alert:hover{background:#ffdfdb;color:#8a211d}
+#bw-todo-panel{scroll-margin-top:84px}
+.bw-home .bw-filter .bw-count-number,.op-net .op-tabs.op-rail button span{font-size:11px;line-height:1.55;border-radius:10px;padding:0 6px;background:#bc352e;color:white;font-weight:600;font-variant-numeric:tabular-nums}
+.bw-home .bw-list>button.bw-order-task{padding-inline:10px;background:#fff8f6;border-radius:9px;border-top:none;margin-bottom:3px}
+.bw-home .bw-list>button.bw-order-task:hover{background:#ffedea}
+.bw-home .bw-order-task i{background:#b8312a;color:white;font-weight:600;line-height:1.4}
+.bw-home .bw-order-task small{color:#704a46}
+.bw-home .bw-order-task b,.bw-home .bw-order-task small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.bw-home .bw-order-task:hover b,.bw-home .bw-order-task:focus-visible b{display:block}
+.bw-home .bw-order-task:focus-visible,.bw-count-alert:focus-visible{outline:2px solid #9b2722;outline-offset:-2px}
+.op-net .op-cost-review{--pp:#146857;--pp-edge:#dce7e4;display:grid;gap:8px;font-size:14px;color:#213c36;line-height:1.55;overflow-wrap:anywhere;container-type:inline-size}
+.op-net .op-cost-review .pp-sheet .pp-primary{color:white;background:var(--pp)}
+@media(max-width:760px){
+ .bw-home .bw-filter{gap:2px}
+ .bw-home .bw-filter button{gap:3px;padding:7px 6px}
+ .bw-home .bw-order-task>span{padding-inline:0}
+ .bw-home .bw-count-alert{min-height:38px}
+ .op-net .op-tabs.op-rail{grid-template-columns:1.2fr 1fr 1fr}
+ .op-net .op-tabs.op-rail button span{padding-inline:4px}
+}
