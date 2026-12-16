@@ -17,7 +17,7 @@
 在仓库根目录使用 Windows PowerShell 5.1 或 PowerShell 7，准备一个只包含对应产品所需运行文件的目录。将已核对 SHA-256 的 Windows x64 Node 24 发行版中的 node.exe 和 LICENSE 放在运行目录顶层，将 LICENSE 命名为 LICENSE-node.txt。确认目录包含 install/launch.cjs，并且 install/product.txt 里的产品标识与 -Kind 一致。不要混入账套、真实配置或用户文件。下面是云端示例。
 
 ```powershell
-& .\install\pack-win\build.ps1 -Kind cloud -Payload .\staging\cloud -Output .\release\Baice-Cloud-3.5.0-x64.msi -Version 3.5.0
+& .\install\pack-win\build.ps1 -Kind cloud -Payload .\staging\cloud -Output .\release\柏策云端-3.5.1-Windows-x64.msi -Version 3.5.1
 ```
 
 - 版本号使用三段十进制数。按产品区分升级标识，每次发布递增版本号。三个产品可以共存。

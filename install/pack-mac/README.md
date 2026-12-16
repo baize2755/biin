@@ -19,7 +19,7 @@
 ```sh
 python3 install/fetch-runtimes.py ../runtime
 python3 install/prepare.py ../payload
-python3 -B install/pack-mac/build.py --kind cloud --source ../payload/cloud --runtime-dir ../runtime --output ../dist/柏策云端-3.5.0-macOS.pkg
+python3 -B install/pack-mac/build.py --kind cloud --version 3.5.1 --source ../payload/cloud --runtime-dir ../runtime --output ../dist/柏策云端-3.5.1-macOS.pkg
 python3 -B install/pack-mac/build.py --kind hub --source ../payload/hub --runtime-dir ../runtime --output ../dist/柏应管理端-3.5.0-macOS.pkg
 python3 -B install/pack-mac/build.py --kind local --source ../payload/local --runtime-dir ../runtime --output ../dist/柏策本地版-3.5.0-macOS.pkg
 python3 -B install/pack-mac/verify.py ../dist/*.pkg

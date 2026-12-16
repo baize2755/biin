@@ -29,6 +29,8 @@ for kind in ['cloud','hub','local']:
   f=d/n
   f.parent.mkdir(parents=True,exist_ok=True)
   shutil.copyfile(root/n,f)
+  if kind=='cloud' and n=='install/connect.html':
+   f.write_bytes(f.read_bytes().replace(b'3.5.0',b'3.5.1'))
  (d/'install/product.txt').write_text(kind,'ascii')
  if args.windows:
   shutil.copyfile(win/'node.exe',d/'node.exe')

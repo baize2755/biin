@@ -41,7 +41,19 @@ function trustedLeaf(url,pin){
 }
 async function verify(profile){
  const {address,pin,kind}=profile,u=new URL(address),secure=u.protocol==='https:';
- const agent=secure?new https.Agent({keepAlive:true,minVersion:'TLSv1.2',rejectUnauthorized:true,...(pin?{ca:await trustedLeaf(u,pin),checkServerIdentity:(hostname,cert)=>cert.fingerprint256?.replaceAll(':','').toLowerCase()===pin?tls.checkServerIdentity(hostname,cert):Error('leaf change')}:{})}):new http.Agent({keepAlive:true});
+ // For explicitly pinned IPv4 endpoints only, the exact, independently verified
+ // leaf is the trust anchor. Some older deployments have no issuer chain.
+ // Require a fresh, fully checked TLS handshake on every new socket.
+ const pinned=pin?{
+  ca:await trustedLeaf(u,pin).catch(e=>{e.phase='读取证书';throw e}),
+  allowPartialTrustChain:true,maxCachedSessions:0,
+  checkServerIdentity:(hostname,cert)=>{
+   if(hostname!==u.hostname||cert.fingerprint256?.replaceAll(':','').toLowerCase()!==pin)
+    return Object.assign(Error('证书已变化。请通过管理员重新核对指纹。'),{friendly:true});
+   return tls.checkServerIdentity(hostname,cert);
+  }
+ }:{};
+ const agent=secure?new https.Agent({keepAlive:true,minVersion:'TLSv1.2',rejectUnauthorized:true,...pinned}):new http.Agent({keepAlive:true});
  const transport=secure?https:http;
  try{
   await new Promise((resolve,reject)=>{
@@ -52,14 +64,20 @@ async function verify(profile){
     res.on('end',()=>((kind==='hub'?data.includes('/admin/control-panel.mjs')&&data.includes('柏应'):data.includes('access.js')&&data.includes('name="username"')&&data.includes('name="password"'))?resolve():reject(Error('bad-entry'))));
    });req.on('error',reject);
   });
- }catch(e){agent.destroy();throw e}
+ }catch(e){agent.destroy();e.phase='验证登录页';throw e}
  return {profile,agent,transport};
 }
 function diagnostic(e){
  if(e.friendly)return e.message;
- if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER|SSL/i.test(e.code||''))return '证书未通过验证。若使用自签 IP，请展开证书设置，填写部署时独立核验的 SHA-256 指纹。';
+ const code=/^[A-Z0-9_]{1,70}$/.test(e.code||'')?e.code:'';
+ const where=e.phase==='读取证书'?'读取证书':'验证登录页';
+ const info=code?'（'+where+' · '+code+'）':'';
+ if(code==='CERT_HAS_EXPIRED'||code==='CERT_NOT_YET_VALID')return '证书不在有效期内，请核对系统时间或联系管理员更新证书。'+info;
+ if(code==='ERR_TLS_CERT_ALTNAME_INVALID')return '服务地址与证书不匹配。请向管理员确认域名或 IP。'+info;
+ if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER/i.test(code))return '证书验证失败。使用自签 IP 时请核对部署时的 SHA-256 指纹。'+info;
+ if(/SSL|TLS/.test(code))return 'HTTPS 协商失败。请核对端口、服务配置和网络连接。'+info;
  if(e.message==='bad-entry')return '没有找到对应的登录页。请核对服务类型、端口和反向代理配置。';
- return '无法连接。请检查地址、服务状态和网络，使用私有中台时请先建立安全隧道。';
+ return '无法连接。请检查地址、服务状态和网络，使用私有中台时请先建立安全隧道。'+info;
 }
 async function listen(server){
  server.listen(0,local);await once(server,'listening');
