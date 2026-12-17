@@ -74,6 +74,8 @@ node docs/doubao-release-352.mjs check /path/to/verified-release
 
 ## 6. GitHub → Gitee / 豆包 Work 交接
 
+同步开发候选分支时，按 [豆包 Gitee 源码同步](Doubao-Gitee-Sync.md) 固定 GitHub 提交和 tree，只更新经授权的 Gitee 对应分支。源码同步 ZIP 可提供可读快照和单一源分支的 Git bundle，用于保留原提交。让伙伴选择产品、连接已有工作台或准备部署时，转发 [OPC 伙伴安装提示词](Doubao-Work.md)。正式安装包由发行回执指定。
+
 GitHub 是主源码，Gitee 为经核验镜像；保留版权 `UNLICENSED`，不得假定可用任意开源许可证。采用已有 `docs/Doubao-Gitee-3.5.2.md`、`docs/Doubao-Work-3.5.2.md`、`docs/doubao-release-352.mjs`。给豆包的 Gitee 提示词必须由发行人填入可信总包摘要、清单原字节 SHA-256、实际核实的 GitHub 完整提交及签名/验证状态，并连同总包或真实可访附件。这不是仅靠 MD 的自动发布，也不能替代具有权限的 Gitee 插件。豆包回执须提供实测仓库、实际标签/完整提交、附件回读结果；再生成成员安装提示词，填写经验证的 Gitee 仓库、发行页、提交号、清单摘要。无权限或签名/附件缺失应停下说明；不冒充已经镜像或正式发布。
 
 成员交互安装先询问工作室品牌、Logo、现有账套、目标 OS/架构、本地或云端、云端地区与备案、有效连接信息及管理员本人设置。不让成员领取平台运营密码/私钥，不将真实工作室信息硬编码进通用安装包。安装器以外的具体部署、备份及生产修改需独立授权。

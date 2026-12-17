@@ -6,9 +6,9 @@
 
 | 构建参数 | 安装到应用程序 | 菜单栏 | 业务位置 |
 | --- | --- | --- | --- |
-| cloud | 柏策云端.app | 柏策云 | 自己部署的云端工作台 |
+| cloud | 独立工作台云端.app | 云端工作台 | 自己部署的云端工作台 |
 | hub | 柏应管理端.app | 柏应 | 已有的私有柏应服务 |
-| local | 柏策本地版.app | 柏策本地 | 当前用户的 ~/BiinLocal/Workspace |
+| local | 独立工作台本地版.app | 本地工作台 | 当前用户的 ~/BiinLocal/Workspace |
 
 打开应用后，系统默认浏览器显示工作台或首次设置页。关掉网页后应用仍在菜单栏运行，选择“打开工作台”可返回。云端版和管理端可通过“切换服务器…”更换连接。退出请使用菜单栏的“退出”。卸载程序不会清除用户目录的业务数据。更新前需先备份数据并退出正在运行的同名应用。
 
@@ -17,11 +17,12 @@
 在仓库根目录使用 Python 3.11 及更高版本，不加 `-O`。先按安装包构建说明生成三份独立的、无业务数据的负载，以下示例放在仓库外的 `../payload/`。请确保 `install/product.txt` 的内容与构建参数一致。安装程序会跳过根目录的 Windows 运行时，加入双架构 macOS 运行时。
 
 ```sh
+version=3.5.2
 python3 install/fetch-runtimes.py ../runtime
-python3 install/prepare.py ../payload
-python3 -B install/pack-mac/build.py --kind cloud --version 3.5.1 --source ../payload/cloud --runtime-dir ../runtime --output ../dist/柏策云端-3.5.1-macOS.pkg
-python3 -B install/pack-mac/build.py --kind hub --source ../payload/hub --runtime-dir ../runtime --output ../dist/柏应管理端-3.5.0-macOS.pkg
-python3 -B install/pack-mac/build.py --kind local --source ../payload/local --runtime-dir ../runtime --output ../dist/柏策本地版-3.5.0-macOS.pkg
+python3 install/prepare.py ../payload --version "$version"
+python3 -B install/pack-mac/build.py --kind cloud --version "$version" --source ../payload/cloud --runtime-dir ../runtime --output "../dist/独立工作台云端-$version-macOS.pkg"
+python3 -B install/pack-mac/build.py --kind hub --version "$version" --source ../payload/hub --runtime-dir ../runtime --output "../dist/柏应管理端-$version-macOS.pkg"
+python3 -B install/pack-mac/build.py --kind local --version "$version" --source ../payload/local --runtime-dir ../runtime --output "../dist/独立工作台本地版-$version-macOS.pkg"
 python3 -B install/pack-mac/verify.py ../dist/*.pkg
 ```
 

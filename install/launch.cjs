@@ -91,10 +91,10 @@ async function remote(){
     return json(res,200,{next});
    }
    return json(res,404,{});
-  }catch(e){json(res,400,{error:diagnostic(e)})}
+  }catch(e){json(res,400,{error:diagnostic(e,kind)})}
  });
  formOrigin=await listen(formServer);
- if(config){try{return browse(await connect(config,false))}catch(e){issue=diagnostic(e)}}
+ if(config){try{return browse(await connect(config,false))}catch(e){issue=diagnostic(e,kind)}}
  present('settings');
 }
 async function local(){
