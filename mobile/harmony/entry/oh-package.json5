@@ -4,5 +4,7 @@
   "description": "柏应工作台主模块",
   "main": "",
   "license": "UNLICENSED",
-  "dependencies": {}
+  "dependencies": {
+    "dz-lpapi": "file:./libs/dz-lpapi-2.2.0.har"
+  }
 }

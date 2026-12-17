@@ -1,3 +1,12 @@
 {
-  "src": ["pages/Index"]
+  "src": [
+    "pages/Index",
+    "pages/Workbench",
+    "pages/Contracts",
+    "pages/AttachmentPreview",
+    "pages/ProjectLifecycle",
+    "pages/ContractLabel",
+    "pages/Reimbursements",
+    "pages/ExternalIntake"
+  ]
 }

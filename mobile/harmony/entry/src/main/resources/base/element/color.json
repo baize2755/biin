@@ -1,17 +1,96 @@
 {
   "color": [
-    { "name": "start_window_background", "value": "#F3F5FB" },
-    { "name": "canvas", "value": "#F3F5FB" },
-    { "name": "surface", "value": "#FFFFFF" },
-    { "name": "input_surface", "value": "#E9EDF7" },
-    { "name": "text_primary", "value": "#17243C" },
-    { "name": "text_secondary", "value": "#50627E" },
-    { "name": "accent", "value": "#354797" },
-    { "name": "accent_container", "value": "#E4EAFC" },
-    { "name": "action", "value": "#344794" },
-    { "name": "on_action", "value": "#FFFFFF" },
-    { "name": "divider", "value": "#D1DAEA" },
-    { "name": "warning_text", "value": "#7E4A1E" },
-    { "name": "warning_surface", "value": "#FFF0DF" }
+    {
+      "name": "start_window_background",
+      "value": "#F3F5FB"
+    },
+    {
+      "name": "canvas",
+      "value": "#F3F5FB"
+    },
+    {
+      "name": "surface",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "input_surface",
+      "value": "#E9EDF7"
+    },
+    {
+      "name": "accent_container",
+      "value": "#E4EAFC"
+    },
+    {
+      "name": "accent",
+      "value": "#354797"
+    },
+    {
+      "name": "text_primary",
+      "value": "#17243C"
+    },
+    {
+      "name": "text_secondary",
+      "value": "#50627E"
+    },
+    {
+      "name": "warning_surface",
+      "value": "#FFF7DF"
+    },
+    {
+      "name": "warning_text",
+      "value": "#7D5C20"
+    },
+    {
+      "name": "contract_line",
+      "value": "#D1DAEA"
+    },
+    {
+      "name": "contract_danger",
+      "value": "#AA3535"
+    },
+    {
+      "name": "contract_danger_surface",
+      "value": "#FFF0ED"
+    },
+    {
+      "name": "contract_success_surface",
+      "value": "#E5EAFE"
+    },
+    {
+      "name": "contract_action",
+      "value": "#344794"
+    },
+    {
+      "name": "contract_on_action",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "schedule_shoot",
+      "value": "#A6493D"
+    },
+    {
+      "name": "schedule_delivery",
+      "value": "#6251A7"
+    },
+    {
+      "name": "schedule_preparation",
+      "value": "#8B641F"
+    },
+    {
+      "name": "schedule_post",
+      "value": "#385B93"
+    },
+    {
+      "name": "divider",
+      "value": "#D1DAEA"
+    },
+    {
+      "name": "action",
+      "value": "#344794"
+    },
+    {
+      "name": "on_action",
+      "value": "#FFFFFF"
+    }
   ]
 }

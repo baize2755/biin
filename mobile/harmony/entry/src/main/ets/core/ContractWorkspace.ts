@@ -1,0 +1,100 @@
+import { workbenchUrl } from './WebPolicy';
+
+export function workspaceUrl(origin: string, section: string): string {
+  const url = workbenchUrl(origin);
+  if (section === 'contracts') return url + '#contracts';
+  if (section === 'opc-network') return url + '#network';
+  return url;
+}
+
+// Applied inside the existing authenticated ArkWeb page. No external scripts,
+// credentials, additional APIs, or alternative accounting stores are introduced.
+export const CONTRACT_MOBILE_CSS: string = `
+.native-ledger .sidebar,.native-ledger .mobile-backdrop,.native-ledger .topbar,.native-ledger .page-heading,.native-ledger .app-footer,.native-ledger .fl-cloud-button{display:none!important}
+.native-ledger .main-content{margin:0!important;width:100%!important;min-width:0!important;padding:18px!important}
+.native-ledger .main-shell{margin-left:0!important;width:100%!important;min-width:0!important}
+.native-ledger .content{padding:18px!important;max-width:none!important;min-width:0!important}
+.native-ledger .contract-center{width:100%;min-width:0}
+@media(max-width:760px){
+.native-ledger .app-layout,.native-ledger .app-shell{display:block!important;min-width:0!important}
+.native-ledger .main-content{padding:16px!important}
+.native-ledger .content{padding:16px!important}
+.native-ledger .contract-hero{padding:22px;border-radius:22px;gap:12px}
+.native-ledger .contract-hero h2{font-size:23px;line-height:1.5}
+.native-ledger .contract-hero p{font-size:12px;line-height:1.9}
+.native-ledger .contract-hero-icon{display:none}
+.native-ledger .contract-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.native-ledger .contract-metrics>div{padding:17px;min-width:0}
+.native-ledger .contract-metrics strong{font-size:19px;overflow-wrap:anywhere}
+.native-ledger .contract-toolbar{gap:14px;align-items:stretch}
+.native-ledger .contract-toolbar>div{width:100%;display:flex;gap:8px;flex-wrap:wrap}
+.native-ledger .contract-tabs button{padding:12px 10px;font-size:13px;flex:1;white-space:nowrap}
+.native-ledger .contract-toolbar .button{flex:1;min-height:44px;justify-content:center;font-size:12px;padding:11px 9px}
+.native-ledger .contract-filters{padding:16px;gap:12px}
+.native-ledger .contract-search{flex:1 1 100%;min-width:0}
+.native-ledger .contract-search input{min-width:0;font-size:14px}
+.native-ledger .contract-filters select{min-width:0;flex:1 1 42%;font-size:13px;min-height:44px}
+.native-ledger .contract-template-grid,.native-ledger .template-workspace,.native-ledger .contract-value-grid{grid-template-columns:minmax(0,1fr)}
+.native-ledger .contract-table{min-width:850px}
+.native-ledger .table-scroll{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.native-ledger .contract-template-head{grid-template-columns:minmax(0,1fr)}
+.native-ledger .contract-template-head>.button{grid-column:auto}
+.native-ledger .contract-overlay{padding:8px;align-items:center}
+.native-ledger .contract-modal,.native-ledger .contract-modal.wide{width:100%;max-width:100%;max-height:calc(100dvh - 16px);border-radius:22px;min-width:0}
+.native-ledger .contract-modal>header{padding:20px;gap:12px}
+.native-ledger .contract-modal header h2{font-size:20px;line-height:1.5;overflow-wrap:anywhere}
+.native-ledger .contract-modal-body{padding:20px;min-width:0;overscroll-behavior:contain}
+.native-ledger .contract-modal .form-grid{grid-template-columns:minmax(0,1fr);gap:20px}
+.native-ledger .contract-modal .field{grid-column:1/-1;min-width:0}
+.native-ledger .contract-modal .field>span{font-size:13px;line-height:1.7}
+.native-ledger .contract-modal .field input,.native-ledger .contract-modal .field select,.native-ledger .contract-modal .field textarea{font-size:16px;min-height:46px;max-width:100%;box-sizing:border-box}
+.native-ledger .contract-modal .field small{font-size:12px;line-height:1.8}
+.native-ledger .contract-editor-tabs{gap:4px;overflow-x:auto;flex-wrap:nowrap}
+.native-ledger .contract-editor-tabs button{padding:12px 8px;font-size:12px;white-space:nowrap;min-height:44px}
+.native-ledger .contract-detail-top,.native-ledger .contract-fill-head{align-items:stretch;flex-direction:column;gap:15px}
+.native-ledger .contract-detail-money{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;padding:20px}
+.native-ledger .contract-detail-money b{font-size:18px;overflow-wrap:anywhere}
+.native-ledger .contract-milestone-form{grid-template-columns:minmax(0,1fr);gap:20px}
+.native-ledger .contract-inline{gap:10px}
+.native-ledger .contract-inline .button{min-height:44px;font-size:12px;flex:1 1 44%;justify-content:center}
+.native-ledger .contract-footer{flex-wrap:wrap;gap:12px}
+.native-ledger .contract-footer>span{flex:1 1 100%;font-size:12px;line-height:1.8}
+.native-ledger .contract-footer .button{flex:1;min-height:46px;font-size:13px;justify-content:center}
+.native-ledger .contract-history>div{flex-wrap:wrap;gap:12px}
+.native-ledger .contract-history>div>div:last-child{max-width:100%;width:100%}
+.native-ledger .contract-task{padding:18px 16px;flex-wrap:wrap}
+.native-ledger .contract-task>div{min-width:150px}
+.native-ledger .template-fields{max-height:none;padding:0}
+.native-ledger .template-document{max-height:350px;font-size:14px}
+.native-ledger .template-field{padding:16px}
+.native-ledger .template-field input:not([type=checkbox]){font-size:14px}
+.native-ledger .template-field select{font-size:13px;min-height:44px}
+.native-ledger .panel-note{font-size:12px;line-height:1.9}
+}`;
+
+export function workspaceReadyScript(section: string, projectId: string = '', contractCode: string = ''): string {
+  const target = JSON.stringify({ section: section, projectId: projectId, contractCode: contractCode });
+  return `(function(){
+var root=document.getElementById('root');if(!root||!root.children.length)return 0;
+var target=${target};
+function lockCodes(){document.querySelectorAll('label.field').forEach(function(label){
+ var title=label.querySelector('span');var input=label.querySelector('input');
+ if(title&&input&&/^(内部单据号|项目编号|项目唯一编号|内部合同编号)/.test(title.textContent.trim())){input.readOnly=true;input.setAttribute('aria-readonly','true');}
+});}
+lockCodes();
+if(!window.__nativeCodeObserver){window.__nativeCodeObserver=new MutationObserver(lockCodes);window.__nativeCodeObserver.observe(root,{childList:true,subtree:true});}
+if(target.section==='opc-network')return document.querySelector('.op-net')?1:0;
+if(target.section!=='contracts')return 1;
+if(!document.querySelector('.contract-center'))return 0;
+document.body.classList.add('native-ledger');
+if(!document.getElementById('native-contract-style')){var style=document.createElement('style');style.id='native-contract-style';style.textContent=${JSON.stringify(CONTRACT_MOBILE_CSS)};document.head.appendChild(style);}
+if(target.projectId&&!window.__nativeProjectApplied){var select=document.querySelector('select[aria-label="按项目筛选合同"]');
+ if(select&&Array.from(select.options).some(function(o){return o.value===target.projectId;})){select.value=target.projectId;select.dispatchEvent(new Event('change',{bubbles:true}));window.__nativeProjectApplied=true;return 0;}
+}
+if(target.contractCode&&!window.__nativeContractOpened){
+ var row=Array.from(document.querySelectorAll('.contract-table tbody tr')).find(function(r){var code=r.querySelector('td:first-child small');return code&&code.textContent.trim()===target.contractCode;});
+ var button=row&&row.querySelector('.contract-title-link');if(!button)return 0;
+ button.click();window.__nativeContractOpened=true;
+}
+return 1;})()`;
+}
