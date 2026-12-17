@@ -4,7 +4,7 @@
 - 日期：2026-12-18（UTC+8）
 - 主责：04 移动端。02 核对工作台接口，06 审查测试，05 接续签名和发行验收。
 - 基线：草稿 PR #1 的头提交 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。
-- 交付：分支 `feat/BIIN-004-harmony-workspace`，提交 `b613f262dc6d6fa8ae127793886a8d57d46aa806`，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 以 `chore/biin-dev-foundation` 为目标，源码位于 [`mobile/harmony/`](https://github.com/baize2755/biin/tree/b613f262dc6d6fa8ae127793886a8d57d46aa806/mobile/harmony)。
+- 交付：分支 `feat/BIIN-004-harmony-workspace`，提交 `bb5d3fd524588e583b551457b025cc3890124ee2`，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 以 `chore/biin-dev-foundation` 为目标，源码位于 [`mobile/harmony/`](https://github.com/baize2755/biin/tree/bb5d3fd524588e583b551457b025cc3890124ee2/mobile/harmony)。
 
 ## 范围调整与实现
 
@@ -73,6 +73,13 @@
 开发源码、任务、提交和评审留在 GitHub。待正式发版授权及验收后，从已核对的 GitHub 提交生成源码包、签名鸿蒙包、发行清单和 SHA-256 校验文件，再依发布方式提供豆包 Work 需要的仓库链接或 ZIP 与发布 Markdown。Gitee 回读完成后，成员安装 Markdown 使用实际版本、下载入口与校验信息。用户提供的两份 3.5.2 Markdown 用于核对流程，现有版本、摘要和安装说明均属于相应旧版发行。
 
 本次为研发分支交付。Gitee 同步、生产部署和正式分发均未执行。下一步核实正式包名与签名主体，并在 API 26 真机上用独立工作室、合成凭证和打印机完成交互验收。当前支持系统信任的 HTTPS 域名。
+
+## DevEco 26 编译反馈与首次登录
+
+- 回补原始编译报告对应的源码修复。包括附件错误类型、下拉选项类型推断、小数键盘枚举、动态记录字段省略和 ArkUI 组件间空语句。两个新增测试覆盖报告所述代码模式及字段省略的行为。
+- 已复跑鸿蒙便携回归 307 项、连接及 HTTPS 契约 13 项、BIIN 全量 364 项、类型检查及 6 个票据浏览器流程，均通过。Cloud 缺少 `arkts_check`、DevEco CLI 及商业 API 26 SDK，修复版本的完整 CompileArkTS 和真机回归待用户本机复验。[编译与复验说明](https://github.com/baize2755/biin/blob/bb5d3fd524588e583b551457b025cc3890124ee2/mobile/harmony/ARKTS_API26.md)
+- 手机填入与独立 OPC 工作台配置一致的 HTTPS 域名根地址，可带实际 HTTPS 端口。账号使用现有工作室账号。桌面端目前使用 IP 与端口，该连接不能直接用于当前鸿蒙 App。可在允许公网访问的部署配置中接入域名，或用手机可达的受控网络及可信 HTTPS 域名验证。部署地区与 ICP 备案要求独立核对。[客户端登录说明](https://github.com/baize2755/biin/blob/bb5d3fd524588e583b551457b025cc3890124ee2/mobile/harmony/README.md#首次登录工作台)
+- `BIIN-HarmonyOS-0.2.0-API26-bb5d3fd-DevEco-Ready.zip` 已通过私有对话交付，预置已校验的德佟 HAR。ZIP 大小为 5,808,059 字节，SHA-256 为 `218e7afcfba74c65edfcc16e031a4dde15e1d4383ae20598fa255d7e0f0b1492`。已回读核对 574 个跟踪文件和打印依赖位置。
 
 ## iOS 和 Android 打印 SDK 来源
 

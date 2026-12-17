@@ -7,7 +7,7 @@
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 从候选提交 `b972736816` 派生。当前 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的头分支为 `chore/biin-dev-foundation`，头提交为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
 - [BIIN-006](../tasks/BIIN-006.md) 的“合作方”定位修复经 [PR #2](https://github.com/baize2755/biin/pull/2) 合入 PR #1 的头分支。合入提交 `b37fb2e` 复跑浏览器 **6 个流程通过、0 页面错误**，类型检查通过，`npm test` **362 通过、0 失败、0 跳过**。交接基线多 1 项双客户端测试。
-- [BIIN-004](../tasks/BIIN-004.md) 的鸿蒙 0.2.0 研发源码完成片场账本、现版鸿蒙和 OPC 三方对照，补充总览的全局云盘入口和大文件浏览器路径，复验 AI 任务队列。[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 当前提交 `b613f26`。上轮鸿蒙可移植回归 305 项、连接与契约 13 项、BIIN 全量 364 项和 6 个浏览器流程均通过。旧版草稿保留在原应用。待 API 26 构建、签名、真机及实体打印验收。
+- [BIIN-004](../tasks/BIIN-004.md) 的鸿蒙 0.2.0 研发源码完成三方对照、全局云盘与 AI 任务队列复验。本轮回补 DevEco 26 报告的源码修复及手机 HTTPS 登录说明，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 当前提交 `bb5d3fd`。鸿蒙可移植回归 307 项、连接与契约 13 项、BIIN 全量 364 项和 6 个浏览器流程均通过。待修复版的 API 26 构建和真机验收。
 - 鸿蒙 API 26 标准源码 ZIP 支持从厂商或原片场账本 ZIP 校验导入德佟 2.2.0。已另给用户交付预置同一打印库的私有 DevEco 真机封装包。[BIIN-004](../tasks/BIIN-004.md#发布路径) 记录两份包的 SHA-256 及回读结果。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
