@@ -10,6 +10,7 @@
 - [BIIN-004](../tasks/BIIN-004.md) 的鸿蒙 0.2.0 研发源码完成三方对照、全局云盘与 AI 任务队列复验。本轮回补 DevEco 26 报告的源码修复及手机 HTTPS 登录说明，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 当前提交 `bb5d3fd`。鸿蒙可移植回归 307 项、连接与契约 13 项、BIIN 全量 364 项和 6 个浏览器流程均通过。待修复版的 API 26 构建和真机验收。
 - 鸿蒙 API 26 标准源码 ZIP 支持从厂商或原片场账本 ZIP 校验导入德佟 2.2.0。已另给用户交付预置同一打印库的私有 DevEco 真机封装包。[BIIN-004](../tasks/BIIN-004.md#发布路径) 记录两份包的 SHA-256 及回读结果。
 - [BIIN-008](../tasks/BIIN-008.md) 的三款桌面产品首次连接、开通指引和图标改动在 [草稿 PR #4](https://github.com/baize2755/biin/pull/4)，提交 `b2ee6b1`。连接成功后设备保存域名，日常启动自动连接。通过类型检查、363 项全量测试和 6 个浏览器流程。三款产品保留可重新打包的源码及脚本，安装包按需生成。
+- [BIIN-009](../tasks/BIIN-009.md) 新增可转发的豆包伙伴安装提示词和 GitHub → Gitee 源码同步说明。草稿 PR #4 当前头为 `83e99d7ed4f0c50201deabe0eb88c9700126e269`。已交付同一提交的同步 Markdown 及含源码与 Git bundle 的 ZIP，待用户通过豆包同步到 Gitee 对应候选分支并回读。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -70,5 +71,6 @@
 | BIIN-006 浏览器回归定位器及完整复验 | Merged | 06｜质量与安全。Linear `BII-2`。[PR #2](https://github.com/baize2755/biin/pull/2) 已纳入 PR #1 的头分支，见 [合入后验收回执](../tasks/BIIN-006.md) |
 | BIIN-007 Codex Cloud 接管与基线复验 | Accepted | [接管记录](../tasks/BIIN-007.md)记录环境、分支、测试、调度和 Linear 核验 |
 | BIIN-008 桌面安装包验收与首次连接 | Review | [草稿 PR #4](https://github.com/baize2755/biin/pull/4) 保存三款桌面产品的改动及构建入口。按需打包并做目标系统验收。 |
+| BIIN-009 豆包伙伴安装与 Gitee 源码同步 | Review | [交接记录](../tasks/BIIN-009.md) 保存提示词、固定提交与 ZIP 摘要。等待 Gitee 分支回执。 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
