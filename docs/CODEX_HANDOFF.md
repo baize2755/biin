@@ -1,0 +1,44 @@
+# BIIN · Codex Cloud 总控交接
+
+更新于 2026-12-18。适用于已关联 `baize2755/biin` 的云端环境。项目负责人可用一个总控对话提出业务需求。总控确认受影响的端、分配工单、协调共享接口、复核证据。以仓库和工单为持续记录，避免依赖其他对话的聊天历史。
+
+## 第一次接手
+
+1. 选择 `chore/biin-cloud-handoff`。该分支从 [PR #1](https://github.com/baize2755/biin/pull/1) 的 `b972736816c498ace28b377171532bc526529459` 延伸，包含本文件、双客户端测试与进展记录。当前交接只用于开发，保留 main、原 PR 和生产系统。
+2. 在云端仓库中执行下列只读检查。允许环境使用临时分支名。核对实际提交和测试文件，不要求挂载任何本机目录。若基线不符，先报告差异并保留未提交内容。
+3. 阅读 [AGENTS.md](../AGENTS.md)、[README](../README.md)、[产品](PRODUCT.md)、[架构](ARCHITECTURE.md)、[状态](PROJECT_STATUS.md)、[职责](RESPONSIBILITIES.md) 和 [开发流程](DEV_WORKFLOW.md)，再看 [BIIN-003](../tasks/BIIN-003.md)、[BIIN-006](../tasks/BIIN-006.md)。
+4. 首次只要求接管时，用中文汇报实际提交、运行环境、已核实能力、缺项及下一步。若同时收到明确的开发任务，在独立任务分支继续，记录与交接基线的差异。
+
+```sh
+git status --short --branch
+git rev-parse HEAD
+git log -3 --oneline
+git ls-files docs/CODEX_HANDOFF.md tasks/BIIN-003.md tasks/BIIN-006.md
+git rev-parse HEAD:tests/desktop-bridge.test.mjs
+node --version
+npm --version
+```
+
+交接时的测试文件 Git blob 为 `b0b02d4cbc831467555cc9c529630b892ef4fdd9`。后续开发可能改变该值，以提交历史为准。不将本机目录、密钥、账号、证书、真实账套或客户材料上传给云端任务。
+
+## 开发顺序
+
+| 优先事项 | 责任与验收 |
+| --- | --- |
+| BIIN-006 · 浏览器回归 | 06 复现“合作方”定位歧义，限定到录入对话框的下拉控件，保留原断言。原工单以 PR #1 为评审对象。从交接分支开展时记录共同基线，将测试修复单独提交，避免把交接文件混入原 PR。 |
+| BIIN-002 · 柏应管理登录 | 01、03、05、06 核对专用 HTTPS 管理入口。桌面已具备私有 HTTPS 连接能力，后台线上直连仍待验证。普通工作台地址不得开放管理路由。 |
+| BIIN-003 · 跨端回归 | 同一工作室按权限共享项目、附件与排期，旧页面提交冲突不得覆盖新数据。与另一工作室委托时只共享授权字段，接单建卡与预算去重。补验真实 UI、离线重启与品牌隔离。 |
+| BIIN-004 / 005 · 移动与发布 | 建议先评估鸿蒙，再推进 Android 和 iOS。现有移动 HTTP 接口和下载渠道不代表已有原生安装包。Windows、macOS 安装与签名、各端升级和恢复分别核验。 |
+
+## 云端复验
+
+先核对 Node.js 24.20 或更高的兼容 24.x 版本、内置 SQLite、锁定依赖和可用 Chromium。使用合成数据、隔离临时目录和回环端口。只在全新任务工作区按需执行 `npm ci --ignore-scripts`。浏览器路径用当前环境实际值。
+
+```sh
+node --test tests/desktop-bridge.test.mjs
+npm run typecheck
+npm test
+BROWSER_EXECUTABLE="$(command -v chromium)" npm run test:browser
+```
+
+历史云端基线为 362 项。新增一项双客户端测试后，Windows 隔离运行 363 项通过。云端本轮结果需重新记录，区分失败、跳过和未执行。浏览器回归单独计数。任务交接包含基线、提交、测试、未覆盖范围和发布授权。不得凭自动化通过推断线上已升级或设备已验收。

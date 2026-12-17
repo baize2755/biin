@@ -101,10 +101,11 @@ function setupDesktop(t,folder,kind,testTunnel){
 }
 async function req(origin,path,cookie,body,more={}){
  assert.equal(new URL(origin).hostname,loop);
+ const binary=Buffer.isBuffer(body);
  const res=await fetch(origin+path,{
   method:body?'POST':'GET',redirect:'manual',signal:AbortSignal.timeout(9000),
-  headers:{...(cookie?{cookie}:{}),...(body?{origin,'content-type':'application/json'}:{}),...more},
-  body:body?JSON.stringify(body):undefined
+  headers:{...(cookie?{cookie}:{}),...(body?{origin,'content-type':binary?'application/octet-stream':'application/json'}:{}),...more},
+  body:binary?body:body?JSON.stringify(body):undefined
  });
  let text=await res.text(),data;try{data=JSON.parse(text)}catch{}
  return {status:res.status,data,text,cookie:res.headers.get('set-cookie')};
@@ -207,7 +208,7 @@ async function freePort(){
  const s=http.createServer();s.listen(0,loop);await once(s,'listening');const p=s.address().port;
  await new Promise(r=>s.close(r));return String(p)
 }
-test('cloud desktop verifies TLS, activates a named owner, edits a studio and persists no login secrets',async t=>{
+async function startCloudFixture(t){
  const dir=scratch(t),pin=makeCertificate(dir);
  const origin='https://127.0.0.1:'+await freePort();
  let port;do{port=await freePort()}while(port===new URL(origin).port);
@@ -229,6 +230,10 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  const url=origin+'/ledger/access/#setup='+token;
  const link=await connect(client,{address:url,pin,label:'独立工作室'});
  const call=await redeem(link,'#setup='+token);
+ return {dir,pin,origin,token,client,link,call};
+}
+test('cloud desktop verifies TLS, activates a named owner, edits a studio and persists no login secrets',async t=>{
+ const {dir,pin,origin,token,client,link,call}=await startCloudFixture(t);
  assert.equal((await req(link.origin,'/ledger/api/data')).status,403);
  assert.equal((await call('/ledger/api/data')).status,401);
  assert.equal((await call('/ledger/internal/summary')).status,403);
@@ -264,4 +269,53 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  assert.equal((await call2('/ledger/auth/login',owner)).status,200);
  assert.equal((await call2('/ledger/api/info')).status,200);
  await assert.rejects(connection.verify(connection.parse('cloud',{address:origin,pin:'1'.repeat(64)}).profile),/证书/);
+});
+
+test('独立云端客户端共享项目、资料与排期，拒绝旧排期覆盖并隔离登录态',async t=>{
+ const {dir,origin,pin,token,call:a}=await startCloudFixture(t);
+ const owner={username:'studio_owner',password:pw()};
+ const ok=async request=>{
+  const res=await request;
+  assert.equal(res.status,200,res.data?.error);
+  return res.data;
+ };
+ await ok(a('/ledger/auth/activate',{...owner,token,brand:'联调工作室',month:'2026-12'}));
+ // Each desktop process gets its own home, local bridge, cookie jar and login.
+ const other=setupDesktop(t,path.join(dir,'other-client'),'cloud');
+ const b=await redeem(await connect(other,{address:origin,pin}),'/ledger/access/');
+ const data='/ledger/api/data',calendar='/ledger/api/calendar/task';
+ assert.equal((await b(data)).status,401);
+ await ok(b('/ledger/auth/login',owner));
+ const projectId='cross-device',name='模拟客户宣传片';
+ const project={id:projectId,kind:'project',name,code:'pending',contract:1000,budget:0,rate:6,status:'制作中'};
+ await ok(a(data,{revision:(await ok(a(data))).revision,ops:[{action:'save',record:project}]}));
+ const fileText='模拟拍摄要求：横版 30 秒';
+ const params=new URLSearchParams({projectId,name:'拍摄要求.txt',material:'1',stage:'需求'});
+ const upload=await ok(a('/ledger/api/drive/upload?'+params,Buffer.from(fileText)));
+ const snapshot=await ok(b(data));
+ const found=snapshot.records.find(r=>r.kind==='project'&&r.id===projectId);
+ assert.equal(found?.name,name);
+ assert.equal(found.code,'P001');
+ const material=await ok(b('/ledger/api/drive/project?projectId='+projectId));
+ assert.deepEqual(material.files.map(f=>f.id),[upload.id]);
+ const filePath='/ledger/api/drive/file/'+upload.id;
+ const file=await b(filePath);
+ assert.equal(file.status,200);
+ assert.equal(file.text,fileText);
+
+ const overview='/ledger/api/projects/overview?projectId='+projectId;
+ await ok(a(calendar,{projectId,revision:snapshot.revision,title:'拍摄日',phase:'shoot',start:'2027-01-05',end:'2027-01-05'}));
+ const [stale,before]=await Promise.all([ok(a(overview)),ok(b(overview))]);
+ assert.equal(stale.revision,before.revision);
+ assert.equal(before.plan.tasks.length,1);
+ const [task]=before.plan.tasks;
+ assert.equal(task.startDate,'2027-01-05');
+ const move={projectId,id:task.id,revision:before.revision,start:'2027-01-08',end:'2027-01-08'};
+ await ok(b(calendar,move));
+ assert.equal((await a(calendar,{...move,revision:stale.revision,start:'2027-01-09',end:'2027-01-09'})).status,409);
+ const after=await ok(a(overview));
+ assert.deepEqual(after.plan.tasks.map(x=>[x.id,x.startDate,x.endDate]),[[task.id,move.start,move.end]]);
+ await ok(b('/ledger/auth/logout',{}));
+ assert.equal((await b(filePath)).status,401);
+ assert.equal((await a(filePath)).status,200);
 });
