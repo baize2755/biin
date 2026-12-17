@@ -525,7 +525,7 @@ test('closing a workbench during cookie installation clears only the stale incog
   assert.deepEqual(events, [origin + '/ledger/', 'cleared', secondOrigin + '/ledger/']);
 });
 
-function downloadHarness(saveResult = ['file://chosen/report.pdf']) {
+function downloadHarness(saveResult = ['file://chosen/report.pdf'], limitMessage) {
   const handlers = {}; const operations = []; const state = { scope: 'scope-1', client: { origin } };
   class WebDownloadDelegate {
     onBeforeDownload(fn) { handlers.before = fn; }
@@ -547,7 +547,8 @@ function downloadHarness(saveResult = ['file://chosen/report.pdf']) {
     './AppController': { appController: state }
   });
   const messages = [];
-  const service = new module.WorkbenchDownloads({ cacheDir: '/cache' }, state.scope, origin, message => messages.push(message));
+  const service = new module.WorkbenchDownloads({ cacheDir: '/cache' }, state.scope, origin,
+    message => messages.push(message), limitMessage);
   const item = (url = 'blob:' + origin + '/01234567-89ab-cdef-0123-456789abcdef') => ({
     guid: 'download-1', canceled: false, started: '',
     getUrl() { return url; }, getTotalBytes() { return 128; }, getReceivedBytes() { return 128; },
@@ -572,6 +573,51 @@ test('canceling the destination picker exports nothing and removes the temporary
   await new Promise(resolve => setImmediate(resolve));
   assert.ok(!h.operations.some(o => o[0] === 'copy'));
   assert.ok(h.operations.some(o => o[0] === 'unlink'));
+});
+
+test('oversized Drive originals direct the operator to the browser for declared and streamed sizes', () => {
+  const limitMessage = '在浏览器中打开云盘';
+  const driveOriginal = origin + '/ledger/api/drive/file/01234567-89ab-cdef-0123-456789abcdef?download=1';
+  const h = downloadHarness(undefined, limitMessage);
+  const limit = 64 * 1024 * 1024;
+  const declared = h.item(driveOriginal);
+  declared.getTotalBytes = () => limit + 1;
+  h.handlers.before(declared);
+  assert.equal(declared.canceled, true);
+  assert.equal(declared.started, '');
+  assert.equal(h.messages.at(-1), limitMessage);
+
+  const streamed = h.item(driveOriginal);
+  streamed.getTotalBytes = () => -1;
+  h.handlers.before(streamed);
+  assert.ok(streamed.started);
+  streamed.getReceivedBytes = () => limit;
+  h.handlers.updated(streamed);
+  assert.equal(streamed.canceled, false);
+  streamed.getReceivedBytes = () => limit + 1;
+  h.handlers.updated(streamed);
+  h.handlers.finish(streamed);
+  assert.equal(streamed.canceled, true);
+  assert.equal(h.messages.at(-1), limitMessage);
+  assert.deepEqual(h.operations, [['unlink', streamed.started]]);
+});
+
+test('a completed download still enforces the file cap without a final progress callback', () => {
+  const limitMessage = '在浏览器中打开云盘';
+  const overLimit = 64 * 1024 * 1024 + 1;
+  for (const finalBytes of [{ received: overLimit, total: -1 }, { received: 128, total: overLimit }]) {
+    const h = downloadHarness(undefined, limitMessage);
+    const item = h.item();
+    item.getTotalBytes = () => -1;
+    h.handlers.before(item);
+    assert.ok(item.started);
+    item.getReceivedBytes = () => finalBytes.received;
+    item.getTotalBytes = () => finalBytes.total;
+
+    h.handlers.finish(item);
+    assert.equal(h.messages.at(-1), limitMessage);
+    assert.deepEqual(h.operations, [['unlink', item.started]]);
+  }
 });
 
 test('downloads refuse external URLs and a changed account scope', () => {

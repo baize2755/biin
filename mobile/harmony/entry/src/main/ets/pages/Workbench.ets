@@ -104,8 +104,10 @@ struct Workbench {
     if (!this.active()) return;
     this.attached = true;
     try {
+      const downloadLimitMessage = this.section === 'drive' ?
+        '文件超过 64 MB。请通过右上角菜单在浏览器中打开云盘。' : undefined;
       this.downloads = new WorkbenchDownloads(getContext(this) as common.UIAbilityContext, this.scope, this.origin,
-        (message: string) => { this.downloadMessage = message; });
+        (message: string) => { this.downloadMessage = message; }, downloadLimitMessage);
       this.controller.setDownloadDelegate(this.downloads.delegate);
     } catch (_) { this.downloadMessage = '下载组件未就绪，可刷新后重试'; }
   }
@@ -146,10 +148,12 @@ struct Workbench {
     return false;
   }
   private async openBrowser(): Promise<void> {
-    if (!this.active() || !allowedDownloadUrl(this.origin, this.sourceUrl)) return;
+    if (!this.active() || (this.section && this.section !== 'drive')) return;
+    const url = workspaceUrl(this.origin, this.section);
+    if (!allowedWorkbenchUrl(this.origin, url)) return;
     try {
       const context = getContext(this) as common.UIAbilityContext;
-      await context.startAbility({ action: 'ohos.want.action.viewData', uri: this.sourceUrl });
+      await context.startAbility({ action: 'ohos.want.action.viewData', uri: url });
     } catch (_) { this.downloadMessage = '浏览器未打开，可手动访问当前工作台地址。'; }
   }
   private async exportPdf(): Promise<void> {
@@ -213,6 +217,10 @@ struct Workbench {
         .onClick(() => { this.exportPdf(); })
       if (this.section) {
         MenuItem({ content: '打开完整工作台' }).enabled(this.active()).onClick(() => { this.openFullWorkbench(); })
+        if (this.section === 'drive') {
+          MenuItem({ content: '在浏览器中打开云盘' }).enabled(this.active())
+            .onClick(() => { this.openBrowser(); })
+        }
       } else {
         MenuItem({ content: '在浏览器中打开' }).enabled(this.active()).onClick(() => { this.openBrowser(); })
       }
@@ -320,7 +328,14 @@ struct Workbench {
             Button('重新连接').height(48).width('100%').fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(() => { this.loadWorkbench(); })
             if (this.section) {
               Button('打开完整工作台').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openFullWorkbench(); })
-            } else {
+            }
+            if (this.section === 'drive') {
+              Button('在浏览器中打开云盘').height(48).width('100%').fontSize(14)
+                .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
+                .onClick(() => { this.openBrowser(); })
+              Text('浏览器使用独立的登录状态。需要登录时，请用原账号登录后选择「工作云盘」。')
+                .fontSize(12).fontColor($r('app.color.text_secondary'))
+            } else if (!this.section) {
               Button('在浏览器中打开').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openBrowser(); })
               Text('浏览器使用自己的登录状态，需要时用原账号登录。').fontSize(12).fontColor($r('app.color.text_secondary'))
             }

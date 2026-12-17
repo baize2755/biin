@@ -959,6 +959,11 @@ struct Index {
           onChoose: () => { this.openLeads(); } })
       }.width('100%').borderRadius(18).clip(true).margin({ bottom: 16 })
     }
+    if (this.canUseCollaboration()) {
+      Column() {
+        this.WorkbenchModule('drive', '工作云盘', '打开项目资料、作品和文件')
+      }.width('100%').borderRadius(18).clip(true).margin({ bottom: 16 })
+    }
     if (this.canReadFinance()) {
       if(this.viewportWidth < 360){Column({space:12}){SummaryCard({label:'本月客户实收',value:this.flow(0),note:'已减客户退款 · 元',compact:true});SummaryCard({label:'本月供应商实付',value:this.flow(1),note:'已减供应商退款 · 元',compact:true})}.width('100%')}
       else{Row({space:12}){SummaryCard({label:'本月客户实收',value:this.flow(0),note:'已减客户退款 · 元'});SummaryCard({label:'本月供应商实付',value:this.flow(1),note:'已减供应商退款 · 元'})}.width('100%').justifyContent(FlexAlign.SpaceBetween)}

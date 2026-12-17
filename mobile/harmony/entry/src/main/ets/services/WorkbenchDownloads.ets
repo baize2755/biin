@@ -4,6 +4,8 @@ import { picker, fileIo } from '@kit.CoreFileKit';
 import { allowedDownloadUrl, safeDownloadName } from '../core/WebPolicy';
 import { appController } from './AppController';
 
+const DOWNLOAD_LIMIT_BYTES: number = 64 * 1024 * 1024;
+
 // Downloads stay in the ArkWeb cookie context, including same-origin blob exports.
 // A completed temporary file is copied only to the destination selected by the user.
 export class WorkbenchDownloads {
@@ -17,13 +19,18 @@ export class WorkbenchDownloads {
   private name: string = '';
   private disposed: boolean = false;
   private exporting: boolean = false;
-  constructor(context: common.UIAbilityContext, scope: string, origin: string, notify: (message: string) => void) {
+  constructor(context: common.UIAbilityContext, scope: string, origin: string, notify: (message: string) => void,
+    limitMessage: string = '文件超过 64 MB，请在浏览器中下载') {
     this.context = context; this.scope = scope; this.origin = origin; this.notify = notify;
     this.delegate.onBeforeDownload((item: webview.WebDownloadItem) => {
       if (!this.active() || this.item || this.exporting || !allowedDownloadUrl(this.origin, item.getUrl())) {
         item.cancel(); this.notify('当前下载未开始，请完成已有下载或重新登录后再试'); return;
       }
-      if (item.getTotalBytes() > 64 * 1024 * 1024) { item.cancel(); this.notify('文件超过 64MB，请在浏览器中下载'); return; }
+      if (item.getTotalBytes() > DOWNLOAD_LIMIT_BYTES) {
+        item.cancel();
+        this.notify(limitMessage);
+        return;
+      }
       this.item = item; this.name = safeDownloadName(item.getSuggestedFileName());
       this.path = this.context.cacheDir + '/ledger-download-' + Date.now() + '-' + this.name;
       try { item.start(this.path); this.notify('正在下载 ' + this.name); }
@@ -31,14 +38,23 @@ export class WorkbenchDownloads {
     });
     this.delegate.onDownloadUpdated((item: webview.WebDownloadItem) => {
       if (!this.item || this.item.getGuid() !== item.getGuid()) return;
-      if (!this.active() || !allowedDownloadUrl(this.origin, item.getUrl()) || item.getReceivedBytes() > 64 * 1024 * 1024) {
-        item.cancel(); this.item = undefined; this.cleanup(); this.notify('下载已停止，请重新确认后操作');
+      const permitted = this.active() && allowedDownloadUrl(this.origin, item.getUrl());
+      if (!permitted || item.getReceivedBytes() > DOWNLOAD_LIMIT_BYTES) {
+        item.cancel();
+        this.item = undefined;
+        this.cleanup();
+        this.notify(permitted ? limitMessage : '下载已停止，请重新确认后操作');
       }
     });
     this.delegate.onDownloadFinish((item: webview.WebDownloadItem) => {
       if (!this.item || this.item.getGuid() !== item.getGuid()) return;
       this.item = undefined;
       if (!this.active() || !allowedDownloadUrl(this.origin, item.getUrl())) { this.cleanup(); return; }
+      if (item.getReceivedBytes() > DOWNLOAD_LIMIT_BYTES || item.getTotalBytes() > DOWNLOAD_LIMIT_BYTES) {
+        this.cleanup();
+        this.notify(limitMessage);
+        return;
+      }
       this.exportCompleted();
     });
     this.delegate.onDownloadFailed((item: webview.WebDownloadItem) => {
