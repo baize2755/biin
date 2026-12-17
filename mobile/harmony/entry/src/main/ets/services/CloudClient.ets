@@ -1,6 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DataRecord, Gateway, LedgerError, LedgerPage } from '../core/LedgerCore';
+import { LeadCommandPacket, LeadConversion, LeadDraft, LeadOverview, LeadResult, readLeadOverview, readLeadResult } from '../core/Leads';
 import { isOpcSessionCookie, opcCookieExpiry, readOpcIdentity } from '../core/OpcSession';
 import { normalizeWorkspaceOrigin, workspaceCookie, WorkspaceError } from '../model/Workspace';
 import { Session } from './NativeStore';
@@ -178,6 +179,34 @@ export class CloudClient implements Gateway {
   }
   async page(cursor: string): Promise<LedgerPage> {
     return JSON.parse((await this.request('/ledger/api/data' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''), http.RequestMethod.GET)).result as string) as LedgerPage;
+  }
+  async leads(): Promise<LeadOverview> {
+    const response = await this.request('/ledger/api/crm', http.RequestMethod.GET);
+    return readLeadOverview(response.result as string);
+  }
+  private async leadCommand(command: LeadCommandPacket): Promise<LeadResult> {
+    const response = await this.request('/ledger/api/crm', http.RequestMethod.POST, JSON.stringify(command));
+    return readLeadResult(response.result as string);
+  }
+  async saveLead(revision: number, draft: LeadDraft, requestId: string, id: string = ''): Promise<LeadResult> {
+    return this.leadCommand({
+      action: 'save_lead', revision, id, requestId, title: draft.title, categoryId: draft.categoryId,
+      company: draft.company, person: draft.person, contact: draft.contact, source: draft.source,
+      notes: draft.notes, followUpDate: draft.followUpDate, expectedCents: draft.expectedCents
+    });
+  }
+  async touchLead(revision: number, id: string, note: string, followUpDate: string): Promise<LeadResult> {
+    return this.leadCommand({ action: 'touch_lead', revision, id, note, followUpDate });
+  }
+  async archiveLead(revision: number, id: string, archived: boolean): Promise<LeadResult> {
+    return this.leadCommand({ action: 'archive_lead', revision, id, archived });
+  }
+  async convertLead(revision: number, draft: LeadConversion): Promise<LeadResult> {
+    return this.leadCommand({
+      action: 'convert_lead', revision, id: draft.id, title: draft.title, categoryId: draft.categoryId,
+      clientId: draft.clientId, company: draft.company, personId: draft.personId,
+      createPerson: draft.createPerson, stage: draft.stage, followUpDate: draft.followUpDate
+    });
   }
   async save(revision: number, record: DataRecord): Promise<number> {
     const operation: SaveOperation = { action: 'save', record: record };

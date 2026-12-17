@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { leadBudgetCents, leadDate, readLeadOverview, readLeadResult } from '../entry/src/main/ets/core/Leads.ts';
+
+test('native lead budget keeps whole cents and distinguishes zero from empty', () => {
+  assert.equal(leadBudgetCents(''), null);
+  assert.equal(leadBudgetCents('0.00'), 0);
+  assert.equal(leadBudgetCents('12345.67'), 1234567);
+  assert.equal(leadBudgetCents(' 18000.2 '), 1800020);
+  assert.equal(leadBudgetCents('10000000000'), 1000000000000);
+  for (const value of ['-1', '10.001', '1e3', '10000000000.01']) {
+    assert.throws(() => leadBudgetCents(value), /金额/);
+  }
+});
+
+test('native CRM projection preserves lead history, material references and person scope', () => {
+  const lead = {
+    id: 'lead-quoted', title: '展会快剪', categoryId: 'event_video', status: 'converted',
+    opportunityId: 'opportunity-one', expectedCents: 1250000,
+    history: [{ id: 'touch-one', date: '2026-12-18', followUpDate: '2026-12-23', note: '客户确认两个版本' }],
+    materials: [{ id: 'brief-one', name: '需求.txt', mime: 'text/plain', size: 24 }]
+  };
+  const commerce = {
+    ok: true, revision: 17, permissions: ['sales.read', 'sales.write'],
+    leads: [lead], clients: [{ id: 'valid', name: '样例客户' }, { id: 'missing', name: '失效', ledgerMissing: true }],
+    people: [{ id: 'contact-one', clientId: 'valid', name: '样例联系人' }],
+    opportunities: [{ id: 'opportunity-one' }]
+  };
+  const state = readLeadOverview(JSON.stringify(commerce));
+  assert.equal(state.revision, 17);
+  assert.equal(state.canWrite, true);
+  assert.deepEqual(state.leads[0].history, lead.history);
+  assert.deepEqual(state.leads[0].materials, lead.materials);
+  assert.equal(state.leads[0].opportunityId, 'opportunity-one');
+  assert.equal(state.leads[0].categoryId, 'event_video');
+  assert.deepEqual(state.clients, [{ id: 'valid', name: '样例客户' }]);
+  assert.deepEqual(state.people, [{ id: 'contact-one', clientId: 'valid', name: '样例联系人', phone: '' }]);
+  assert.equal('opportunities' in state, false);
+  assert.equal(readLeadOverview(JSON.stringify({ ...commerce, permissions: ['sales.read'] })).canWrite, false);
+});
+
+test('native lead writes require an explicit CRM confirmation and revision', () => {
+  assert.deepEqual(readLeadResult(JSON.stringify({ ok: true, id: 'lead-one', revision: 18 })), { id: 'lead-one', revision: 18 });
+  assert.throws(() => readLeadResult(JSON.stringify({ ok: true, id: 'lead-one' })), /确认线索/);
+  assert.throws(() => readLeadResult('<login>'), /确认线索/);
+});
+
+test('native follow-up dates roll over on the OPC business day', () => {
+  assert.equal(leadDate(new Date('2026-01-03T15:59:59Z')), '2026-01-03');
+  assert.equal(leadDate(new Date('2026-01-03T16:00:00Z')), '2026-01-04');
+});

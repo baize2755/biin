@@ -5,6 +5,7 @@ import {createWebsite} from './website.mjs';
 import {recognizeStatement,statementAIReady} from './statements.mjs';
 import {createOpcNetwork} from './opc-network.mjs';
 import {businessCases,businessResponse,projectPosition} from '../lib/business-view.mjs';
+import {projectContractAmounts} from '../lib/project-addons.mjs';
 import {createProjectService} from './project-service.mjs';
 import {createProjectProvider} from './project-documents.mjs';
 import {attachmentInfo,previewPdfPage} from './file-preview.mjs';
@@ -531,9 +532,14 @@ async function route(req,res){
    return send(res,{revision:store.revision(),...businessResponse(businessCases(snapshot.records),u.searchParams)});
   }
   if(p==='/api/projects/position'&&req.method==='GET'){
-   const position=projectPosition(store.snapshot().records,u.searchParams.get('id'),new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'}));
+   const projectId=u.searchParams.get('id');
+   const records=store.snapshot().records;
+   const asOf=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+   const position=projectPosition(records,projectId,asOf);
    if(!position)throw fail('项目不存在',404);
-   const network=studioAdmin(actor)?opc.cachedBudget(position.projectId||u.searchParams.get('id')):null;
+   const {addons,...amounts}=projectContractAmounts(records,asOf).get(projectId);
+   position.contractAmounts={...amounts,addons:[...addons].map(([id,detail])=>({id,...detail}))};
+   const network=studioAdmin(actor)?opc.cachedBudget(projectId):null;
    const addition=(network?.committed||0)+(network?.extras||0);
    return send(res,addition?{...position,budget:position.budget+addition,available:position.available+addition,networkBudgetCents:addition,budgetLabel:position.budgetLabel+'（含委托）'}:position);
   }

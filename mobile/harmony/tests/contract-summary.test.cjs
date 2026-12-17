@@ -31,9 +31,9 @@ test('collaboration opens the selected workspace network route on the same autho
  const document={
   getElementById:id=>id==='root'?{children:[{}]}:null,
   querySelectorAll:()=>[],
-  querySelector:selector=>selector==='.op-net'&&networkReady?{}:null
+  querySelector:selector=>selector==='#root .app-shell.baice-native'||(selector==='.op-net'&&networkReady)?{}:null
  };
- const window={__nativeCodeObserver:{}};
+ const window={location:{hash:'#network'},__nativeCodeObserver:{}};
  assert.equal(vm.runInNewContext(script,{document,window}),0);
  networkReady=true;
  assert.equal(vm.runInNewContext(script,{document,window}),1);

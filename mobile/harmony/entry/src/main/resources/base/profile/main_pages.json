@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
+    "pages/Leads",
     "pages/Workbench",
     "pages/Contracts",
     "pages/AttachmentPreview",

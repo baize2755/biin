@@ -7,7 +7,7 @@ import { prepareWorkbenchSession } from '../services/WorkbenchSession';
 import { WorkbenchDownloads } from '../services/WorkbenchDownloads';
 import { exportWorkbenchPdf } from '../services/WorkbenchPdf';
 import { allowedDownloadUrl, allowedWorkbenchUrl, isWorkbenchLogin, webLoadError } from '../core/WebPolicy';
-import { workspaceUrl, workspaceReadyScript } from '../core/ContractWorkspace';
+import { getWorkspaceSection, workspaceUrl, workspaceReadyScript } from '../core/ContractWorkspace';
 
 interface WorkspaceParams { section?: string; projectId?: string; contractCode?: string; }
 
@@ -45,7 +45,7 @@ struct Workbench {
 
   aboutToAppear(): void {
     const params = router.getParams() as WorkspaceParams;
-    this.section = params && (params.section === 'contracts' || params.section === 'opc-network') ? params.section : '';
+    this.section = getWorkspaceSection(params?.section || '').id;
     this.projectId = params && typeof params.projectId === 'string' ? params.projectId : '';
     this.contractCode = params && typeof params.contractCode === 'string' ? params.contractCode : '';
     this.loadWorkbench();
@@ -86,7 +86,7 @@ struct Workbench {
     this.attached = false; this.webReady = false;
     this.controller = new webview.WebviewController();
     this.timeoutId = setTimeout(() => {
-      if (active()) this.fail('工作台加载超时，请检查网络后重试。也可在浏览器中打开。');
+      if (active()) this.fail('工作台加载超时，请检查网络后重试。');
     }, 30000);
     try {
       this.sourceUrl = workspaceUrl(this.origin, this.section);
@@ -118,12 +118,8 @@ struct Workbench {
       if (/^"?1"?$/.test(result.trim())) { this.clearTimers(); this.progress = 100; this.loading = false; return; }
       if (attempt < 20) {
         this.renderTimer = setTimeout(() => { this.checkRendered(attempt + 1); }, 500);
-      } else if (this.section === 'contracts') {
-        this.fail('合同界面或指定合同尚未加载，请核对合同和账号权限后重试。');
-      } else if (this.section === 'opc-network') {
-        this.fail('协作网络尚未打开，请核对工作室的协作权限和网络连接。');
       } else {
-        this.fail('工作台界面未加载，请核对网络后重试。');
+        this.fail(this.sectionFailure());
       }
     } catch (_) {
       if (run === this.generation) this.fail('工作台渲染检查未完成，请重试');
@@ -138,6 +134,12 @@ struct Workbench {
     }
     if (isWorkbenchLogin(this.origin, url)) {
       this.fail('工作台登录状态未生效，请返回重新登录');
+      return true;
+    }
+    const localPath = url.startsWith(this.origin + '/') ?
+      decodeURIComponent(url.slice(this.origin.length).split(/[?#]/)[0]) : '';
+    if (this.section && (localPath === '/ledger/portal' || localPath.startsWith('/ledger/portal/'))) {
+      this.fail(this.sectionFailure());
       return true;
     }
     return false;
@@ -160,10 +162,15 @@ struct Workbench {
     if (this.promptResult) this.promptResult.handleCancel();
     this.promptResult = undefined; this.promptVisible = false;
   }
-  private sectionTitle(): string {
-    if (this.section === 'contracts') return '合同管理';
-    if (this.section === 'opc-network') return '协作网络';
-    return '完整工作台';
+  private sectionFailure(): string {
+    const page = getWorkspaceSection(this.section);
+    return '未能打开' + page.title + '。' + page.hint;
+  }
+  private openFullWorkbench(): void {
+    this.section = '';
+    this.projectId = '';
+    this.contractCode = '';
+    this.loadWorkbench();
   }
   @Builder
   toolsMenu() {
@@ -172,7 +179,11 @@ struct Workbench {
       MenuItem({ content: this.exportingPdf ? '正在生成PDF…' : '导出当前页面PDF' })
         .enabled(this.webReady && this.active() && this.visible && !this.loading && !this.exportingPdf)
         .onClick(() => { this.exportPdf(); })
-      MenuItem({ content: '在浏览器中打开' }).enabled(this.active()).onClick(() => { this.openBrowser(); })
+      if (this.section) {
+        MenuItem({ content: '打开完整工作台' }).enabled(this.active()).onClick(() => { this.openFullWorkbench(); })
+      } else {
+        MenuItem({ content: '在浏览器中打开' }).enabled(this.active()).onClick(() => { this.openBrowser(); })
+      }
     }
   }
   @Builder
@@ -195,8 +206,8 @@ struct Workbench {
     Column() {
       Row({space:10}) {
         Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{router.back();}).accessibilityText('返回账本')
-        Text(this.sectionTitle()).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.toolsMenu).accessibilityText('刷新、导出或在浏览器打开')
+        Text(getWorkspaceSection(this.section).title).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.toolsMenu).accessibilityText('工作台操作菜单')
       }.width('100%').padding({left:12,right:16,top:10,bottom:12})
       if (this.downloadMessage && !this.locked && this.visible) {
         Text(this.downloadMessage).width('100%').padding(12).fontSize(12).fontColor($r('app.color.text_secondary'))
@@ -275,8 +286,12 @@ struct Workbench {
             Text('工作台暂未打开').fontSize(23).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             Text(this.loadError).fontSize(14).lineHeight(24).textAlign(TextAlign.Center).fontColor($r('app.color.text_secondary'))
             Button('重新连接').height(48).width('100%').fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(() => { this.loadWorkbench(); })
-            Button('在浏览器中打开').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openBrowser(); })
-            Text('浏览器使用自己的登录状态，需要时用原账号登录。').fontSize(12).fontColor($r('app.color.text_secondary'))
+            if (this.section) {
+              Button('打开完整工作台').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openFullWorkbench(); })
+            } else {
+              Button('在浏览器中打开').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openBrowser(); })
+              Text('浏览器使用自己的登录状态，需要时用原账号登录。').fontSize(12).fontColor($r('app.color.text_secondary'))
+            }
           }.width('100%').height('100%').padding(28).justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
         } else if (this.loading) {
           Column({ space: 16 }) {

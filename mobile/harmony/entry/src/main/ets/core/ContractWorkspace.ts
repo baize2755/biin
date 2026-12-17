@@ -1,10 +1,49 @@
 import { workbenchUrl } from './WebPolicy';
 
+export interface WorkspaceSection {
+  id: string;
+  hash: string;
+  title: string;
+  hint: string;
+  selector?: string;
+}
+
+const DEFAULT_SECTION: WorkspaceSection = {
+  id: '', hash: '', title: '完整工作台', hint: '请核对网络后重试。'
+};
+
+// Match FilmApp's PAGE_TITLES. Additional native shortcuts select a screen inside
+// that page after the current member's permissions have been applied by FilmApp.
+const WORKSPACE_SECTIONS: WorkspaceSection[] = [
+  { id: 'opc-network', hash: 'network', title: '柏应协作网络', hint: '请使用已获协作权限的工作室账号。', selector: '.op-net' },
+  { id: 'crm', hash: 'crm', title: '商务与客户', hint: '请核对客户、采购或交付权限。', selector: '.acrm' },
+  { id: 'leads', hash: 'crm', title: '线索池', hint: '请核对商务线索权限。登录后可在这里选择「从材料识别」。', selector: '.acrm' },
+  { id: 'contracts', hash: 'contracts', title: '合同管理', hint: '请核对当前合同是否存在及账号的财务权限。', selector: '.contract-center' },
+  { id: 'drive', hash: 'drive', title: '工作云盘', hint: '请核对工作室的云盘访问权限。', selector: '.drv:not(.drv-mini)' },
+  { id: 'calendar', hash: 'calendar', title: '全局日历', hint: '请核对工作室的排期访问权限。', selector: '.ac-calendar:not(.ac-mini)' },
+  { id: 'website', hash: 'website', title: '门户网站', hint: '请核对工作室的门户管理权限。', selector: '.wb-web' },
+  { id: 'accounts', hash: 'accounts', title: '账号与权限', hint: '请使用具有账号管理权限的工作室账号。', selector: '.aacc' },
+  { id: 'projects', hash: 'projects', title: '项目管理', hint: '请核对可查看的项目范围。' },
+  { id: 'entries', hash: 'entries', title: '收支与报销', hint: '请核对工作室的财务访问权限。' },
+  { id: 'contacts', hash: 'contacts', title: '合作方', hint: '请核对工作室的财务访问权限。' },
+  { id: 'invoices', hash: 'invoices', title: '发票与凭证', hint: '请核对发票和账目查看权限。' },
+  { id: 'people', hash: 'people', title: '工资与劳务', hint: '请核对工资和劳务账目查看权限。' },
+  { id: 'assets', hash: 'assets', title: '固定资产', hint: '请核对资产账目查看权限。' },
+  { id: 'reports', hash: 'reports', title: '财务报表', hint: '请核对财务报表查看权限。' },
+  { id: 'tax', hash: 'tax', title: '税务与月结', hint: '请核对税务和月结权限。', selector: '.txd' },
+  { id: 'settings', hash: 'settings', title: '公司与设置', hint: '请核对公司设置权限。', selector: '.settings-actions' },
+  { id: 'updates', hash: 'settings', title: '版本与升级', hint: '请核对工作室升级权限和网络连接。', selector: 'details.w31-entry.up32' },
+  { id: 'guide', hash: 'guide', title: '使用指南', hint: '请核对网络后重试。' }
+];
+
+export function getWorkspaceSection(id: string): WorkspaceSection {
+  return WORKSPACE_SECTIONS.find(section => section.id === id) || DEFAULT_SECTION;
+}
+
 export function workspaceUrl(origin: string, section: string): string {
   const url = workbenchUrl(origin);
-  if (section === 'contracts') return url + '#contracts';
-  if (section === 'opc-network') return url + '#network';
-  return url;
+  const hash = getWorkspaceSection(section).hash;
+  return hash ? url + '#' + hash : url;
 }
 
 // Applied inside the existing authenticated ArkWeb page. No external scripts,
@@ -73,19 +112,35 @@ export const CONTRACT_MOBILE_CSS: string = `
 }`;
 
 export function workspaceReadyScript(section: string, projectId: string = '', contractCode: string = ''): string {
-  const target = JSON.stringify({ section: section, projectId: projectId, contractCode: contractCode });
+  const page = getWorkspaceSection(section);
+  const target = JSON.stringify({
+    section: page.id, hash: page.hash, selector: page.selector || '', projectId: projectId, contractCode: contractCode
+  });
   return `(function(){
 var root=document.getElementById('root');if(!root||!root.children.length)return 0;
 var target=${target};
+if(target.hash&&(!document.querySelector('#root .app-shell.baice-native')||window.location.hash!=='#'+target.hash))return 0;
+if(target.selector&&!document.querySelector(target.selector))return 0;
 function lockCodes(){document.querySelectorAll('label.field').forEach(function(label){
  var title=label.querySelector('span');var input=label.querySelector('input');
  if(title&&input&&/^(内部单据号|项目编号|项目唯一编号|内部合同编号)/.test(title.textContent.trim())){input.readOnly=true;input.setAttribute('aria-readonly','true');}
 });}
 lockCodes();
 if(!window.__nativeCodeObserver){window.__nativeCodeObserver=new MutationObserver(lockCodes);window.__nativeCodeObserver.observe(root,{childList:true,subtree:true});}
-if(target.section==='opc-network')return document.querySelector('.op-net')?1:0;
+if(target.section==='leads'){
+ var nav=document.querySelector('.acrm-nav');
+ if(!nav)return 0;
+ var tab=Array.from(nav.querySelectorAll('button')).find(function(button){return button.textContent.trim()==='线索池';});
+ if(!tab||tab.disabled)return 0;
+ if(tab.getAttribute('aria-current')!=='page'){tab.click();return 0;}
+ return document.querySelector('.acrm input[aria-label="搜索线索"]')?1:0;
+}
+if(target.section==='updates'){
+ var updates=document.querySelector('details.w31-entry.up32');
+ if(!updates.open){updates.open=true;updates.scrollIntoView({block:'start'});return 0;}
+ return updates.querySelector('.up32-in')?1:0;
+}
 if(target.section!=='contracts')return 1;
-if(!document.querySelector('.contract-center'))return 0;
 document.body.classList.add('native-ledger');
 if(!document.getElementById('native-contract-style')){var style=document.createElement('style');style.id='native-contract-style';style.textContent=${JSON.stringify(CONTRACT_MOBILE_CSS)};document.head.appendChild(style);}
 if(target.projectId&&!window.__nativeProjectApplied){var select=document.querySelector('select[aria-label="按项目筛选合同"]');

@@ -17,7 +17,7 @@ const hostname = 'harmony-fixture.example.test';
 const origin = 'https://' + hostname;
 const nativeSource = fileURLToPath(new URL('../entry/src/main/ets/', import.meta.url));
 
-function loadCloudClient(http) {
+function loadNativeModules(http) {
   const modules = new Map();
   function load(file) {
     if (modules.has(file)) return modules.get(file);
@@ -40,7 +40,10 @@ function loadCloudClient(http) {
     modules.set(file, module.exports);
     return module.exports;
   }
-  return load(path.join(nativeSource, 'services/CloudClient.ets')).CloudClient;
+  return {
+    CloudClient: load(path.join(nativeSource, 'services/CloudClient.ets')).CloudClient,
+    addonForms: load(path.join(nativeSource, 'core/ProjectAddons.ts'))
+  };
 }
 
 function requestEdge(port, ca, { url, method = 'GET', headers = {}, body }) {
@@ -170,16 +173,24 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   edge.listen(0, '127.0.0.1');
   await once(edge, 'listening');
   const edgePort = edge.address().port;
-  const exchange = (route, { body, cookie, headers = {} } = {}) => requestEdge(edgePort, ca, {
-    url: origin + route,
-    method: body === undefined ? 'GET' : 'POST',
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers: {
-      ...headers,
-      ...(cookie ? { Cookie: cookie } : {}),
-      ...(body === undefined ? {} : { Origin: origin, 'Content-Type': 'application/json' })
-    }
-  });
+  const exchange = async (route, { body, cookie, headers = {} } = {}) => {
+    const multipart = body instanceof FormData ? new Response(body) : undefined;
+    return requestEdge(edgePort, ca, {
+      url: origin + route,
+      method: body === undefined ? 'GET' : 'POST',
+      body: multipart ? Buffer.from(await multipart.arrayBuffer()) : JSON.stringify(body),
+      headers: {
+        ...headers,
+        ...(cookie ? { Cookie: cookie } : {}),
+        ...(body === undefined ? {} : { Origin: origin, 'Content-Type': multipart?.headers.get('content-type') ?? 'application/json' })
+      }
+    });
+  };
+  const json = async (route, options, status = 200) => {
+    const response = await exchange(route, options);
+    assert.equal(response.status, status, response.body.toString('utf8'));
+    return JSON.parse(response.body);
+  };
 
   await assert.rejects(
     requestEdge(edgePort, undefined, { url: origin + '/ledger/auth/me' }),
@@ -193,7 +204,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.equal(activation.status, 200, activation.body.toString('utf8'));
   const setupCookie = activation.headers['set-cookie'][0].split(';')[0];
 
-  const CloudClient = loadCloudClient(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
@@ -263,6 +274,163 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.equal(opc.status, 200);
   assert.equal(JSON.parse(opc.body).connected, false);
   assert.equal((await exchange('/ledger/api/opc/state')).status, 401);
+
+  await t.test('移动端保存、跟进并转换线索，OPC 端批准报价及重试赢单均不会重复立项或入账', async () => {
+    const crmUrl = '/ledger/api/crm';
+    const readOpc = () => json(crmUrl, { cookie: setupCookie });
+    const commandOpc = async (body, status = 200) => json(crmUrl, {
+      cookie: setupCookie,
+      body: { revision: (await readOpc()).revision, ...body }
+    }, status);
+    assert.equal((await exchange(crmUrl)).status, 401);
+
+    const before = await api.leads();
+    assert.equal(before.canWrite, true);
+    const material = new FormData();
+    material.set('text', '客户：示例松茂饮品\n联系人：陈制片\n邮箱：producer@example.test\n项目名称：松茂品牌新品短片\n需求：品牌 TVC 主片和竖版\n预算：12 万元\n来源：微信');
+    material.set('allowAI', 'false');
+    const recognized = await json('/ledger/api/leads/recognize', { cookie: nativeSession.cookie, body: material });
+    assert.equal(recognized.source, '本地');
+    assert.equal(recognized.draft.expectedCents, 12_000_000);
+    assert.equal(recognized.draft.categoryId, 'tvc');
+    assert.equal((await api.leads()).revision, before.revision);
+    assert.equal((await readOpc()).leads.length, before.leads.length);
+
+    const draft = { ...recognized.draft, followUpDate: '2027-01-18' };
+    const requestId = randomUUID();
+    const saved = await api.saveLead(before.revision, draft, requestId);
+    const firstRead = await readOpc();
+    assert.equal(firstRead.leads.find(row => row.id === saved.id).title, draft.title);
+    assert.ok(!(await api.page('')).records.some(row => row.name === draft.company));
+    await assert.rejects(api.saveLead(firstRead.revision, draft, requestId), { status: 409 });
+    assert.equal((await readOpc()).revision, firstRead.revision);
+
+    const note = '已确认主片 30 秒，等待竖版参数';
+    const followed = await api.touchLead(firstRead.revision, saved.id, note, '2027-01-19');
+    await assert.rejects(api.touchLead(firstRead.revision, saved.id, '旧页面重复沟通', '2027-01-20'), { status: 409 });
+    const liveLead = (await api.leads()).leads.find(row => row.id === saved.id);
+    assert.equal(liveLead.followUpDate, '2027-01-19');
+    assert.deepEqual(liveLead.history.map(row => row.note), [note]);
+
+    const conversion = {
+      id: saved.id, title: draft.title, categoryId: draft.categoryId, clientId: '', company: draft.company,
+      personId: '', createPerson: true, stage: 'brief', followUpDate: '2027-01-19'
+    };
+    const archived = await api.archiveLead(followed.revision, saved.id, true);
+    assert.equal((await readOpc()).leads.find(row => row.id === saved.id).status, 'archived');
+    await assert.rejects(api.convertLead(archived.revision, conversion), { status: 409 });
+    const restored = await api.archiveLead(archived.revision, saved.id, false);
+    const converted = await api.convertLead(restored.revision, conversion);
+    const convertedState = await readOpc();
+    assert.equal(convertedState.leads.find(row => row.id === saved.id).status, 'converted');
+    const opportunity = convertedState.opportunities.find(row => row.id === converted.id);
+    assert.equal(opportunity.leadId, saved.id);
+    assert.equal(opportunity.expectedCents, 12_000_000);
+    assert.equal(opportunity.categoryId, 'tvc');
+    assert.equal(convertedState.people.find(row => row.id === opportunity.personId).email, 'producer@example.test');
+    assert.deepEqual(convertedState.activities.filter(row => row.opportunityId === converted.id).map(row => row.note), [note]);
+    await assert.rejects(api.convertLead(convertedState.revision, conversion), { status: 409 });
+    assert.equal((await readOpc()).revision, convertedState.revision);
+    const convertedLedger = (await api.page('')).records;
+    assert.equal(convertedLedger.filter(row => row.kind === 'contact' && row.name === draft.company).length, 1);
+    assert.ok(!convertedLedger.some(row => row.crmOpportunityId === converted.id || row.kind === 'entry'));
+
+    await commandOpc({ action: 'mark_won', id: converted.id }, 409);
+    const quote = await commandOpc({
+      action: 'save_quote', opportunityId: converted.id, title: '新品短片制作报价',
+      items: [
+        { service: '双机位摄影', unit: '天', quantity: 2, unitPriceCents: 225_000 },
+        { service: '高码率交付', unit: '项', quantity: 1, unitPriceCents: 120_050 }
+      ]
+    });
+    await commandOpc({ action: 'submit_quote', id: quote.id });
+    await commandOpc({ action: 'approve_quote', id: quote.id });
+    const approved = (await readOpc()).quotes.find(row => row.id === quote.id);
+    assert.equal(approved.status, 'approved');
+    assert.equal(approved.amountCents, 570_050);
+
+    const won = await commandOpc({ action: 'mark_won', id: converted.id });
+    const retry = await commandOpc({ action: 'mark_won', id: converted.id, revision: convertedState.revision });
+    assert.equal(retry.projectId, won.projectId);
+    assert.equal(retry.revision, won.revision);
+    const ledger = (await api.page('')).records;
+    const linkedProjects = ledger.filter(row => row.crmOpportunityId === converted.id);
+    assert.equal(linkedProjects.length, 1);
+    assert.equal(linkedProjects[0].id, won.projectId);
+    assert.equal(linkedProjects[0].contract, 0);
+    assert.equal(linkedProjects[0].budget, 0);
+    assert.ok(!ledger.some(row => row.kind === 'entry' || row.kind === 'contract'));
+  });
+
+  await t.test('移动端增项从待确认到暂估再到签约，OPC 同步含税参考额且保留账套原额', async () => {
+    const save = async record => api.save((await api.page('')).revision, record);
+    const counterparty = { id: 'harmony-addon-customer', kind: 'contact', name: '示例增项客户', role: '客户' };
+    await save(counterparty);
+    const requestedOn = '2026-12-01';
+    const main = {
+      id: 'harmony-main-contract', kind: 'contract', projectId: project.id, contactId: counterparty.id,
+      name: '原摄影制作合同', amount: '1000.00', role: '乙方', status: '已签署', signDate: requestedOn
+    };
+    await save(main);
+    const initialAddonSnapshot = await api.page('');
+    const addon = addonForms.makeAddon({
+      id: 'harmony-addon', projectId: project.id, name: '补拍采访', requestedOn,
+      status: '待确认', quotedAmount: '1876.35', note: '补拍一场采访并追加字幕'
+    }, initialAddonSnapshot.records);
+    const addonRevision = await api.save(initialAddonSnapshot.revision, addon);
+
+    const amounts = async (totals, source, cents) => {
+      const position = await api.projectPosition(project.id);
+      const overview = await api.projectAction('overview', { projectId: project.id });
+      assert.equal(overview.finance.quoteGrossCents, totals.totalCents);
+      assert.equal(overview.finance.provisionalAddonCents, totals.provisionalCents);
+      assert.deepEqual(position.contractAmounts, {
+        baseCents: 100_000, ...totals, addons: [{ id: addon.id, source, cents }]
+      });
+      const records = (await api.page('')).records;
+      assert.deepEqual(addonForms.addonContractAmounts(records, project.id, position.asOf), position.contractAmounts);
+      const opcPosition = await json('/ledger/api/projects/position?id=' + encodeURIComponent(project.id), { cookie: setupCookie });
+      assert.deepEqual(opcPosition.contractAmounts, position.contractAmounts);
+      return position.addons.find(row => row.id === addon.id);
+    };
+    assert.equal((await amounts({
+      signedCents: 0, provisionalCents: 0, pendingCents: 187_635, totalCents: 100_000
+    }, 'pending', 0)).quotedCents, 187_635);
+
+    const accepted = addonForms.makeAddon({ ...addon, status: '进行中' }, (await api.page('')).records);
+    await save(accepted);
+    await assert.rejects(api.save(addonRevision, { ...accepted, quotedAmount: '9999.99' }), { status: 409 });
+    const provision = { signedCents: 0, provisionalCents: 187_635, pendingCents: 0, totalCents: 287_635 };
+    assert.equal((await amounts(provision, 'provisional', 187_635)).signedCents, 0);
+
+    const supplement = {
+      ...main, id: 'harmony-supplement', code: '', name: '追加采访合同', amount: '1650.15',
+      status: '待签署', signDate: ''
+    };
+    await save(supplement);
+    const beforeLink = await api.page('');
+    const linked = addonForms.linkAddonContract(beforeLink.records, addon.id, supplement.id, main.id);
+    await api.save(beforeLink.revision, linked);
+    assert.equal((await amounts(provision, 'provisional', 187_635)).contractCount, 1);
+    const signed = { ...linked, status: '已签署', signDate: requestedOn };
+    await save(signed);
+    await save(signed);
+    const finalAmount = { signedCents: 165_015, provisionalCents: 0, pendingCents: 0, totalCents: 265_015 };
+    assert.deepEqual(await amounts(finalAmount, 'signed', 165_015), {
+      id: addon.id, quotedCents: 187_635, hasQuote: true, signedCents: 165_015,
+      receivedCents: 0, costCents: 0, contractCount: 1, signedCount: 1
+    });
+
+    const mobile = await api.page('');
+    const opcLedger = await json('/ledger/api/data', { cookie: setupCookie });
+    assert.deepEqual(opcLedger.records, mobile.records);
+    assert.equal(mobile.records.find(row => row.id === project.id).contract, 1000);
+    assert.equal(mobile.records.find(row => row.id === project.id).budget, 200);
+    assert.equal(mobile.records.find(row => row.id === main.id).amount, '1000.00');
+    assert.equal(mobile.records.filter(row => row.id === supplement.id).length, 1);
+    assert.equal(mobile.records.find(row => row.id === supplement.id).baseContractId, main.id);
+    assert.ok(!mobile.records.some(row => row.kind === 'entry'));
+  });
 
   const nativeCookie = nativeSession.cookie;
   await api.logout();
