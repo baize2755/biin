@@ -4,6 +4,7 @@ const {pathToFileURL}=require('node:url');
 const {spawn}=require('node:child_process');
 const http=require('node:http');
 const {parse,verify,bridge,listen,rand,diagnostic,json,reader}=require('./connection.cjs');
+const {readName,setName,iconFor}=require('./branding.cjs');
 const root=path.dirname(__dirname),kind=fs.readFileSync(path.join(__dirname,'product.txt'),'utf8').trim();
 if(!['cloud','local','hub'].includes(kind))throw Error('Unknown installation');
 const windows=process.platform==='win32',tray=process.env.BIIN_TRAY==='1';
@@ -47,13 +48,14 @@ async function connect(input,save){
  try{
   const {profile,fragment}=parse(kind,input);
   client=await verify(profile);
-  next=await bridge(client);
+  next=await bridge(client,iconFor(kind));
   if(quitting){next.close();throw Error('stopped')}
   if(save){try{
    fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
    const tmp=pref+'.'+rand();
    fs.writeFileSync(tmp,JSON.stringify(profile),{mode:0o600,flag:'wx',flush:true});
    fs.renameSync(tmp,pref);
+   if(kind!=='hub'&&profile.label)setName(kind,profile.label);
   }catch{throw Object.assign(Error('服务器验证成功，但本机无法保存连接。请检查用户目录的写入权限和磁盘空间。'),{friendly:true})}
   }
   config=profile;
@@ -74,14 +76,15 @@ async function remote(){
  const assets={'/':['connect.html','text/html'],'/connect.js':['connect.js','text/javascript'],'/connect.css':['connect.css','text/css']};
  formServer=http.createServer(async(req,res)=>{
   if('http://'+req.headers.host!==formOrigin)return json(res,403,{});
-  const safe={'referrer-policy':'no-referrer','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+  if(req.method==='GET'&&['/favicon.ico','/app-icon.png'].includes(req.url)){res.writeHead(200,{'content-type':'image/png','cache-control':'no-store','x-content-type-options':'nosniff'});return res.end(iconFor(kind))}
+  const safe={'referrer-policy':'no-referrer','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
   if(req.method==='GET'&&Object.hasOwn(assets,req.url)){
    const [f,type]=assets[req.url];
    res.writeHead(200,{...safe,'content-type':type+'; charset=utf-8'});res.end(fs.readFileSync(path.join(__dirname,f)));return
   }
   if(req.method!=='POST'||req.headers.origin!==formOrigin||req.headers['x-biin-window']!==key||req.headers['content-type']!=='application/json')return json(res,403,{});
   try{
-   if(req.url==='/info')return json(res,200,{kind,config,issue,connected:!!active});
+   if(req.url==='/info')return json(res,200,{kind,config,issue,brand:readName(kind),connected:!!active});
    if(req.url==='/connect'){
     const fields=await reader(req);
     const next=await connect(fields,true);issue='';

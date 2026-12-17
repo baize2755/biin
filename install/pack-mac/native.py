@@ -68,7 +68,7 @@ def sdk_interfaces(directory):
         'AppKit': ['Alert', 'Application', 'Menu', 'MenuItem', 'StatusBar'],
         'CoreFoundation': ['___CFConstantStringClassReference'],
         'Foundation': ['Array','Bundle','FileHandle','NotificationCenter','Pipe',
-                       'Task','URL','_NSTaskDidTerminateNotification'],
+                       'Task','URL','String','_NSHomeDirectory','_NSTaskDidTerminateNotification'],
     }.items():
         version = 'A' if name == 'CoreFoundation' else 'C'
         path = f'/System/Library/Frameworks/{name}.framework/Versions/{version}/{name}'

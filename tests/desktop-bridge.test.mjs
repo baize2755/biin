@@ -9,11 +9,40 @@ import path from 'node:path';
 import os from 'node:os';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
+import {runInNewContext} from 'node:vm';
+import {deflateSync} from 'node:zlib';
 import {openHub,hubServer} from '../network/hub.mjs';
 import connection from '../install/connection.cjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const loop='127.0.0.1';
+test('connection form defaults to a simple private hub tunnel and neutral workspace name',async()=>{
+ const source=fs.readFileSync(path.join(root,'install','connect.js'),'utf8');
+ function form(info){
+  const controls=new Map();const get=id=>{if(!controls.has(id))controls.set(id,{value:'',textContent:'',disabled:false,hidden:false,open:false,setAttribute(){},append(){},replaceChildren(...x){this.textContent=x.filter(y=>typeof y==='string').join('')},focus(){}});return controls.get(id)};
+  const document={getElementById:get,createElementNS:()=>get('svg'),createElement:()=>({}),body:{classList:{add(){}}},title:''};
+  runInNewContext(source,{document,location:{hash:'#test'},history:{replaceState(){}},fetch:async()=>({ok:true,json:async()=>info})});return {get,document};
+ }
+ const hub=form({kind:'hub',config:null,issue:'',brand:''}),cloud=form({kind:'cloud',config:null,issue:'',brand:''});
+ await delay(20);
+ assert.equal(hub.get('address').value,'http://127.0.0.1:8790/admin/');assert.ok(hub.get('more').hidden);assert.match(hub.get('hint').textContent,/公网柏策工作台地址和证书指纹不能用作/);
+ hub.get('address').value='https://example.invalid';hub.get('address').oninput();assert.equal(hub.get('more').hidden,false);
+ hub.get('loop').onclick();assert.ok(hub.get('more').hidden);
+ assert.equal(cloud.get('logo').textContent,'独立工作台');assert.ok(!cloud.document.title.includes('柏策'));
+ cloud.get('label').value='北双';cloud.get('label').oninput();assert.equal(cloud.get('logo').textContent,'北双');assert.match(cloud.document.title,/北双/);
+});
+test('personalised logo and name use a separate local profile and correct icon data',async t=>{
+ const folder=scratch(t),home=path.join(folder,'install');fs.mkdirSync(home);fs.copyFileSync(path.join(root,'install','branding.cjs'),path.join(home,'branding.cjs'));fs.copyFileSync(path.join(root,'build','baice-icon.png'),path.join(home,'app-icon.png'));fs.writeFileSync(path.join(home,'product.txt'),'cloud');
+ const chunk=(type,data)=>{const bytes=Buffer.concat([Buffer.from(type),data]);let crc=0xffffffff;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=crc&1?0xedb88320^(crc>>>1):crc>>>1}const head=Buffer.alloc(4),tail=Buffer.alloc(4);head.writeUInt32BE(data.length);tail.writeUInt32BE((crc^0xffffffff)>>>0);return Buffer.concat([head,bytes,tail])};
+ const hdr=Buffer.alloc(13);hdr.writeUInt32BE(32,0);hdr.writeUInt32BE(32,4);hdr[8]=8;hdr[9]=6;
+ const png=Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',hdr),chunk('IDAT',deflateSync(Buffer.alloc(32*(32*4+1)))),chunk('IEND',Buffer.alloc(0))]);
+ const logo=path.join(folder,'sample.png');fs.writeFileSync(logo,png);
+ const cli=launch(t,folder,path.join(home,'branding.cjs'),['--name','工作室乙','--logo',logo]);assert.equal(await cli.match(/(已保存本机专属品牌)/),'已保存本机专属品牌');
+ const d=path.join(folder,'.biin-desktop','cloud');assert.equal(fs.readFileSync(path.join(d,'brand-name.txt'),'utf8'),'工作室乙');assert.deepEqual(fs.readFileSync(path.join(d,'brand.png')),png);
+ const ico=fs.readFileSync(path.join(d,'brand.ico'));assert.equal(ico.readUInt16LE(2),1);assert.equal(ico[6],32);assert.deepEqual(ico.subarray(22),png);
+ const child=path.join(home,'read.cjs');fs.writeFileSync(child,"const b=require('./branding.cjs'); console.log(b.readName('cloud')+' '+b.iconFor('cloud').toString('hex'))");
+ const read=launch(t,folder,child,[]);assert.equal(await read.match(/(工作室乙 [a-f0-9]+)/),'工作室乙 '+png.toString('hex'));
+});
 function scratch(t){
  // Some Windows temporary directories deny rename even though writes succeed.
  // Use a disposable folder on a writable volume that supports atomic configuration saves.
@@ -58,7 +87,8 @@ function launch(t,folder,entry,args,extra={}){
 function setupDesktop(t,folder,kind,testTunnel){
  const home=path.join(folder,'install');
  fs.mkdirSync(home,{recursive:true});
- for(const n of ['launch.cjs','connection.cjs','connect.html','connect.js','connect.css'])fs.copyFileSync(path.join(root,'install',n),path.join(home,n));
+ for(const n of ['launch.cjs','connection.cjs','branding.cjs','connect.html','connect.js','connect.css'])fs.copyFileSync(path.join(root,'install',n),path.join(home,n));
+ fs.copyFileSync(path.join(root,'build',kind==='hub'?'hub-icon.png':'baice-icon.png'),path.join(home,'app-icon.png'));
  if(testTunnel){
   const file=path.join(home,'connection.cjs');
   const before=fs.readFileSync(file,'utf8');
@@ -83,6 +113,9 @@ async function connect(client,fields){
  const ui=new URL(await client.match(/WINDOW (http:\/\/127\.0\.0\.1:\d+\/[^\s]+)/));
  const k={'x-biin-window':ui.hash.slice(1)};
  for(const p of ['/','/connect.js','/connect.css'])assert.equal((await req(ui.origin,p)).status,200);
+ const logo=await fetch(ui.origin+'/favicon.ico');assert.equal(logo.status,200);assert.equal(logo.headers.get('content-type'),'image/png');
+ const info=(await req(ui.origin,'/info',null,{},k)).data;
+ assert.deepEqual(Buffer.from(await logo.arrayBuffer()),fs.readFileSync(path.join(root,'build',info.kind==='hub'?'hub-icon.png':'baice-icon.png')));
  assert.equal((await req(ui.origin,'/info',null,{})).status,403);
  assert.equal((await req(ui.origin,'/info',null,{},k)).status,200);
  const r=await req(ui.origin,'/connect',null,fields,k);
@@ -92,6 +125,7 @@ async function connect(client,fields){
 async function redeem(link,fragment){
  const token=link.hash.slice(1),origin=link.origin;
  assert.equal((await req(origin,'/.open')).status,200);
+ const icon=await fetch(origin+'/favicon.ico');assert.equal(icon.status,200);assert.equal(icon.headers.get('content-type'),'image/png');
  assert.equal((await req(origin,'/.open',null,{token},{origin:'https://example.invalid'})).status,403);
  const r=await req(origin,'/.open',null,{token});
  assert.equal(r.status,200);
@@ -221,6 +255,7 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  assert.ok(latest.text.includes('工作室乙')&&latest.text.includes('测试客户甲'));
  const stored=fs.readFileSync(path.join(dir,'.biin-desktop','cloud','server.json'),'utf8');
  assert.ok(!stored.includes(password)&&!stored.includes(token)&&!stored.includes('#setup'));
+ assert.equal(fs.readFileSync(path.join(dir,'.biin-desktop','cloud','brand-name.txt'),'utf8'),'独立工作室');
  await client.stop();
  const second=setupDesktop(t,dir,'cloud');
  const link2=new URL(await second.match(/WINDOW (http:\/\/127\.0\.0\.1:\d+\/[^\s]+)/));

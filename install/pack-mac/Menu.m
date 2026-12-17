@@ -19,6 +19,7 @@
     NSTask *service;
     BOOL stopping;
     NSString *title;
+    NSMenuItem *heading;
 }
 @end
 
@@ -63,6 +64,17 @@
         [application terminate:self];
     }
 }
+- (void)refreshBrand:(id)sender {
+    NSBundle *bundle=[NSBundle mainBundle];
+    NSString *kind=[bundle objectForInfoDictionaryKey:@"BIINKind"];
+    if([kind isEqualToString:@"hub"]||![kind length])return;
+    NSString *profile=[[[NSHomeDirectory() stringByAppendingPathComponent:@".biin-desktop"] stringByAppendingPathComponent:kind] stringByAppendingPathComponent:@"brand-name.txt"];
+    NSString *brand=[NSString stringWithContentsOfFile:profile encoding:NSUTF8StringEncoding error:NULL];
+    if([brand length]&&[brand length]<=40){
+        [[status button] setTitle:brand];[[status button] setToolTip:brand];[heading setTitle:brand];
+    }
+    [self performSelector:@selector(refreshBrand:) withObject:nil afterDelay:3.0];
+}
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)visible {
     [self open:nil];
     return YES;
@@ -78,7 +90,7 @@
     [[status button] setTitle:label];
     [[status button] setToolTip:title];
     NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
-    [menu addItemWithTitle:title action:NULL keyEquivalent:@""];
+    heading=[menu addItemWithTitle:title action:NULL keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
     [[menu addItemWithTitle:@"打开工作台" action:@selector(open:) keyEquivalent:@"o"] setTarget:self];
     if ([[bundle objectForInfoDictionaryKey:@"BIINRemote"] boolValue]) {
@@ -88,6 +100,7 @@
     [[menu addItemWithTitle:@"退出" action:@selector(stop:) keyEquivalent:@"q"] setTarget:self];
     [status setMenu:menu];
     [menu release];
+    [self refreshBrand:nil];
 
     service = [[NSTask alloc] init];
     [service setExecutableURL:[NSURL fileURLWithPath:node]];
