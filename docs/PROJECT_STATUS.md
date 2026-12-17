@@ -7,7 +7,7 @@
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 从候选提交 `b972736816` 派生。当前 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的头分支为 `chore/biin-dev-foundation`，头提交为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
 - [BIIN-006](../tasks/BIIN-006.md) 的“合作方”定位修复经 [PR #2](https://github.com/baize2755/biin/pull/2) 合入 PR #1 的头分支。合入提交 `b37fb2e` 复跑浏览器 **6 个流程通过、0 页面错误**，类型检查通过，`npm test` **362 通过、0 失败、0 跳过**。交接基线多 1 项双客户端测试。
-- [BIIN-004](../tasks/BIIN-004.md) 已对照当前 OPC 候选工作台补齐鸿蒙原生线索、增项关联已有合同与金额口径，并增加 App 内业务模块直达。代码见 [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 的 `5d23521`。兼容回归 291 项、连接与契约 11 项、BIIN 全量回归 362 项均通过，19 个模块通过移动视口 Chromium 复验。待 API 26 构建、签名、真机及实体打印验收。
+- [BIIN-004](../tasks/BIIN-004.md) 的鸿蒙 0.2.0 研发源码完成片场账本 2.2.3、现版鸿蒙和 OPC 三方对照，修复外包排期、权限提示、线索列表返回和 AI 接入细节。[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 头提交为 `408ce18`。鸿蒙可移植回归 303 项、连接与契约 13 项、BIIN 全量回归 364 项与 6 个浏览器流程均通过，22 个内嵌模块完成移动视口 Chromium 复验。待 API 26 构建、签名、真机及实体打印验收。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -63,7 +63,7 @@
 | BIIN-001 开发治理及 3.5.2 源码基线 | Review | GitHub 候选分支、云端导入及 BIIN-006 浏览器回归已核对。工作线接入及总控验收见 [任务](../tasks/BIIN-001.md) |
 | BIIN-002 柏应云端管理免黑框连接 | Backlog | 安全入口设计及隔离验证；需生产授权 |
 | BIIN-003 云端/本地版跨端回归 | In Progress | [双客户端与跨工作室验证](../tasks/BIIN-003.md)通过，云端复验纳入 363 项基线。待本地断网重启、品牌及会话隔离、真实界面与真机验收 |
-| BIIN-004 鸿蒙工作台与 OPC 对齐 | Review | [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 已回验线索至立项、增项至签约及报销附件场景。见 [验收回执](../tasks/BIIN-004.md)，待 DevEco API 26 构建和真机验收 |
+| BIIN-004 鸿蒙工作台与 OPC 对齐 | Review | [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 交付 0.2.0 研发源码。见 [三方对照与验收回执](../tasks/BIIN-004.md)，待 DevEco API 26 构建和真机验收 |
 | BIIN-005 发布完整性与镜像 | Backlog | 校验 GitHub/Gitee、建立可重复发布流程；不得擅自部署 |
 | BIIN-006 浏览器回归定位器及完整复验 | Merged | 06｜质量与安全。Linear `BII-2`。[PR #2](https://github.com/baize2755/biin/pull/2) 已纳入 PR #1 的头分支，见 [合入后验收回执](../tasks/BIIN-006.md) |
 | BIIN-007 Codex Cloud 接管与基线复验 | Accepted | [接管记录](../tasks/BIIN-007.md)记录环境、分支、测试、调度和 Linear 核验 |

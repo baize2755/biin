@@ -1,10 +1,10 @@
 # BIIN-004｜柏应工作台鸿蒙与 OPC 功能对齐
 
-- 状态：Review（旧版业务移植、目前 OPC 线索与增项对齐已提交，待原生构建、真机与实体打印验收）
+- 状态：Review（鸿蒙 0.2.0 研发源码完成三方对照，待原生构建、真机与实体打印验收）
 - 日期：2026-12-18（UTC+8）
 - 主责：04 移动端。02 核对工作台接口，06 审查测试，05 接续签名和发行验收。
 - 基线：草稿 PR #1 的头提交 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。
-- 交付：分支 `feat/BIIN-004-harmony-workspace`，提交 `5d235210080b14108862a36ac34713de6d583ff3`，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 以 `chore/biin-dev-foundation` 为目标，源码位于 [`mobile/harmony/`](https://github.com/baize2755/biin/tree/5d235210080b14108862a36ac34713de6d583ff3/mobile/harmony)。
+- 交付：分支 `feat/BIIN-004-harmony-workspace`，提交 `408ce181751947e3f4fbbf88508ac82e3f665837`，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 以 `chore/biin-dev-foundation` 为目标，源码位于 [`mobile/harmony/`](https://github.com/baize2755/biin/tree/408ce181751947e3f4fbbf88508ac82e3f665837/mobile/harmony)。
 
 ## 范围调整与实现
 
@@ -39,6 +39,21 @@
 - **接口兼容**：增项金额由现有财务读接口 `/ledger/api/projects/position` 返回可选字段 `contractAmounts`，直接复用网页的同一计算规则。App 在旧服务器缺少该字段时会从授权快照按同口径显示。该接口的权限、账务写入流程与修订校验沿用现有规则。
 
 本次兼容回归 291 项、连接和 HTTPS 契约测试 11 项、BIIN 全量回归 362 项均通过，类型检查通过，票据浏览器流程 6 项通过。原生与内嵌能力逐项见 [工程说明](https://github.com/baize2755/biin/blob/5d235210080b14108862a36ac34713de6d583ff3/mobile/harmony/README.md#与-opc-的功能对照)。设备上的 ArkUI、ArkWeb、相机及打印仍待验收。未经部署的服务代码不会改变线上接口响应。
+
+## 0.2.0 复审与调整
+
+以片场账本 2.2.3 API 26、鸿蒙 `5d23521` 和 OPC 候选 `b37fb2e` 为对照。合同、标签打印、附件、报销及项目全周期保留原生路径。调用移动客户端源码和隔离 HTTPS 工作台，复验线索至立项、增项至签约、报销附件及外包排期到完成。外包原生创建、编辑和进度更新采用 OPC 各自权限校验，并分别验证未分配项目及未授权归档被拒绝。[逐项功能与设计对照](https://github.com/baize2755/biin/blob/408ce181751947e3f4fbbf88508ac82e3f665837/mobile/harmony/AUDIT.md)
+
+- 依据上传的鸿蒙设计 Skill 修正无权限总览、真实零值和未知金额、长金额折行、线索返回列表位置，以及版本和 AI 入口可见性。保留靛蓝、深浅色语义资源和系统安全区。
+- AI 组队、任务队列及豆包连接集中在「我的 → AI 与识别」，沿用 OPC 的授权与 Agent Plan 模型。补齐签章提示字段、票据来源标记和原生识别的等待时间。AI 入口联调验证普通进入只读，退出优先交给已知对话框，并保留未保存的线索编辑。
+- 原生仍缺线索类别与指定商机或材料的直达，商务审批、采购交付、财务管理及行政设置由 App 内工作台承接。原生票据前台回填，OPC 后台任务使用 App 内入口。旧应用本地数据迁移单独处理。
+
+| 检查 | 结果 |
+| --- | --- |
+| 鸿蒙可移植逻辑、连接及回环 HTTPS | 303 项及 13 项通过，均为 0 失败、0 跳过 |
+| BIIN 类型、全量回归和票据浏览器 | 类型检查通过，364 项全量通过、0 失败、0 跳过，较本分支 362 项基线增加两项 AI 契约回归。6 个浏览器流程通过、0 页面错误 |
+| 内嵌模块与设计预检 | Chromium 320 × 568 覆盖 22 个已授权入口，核对销售账号隔离、AI 对话框关闭及线索编辑保留。Skill 检查扫描 33 个 ArkTS 文件，0 个颜色缺项、0 条提示 |
+| 待平台验收 | 当前 Cloud 无 DevEco、API 26 SDK、Hvigor、OHPM 和设备工具。签名 HAP、鸿蒙设备上的 ArkUI 和 ArkWeb、打印、相机、真实模型与部署实例待验收 |
 
 ## 发布路径
 
