@@ -1,0 +1,21 @@
+# 鸿蒙 API 26 编码与构建
+
+本工程使用商业 HarmonyOS Stage 模型。[工程配置](build-profile.json5) 的 `runtimeOS` 为 `HarmonyOS`，兼容及目标 SDK 均为 `26.0.0`。实际编译使用 DevEco Studio 的 HarmonyOS API 26 SDK。[DevEco Studio 下载](https://developer.huawei.com/consumer/cn/download/deveco-studio)
+
+OpenHarmony 7.0 Beta1 的发行说明列出的公开 SDK 为 `26.0.0.25`。其 ArkTS 指南和接口声明可用来核查共同接口。Stage 指南列出了 OpenHarmony 工程在运行时、SDK 配置和设备类型上的区别。当前 Cloud 到 GitCode 的直连返回 403，本次核查取自 OpenHarmony 官方 GitHub 镜像及固定提交。[GitCode 发行说明](https://gitcode.com/openharmony/docs/blob/OpenHarmony-7.0-Beta1/zh-cn/release-notes/OpenHarmony-v7.0-beta1.md) · [镜像发行说明](https://github.com/openharmony/docs/blob/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/release-notes/OpenHarmony-v7.0-beta1.md#L255) · [Stage 模型工程](https://github.com/openharmony/docs/blob/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/quick-start/start-with-ets-stage.md#L32-L60)
+
+## 编码检查
+
+- 修改范围内使用两空格缩进，类采用 UpperCamelCase，方法和变量采用 lowerCamelCase，常量使用大写下划线。给条件分支加大括号，每行保留一条语句，链式 UI 调用可分行。[GitCode ArkTS 编程规范](https://gitcode.com/openharmony/docs/blob/OpenHarmony-v7.0-Release/zh-cn/application-dev/quick-start/arkts-coding-style-guide.md) · [已核对的官方镜像](https://github.com/openharmony/docs/blob/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/quick-start/arkts-coding-style-guide.md)
+- ArkTS 应用代码为参数、返回值、回调及数据模型声明类型。对象字面量用接口或类约束。避免 `any`、`unknown`、依赖结构兼容的类型转换，以及任意对象的展开或动态修改。网络 JSON 在既有 DTO 或数据解析边界处理。[ArkTS 迁移指南](https://github.com/openharmony/docs/blob/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/quick-start/typescript-to-arkts-migration-guide.md) · [GitCode ArkTS 编译器](https://gitcode.com/openharmony/arkcompiler_ets_frontend)
+- ArkUI 采用声明式布局和语义颜色。系统栏及键盘留白由系统避让区提供，顶部页签采用 `barHeight('auto')`。工作台浏览由 ArkWeb 导航拦截、本机下载委托和系统文件选择器处理。新增或升级组件时核对 `@since`、Stage 支持和所需权限。[ArkUI 接口目录](https://github.com/openharmony/docs/blob/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/reference/apis-arkui/Readme-CN.md) · [Tabs 接口](https://github.com/openharmony/docs/blob/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/reference/apis-arkui/arkui-ts/ts-container-tabs.md#L185-L221) · [GitCode ArkUI 引擎](https://gitcode.com/openharmony/arkui_ace_engine)
+- `CloudClient` 与附件请求保留 `maxRedirects: 0`，此字段自 API 23 起提供。云盘系统浏览器入口只传当前工作台构造的 HTTPS 页面地址，由浏览器独立管理登录。[HTTP 接口声明](https://github.com/openharmony/interface_sdk-js/blob/3de42ffeecdcc26d28995e2503bac4b9ef757792/api/@ohos.net.http.d.ts#L441-L452)
+- DevEco 26 实际构建报告覆盖的代码采用 `InputType.NUMBER_DECIMAL`、显式声明的 `SelectOption[]` 和不含指定字段的新记录。附件的异步拒绝保留原有业务错误，ArkUI 的 `if` 块后直接跟下一个组件。便携源码测试覆盖这些模式，官方 SDK 构建验证完整声明式语法。[API 26 输入组件接口](https://github.com/openharmony/interface_sdk-js/blob/3de42ffeecdcc26d28995e2503bac4b9ef757792/api/%40internal/component/ets/text_input.d.ts#L164-L171) · [API 26 选择组件接口](https://github.com/openharmony/interface_sdk-js/blob/3de42ffeecdcc26d28995e2503bac4b9ef757792/api/%40internal/component/ets/select.d.ts#L31-L41)
+
+## 原生构建验收
+
+1. 在 DevEco 的 SDK Manager 选择 HarmonyOS API 26。打开 `mobile/harmony`，按 [工程说明](README.md#本机准备与构建) 导入原版德佟 HAR 并同步 `entry / default` 依赖。
+2. 用 DevEco 构建 `entry / default` 的 HAP，保存 Hvigor 的 ArkTS 编译结果。单独核对正式签名主体和真机安装。
+3. 在测试工作室真机复验 ArkWeb 登录、AI 队列、云盘选文件与保存、PDF 预览、浏览器回退及实际打印。使用合成附件验证范围及权限。
+
+Cloud 的 `npm run typecheck` 检查工作台 TypeScript。鸿蒙可移植回归检查共享 TypeScript、经适配的服务逻辑和接口。当前 Cloud 缺少 DevEco、Hvigor、OHPM、API 26 SDK 及设备工具，完整 `.ets` 编译和设备验收由官方工具链完成。

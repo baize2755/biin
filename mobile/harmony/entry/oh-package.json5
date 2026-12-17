@@ -1,0 +1,10 @@
+{
+  "name": "entry",
+  "version": "0.2.0",
+  "description": "柏应工作台主模块",
+  "main": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "dz-lpapi": "file:./libs/dz-lpapi-2.2.0.har"
+  }
+}

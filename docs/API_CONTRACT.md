@@ -13,7 +13,9 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 | /ledger/api/data | GET/POST；读账套、按 revision 与 ops 更新；非财务权限采用限权投影 | desktop/data-route.mjs, cloud/server.mjs, cloud/agency-authority.mjs |
 | /ledger/api/accounts | 成员账号、权限与操作 | cloud/agency-accounts.mjs |
 | /ledger/api/crm、/ledger/api/crm/operations、/ledger/api/crm/portal | CRM、业务操作、合作门户；按动作权限 | cloud/agency-crm.mjs, agency-operations.mjs, agency-supplier-portal.mjs |
+| /ledger/api/leads/status、/ledger/api/leads/recognize | GET 识别状态、POST 材料和文本识别；保留工作室资料权限 | cloud/lead-intake.mjs |
 | /ledger/api/projects/overview、/ledger/api/projects/command | GET 概览、POST 项目动作 | cloud/project-service.mjs |
+| /ledger/api/projects/position | GET；项目经营口径与增项合同金额分解，保留现有财务读权限 | cloud/server.mjs, lib/business-view.mjs, lib/project-addons.mjs |
 | /ledger/api/projects/jobs、/ledger/api/projects/recognize | GET/POST 任务、POST 识别 | cloud/project-jobs.mjs, project-recognition.mjs |
 | /ledger/api/projects/document、/ledger/api/projects/preview、/ledger/api/projects/confirm | GET 文档和预览、POST 确认导入 | cloud/project-documents.mjs, project-service.mjs |
 | /ledger/api/receipts/status、/ledger/api/receipts/recognize | GET 状态、POST 识别 | cloud/receipts.mjs |
@@ -27,6 +29,10 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 | /ledger/api/backup、/ledger/api/backup/preview、/ledger/api/backup/restore | GET 下载、POST 预览/恢复；高风险、仅管理员 | cloud/server.mjs, desktop/backup.mjs |
 
 对外门户/资料分享由独立分享令牌和路径实现，**不**等同公开业务 API。内网 /ledger/internal/summary 等路径不能通过公共网关暴露；新网关配置在 `deploy/cloud/front.mjs`，验收时主动测试匿名 /ledger/api/data 与 /admin/、internal 路径隔离。所有写入保持现有 revision 并发检查、权限和审计语义；错误返回不得泄漏用户凭据。
+
+鸿蒙线索页与 OPC 网页共用 `/ledger/api/crm`。`save_lead`、`touch_lead`、`archive_lead` 和 `convert_lead` 使用 CRM 自己的 `revision`。新建线索提交可带稳定的 `requestId`，重复请求由服务端拒绝，原线索可刷新查阅。转商机保留需求、预估金额及跟进历史。赢单和立项继续经过现有商机与报价流程。
+
+`GET /ledger/api/projects/position?id=…` 在原返回上增加 `contractAmounts`。它包含 `baseCents`、`signedCents`、`provisionalCents`、`pendingCents`、`totalCents`，以及逐增项列示 `id`、`source`、`cents` 的 `addons` 列表。金额以分为单位，按同一个 `asOf` 日期和 OPC 工作台的 `projectContractAmounts` 规则计算。已生效客户增补金额替代对应的暂估报价。费用和实收仍使用原有账务口径。旧服务缺少此字段时，鸿蒙可从已授权账套用同口径显示，并保留原接口的账务数据。
 
 ## 柏应网络 /v1
 
