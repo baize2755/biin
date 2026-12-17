@@ -4,9 +4,9 @@
 
 ## 当前交接与多端协作
 
-- 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 基于 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的 `b972736816`，保留原分支与 main。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
+- 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 从候选提交 `b972736816` 派生。当前 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的头分支为 `chore/biin-dev-foundation`，头提交为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
-- [BIIN-006](../tasks/BIIN-006.md) 已在 PR #1 基线修复“合作方”定位歧义，浏览器 **6 个流程通过、0 页面错误**，类型检查通过，`npm test` **362 通过、0 失败、0 跳过**。交接基线多 1 项双客户端测试。修复提交 `0ad3bcb` 在 [草稿 PR #2](https://github.com/baize2755/biin/pull/2) 待评审。
+- [BIIN-006](../tasks/BIIN-006.md) 的“合作方”定位修复经 [PR #2](https://github.com/baize2755/biin/pull/2) 合入 PR #1 的头分支。合入提交 `b37fb2e` 复跑浏览器 **6 个流程通过、0 页面错误**，类型检查通过，`npm test` **362 通过、0 失败、0 跳过**。交接基线多 1 项双客户端测试。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -23,7 +23,7 @@
 | 原 GitHub main | `a47d64ba7f4262a3b492a9756975bda0d37683d3`，与 3.5.1 源码包 403 个文件的 Git blob 哈希逐一完全一致 |
 | 3.5.2 源码包 | 409 个文件；相对原 main 新增 6、修改 24、删除 0；SHA-256 `a652a364c1fc612974c4e2ae354155dd14f79c888c72cca75d5edaa37268829c` |
 | 3.5.2 客户端源代码树 | Git tree `2752f7ad62c71d8467a6d220c7bc5ad8ebcfee40`，源码提交 `7ad56c4e6cddfa83319e2c9a274e747ad3bad7c5`，管理文档为其后的独立提交 |
-| GitHub 候选基线 | `chore/biin-dev-foundation`；Codex Cloud 导入并远端回读验证提交 `cf1fa6a4fb43a8165d1724c8cae4e3ea1b85329c`、树 `de0a888cd48197139fce150f4f16977e43d5202a`、427 个跟踪文件；[草稿 PR #1](https://github.com/baize2755/biin/pull/1)，未合并 main |
+| GitHub 候选基线 | `chore/biin-dev-foundation` 当前为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。历史导入提交 `cf1fa6a4fb43a8165d1724c8cae4e3ea1b85329c` 的树为 `de0a888cd48197139fce150f4f16977e43d5202a`，有 427 个跟踪文件。[PR #1](https://github.com/baize2755/biin/pull/1) 仍为草稿 |
 | 业务服务 / 柏应服务 / OTA | 源码业务版本 3.5.0；客户端发行版本 3.5.2，不能据此声称云端已经升级 |
 | 发行附件 | 3.5.2 源码、六个桌面安装包和 3.5.0 OTA 包均与本地发行清单的长度、SHA-256 一致 |
 | 许可证 | 公开仓库保留版权，现有 package.json 为 UNLICENSED；不擅自添加开源许可证 |
@@ -59,12 +59,12 @@
 
 | 任务 | 状态 | 下一步 |
 | --- | --- | --- |
-| BIIN-001 开发治理及 3.5.2 源码基线 | Review | GitHub 候选分支与云端导入已核对；等待 QA、工作线接入及总控验收；见 [任务](../tasks/BIIN-001.md) |
+| BIIN-001 开发治理及 3.5.2 源码基线 | Review | GitHub 候选分支、云端导入及 BIIN-006 浏览器回归已核对。工作线接入及总控验收见 [任务](../tasks/BIIN-001.md) |
 | BIIN-002 柏应云端管理免黑框连接 | Backlog | 安全入口设计及隔离验证；需生产授权 |
 | BIIN-003 云端/本地版跨端回归 | In Progress | [双客户端与跨工作室验证](../tasks/BIIN-003.md)通过，云端复验纳入 363 项基线。待本地断网重启、品牌及会话隔离、真实界面与真机验收 |
 | BIIN-004 原生移动端规划 | Backlog | 先确定平台、SDK、API、签名和首版范围 |
 | BIIN-005 发布完整性与镜像 | Backlog | 校验 GitHub/Gitee、建立可重复发布流程；不得擅自部署 |
-| BIIN-006 浏览器回归定位器及完整复验 | Review | 06｜质量与安全。Linear `BII-2`，[测试回执](../tasks/BIIN-006.md)已记录，待在 [PR #2](https://github.com/baize2755/biin/pull/2) 审阅后纳入 PR #1 |
-| BIIN-007 Codex Cloud 接管与基线复验 | Accepted | [接管记录](../tasks/BIIN-007.md)记录环境、分支、测试、调度和 Linear 核验。下一项为 BIIN-006 |
+| BIIN-006 浏览器回归定位器及完整复验 | Merged | 06｜质量与安全。Linear `BII-2`。[PR #2](https://github.com/baize2755/biin/pull/2) 已纳入 PR #1 的头分支，见 [合入后验收回执](../tasks/BIIN-006.md) |
+| BIIN-007 Codex Cloud 接管与基线复验 | Accepted | [接管记录](../tasks/BIIN-007.md)记录环境、分支、测试、调度和 Linear 核验 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
