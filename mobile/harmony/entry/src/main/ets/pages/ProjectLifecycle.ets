@@ -4,9 +4,9 @@ import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
 import { chooseAttachment } from '../services/HarmonyServices';
-import { DataRecord, text, LedgerError } from '../core/LedgerCore';
+import { DataRecord, text, LedgerError, localDate, validDate } from '../core/LedgerCore';
 import { copyRecord, recordArray } from '../core/ContractForms';
-import { PHASE_KEYS,PHASE_NAMES,ANCHOR_KEYS,ANCHOR_NAMES,DOCUMENT_KEYS,DOCUMENT_NAMES,CATEGORY_KEYS,CATEGORY_NAMES,objectAt,numeric,amountText,yuanText,named,nodeState,dateLists } from '../core/ProjectWorkspace';
+import { PHASE_KEYS,PHASE_NAMES,ANCHOR_KEYS,ANCHOR_NAMES,DOCUMENT_KEYS,DOCUMENT_NAMES,CATEGORY_KEYS,CATEGORY_NAMES,objectAt,numeric,amountText,yuanText,named,nodeState,dateLists,assignedScheduleAccess,assignedTaskInput } from '../core/ProjectWorkspace';
 import { calendarStart,calendarEnd,pickerDate,pickedValue } from '../core/DateFields';
 import { FormDate } from '../components/FormFields';
 import { ContractField,ContractNote,ContractHeading } from '../components/ContractFields';
@@ -76,7 +76,7 @@ struct ProjectLifecycle {
     this.projectId = params.projectId;
     this.run(async (): Promise<void> => {
       await this.load();
-      if (params.fileId && this.active()) await this.recognize(params.fileId, 'timeline');
+      if (params.fileId && this.active() && !this.assigned()) await this.recognize(params.fileId, 'timeline');
     });
   }
 
@@ -139,8 +139,19 @@ struct ProjectLifecycle {
   async load(): Promise<void> {
     const generation = this.generation;
     const input: DataRecord = { 'projectId':this.projectId };
-    const result = await app.client.projectAction('overview', input);
-    if (this.active() && generation === this.generation) this.data = result;
+    try {
+      const result = await app.client.projectAction('overview', input);
+      if (this.active() && generation === this.generation) this.installOverview(result);
+    } catch (error) {
+      if (this.active() && generation === this.generation && this.assigned() && (error as LedgerError).status === 403) {
+        this.data = {};
+        this.selected = {};
+        this.form = {};
+        this.mode = 'overview';
+        this.sheet = false;
+      }
+      throw error as Error;
+    }
   }
 
   async refresh(): Promise<void> {
@@ -166,7 +177,7 @@ struct ProjectLifecycle {
   }
 
   async pollJobs(): Promise<void> {
-    if (!this.pageShown || !this.active() || !this.projectId) return;
+    if (!this.pageShown || !this.active() || !this.projectId || this.assigned()) return;
     if (this.polling) { this.pollAgain = true; return; }
     this.stopPolling();
     this.polling = true;
@@ -242,6 +253,59 @@ struct ProjectLifecycle {
     return total > 0 ? stage + ' · ' + text(job, 'completed') + '/' + total : stage;
   }
 
+  private assigned(): boolean {
+    return text(this.data, 'scope') === 'assigned' || assignedScheduleAccess(app.client.session?.permissionKey || '').scoped;
+  }
+
+  private installOverview(result: DataRecord): void {
+    if (this.assigned() && (text(result, 'scope') !== 'assigned' ||
+        text(objectAt(result, 'project'), 'id') !== this.projectId)) {
+      throw new LedgerError('项目授权已改变，请返回项目列表重新核对。', 403);
+    }
+    this.data = result;
+  }
+
+  private canAssignedTask(permission: string): boolean {
+    const access = assignedScheduleAccess(app.client.session?.permissionKey || '');
+    return text(this.data, 'scope') === 'assigned' && text(objectAt(this.data, 'project'), 'id') === this.projectId &&
+      Array.isArray(this.plan()['tasks']) && access.permissions.includes('project.schedule') &&
+      access.permissions.includes('project.' + permission);
+  }
+
+  private async changeAssignedProgress(): Promise<void> {
+    if (!this.active() || this.busy || !this.canAssignedTask('progress')) return;
+    const selected = this.selected;
+    if (selected['done'] !== true) {
+      this.open('progress', selected);
+      return;
+    }
+
+    const generation = this.generation;
+    const answer = await this.getUIContext().getPromptAction().showDialog({
+      title: '撤销完成状态？', message: '此节点会恢复为待完成，并清除实际完成日期。',
+      buttons: [{ text: '保留完成', color: $r('app.color.text_secondary') },
+        { text: '撤销完成', color: $r('app.color.accent') }]
+    });
+    if (answer.index === 1 && this.active() && generation === this.generation && this.selected === selected) {
+      const input: DataRecord = { 'id': text(selected, 'id'), 'done': false, 'actualDate': '' };
+      await this.immediate('updateProgress', input);
+    }
+  }
+
+  private async archiveAssignedTask(): Promise<void> {
+    if (!this.active() || this.busy || !this.canAssignedTask('archiveTask')) return;
+    const selected = this.selected;
+    const generation = this.generation;
+    const answer = await this.getUIContext().getPromptAction().showDialog({
+      title: '归档此制片节点？', message: '归档后，此节点将从项目排期中移除。',
+      buttons: [{ text: '取消', color: $r('app.color.text_secondary') }, { text: '归档', color: $r('app.color.accent') }]
+    });
+    if (answer.index === 1 && this.active() && generation === this.generation && this.selected === selected) {
+      const input: DataRecord = { 'id': text(selected, 'id') };
+      await this.immediate('archiveTask', input);
+    }
+  }
+
   plan():DataRecord{return objectAt(this.data,'plan');}
   finance():DataRecord{return objectAt(this.data,'finance');}
   rows(key:string):DataRecord[]{return recordArray(this.data,key);}
@@ -253,7 +317,13 @@ struct ProjectLifecycle {
   names(rows:DataRecord[]):string[]{return ['暂不选择'].concat(rows.map((r:DataRecord)=>text(r,'name')||text(r,'title')));}
   set(key:string,value:Object):void{const next=copyRecord(this.form);next[key]=value;this.form=next;}
   setReview(key:string,value:Object):void{const next=copyRecord(this.reviewOptions);next[key]=value;this.reviewOptions=next;}
-  open(kind:string,row:DataRecord={}):void{this.message='';this.sheetKind=kind;this.form=copyRecord(row);this.mutationId=util.generateRandomUUID();if(kind==='task'&&!text(row,'id')){this.set('phase','custom');this.set('done',false);this.set('remind',false);}if(kind==='node'&&!text(row,'id')){this.usePreset('custom');}if(kind==='node'){this.set('amount',yuanText(row,'amountCents'));}if(kind==='import')this.set('documentType',this.tab===2?'quote':this.tab===1?'terms':'timeline');if(kind==='anchor')this.set('anchor','actualDelivery');if(kind==='budget'||kind==='commitment')this.set('amount',yuanText(row,'amountCents'));if(kind==='commitment'&&!text(row,'status'))this.set('status','draft');if(kind==='activate'){this.set('taxHandling','gross_as_cost');this.set('taxRate','0');}if(kind==='etc')this.set('amount',yuanText(this.finance(),'etcCents'));if(kind==='policy'){this.set('remindersEnabled',this.plan()['remindersEnabled']!==false);this.set('holidays',((objectAt(this.plan(),'calendar')['holidays']||[]) as string[]).join('\n'));this.set('workdays',((objectAt(this.plan(),'calendar')['workdays']||[]) as string[]).join('\n'));}this.formBaseline=JSON.stringify(this.form);this.sheet=true;}
+  open(kind:string,row:DataRecord={}):void{
+    if (this.assigned()) {
+      const permission = kind === 'task' ? (text(row, 'id') ? 'editTask' : 'createTask') :
+        kind === 'progress' && text(row, 'id') ? 'progress' : '';
+      if (!permission || !this.canAssignedTask(permission)) return;
+    }
+    this.message='';this.sheetKind=kind;this.form=copyRecord(row);this.mutationId=util.generateRandomUUID();if(kind==='task'&&!text(row,'id')){this.set('phase','custom');if(!this.assigned()){this.set('done',false);this.set('remind',false);}}if(kind==='progress'){this.set('actualDate',localDate());}if(kind==='node'&&!text(row,'id')){this.usePreset('custom');}if(kind==='node'){this.set('amount',yuanText(row,'amountCents'));}if(kind==='import')this.set('documentType',this.tab===2?'quote':this.tab===1?'terms':'timeline');if(kind==='anchor')this.set('anchor','actualDelivery');if(kind==='budget'||kind==='commitment')this.set('amount',yuanText(row,'amountCents'));if(kind==='commitment'&&!text(row,'status'))this.set('status','draft');if(kind==='activate'){this.set('taxHandling','gross_as_cost');this.set('taxRate','0');}if(kind==='etc')this.set('amount',yuanText(this.finance(),'etcCents'));if(kind==='policy'){this.set('remindersEnabled',this.plan()['remindersEnabled']!==false);this.set('holidays',((objectAt(this.plan(),'calendar')['holidays']||[]) as string[]).join('\n'));this.set('workdays',((objectAt(this.plan(),'calendar')['workdays']||[]) as string[]).join('\n'));}this.formBaseline=JSON.stringify(this.form);this.sheet=true;}
   usePreset(id:string):void{const p=this.rows('presets').find((r:DataRecord)=>text(r,'id')===id)||{};const n=copyRecord(this.form);for(const k of ['category','anchor','conditions','offsetDays'])if(p[k]!==undefined)n[k]=p[k];n['title']=text(p,'name');n['preset']=id;n['amountMode']='fixed';n['calendarMode']='calendar';n['status']='open';this.form=n;}
   toggleCondition(key:string,value:boolean):void{const current=(this.form['conditions']||[]) as string[];this.set('conditions',value?current.filter((v:string)=>v!==key).concat([key]):current.filter((v:string)=>v!==key));}
   async closeSheet(action?:DismissSheetAction):Promise<void>{if(this.busy)return;if(this.formBaseline===JSON.stringify(this.form)){this.sheet=false;if(action)action.dismiss();return;}try{const r=await this.getUIContext().getPromptAction().showDialog({title:'保留这次填写？',message:'返回会放弃本次未保存的调整。',buttons:[{text:'继续填写',color:$r('app.color.accent')},{text:'放弃并返回',color:$r('app.color.text_secondary')}]});if(r.index===1&&this.active()){this.sheet=false;if(action)action.dismiss();}}catch(_){}}
@@ -277,7 +347,35 @@ struct ProjectLifecycle {
       this.scroller.scrollEdge(Edge.Top);
     });
   }
-  async command(action:string,input:DataRecord):Promise<void>{const generation=this.generation;const body:DataRecord={'projectId':this.projectId,'revision':numeric(this.data,'revision'),'mutationId':this.mutationId||util.generateRandomUUID(),'action':action,'input':input,'compact':true};const result=await app.client.projectAction('command',body);if(!this.active()||generation!==this.generation)return;this.data=result;this.sheet=false;this.mutationId='';this.mode='overview';this.message=action==='deleteDocument'?'资料版本已删除':'已保存，关联日期与费用预测已更新';await app.refresh();}
+  async command(action: string, input: DataRecord): Promise<void> {
+    const assigned = this.assigned();
+    if (assigned) {
+      const id = text(input, 'id');
+      const permission = action === 'saveTask' ? (id ? 'editTask' : 'createTask') :
+        action === 'updateProgress' ? 'progress' : action === 'archiveTask' ? 'archiveTask' : '';
+      if (!permission || !this.canAssignedTask(permission) ||
+          ((action !== 'saveTask' || id) && !this.tasks().some(task => text(task, 'id') === id))) {
+        throw new LedgerError('当前账号没有此排期操作权限。', 403);
+      }
+    }
+
+    const generation = this.generation;
+    const body: DataRecord = {
+      'projectId': this.projectId, 'revision': numeric(this.data, 'revision'),
+      'mutationId': this.mutationId || util.generateRandomUUID(), 'action': action,
+      'input': assigned && action === 'saveTask' ? assignedTaskInput(input) : input, 'compact': true
+    };
+    const result = await app.client.projectAction('command', body);
+    if (!this.active() || generation !== this.generation) return;
+
+    this.installOverview(result);
+    this.sheet = false;
+    this.mutationId = '';
+    this.mode = 'overview';
+    this.message = assigned ? '已同步到项目排期' :
+      action === 'deleteDocument' ? '资料版本已删除' : '已保存，关联日期与费用预测已更新';
+    await app.refresh();
+  }
   async immediate(action:string,input:DataRecord):Promise<void>{this.mutationId=util.generateRandomUUID();await this.run(async():Promise<void>=>{await this.command(action,input);});}
   async upload(): Promise<void> {
     if (!this.active() || this.busy || this.uploading || !this.context) return;
@@ -320,7 +418,15 @@ struct ProjectLifecycle {
 
   async confirmImport():Promise<void>{await this.run(async():Promise<void>=>{if(this.reviewOptions['confirmed']!==true)throw new LedgerError('请核对原件并勾选确认');const body=copyRecord(this.reviewOptions);body['importId']=text(this.preview,'importId');body['revision']=numeric(this.preview,'revision');body['editedPayload']=this.draft;body['compact']=true;const generation=this.generation;const result=await app.client.projectAction('confirm',body);if(!this.active()||generation!==this.generation)return;this.data=result;this.mode='overview';this.tab=3;this.preview={};this.draft={};this.message='新版本已保存';this.pollJobs();await app.refresh();});}
   editReview(kind:string,row:DataRecord):void{this.open(kind,row);}
-  async saveForm():Promise<void>{await this.run(async():Promise<void>=>{const input=copyRecord(this.form),kind=this.sheetKind;if(kind==='reviewTask'||kind==='reviewItem'){const key=kind==='reviewTask'?'tasks':'items';const next=copyRecord(this.draft);next[key]=recordArray(this.draft,key).map((r:DataRecord)=>text(r,'id')===text(input,'id')?input:r);this.draft=next;this.sheet=false;return;}if(kind==='node'){if(!/^-?\d+$/.test(text(input,'offsetDays')))throw new LedgerError('请按合同补充有效的前后天数，不能采用空白天数');input['offsetDays']=Number(text(input,'offsetDays'));input['percent']=Number(text(input,'percent')||0);}if(kind==='policy'){const calendar:DataRecord={'holidays':dateLists(text(input,'holidays')),'workdays':dateLists(text(input,'workdays'))};input['calendar']=calendar;}if(kind==='payment'){const node=this.rows('nodes').find((r:DataRecord)=>text(r,'id')===text(input,'id'))||{};let allocations=recordArray(node,'entryAllocations').map((a:DataRecord):DataRecord=>{const row:DataRecord={'entryId':text(a,'entryId'),'amount':yuanText(a,'amountCents')};return row;});if(text(input,'entryId')){const a:DataRecord={'entryId':text(input,'entryId'),'amount':text(input,'amount')};allocations=allocations.filter((r:DataRecord)=>text(r,'entryId')!==text(input,'entryId')).concat([a]);}if(input['clear']===true)allocations=[];input['allocations']=allocations;}const actions:Record<string,string>={'task':'saveTask','node':'saveNode','anchor':'setAnchor','budget':'saveBudgetLine','etc':'setEtc','commitment':'saveCommitment','allocation':'allocateCost','payment':'matchPayment','activate':'activateBudget','policy':'setPolicy'};await this.command(actions[kind],input);});}
+  async saveForm():Promise<void>{await this.run(async():Promise<void>=>{const input=copyRecord(this.form),kind=this.sheetKind;
+    if (kind === 'progress') {
+      const actualDate = text(input, 'actualDate');
+      if (!validDate(actualDate)) throw new LedgerError('请选择实际完成日期。');
+      const progress: DataRecord = { 'id': text(input, 'id'), 'done': true, 'actualDate': actualDate };
+      await this.command('updateProgress', progress);
+      return;
+    }
+    if(kind==='reviewTask'||kind==='reviewItem'){const key=kind==='reviewTask'?'tasks':'items';const next=copyRecord(this.draft);next[key]=recordArray(this.draft,key).map((r:DataRecord)=>text(r,'id')===text(input,'id')?input:r);this.draft=next;this.sheet=false;return;}if(kind==='node'){if(!/^-?\d+$/.test(text(input,'offsetDays')))throw new LedgerError('请按合同补充有效的前后天数，不能采用空白天数');input['offsetDays']=Number(text(input,'offsetDays'));input['percent']=Number(text(input,'percent')||0);}if(kind==='policy'){const calendar:DataRecord={'holidays':dateLists(text(input,'holidays')),'workdays':dateLists(text(input,'workdays'))};input['calendar']=calendar;}if(kind==='payment'){const node=this.rows('nodes').find((r:DataRecord)=>text(r,'id')===text(input,'id'))||{};let allocations=recordArray(node,'entryAllocations').map((a:DataRecord):DataRecord=>{const row:DataRecord={'entryId':text(a,'entryId'),'amount':yuanText(a,'amountCents')};return row;});if(text(input,'entryId')){const a:DataRecord={'entryId':text(input,'entryId'),'amount':text(input,'amount')};allocations=allocations.filter((r:DataRecord)=>text(r,'entryId')!==text(input,'entryId')).concat([a]);}if(input['clear']===true)allocations=[];input['allocations']=allocations;}const actions:Record<string,string>={'task':'saveTask','node':'saveNode','anchor':'setAnchor','budget':'saveBudgetLine','etc':'setEtc','commitment':'saveCommitment','allocation':'allocateCost','payment':'matchPayment','activate':'activateBudget','policy':'setPolicy'};await this.command(actions[kind],input);});}
   pickDate(key:string):void{if(this.busy||this.dateOpen)return;this.dateOpen=true;const generation=this.generation;try{this.getUIContext().showDatePickerDialog({start:calendarStart(),end:calendarEnd(),selected:pickerDate(text(this.form,key)),lunar:false,showTime:false,mode:DatePickerMode.DATE,onDateAccept:(date:Date)=>{if(this.active()&&generation===this.generation&&!this.busy)this.set(key,pickedValue(date));},onDidDisappear:()=>{this.dateOpen=false;}});}catch(_){this.dateOpen=false;this.message='日期选择器未打开，请重试';}}
   async file(record: DataRecord): Promise<void> {
     const attachment = recordArray(record, 'attachments')[0];
@@ -488,7 +594,10 @@ struct ProjectLifecycle {
     }LifeCheck({label:'已核对原件、日期、金额和不确定项，确认保存为新版本',checked:this.reviewOptions['confirmed']===true,onValue:(v:boolean)=>{this.setReview('confirmed',v);}})}
   @Builder
   editForm(){
-    if(this.sheetKind==='task'||this.sheetKind==='reviewTask'){this.field('title','制片节点名称');this.choice('phase','制片阶段',PHASE_KEYS,PHASE_NAMES);this.dateField('startDate','计划开始');this.dateField('endDate','计划结束');this.field('location','地点 / 说明');if(this.sheetKind==='task'){this.dateField('actualDate','实际完成日 · 选填');this.check('done','此制片节点已实际完成');this.check('remind','通过小柏提醒此制片节点')}Text('计划窗口不会自动登记实际交付、验收或财务完工。人工改动会在新版本中继续保留。').fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%')}
+    if(this.sheetKind==='task'||this.sheetKind==='reviewTask'){this.field('title','制片节点名称');this.choice('phase','制片阶段',PHASE_KEYS,PHASE_NAMES);this.dateField('startDate','计划开始');this.dateField('endDate','计划结束');this.field('location','地点 / 说明');if(this.sheetKind==='task'&&!this.assigned()){this.dateField('actualDate','实际完成日 · 选填');this.check('done','此制片节点已实际完成');this.check('remind','通过小柏提醒此制片节点')}Text('计划窗口不会自动登记实际交付、验收或财务完工。人工改动会在新版本中继续保留。').fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%')}
+    else if (this.sheetKind === 'progress') {
+      this.dateField('actualDate', '实际完成日期');
+    }
     else if(this.sheetKind==='reviewItem'){this.field('name','费用名称');this.field('category','费用分类');this.numberField('amount','金额 · 元，未知可留空');Text(text(this.form,'source')+'\n'+text(this.form,'note')).fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%')}
     else if(this.sheetKind==='node'){LifeSelect({label:'选择履约预设',value:text(this.form,'preset'),keys:this.rows('presets').map((r:DataRecord)=>text(r,'id')),names:this.rows('presets').map((r:DataRecord)=>text(r,'name')),onValue:(v:string)=>{this.usePreset(v);}});Text('预设30天仅为示例，请按合同核对；缺失的比例或天数不能直接采用。').fontSize(13).lineHeight(23).fontColor($r('app.color.warning_text')).width('100%').margin({bottom:18});this.field('title','履约节点名称');this.choice('contractId','关联合同',this.ids(this.rows('contracts')),this.names(this.rows('contracts')));this.choice('category','履约方向',CATEGORY_KEYS,CATEGORY_NAMES);this.choice('anchor','日期基准',ANCHOR_KEYS,ANCHOR_NAMES);if(text(this.form,'anchor')==='manual'){this.dateField('manualDate','指定截止日')}else{ContractField({label:'前后天数 · 之前填负数',value:text(this.form,'offsetDays'),onValueChange:(v:string)=>{this.set('offsetDays',v);}});this.choice('calendarMode','计日方式',['calendar','working'],['自然日','工作日']);ContractHeading({title:'其他必须同时满足的前提'});ForEach(ANCHOR_KEYS.filter((k:string)=>k!=='manual'&&k!==text(this.form,'anchor')),(k:string)=>{LifeCheck({label:named(ANCHOR_KEYS,ANCHOR_NAMES,k),checked:((this.form['conditions']||[]) as string[]).includes(k),onValue:(v:boolean)=>{this.toggleCondition(k,v);}})},(k:string)=>k)}this.dateField('dueOverride','人工固定截止日 · 选填');this.choice('amountMode','金额口径',['fixed','percent'],['固定金额','合同金额百分比']);if(text(this.form,'amountMode')==='percent'){this.numberField('percent','合同金额百分比 · %')}else{this.numberField('amount','节点金额 · 元，可留空')}ContractNote({label:'合同原文 / 设定依据',value:text(this.form,'source'),onValueChange:(v:string)=>{this.set('source',v);}});this.check('remindersMuted','暂停此节点提醒')}
     else if(this.sheetKind==='import'){this.choice('documentType','资料用途',DOCUMENT_KEYS,DOCUMENT_NAMES);if(text(this.form,'documentType')==='timeline'){this.numberField('scheduleYear','排期年份 · 仅有月日时可填')}if(text(this.form,'documentType')==='terms'){this.choice('existingFileId','或采用已保存的合同原件',this.ids(this.rows('contractFiles')),this.names(this.rows('contractFiles')));}Text('使用现有小柏豆包模型与额度，支持24MB内 PDF、DOC/DOCX、XLSX 和图片。PDF最多40页；原件保留，识别后核对确认。').fontSize(14).lineHeight(25).fontColor($r('app.color.text_secondary')).width('100%')}
@@ -502,7 +611,7 @@ struct ProjectLifecycle {
     else if(this.sheetKind==='policy'){this.check('remindersEnabled','通过已连接的小柏提醒项目节点');Text('沿用账本提醒设置的提前天数、时间和房间。工作日默认周一至周五；节假日和调休可在下方补充。').fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:20});ContractNote({label:'额外休息日 · 每行 YYYY-MM-DD',value:text(this.form,'holidays'),onValueChange:(v:string)=>{this.set('holidays',v);}});ContractNote({label:'额外工作日 · 每行 YYYY-MM-DD',value:text(this.form,'workdays'),onValueChange:(v:string)=>{this.set('workdays',v);}})}
   }
   @Builder
-  editor(){Column(){Row(){Text(this.sheetKind==='import'?'导入资料 · 豆包识别':this.sheetKind==='node'?'履约规则':this.sheetKind==='reviewTask'||this.sheetKind==='reviewItem'?'核对识别字段':'项目资料调整').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);Button('返回').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.closeSheet();})}.width('100%').padding(20);Scroll(){Column(){this.notice();this.editForm();Button('刷新版本并保留填写').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.refresh();})}.width('100%').padding(20)}.width('100%').layoutWeight(1);Row(){Button(this.busy?'正在处理…':this.sheetKind==='import'?'选择文件并交给豆包':'保存调整').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy).onClick(()=>{if(this.sheetKind==='import')this.upload();else this.saveForm();})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.material()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))}
+  editor(){Column(){Row(){Text(this.sheetKind==='import'?'导入资料 · 豆包识别':this.sheetKind==='progress'?'标记节点完成':this.sheetKind==='node'?'履约规则':this.sheetKind==='reviewTask'||this.sheetKind==='reviewItem'?'核对识别字段':'项目资料调整').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);Button('返回').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.closeSheet();})}.width('100%').padding(20);Scroll(){Column(){this.notice();this.editForm();Button('刷新版本并保留填写').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.refresh();})}.width('100%').padding(20)}.width('100%').layoutWeight(1);Row(){Button(this.busy?'正在处理…':this.sheetKind==='import'?'选择文件并交给豆包':this.sheetKind==='progress'?'确认完成':'保存调整').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy).onClick(()=>{if(this.sheetKind==='import')this.upload();else this.saveForm();})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.material()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))}
   @Builder
   itemForJobs() {
     Column() {
@@ -516,5 +625,69 @@ struct ProjectLifecycle {
       this.itemForJobs()
     }
     if(index===0){this.production()}else if(index===1){this.business()}else if(index===2){this.costs()}else{this.documentList()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:12,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').height('100%').scrollBar(BarState.Auto)}
-  build(){Column(){if(!this.active()){LedgerEmpty({title:'账本已锁定',subtitle:'解锁后继续查看项目。'})}else{Row({space:8}){Button(){Image($r('app.media.contract_back')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{this.onBackPress();});Column({space:4}){Text(this.title()).fontSize(21).lineHeight(29).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(2);Text(text(objectAt(this.data,'project'),'code')+' · 全周期管理').fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary'))}.layoutWeight(1).alignItems(HorizontalAlign.Start);Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.mainMenu).accessibilityText('更多项目管理操作')}.width('100%').padding({left:12,right:16,top:10,bottom:10});if(this.mode==='overview'){Tabs({index:this.tab}){TabContent(){this.content(0)}.tabBar(this.tabStyle('制片排期'));TabContent(){this.content(1)}.tabBar(this.tabStyle('商务履约'));TabContent(){this.content(2)}.tabBar(this.tabStyle('报价费控'));TabContent(){this.content(3)}.tabBar(this.tabStyle('资料版本'))}.width('100%').layoutWeight(1).barHeight('auto').scrollable(false).onChange((index:number)=>{this.tab=index;if(index===3)this.pollJobs();})}else{Scroll(this.scroller){Column(){this.notice();if(this.mode==='review'){this.review()}else{this.detail()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:12,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').layoutWeight(1)}Row(){if(this.mode==='overview'){Button(this.tab===0?'添加制片节点':this.tab===1?'新建履约节点':'导入资料').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.open(this.tab===0?'task':this.tab===1?'node':'import');})}else if(this.mode==='review'){Button('确认保存新版本').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(this.reviewOptions['confirmed']===true).onClick(()=>{this.confirmImport();})}else{Button(this.mode==='document'?'查看原件':'编辑资料').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{if(this.mode==='document')this.file(this.selected);else this.open(this.mode,this.selected);});if(this.mode==='task'||this.mode==='node'||this.mode==='document'){Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.detailMenu)}}}.width('calc(100% - 32vp)').constraintSize({maxWidth:728}).padding(10).borderRadius(28).systemMaterial(this.material()).enabled(!this.busy).margin({top:8,bottom:12});if(this.busy){Text('正在处理，请稍候；原件与已保存资料保留。').fontSize(12).fontColor($r('app.color.text_secondary')).margin({bottom:8})}}}.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight}).backgroundColor($r('app.color.canvas')).bindSheet($$this.sheet,this.editor,{height:SheetSize.LARGE,showClose:false,dragBar:true,backgroundColor:$r('app.color.canvas'),onWillDismiss:(action:DismissSheetAction)=>{this.closeSheet(action);}})}
+  @Builder
+  assignedOverview() {
+    Scroll() {
+      Column({ space: 14 }) {
+        this.notice()
+        if (text(this.data, 'scope') === 'assigned') {
+          if (this.data['clientName'] !== undefined || this.data['budgetCents'] !== undefined) {
+            Column() {
+              if (this.data['clientName'] !== undefined) {
+                LedgerInfoRow({ label: '客户', value: text(this.data, 'clientName') || '尚未登记' })
+              }
+              if (this.data['budgetCents'] !== undefined) {
+                LedgerInfoRow({ label: '执行预算', value: amountText(this.data, 'budgetCents') })
+              }
+            }.width('100%').padding(16).borderRadius(16).backgroundColor($r('app.color.surface'))
+          }
+          if (Array.isArray(this.plan()['tasks'])) {
+            if (this.tasks().length) {
+              ProjectSchedule({ tasks: this.tasks(), onTask: (row: DataRecord) => { this.showRecord('task', row); } })
+            } else {
+              LedgerEmpty({ title: '暂无制片排期', subtitle: this.canAssignedTask('createTask') ? '可添加制片节点。' : '' })
+            }
+          } else {
+            LedgerEmpty({ title: '可查看项目基本信息', subtitle: '查看制片排期需要项目负责人授权。' })
+          }
+        }
+      }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: 12, bottom: 24 })
+        .alignItems(HorizontalAlign.Start)
+    }.width('100%').layoutWeight(1)
+  }
+
+  @Builder
+  assignedActions() {
+    if (this.mode === 'overview' && this.canAssignedTask('createTask')) {
+      Button('添加制片节点').constraintSize({ minHeight: 50 }).width('calc(100% - 32vp)')
+        .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+        .enabled(!this.busy).margin({ top: 8, bottom: 12 }).onClick(() => { this.open('task'); })
+    } else if (this.mode === 'task' &&
+        (this.canAssignedTask('editTask') || this.canAssignedTask('progress') || this.canAssignedTask('archiveTask'))) {
+      Column({ space: 8 }) {
+        if (this.canAssignedTask('editTask')) {
+          Button('编辑制片节点').constraintSize({ minHeight: 44 }).width('100%')
+            .fontColor($r('app.color.accent')).backgroundColor($r('app.color.surface'))
+            .onClick(() => { this.open('task', this.selected); })
+        }
+        if (this.canAssignedTask('progress')) {
+          Button(this.selected['done'] === true ? '撤销完成' : '标记完成').constraintSize({ minHeight: 44 }).width('100%')
+            .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+            .onClick(() => { this.changeAssignedProgress(); })
+        }
+        if (this.canAssignedTask('archiveTask')) {
+          Button('归档节点').constraintSize({ minHeight: 44 }).width('100%')
+            .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.surface'))
+            .onClick(() => { this.archiveAssignedTask(); })
+        }
+      }.width('calc(100% - 32vp)').constraintSize({ maxWidth: 728 }).enabled(!this.busy).margin({ top: 8, bottom: 12 })
+    }
+  }
+
+  build(){Column(){if(!this.active()){LedgerEmpty({title:'账本已锁定',subtitle:'解锁后继续查看项目。'})}else{Row({space:8}){Button(){Image($r('app.media.contract_back')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{this.onBackPress();});Column({space:4}){Text(this.title()).fontSize(21).lineHeight(29).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(2);Text(text(objectAt(this.data,'project'),'code')+(this.assigned()?'':' · 全周期管理')).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary'))}.layoutWeight(1).alignItems(HorizontalAlign.Start);if (this.assigned()) {
+      Button('刷新').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
+        .enabled(!this.busy).onClick(() => { this.refresh(); })
+    } else {
+      Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.mainMenu).accessibilityText('更多项目管理操作')
+    }}.width('100%').padding({left:12,right:16,top:10,bottom:10});if(this.mode==='overview'&&this.assigned()){this.assignedOverview()}else if(this.mode==='overview'){Tabs({index:this.tab}){TabContent(){this.content(0)}.tabBar(this.tabStyle('制片排期'));TabContent(){this.content(1)}.tabBar(this.tabStyle('商务履约'));TabContent(){this.content(2)}.tabBar(this.tabStyle('报价费控'));TabContent(){this.content(3)}.tabBar(this.tabStyle('资料版本'))}.width('100%').layoutWeight(1).barHeight('auto').scrollable(false).onChange((index:number)=>{this.tab=index;if(index===3)this.pollJobs();})}else{Scroll(this.scroller){Column(){this.notice();if(this.mode==='review'){this.review()}else{this.detail()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:12,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').layoutWeight(1)}if(this.assigned()){this.assignedActions()}else{Row(){if(this.mode==='overview'){Button(this.tab===0?'添加制片节点':this.tab===1?'新建履约节点':'导入资料').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.open(this.tab===0?'task':this.tab===1?'node':'import');})}else if(this.mode==='review'){Button('确认保存新版本').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(this.reviewOptions['confirmed']===true).onClick(()=>{this.confirmImport();})}else{Button(this.mode==='document'?'查看原件':'编辑资料').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{if(this.mode==='document')this.file(this.selected);else this.open(this.mode,this.selected);});if(this.mode==='task'||this.mode==='node'||this.mode==='document'){Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.detailMenu)}}}.width('calc(100% - 32vp)').constraintSize({maxWidth:728}).padding(10).borderRadius(28).systemMaterial(this.material()).enabled(!this.busy).margin({top:8,bottom:12})}if(this.busy){Text('正在处理，请稍候；原件与已保存资料保留。').fontSize(12).fontColor($r('app.color.text_secondary')).margin({bottom:8})}}}.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight}).backgroundColor($r('app.color.canvas')).bindSheet($$this.sheet,this.editor,{height:SheetSize.LARGE,showClose:false,dragBar:true,backgroundColor:$r('app.color.canvas'),onWillDismiss:(action:DismissSheetAction)=>{this.closeSheet(action);}})}
 }

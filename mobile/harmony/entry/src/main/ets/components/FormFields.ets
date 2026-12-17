@@ -86,7 +86,7 @@ export struct SummaryCard {
     Column({ space: 10 }) {
       Text(this.label).fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).maxLines(2)
       Text(this.value).fontSize(this.compact ? 24 : 28).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        .maxLines(1).minFontSize(17).maxFontSize(this.compact ? 24 : 28).heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+        .width('100%').wordBreak(WordBreak.BREAK_ALL)
       Text(this.note).fontSize(12).lineHeight(18).fontColor($r('app.color.text_secondary')).maxLines(2)
     }.alignItems(HorizontalAlign.Start).padding(20).width(this.compact ? '100%' : '48%')
       .backgroundColor($r('app.color.surface')).borderRadius(20)

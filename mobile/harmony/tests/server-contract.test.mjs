@@ -42,7 +42,8 @@ function loadNativeModules(http) {
   }
   return {
     CloudClient: load(path.join(nativeSource, 'services/CloudClient.ets')).CloudClient,
-    addonForms: load(path.join(nativeSource, 'core/ProjectAddons.ts'))
+    addonForms: load(path.join(nativeSource, 'core/ProjectAddons.ts')),
+    scheduleForms: load(path.join(nativeSource, 'core/ProjectWorkspace.ts'))
   };
 }
 
@@ -204,11 +205,12 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.equal(activation.status, 200, activation.body.toString('utf8'));
   const setupCookie = activation.headers['set-cookie'][0].split(';')[0];
 
-  const { CloudClient, addonForms } = loadNativeModules(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms, scheduleForms } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
   assert.equal(nativeSession.username, owner.username);
+  assert.equal(nativeSession.isWorkspaceOwner, true);
   assert.equal(nativeSession.offlineAllowed, true);
   assert.ok(nativeSession.cookie && nativeSession.cookie !== setupCookie);
   assert.equal((await api.status()).account_id, nativeSession.accountId);
@@ -430,6 +432,51 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     assert.equal(mobile.records.filter(row => row.id === supplement.id).length, 1);
     assert.equal(mobile.records.find(row => row.id === supplement.id).baseContractId, main.id);
     assert.ok(!mobile.records.some(row => row.kind === 'entry'));
+  });
+
+  await t.test('外包通过移动端新增、编辑及完成排期，工作台读取一致且拒绝越权', async () => {
+    const username = 'harmony_contractor';
+    const password = 'Test8A' + randomBytes(16).toString('hex');
+    const { activationToken } = await json('/ledger/api/accounts', {
+      cookie: setupCookie,
+      body: { action: 'invite', username, displayName: '合成摄影师', roles: ['contractor'], assignedProjects: [project.id],
+        overrides: { 'project.createTask': 'allow', 'project.editTask': 'allow', 'project.progress': 'allow' } }
+    });
+    assert.ok(activationToken);
+    await json('/ledger/auth/activate', { body: { token: activationToken, password } });
+
+    const staff = new CloudClient(origin);
+    const staffSession = await staff.login(username, password);
+    assert.equal(staffSession.isWorkspaceOwner, false);
+    assert.equal(staffSession.offlineAllowed, false);
+    assert.deepEqual((await staff.page('')).records.map(row => row.id), [project.id]);
+    const otherProject = (await api.page('')).records.find(row => row.kind === 'project' && row.id !== project.id);
+    assert.ok(otherProject);
+    await assert.rejects(staff.projectAction('overview', { projectId: otherProject.id }), { status: 403 });
+
+    const assigned = await staff.projectAction('overview', { projectId: project.id });
+    assert.equal(assigned.scope, 'assigned');
+    assert.equal(assigned.finance, undefined);
+    const command = (revision, action, input) => staff.projectAction('command', {
+      projectId: project.id, revision, mutationId: randomUUID(), action, input, compact: true
+    });
+    const form = { title: '摄影补拍', phase: 'shoot', startDate: '2026-12-20', endDate: '2026-12-20',
+      location: '合成影棚', done: false, remind: false };
+    await assert.rejects(command(assigned.revision, 'saveTask', form), { status: 403 });
+    const created = await command(assigned.revision, 'saveTask', scheduleForms.assignedTaskInput(form));
+    const task = created.plan.tasks.find(row => row.title === form.title);
+    assert.ok(task?.id);
+    const completed = await command(created.revision, 'updateProgress', { id: task.id, done: true, actualDate: '2026-12-20' });
+    const edited = await command(completed.revision, 'saveTask', scheduleForms.assignedTaskInput({
+      ...form, id: task.id, location: '合成外景地'
+    }));
+    await assert.rejects(command(edited.revision, 'archiveTask', { id: task.id }), { status: 403 });
+    const opc = await json('/ledger/api/projects/overview?projectId=' + project.id, { cookie: setupCookie });
+    const persisted = opc.plan.tasks.find(row => row.id === task.id);
+    assert.equal(persisted.done, true);
+    assert.equal(persisted.actualDate, '2026-12-20');
+    assert.equal(persisted.location, '合成外景地');
+    await staff.logout();
   });
 
   const nativeCookie = nativeSession.cookie;

@@ -14,3 +14,28 @@ export function yuanText(record: DataRecord,key: string): string { return record
 export function named(keys: string[],names: string[],key: string): string { return names[keys.indexOf(key)] || '未确定'; }
 export function nodeState(node: DataRecord): string { if(text(node,'status')==='cancelled')return '已取消';if(node['refundReview']===true)return '存在退款 · 需复核';if(text(node,'settlementStatus')==='paid')return '实际款项已匹配';if(numeric(node,'allocatedCents')>0)return '已匹配 '+amountText(node,'allocatedCents');return text(node,'status')==='done' ? '已跟进 · 款项待匹配' : '等待跟进'; }
 export function dateLists(value: string): string[] { return value.split(/[\s,，]+/).filter((x:string)=>!!x); }
+
+export interface AssignedScheduleAccess {
+  scoped: boolean;
+  permissions: string[];
+}
+
+export function assignedScheduleAccess(permissionKey: string): AssignedScheduleAccess {
+  try {
+    const grant = JSON.parse(permissionKey) as string[][];
+    if (Array.isArray(grant[0]) && Array.isArray(grant[1])) {
+      return { scoped: grant[0].includes('employee') || grant[0].includes('contractor'), permissions: grant[1] };
+    }
+  } catch (_) {}
+  return { scoped: false, permissions: [] };
+}
+
+export function assignedTaskInput(form: DataRecord): DataRecord {
+  const input: DataRecord = {
+    'title': text(form, 'title').trim(), 'phase': text(form, 'phase'),
+    'startDate': text(form, 'startDate'), 'endDate': text(form, 'endDate'), 'location': text(form, 'location')
+  };
+  const id = text(form, 'id');
+  if (id) input['id'] = id;
+  return input;
+}

@@ -10,6 +10,7 @@ export class Session {
   origin: string = '';
   username: string = '';
   accountId: string = '';
+  isWorkspaceOwner: boolean = false;
   permissionKey: string = '';
   offlineAllowed: boolean = false;
   expiresAt: number = 0;

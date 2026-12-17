@@ -7,7 +7,7 @@ import { prepareWorkbenchSession } from '../services/WorkbenchSession';
 import { WorkbenchDownloads } from '../services/WorkbenchDownloads';
 import { exportWorkbenchPdf } from '../services/WorkbenchPdf';
 import { allowedDownloadUrl, allowedWorkbenchUrl, isWorkbenchLogin, webLoadError } from '../core/WebPolicy';
-import { getWorkspaceSection, workspaceUrl, workspaceReadyScript } from '../core/ContractWorkspace';
+import { getWorkspaceSection, workspaceBackScript, workspaceUrl, workspaceReadyScript } from '../core/ContractWorkspace';
 
 interface WorkspaceParams { section?: string; projectId?: string; contractCode?: string; }
 
@@ -38,6 +38,7 @@ struct Workbench {
   private controller: webview.WebviewController = new webview.WebviewController();
   private downloads: WorkbenchDownloads | undefined = undefined;
   private promptResult: JsResult | undefined = undefined;
+  private backPending: boolean = false;
   private attached: boolean = false;
   private generation: number = 0;
   private timeoutId: number = -1;
@@ -162,6 +163,37 @@ struct Workbench {
     if (this.promptResult) this.promptResult.handleCancel();
     this.promptResult = undefined; this.promptVisible = false;
   }
+  onBackPress(): boolean {
+    this.requestBack();
+    return true;
+  }
+  private async requestBack(): Promise<void> {
+    if (this.promptVisible) {
+      this.cancelPrompt();
+      return;
+    }
+    if (this.backPending) return;
+    if (!this.active() || !this.attached || !this.webReady) {
+      router.back();
+      return;
+    }
+    const run = this.generation;
+    this.backPending = true;
+    try {
+      if (!allowedDownloadUrl(this.origin, this.controller.getUrl())) {
+        router.back();
+        return;
+      }
+      const result = (await this.controller.runJavaScript(workspaceBackScript())).trim();
+      if (run !== this.generation || !this.active()) return;
+      if (/^"?0"?$/.test(result)) router.back();
+      else if (!/^"?1"?$/.test(result)) this.downloadMessage = '请先在页面内保存或关闭当前窗口。';
+    } catch (_) {
+      if (run === this.generation && this.active()) this.downloadMessage = '请先在页面内保存或关闭当前窗口。';
+    } finally {
+      this.backPending = false;
+    }
+  }
   private sectionFailure(): string {
     const page = getWorkspaceSection(this.section);
     return '未能打开' + page.title + '。' + page.hint;
@@ -205,7 +237,7 @@ struct Workbench {
   build() {
     Column() {
       Row({space:10}) {
-        Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{router.back();}).accessibilityText('返回账本')
+        Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{this.requestBack();}).accessibilityText('返回')
         Text(getWorkspaceSection(this.section).title).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.toolsMenu).accessibilityText('工作台操作菜单')
       }.width('100%').padding({left:12,right:16,top:10,bottom:12})

@@ -183,21 +183,25 @@ export struct ProjectAddons {
       }
     }finally{if(this.alive)this.saving=false;}
   }
-  private cash(value:number):string{return Number.isSafeInteger(value)?'¥ '+formatMoney(value):'—';}
+  private cash(value:number):string{return Number.isSafeInteger(value)?'¥ '+formatMoney(value):'待核对';}
   private contractAmount(key:string):string{
     const value=this.contractAmounts[key];
-    return typeof value==='number'?this.cash(value):'—';
+    return typeof value==='number'?this.cash(value):'待核对';
   }
   private amountFor(id:string,key:string):string{
     const item=this.summary(id);
     const value=item[key];
-    return typeof value==='number'?this.cash(value):'—';
+    return typeof value==='number'?this.cash(value):'待核对';
   }
   private inclusion(id:string):string{
     const row=recordArray(this.contractAmounts,'addons').find((item:DataRecord)=>text(item,'id')===id)||{};
     const source=text(row,'source');
     const label=addonInclusionLabel(source);
     if(!label)return '';
+    if(source==='provisional'){
+      const addon=this.addons().find((item:DataRecord)=>text(item,'id')===id)||{};
+      if(!Number.isSafeInteger(addonQuoteCents(text(addon,'quotedAmount'))))return '增项报价待核对，暂未计入金额。';
+    }
     if(['signed','provisional'].includes(source))return label+' '+this.cash(Number(row['cents']));
     if(source==='cancelled'&&Number(this.summary(id)['signedCents'])>0){
       return label+'。仍有关联的已签协议，请在合同中心核对其履约状态。';
@@ -208,11 +212,12 @@ export struct ProjectAddons {
   @Builder
   breakdown(){
     Column({space:8}){
-      Row({space:12}){
+      Column({space:6}){
         Text(this.contractAmounts['provisionalCents']?'项目合同含税额（含暂估）':'项目合同含税额')
-          .fontSize(14).fontColor($r('app.color.text_secondary')).layoutWeight(1)
-        Text(this.contractAmount('totalCents')).fontSize(18).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-      }.width('100%')
+          .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+        Text(this.contractAmount('totalCents')).fontSize(21).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).width('100%').wordBreak(WordBreak.BREAK_ALL)
+      }.alignItems(HorizontalAlign.Start).width('100%')
       LedgerInfoRow({label:'原项目',value:this.contractAmount('baseCents')})
       LedgerInfoRow({label:'已签客户增补',value:this.contractAmount('signedCents')})
       if(this.contractAmounts['provisionalCents']){
@@ -228,8 +233,9 @@ export struct ProjectAddons {
   metricTile(label:string,value:string) {
     Column({space:5}){
       Text(label).fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
-      Text(value).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
-    }.layoutWeight(1)
+      Text(value).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        .width('100%').wordBreak(WordBreak.BREAK_ALL)
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
   @Builder
   addonDetails(row:DataRecord){
@@ -244,7 +250,7 @@ export struct ProjectAddons {
     if(this.inclusion(text(row,'id'))){
       Text(this.inclusion(text(row,'id'))).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
     }
-    Row({space:8}){
+    Column({space:10}){
       this.metricTile('已签客户增补',this.amountFor(text(row,'id'),'signedCents'))
       this.metricTile('客户净收',this.amountFor(text(row,'id'),'receivedCents'))
       this.metricTile('已入账成本',this.amountFor(text(row,'id'),'costCents'))
@@ -252,8 +258,9 @@ export struct ProjectAddons {
     Divider().color($r('app.color.contract_line'))
     if(this.contracts(text(row,'id')).length){
       ForEach(this.contracts(text(row,'id')),(contract:DataRecord)=>{
-        LedgerMenuRow({title:text(contract,'name'),subtitle:[text(contract,'code'),text(contract,'status')].filter((value:string)=>!!value).join(' · '),
-          value:this.cash(addonQuoteCents(text(contract,'amount'))),onChoose:()=>{this.onContract(text(row,'id'),text(contract,'id'));}})
+        LedgerMenuRow({title:text(contract,'name'),subtitle:[text(contract,'code'),text(contract,'status'),
+          this.cash(addonQuoteCents(text(contract,'amount')))].filter((value:string)=>!!value).join(' · '),
+          onChoose:()=>{this.onContract(text(row,'id'),text(contract,'id'));}})
       },(contract:DataRecord)=>text(contract,'id')+text(contract,'status'))
     }else{Text('尚未登记增补合同').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')}
     Button('新建增补合同').height(46).width('100%').backgroundColor($r('app.color.accent_container')).fontColor($r('app.color.accent'))

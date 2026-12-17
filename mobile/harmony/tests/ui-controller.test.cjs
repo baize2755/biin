@@ -42,13 +42,15 @@ function controllerSource(){
 class FakePathStack {constructor(){this.names=[];}getAllPathName(){return this.names.slice();}pushPathByName(name){this.names.push(name);}clear(){this.names=[];}}
 class FakeScroller {scrollEdge(){}}
 const compiledController=controllerSource();
-function harness({offline=false}={}){
+const accountPermissions=['finance.read','finance.write','project.read','accounts.manage','settings.manage','procurement.approve'];
+function harness({offline=false,permissions=accountPermissions,roles=['admin'],isWorkspaceOwner=false}={}){
  const saved=[],pending=[],routes=[],dateDialogs=[];const services={};
  const records=[{id:'c1',kind:'contact',name:'测试供应商',role:'供应商',taxId:'TAX-1'},{id:'p1',kind:'project',name:'拍摄',code:'P1',contract:'1060',budget:'500',rate:6,status:'制作中'}];
- const app={scope:'scope-1',policy:{biometric:false},snapshot:{records,revision:1,fetchedAt:1},client:{session:{username:'测试账号'}},
+ const app={scope:'scope-1',policy:{biometric:false},snapshot:{records,revision:1,fetchedAt:1},
+  client:{session:{username:'测试账号',permissionKey:JSON.stringify([roles,permissions]),isWorkspaceOwner}},
   store:{async list(){return pending;}},async save(record,base){saved.push({record,base});if(offline)pending.push({id:record.id,scope:app.scope,state:'pending',recordJSON:JSON.stringify(record),baseJSON:base});else app.snapshot.records.push(record);return offline?'已存本机草稿':'已保存';}};
  const modules={
-  '@kit.ArkUI':{router:{pushUrl(value){routes.push(value);}},uiMaterial:{ImmersiveMaterial:class{constructor(options){this.options=options;}},ImmersiveStyle:{ULTRA_THIN:0}}},'@kit.ArkTS':{util:{generateRandomUUID:()=> 'test-generated-id'}},
+  '@kit.ArkUI':{router:{pushUrl(value){routes.push(value);return Promise.resolve();}},uiMaterial:{ImmersiveMaterial:class{constructor(options){this.options=options;}},ImmersiveStyle:{ULTRA_THIN:0}}},'@kit.ArkTS':{util:{generateRandomUUID:()=> 'test-generated-id'}},
   '../services/AppController':{appController:app},'../services/HarmonyServices':services,'../core/EntryLabels':{TYPE_TITLES:{}}
  };
  const module={exports:{}};
@@ -59,9 +61,48 @@ function harness({offline=false}={}){
  };
  const run=vm.runInThisContext('(function(exports,require,module,DatePickerMode,FontWeight,$r,getContext,NavPathStack,Scroller,Edge){\n'+compiledController+'\n})');run(module.exports,requireModule,module,{DATE:0,YEAR_AND_MONTH:1},{Medium:500},name=>name,()=>({}),FakePathStack,FakeScroller,{Top:0});
  const page=new module.exports.Index();page.locked=false;page.visible=true;page.ready=true;page.records=records.slice();
+ page.permissions=permissions.slice();page.accountRoles=roles.slice();
  page.getUIContext=()=>({showDatePickerDialog(options){dateDialogs.push(options);},getPromptAction:()=>({async showDialog(){return{index:1};}})});
  return{page,app,saved,pending,routes,dateDialogs,services};
 }
+
+test('financial access separates reading from editing and blocks unauthorized receipt uploads',async()=>{
+ const roles=[
+  {permissions:['sales.read'],read:false,write:false},
+  {permissions:['finance.write'],read:false,write:false},
+  {permissions:['finance.read'],read:true,write:false},
+  {permissions:['finance.read','finance.write'],read:true,write:true}
+ ];
+ for(const row of roles){
+  const h=harness({permissions:row.permissions,roles:['member']});
+  await h.page.reloadView();
+  assert.equal(h.page.canReadFinance(),row.read);
+  assert.equal(h.page.canWriteFinance(),row.write);
+  h.page.openEditor('entry');
+  assert.equal(h.page.editorVisible,row.write);
+  let picks=0;
+  h.services.chooseAttachment=async()=>{picks++;return undefined;};
+  await h.page.startReceiptCapture();
+  assert.equal(picks,row.write?1:0);
+ }
+});
+
+test('AI task shortcut capability requires the authenticated owner and both financial and project access',()=>{
+ assert.equal(harness({isWorkspaceOwner:true}).page.canUseAiTasks(),true);
+ assert.equal(harness().page.canUseAiTasks(),false);
+ for(const key of ['finance.write','project.read','procurement.approve']){
+  const h=harness({permissions:accountPermissions.filter(permission=>permission!==key),isWorkspaceOwner:true});
+  assert.equal(h.page.canUseAiTasks(),false);
+ }
+});
+
+test('native project amounts display a real zero and full precision while keeping unknown values distinct',()=>{
+ const h=harness();
+ assert.equal(h.page.projectContractValue(undefined),'待核对');
+ assert.equal(h.page.projectContractValue({totalCents:1000000000000}),'¥ 10,000,000,000.00');
+ assert.equal(h.page.projectBudgetValue({}),'待核对');
+ assert.equal(h.page.projectBudgetValue({budget:0}),'¥ 0.00');
+});
 
 test('all 45 existing entry types open the native editor instead of redirecting to an empty workbench',()=>{
  const h=harness();

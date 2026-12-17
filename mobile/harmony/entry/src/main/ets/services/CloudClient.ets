@@ -58,6 +58,16 @@ function responseFailure(response: http.HttpResponse): LedgerError {
   return new LedgerError(message, status);
 }
 
+function requestReadTimeout(path: string, upload: boolean): number {
+  if (upload || path === '/ledger/api/projects/recognize') return 300000;
+  // Allow for the workspace AI's 180-second deadline and document preparation.
+  if (path.endsWith('/recognize') || path === '/ledger/api/contracts/analyze') return 210000;
+  if (path === '/ledger/api/reimbursements/command') return 110000;
+  if (path.includes('/pages/')) return 100000;
+  if (path.includes('/contracts/')) return 60000;
+  return 20000;
+}
+
 export class CloudClient implements Gateway {
   readonly origin: string;
   session: Session = new Session();
@@ -92,7 +102,7 @@ export class CloudClient implements Gateway {
     }
     const options: http.HttpRequestOptions = {
       method: method, header: headers, expectDataType: binary ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING,
-      usingCache: false, connectTimeout: 12000, readTimeout: files ? 300000 : path === '/ledger/api/projects/recognize' ? 300000 : path.endsWith('/recognize') || path.endsWith('/analyze') || path.endsWith('/reimbursements/command') ? 110000 : path.includes('/pages/') ? 100000 : path.includes('/contracts/') ? 60000 : 20000,
+      usingCache: false, connectTimeout: 12000, readTimeout: requestReadTimeout(path, files !== undefined),
       maxRedirects: 0
     };
     if (binary) options.maxLimit=24*1024*1024;
@@ -164,6 +174,7 @@ export class CloudClient implements Gateway {
 
     session.accountId = identity.accountId;
     session.username = identity.username;
+    session.isWorkspaceOwner = identity.isWorkspaceOwner;
     session.permissionKey = identity.permissionKey;
     session.offlineAllowed = identity.offlineAllowed;
     return { authenticated: true, username: session.username, account_id: session.accountId, csrf: '', expires_at: session.expiresAt };

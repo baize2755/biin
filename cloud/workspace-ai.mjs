@@ -144,7 +144,7 @@ export function workspaceReceipts(){
 const projectPrompts={
  timeline:'转写制作排期，按原始日期返回 {"tasks":[{"title":"","startDate":"YYYY-MM-DD","endDate":"YYYY-MM-DD","phase":"creative或preproduction或shoot或edit或finish或delivery"}],"cells":[{"id":"原编号","phase":""}],"warnings":[]}。未注明日期的内容不推算。',
  terms:'转写付款条款 {"clauses":[{"label":"","trigger":"","offsetDays":null,"amount":null,"percent":null,"text":"原句"}],"warnings":[]}，保留原文和各个日期条件。',
- signature:'仅提取清晰可辨签署痕迹，绝不根据占位框推断。{"marks":[{"party":"甲方或乙方","kind":"seal或signature","partyName":"","evidence":"可见文字和所在位置","confidence":0}],"warnings":[]}，无法辨认返回空数组。',
+ signature:'仅提取签署栏内确实存在且清晰可辨的印章或签名。忽略占位框、模糊痕迹和签署栏外的内容。返回 {"marks":[{"party":"甲方或乙方","kind":"seal或signature","partyName":"","evidence":"可见文字和所在位置","visibility":"clear","location":"signature_block","confidence":0}],"warnings":[]}。无法核对所在签署栏或签署方时不要返回该项。',
  quote:'逐项转写成本报价，币种照原件，金额以元计，不把小计、合计及税费重复记入明细。{"title":"","currency":"CNY","items":[{"name":"","category":"","quantity":1,"unit":"","unitPrice":0,"amount":0}],"totals":[{"label":"","amount":0}],"warnings":[]}，没有的字段留空。'
 };
 export function workspaceProjects(){

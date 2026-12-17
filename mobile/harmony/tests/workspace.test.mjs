@@ -7,8 +7,8 @@ const origin = 'https://studio.example.com';
 const session = 'baice_a1b2c3d4e5f678=synthetic_session_only';
 const cookie = session + '; Path=/ledger; HttpOnly; SameSite=Lax; Max-Age=600; Secure';
 
-function identity(roles, permissions, source = 'local') {
-  return JSON.stringify({ authenticated: true, actor: { id: 'sample', username: 'sample_user', source, roles, permissions } });
+function identity(roles, permissions, source = 'local', isWorkspaceOwner) {
+  return JSON.stringify({ authenticated: true, actor: { id: 'sample', username: 'sample_user', source, roles, permissions, isWorkspaceOwner } });
 }
 
 test('requires a canonical HTTPS domain root and normalizes the default port', () => {
@@ -52,4 +52,16 @@ test('permits restoring financial snapshots only for matching unscoped finance p
   assert.equal(reduced.offlineAllowed, false);
   assert.notEqual(reduced.permissionKey, finance.permissionKey);
   assert.equal(readOpcIdentity(identity(['admin'], ['finance.read'], 'xiaobai')), undefined);
+});
+
+test('recognizes workspace ownership only when the verified OPC identity explicitly declares it', () => {
+  const roles = ['admin'];
+  const permissions = ['finance.read'];
+  const owner = readOpcIdentity(identity(roles, permissions, 'local', true));
+  assert.equal(owner.isWorkspaceOwner, true);
+  for (const flag of [undefined, false, 'true']) {
+    const nonOwner = readOpcIdentity(identity(roles, permissions, 'local', flag));
+    assert.equal(nonOwner.isWorkspaceOwner, false);
+    assert.equal(nonOwner.permissionKey, owner.permissionKey);
+  }
 });

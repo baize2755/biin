@@ -71,6 +71,8 @@ struct Leads {
   private initialFields: string = '';
   private datePickerOpen: boolean = false;
   private active: boolean = false;
+  private listScroller: Scroller = new Scroller();
+  private scopeEpoch: number = 0;
 
   onPageShow(): void {
     this.active = true;
@@ -92,6 +94,8 @@ struct Leads {
   }
 
   private clearWorkspace(): void {
+    this.scopeEpoch += 1;
+    try { this.listScroller.scrollEdge(Edge.Top); } catch (_) {}
     this.workspaceScope = '';
     this.rows = [];
     this.clients = [];
@@ -106,11 +110,12 @@ struct Leads {
     this.notice = '';
     this.fetchError = '';
     this.initialFields = '';
+    this.datePickerOpen = false;
     this.copyFields(undefined);
   }
 
-  private sameScope(scope: string): boolean {
-    return !this.locked && !!scope && scope === app.scope && scope === this.workspaceScope;
+  private sameScope(scope: string, epoch: number = this.scopeEpoch): boolean {
+    return !this.locked && !!scope && epoch === this.scopeEpoch && scope === app.scope && scope === this.workspaceScope;
   }
 
   private copyFields(lead: Lead | undefined): void {
@@ -134,12 +139,13 @@ struct Leads {
   private async refresh(): Promise<boolean> {
     if (this.loading) return false;
     const scope = this.workspaceScope;
-    if (!this.sameScope(scope)) return false;
+    const epoch = this.scopeEpoch;
+    if (!this.sameScope(scope, epoch)) return false;
     this.loading = true;
     this.fetchError = '';
     try {
       const overview: LeadOverview = await app.client.leads();
-      if (!this.sameScope(scope)) return false;
+      if (!this.sameScope(scope, epoch)) return false;
       this.rows = overview.leads;
       this.clients = overview.clients;
       this.people = overview.people;
@@ -153,7 +159,7 @@ struct Leads {
       this.loaded = true;
       return true;
     } catch (error) {
-      if (!this.sameScope(scope)) return false;
+      if (!this.sameScope(scope, epoch)) return false;
       const reason = error as LedgerError;
       if (reason.status === 401) {
         app.lock();
@@ -173,7 +179,7 @@ struct Leads {
       }
       return false;
     } finally {
-      if (this.sameScope(scope)) this.loading = false;
+      if (this.sameScope(scope, epoch)) this.loading = false;
     }
   }
 
@@ -284,11 +290,12 @@ struct Leads {
     if (this.mode !== 'list' && this.mode !== 'detail' && this.formFields() !== this.initialFields) {
       try {
         const scope = this.workspaceScope;
+        const epoch = this.scopeEpoch;
         const result = await this.getUIContext().getPromptAction().showDialog({
           title: '放弃未保存的修改？',
           buttons: [{ text: '继续填写', color: $r('app.color.accent') }, { text: '放弃', color: $r('app.color.text_secondary') }]
         });
-        if (!this.sameScope(scope) || result.index !== 1) return;
+        if (!this.sameScope(scope, epoch) || result.index !== 1) return;
       } catch (_) { return; }
     }
     this.closeMode();
@@ -302,6 +309,7 @@ struct Leads {
   private pickDate(): void {
     if (this.saving || this.datePickerOpen || !this.sameScope(this.workspaceScope)) return;
     const scope = this.workspaceScope;
+    const epoch = this.scopeEpoch;
     const form = this.mode;
     this.datePickerOpen = true;
     try {
@@ -309,9 +317,9 @@ struct Leads {
         start: calendarStart(), end: calendarEnd(), selected: pickerDate(this.followUpDate),
         lunar: false, showTime: false, mode: DatePickerMode.DATE,
         onDateAccept: (date: Date) => {
-          if (this.sameScope(scope) && this.mode === form) this.followUpDate = pickedValue(date);
+          if (this.sameScope(scope, epoch) && this.mode === form) this.followUpDate = pickedValue(date);
         },
-        onDidDisappear: () => { this.datePickerOpen = false; }
+        onDidDisappear: () => { if (epoch === this.scopeEpoch) this.datePickerOpen = false; }
       });
     } catch (_) {
       this.datePickerOpen = false;
@@ -362,6 +370,7 @@ struct Leads {
     if (!this.allowWrite || this.saving || this.loading || lead.status === 'converted') return;
     try {
       const scope = this.workspaceScope;
+      const epoch = this.scopeEpoch;
       const revision = this.revision;
       const archived = lead.status !== 'archived';
       const action = archived ? '归档' : '恢复';
@@ -370,7 +379,7 @@ struct Leads {
         message: archived ? '归档后，记录仍可在「已归档」查看。' : '恢复后，这条线索将回到跟进中。',
         buttons: [{ text: '取消', color: $r('app.color.text_secondary') }, { text: action, color: $r('app.color.accent') }]
       });
-      if (result.index === 1 && this.sameScope(scope)) {
+      if (result.index === 1 && this.sameScope(scope, epoch)) {
         await this.commit(() => app.client.archiveLead(revision, lead.id, archived), lead.id, '线索已' + action + '。');
       }
     } catch (_) {}
@@ -379,31 +388,32 @@ struct Leads {
   private async commit(run: () => Promise<LeadResult>, leadId: string, confirmation: string): Promise<void> {
     if (this.saving || this.loading || !this.allowWrite) return;
     const scope = this.workspaceScope;
-    if (!this.sameScope(scope)) return;
+    const epoch = this.scopeEpoch;
+    if (!this.sameScope(scope, epoch)) return;
     this.saving = true;
     this.notice = '';
     try {
       const result: LeadResult = await run();
-      if (!this.sameScope(scope)) return;
+      if (!this.sameScope(scope, epoch)) return;
       this.mode = 'list';
       this.initialFields = '';
       this.copyFields(undefined);
       const updated = await this.refresh();
-      if (!this.sameScope(scope)) return;
+      if (!this.sameScope(scope, epoch)) return;
       if (updated) {
         this.selected = this.rows.find((lead: Lead) => lead.id === (leadId || result.id));
         if (this.selected) this.mode = 'detail';
       }
       this.notice = updated ? confirmation : confirmation + ' 刷新未完成，请稍后重试。';
     } catch (error) {
-      if (!this.sameScope(scope)) return;
+      if (!this.sameScope(scope, epoch)) return;
       const reason = error as LedgerError;
       if (reason.status === 401) {
         app.lock();
       } else if (reason.status === 409 || !reason.status) {
         const conflictingForm = this.mode !== 'detail';
         const updated = await this.refresh();
-        if (!this.sameScope(scope)) return;
+        if (!this.sameScope(scope, epoch)) return;
         this.conflict = conflictingForm;
         this.notice = reason.status === 409 ?
           conflictingForm ? '数据已经变化，请核对最新线索后重新操作。' : '数据已经变化，请核对后重试。' :
@@ -413,7 +423,7 @@ struct Leads {
         this.notice = reason.message || '未能保存，请稍后重试。';
       }
     } finally {
-      if (this.sameScope(scope)) this.saving = false;
+      if (this.sameScope(scope, epoch)) this.saving = false;
     }
   }
 
@@ -618,6 +628,15 @@ struct Leads {
   }
 
   @Builder
+  Feedback() {
+    if (this.notice || this.fetchError) {
+      Text(this.notice || this.fetchError).fontSize(14).lineHeight(22)
+        .fontColor($r('app.color.warning_text')).width('100%').padding(12).borderRadius(12)
+        .backgroundColor($r('app.color.warning_surface'))
+    }
+  }
+
+  @Builder
   PrimaryAction() {
     if (this.mode === 'list' && this.allowWrite) {
       Button('新建线索').width('100%').constraintSize({ minHeight: 50 })
@@ -657,26 +676,34 @@ struct Leads {
               .enabled(!this.loading && !this.saving).onClick(() => { this.refresh(); })
           }
         }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 12, right: 12, top: 6, bottom: 6 })
-        Scroll() {
-          Column({ space: 12 }) {
-            if (this.notice || this.fetchError) {
-              Text(this.notice || this.fetchError).fontSize(14).lineHeight(22)
-                .fontColor($r('app.color.warning_text')).width('100%').padding(12).borderRadius(12)
-                .backgroundColor($r('app.color.warning_surface'))
-            }
-            if (this.mode === 'list') {
+        Stack({ alignContent: Alignment.Top }) {
+          Scroll(this.listScroller) {
+            Column({ space: 12 }) {
+              if (this.mode === 'list') {
+                this.Feedback()
+              }
               if (this.loaded) {
                 this.SectionButton('材料与豆包识别', 'leads')
               }
               this.ListContent()
-            } else if (this.mode === 'detail' && this.selected) {
-              this.DetailContent(this.selected)
-            } else {
-              this.FormContent()
-            }
-          }.width('100%').constraintSize({ maxWidth: 760 })
-            .padding({ left: 20, right: 20, top: 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
-        }.width('100%').layoutWeight(1).align(Alignment.Top)
+            }.width('100%').constraintSize({ maxWidth: 760 })
+              .padding({ left: 20, right: 20, top: 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
+          }.width('100%').height('100%').align(Alignment.Top)
+            .visibility(this.mode === 'list' ? Visibility.Visible : Visibility.Hidden)
+          if (this.mode !== 'list') {
+            Scroll() {
+              Column({ space: 12 }) {
+                this.Feedback()
+                if (this.mode === 'detail' && this.selected) {
+                  this.DetailContent(this.selected)
+                } else {
+                  this.FormContent()
+                }
+              }.width('100%').constraintSize({ maxWidth: 760 })
+                .padding({ left: 20, right: 20, top: 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
+            }.width('100%').height('100%').align(Alignment.Top)
+          }
+        }.width('100%').layoutWeight(1)
         Column() {
           this.PrimaryAction()
         }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, bottom: 12 })

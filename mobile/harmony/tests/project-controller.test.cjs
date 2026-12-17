@@ -4,7 +4,7 @@ const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js')),
 function end(s,start){let depth=0,q='',line=false,block=false;for(let i=start;i<s.length;i++){const c=s[i],n=s[i+1];if(line){if(c==='\n')line=false;continue;}if(block){if(c==='*'&&n==='/'){block=false;i++;}continue;}if(q){if(c==='\\'){i++;continue;}if(c===q)q='';continue;}if(c==='/'&&n==='/'){line=true;i++;continue;}if(c==='/'&&n==='*'){block=true;i++;continue;}if(['"',"'",'`'].includes(c)){q=c;continue;}if(c==='{')depth++;if(c==='}'&&!--depth)return i+1;}throw Error('unclosed builder');}
 let s=fs.readFileSync(path.join(root,'entry/src/main/ets/pages/ProjectLifecycle.ets'),'utf8');const positions=[...s.matchAll(/@Builder\b|\n  build\(\)\s*\{/g)].map(m=>m.index);for(const p of positions.sort((a,b)=>b-a)){const b=s.indexOf('{',p);s=s.slice(0,p)+s.slice(end(s,b));}s=s.replace(/^[ \t]*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'').replace(/\bstruct (\w+)/g,'class $1').replace('class ProjectLifecycle','export class ProjectLifecycle');
 const compiled=ts.transpileModule(s,{reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});assert.equal((compiled.diagnostics||[]).filter(d=>d.category===1).length,0,JSON.stringify(compiled.diagnostics));
-function harness(){const calls=[],dates=[],routes=[];const app={scope:'one',client:{async projectAction(action,payload){calls.push({action,payload});return {revision:5,plan:{},nodes:[]};}},async refresh(){},lock(){}};const mod={exports:{}};const req=id=>{if(id==='@kit.ArkUI')return {router:{pushUrl:p=>routes.push(p),back(){}},uiMaterial:{}};if(id==='@kit.ArkTS')return {util:{generateRandomUUID:()=> 'mutation-test-uuid'}};if(id==='../services/AppController')return {appController:app};if(id.startsWith('../core/'))return require(path.join(out,path.basename(id)+'.js'));return {};};vm.runInThisContext('(function(exports,require,module,Scroller,Edge,DatePickerMode){'+compiled.outputText+'\n})')(mod.exports,req,mod,class{scrollEdge(){}},{Top:0},{DATE:0});const p=new mod.exports.ProjectLifecycle();p.locked=false;p.visible=true;p.scope=app.scope;p.projectId='p';p.data={revision:4,plan:{tasks:[],nodes:[],calendar:{holidays:[],workdays:[]}},presets:[{id:'custom',name:'自定义',category:'custom',anchor:'manual',offsetDays:0}],nodes:[]};p.getUIContext=()=>({showDatePickerDialog:o=>dates.push(o),getPromptAction:()=>({async showDialog(){return {index:1};}})});return {p,app,calls,dates,routes};}
+function harness(){const calls=[],dates=[],routes=[];const app={scope:'one',client:{async projectAction(action,payload){calls.push({action,payload});return {revision:5,plan:{},nodes:[]};}},async refresh(){},lock(){}};const mod={exports:{}};const req=id=>{if(id==='@kit.ArkUI')return {router:{pushUrl:p=>routes.push(p),back(){}},uiMaterial:{}};if(id==='@kit.ArkTS')return {util:{generateRandomUUID:()=> 'mutation-test-uuid'}};if(id==='../services/AppController')return {appController:app};if(id.startsWith('../core/'))return require(path.join(out,path.basename(id)+'.js'));return {};};vm.runInThisContext('(function(exports,require,module,Scroller,Edge,DatePickerMode,$r){'+compiled.outputText+'\n})')(mod.exports,req,mod,class{scrollEdge(){}},{Top:0},{DATE:0},name=>name);const p=new mod.exports.ProjectLifecycle();p.locked=false;p.visible=true;p.scope=app.scope;p.projectId='p';p.data={revision:4,plan:{tasks:[],nodes:[],calendar:{holidays:[],workdays:[]}},presets:[{id:'custom',name:'自定义',category:'custom',anchor:'manual',offsetDays:0}],nodes:[]};p.getUIContext=()=>({showDatePickerDialog:o=>dates.push(o),getPromptAction:()=>({async showDialog(){return {index:1};}})});return {p,app,calls,dates,routes};}
 test('native lifecycle saves through authenticated project command with CAS and operation id',async()=>{const h=harness();h.p.open('task');h.p.set('title','前期');await h.p.saveForm();assert.equal(h.calls[0].action,'command');assert.equal(h.calls[0].payload.revision,4);assert.equal(h.calls[0].payload.action,'saveTask');assert.equal(h.calls[0].payload.input.title,'前期');assert.equal(h.p.sheet,false);});
 test('native server conflict preserves form and operation id for review',async()=>{const h=harness();h.app.client.projectAction=async()=>{throw Object.assign(Error('账套已更新'),{status:409});};h.p.open('task');h.p.set('title','人工日期');const id=h.p.mutationId;await h.p.saveForm();assert.equal(h.p.form.title,'人工日期');assert.equal(h.p.sheet,true);assert.equal(h.p.mutationId,id);assert.match(h.p.message,/已更新/);});
 test('unmatched conditions stay in saved rule; blank offset cannot become zero',async()=>{const h=harness();h.p.open('node');h.p.set('offsetDays','');await h.p.saveForm();assert.equal(h.calls.length,0);h.p.set('offsetDays','30');h.p.set('conditions',['invoiceAt']);h.p.set('anchor','acceptedAt');await h.p.saveForm();assert.deepEqual(h.calls[0].payload.input.conditions,['invoiceAt']);assert.equal(h.calls[0].payload.input.offsetDays,30);});
@@ -74,4 +74,103 @@ test('production label follows dated work while completion and archiving are ind
  assert.equal(projectBucket({status:'制作中'}),'进行中');
  assert.equal(projectBucket({status:'已完工'}),'已完工');
  assert.equal(projectBucket({status:'已归档',completionDate:'2026-10-27'}),'已归档');
+});
+
+async function assignedHarness(permissions) {
+  const { projectProductionView, staffCommand } = await import('../../../cloud/agency-authority.mjs');
+  const h = harness();
+  const actor = {
+    source: 'local',
+    roles: ['contractor'],
+    permissions: ['project.read', 'project.schedule', ...permissions.map(permission => 'project.' + permission)],
+    assignedProjects: ['p']
+  };
+  h.app.client.session = { permissionKey: JSON.stringify([actor.roles, actor.permissions]) };
+  const overview = {
+    ok: true, revision: 4, project: { id: 'p', code: 'P001', name: '分配项目' },
+    plan: { tasks: [{
+      id: 'existing-task', title: '原节点', phase: 'shoot', done: true,
+      actualDate: '2026-12-16', remind: true, startDate: '2026-12-15', endDate: '2026-12-16'
+    }] }
+  };
+  const projected = () => projectProductionView(overview, {}, actor);
+  h.p.data = projected();
+  h.app.client.projectAction = async (action, payload) => {
+    h.calls.push({ action, payload });
+    if (action === 'overview') return projectProductionView({ ...overview, project: { id: payload.projectId } }, {}, actor);
+    const command = staffCommand(actor, payload, overview);
+    assert.equal(command.revision, overview.revision);
+    const task = overview.plan.tasks.find(row => row.id === command.input.id);
+    if (command.action === 'archiveTask') task.archived = true;
+    else if (task) Object.assign(task, command.input);
+    else overview.plan.tasks.push({ id: 'new-task', ...command.input });
+    overview.revision += 1;
+    return projected();
+  };
+  return { ...h, actor, overview };
+}
+
+test('assigned create and edit pass the real allowlist without overwriting existing progress or reminders', async () => {
+  const h = await assignedHarness(['createTask', 'editTask']);
+  h.p.open('task');
+  h.p.set('title', ' 新节点 ');
+  h.p.set('remind', true);
+  await h.p.saveForm();
+  assert.deepEqual(h.calls[0].payload.input, {
+    title: '新节点', phase: 'custom', startDate: '', endDate: '', location: ''
+  });
+  assert.equal(h.p.data.plan.tasks.at(-1).title, '新节点');
+
+  h.p.open('task', h.p.data.plan.tasks[0]);
+  h.p.set('title', '更新节点');
+  h.p.set('done', false);
+  h.p.set('actualDate', '2026-12-01');
+  h.p.set('remind', false);
+  await h.p.saveForm();
+  assert.equal(h.calls[1].payload.action, 'saveTask');
+  assert.equal(h.calls[1].payload.revision, 5);
+  assert.equal(h.calls[1].payload.input.title, '更新节点');
+  assert.equal('done' in h.calls[1].payload.input, false);
+  assert.equal('actualDate' in h.calls[1].payload.input, false);
+  assert.equal('remind' in h.calls[1].payload.input, false);
+  assert.deepEqual(
+    [h.overview.plan.tasks[0].done, h.overview.plan.tasks[0].actualDate, h.overview.plan.tasks[0].remind],
+    [true, '2026-12-16', true]
+  );
+});
+
+test('assigned progress uses separate permission, preserves reminders, and records or clears completion dates', async () => {
+  const h = await assignedHarness(['progress']);
+  await h.p.showRecord('task', h.p.data.plan.tasks[0]);
+  await h.p.changeAssignedProgress();
+  assert.deepEqual(h.calls[0].payload.input, { id: 'existing-task', done: false, actualDate: '' });
+
+  await h.p.showRecord('task', h.p.data.plan.tasks[0]);
+  await h.p.changeAssignedProgress();
+  h.p.set('actualDate', '2026-02-30');
+  await h.p.saveForm();
+  assert.match(h.p.message, /实际完成日期/);
+  assert.equal(h.calls.length, 1);
+  h.p.set('actualDate', '2026-12-18');
+  await h.p.saveForm();
+  assert.equal(h.calls[1].payload.action, 'updateProgress');
+  assert.deepEqual(h.calls[1].payload.input, { id: 'existing-task', done: true, actualDate: '2026-12-18' });
+  assert.equal(h.overview.plan.tasks[0].remind, true);
+});
+
+test('assigned archive is permission-limited, and unassigned project access clears the old view', async () => {
+  const h = await assignedHarness(['archiveTask']);
+  h.p.open('task', h.p.data.plan.tasks[0]);
+  assert.equal(h.p.sheet, false);
+  await h.p.showRecord('task', h.p.data.plan.tasks[0]);
+  await h.p.changeAssignedProgress();
+  assert.equal(h.calls.length, 0);
+  await h.p.archiveAssignedTask();
+  assert.equal(h.calls[0].payload.action, 'archiveTask');
+  assert.deepEqual(h.calls[0].payload.input, { id: 'existing-task' });
+  assert.deepEqual(h.p.data.plan.tasks, []);
+  h.p.projectId = 'unassigned';
+  await assert.rejects(h.p.load(), { status: 403 });
+  assert.deepEqual(h.p.data, {});
+  assert.deepEqual(h.p.selected, {});
 });

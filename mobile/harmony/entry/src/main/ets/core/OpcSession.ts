@@ -2,6 +2,7 @@ interface OpcActor {
   id?: string;
   source?: string;
   username?: string;
+  isWorkspaceOwner?: boolean;
   roles?: string[];
   permissions?: string[];
 }
@@ -14,6 +15,7 @@ interface OpcAuthReply {
 export interface OpcIdentity {
   accountId: string;
   username: string;
+  isWorkspaceOwner: boolean;
   permissionKey: string;
   offlineAllowed: boolean;
 }
@@ -38,6 +40,7 @@ export function readOpcIdentity(body: string): OpcIdentity | undefined {
   return {
     accountId: actor.id,
     username: actor.username,
+    isWorkspaceOwner: actor.isWorkspaceOwner === true,
     permissionKey: JSON.stringify([roles, permissions]),
     offlineAllowed: permissions.includes('finance.read') && !roles.includes('employee') && !roles.includes('contractor')
   };

@@ -24,6 +24,8 @@ const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   { id: 'website', hash: 'website', title: '门户网站', hint: '请核对工作室的门户管理权限。', selector: '.wb-web' },
   { id: 'accounts', hash: 'accounts', title: '账号与权限', hint: '请使用具有账号管理权限的工作室账号。', selector: '.aacc' },
   { id: 'projects', hash: 'projects', title: '项目管理', hint: '请核对可查看的项目范围。' },
+  { id: 'planner', hash: 'projects', title: '项目总览与智能组队', hint: '请使用具有协作和项目访问权限的工作室账号。' },
+  { id: 'ai-tasks', hash: 'overview', title: 'AI 任务队列', hint: '请使用具备项目和财务权限的工作室所有者账号。' },
   { id: 'entries', hash: 'entries', title: '收支与报销', hint: '请核对工作室的财务访问权限。' },
   { id: 'contacts', hash: 'contacts', title: '合作方', hint: '请核对工作室的财务访问权限。' },
   { id: 'invoices', hash: 'invoices', title: '发票与凭证', hint: '请核对发票和账目查看权限。' },
@@ -33,6 +35,7 @@ const WORKSPACE_SECTIONS: WorkspaceSection[] = [
   { id: 'tax', hash: 'tax', title: '税务与月结', hint: '请核对税务和月结权限。', selector: '.txd' },
   { id: 'settings', hash: 'settings', title: '公司与设置', hint: '请核对公司设置权限。', selector: '.settings-actions' },
   { id: 'updates', hash: 'settings', title: '版本与升级', hint: '请核对工作室升级权限和网络连接。', selector: 'details.w31-entry.up32' },
+  { id: 'ai-settings', hash: 'settings', title: '豆包助手设置', hint: '请使用具有协作与工作台管理权限的账号。', selector: 'details#assistant-settings' },
   { id: 'guide', hash: 'guide', title: '使用指南', hint: '请核对网络后重试。' }
 ];
 
@@ -44,6 +47,22 @@ export function workspaceUrl(origin: string, section: string): string {
   const url = workbenchUrl(origin);
   const hash = getWorkspaceSection(section).hash;
   return hash ? url + '#' + hash : url;
+}
+
+// Web dialog cancel handlers own save and busy-state decisions. Do not simulate
+// clicks or force-close other editors when the native back button is used.
+export function workspaceBackScript(): string {
+  return `(function(){
+var visible=Array.from(document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')).filter(function(panel){
+ return panel.getClientRects().length&&window.getComputedStyle(panel).visibility==='visible';
+});
+if(!visible.length)return 0;
+if(visible.length!==1)return 2;
+var dialog=visible[0];
+if(!dialog.matches('dialog.gv[open][aria-label="项目总览"],dialog.at-dialog[open][aria-label="AI 任务队列"]'))return 2;
+if(typeof dialog.requestClose==='function'){dialog.requestClose();return 1;}
+return dialog.dispatchEvent(new Event('cancel',{cancelable:true}))?2:1;
+})()`;
 }
 
 // Applied inside the existing authenticated ArkWeb page. No external scripts,
@@ -114,7 +133,8 @@ export const CONTRACT_MOBILE_CSS: string = `
 export function workspaceReadyScript(section: string, projectId: string = '', contractCode: string = ''): string {
   const page = getWorkspaceSection(section);
   const target = JSON.stringify({
-    section: page.id, hash: page.hash, selector: page.selector || '', projectId: projectId, contractCode: contractCode
+    section: page.id, hash: page.hash, selector: page.selector || '',
+    projectId: page.id === 'contracts' ? projectId : '', contractCode: page.id === 'contracts' ? contractCode : ''
   });
   return `(function(){
 var root=document.getElementById('root');if(!root||!root.children.length)return 0;
@@ -135,10 +155,44 @@ if(target.section==='leads'){
  if(tab.getAttribute('aria-current')!=='page'){tab.click();return 0;}
  return document.querySelector('.acrm input[aria-label="搜索线索"]')?1:0;
 }
-if(target.section==='updates'){
- var updates=document.querySelector('details.w31-entry.up32');
- if(!updates.open){updates.open=true;updates.scrollIntoView({block:'start'});return 0;}
- return updates.querySelector('.up32-in')?1:0;
+var shortcut=window.__nativeWorkspaceShortcut;
+if(target.section==='planner'||target.section==='ai-tasks'){
+ var planner=target.section==='planner';
+ var dialog=planner?'dialog.gv[open][aria-label="项目总览"]':'dialog.at-dialog[open][aria-label="AI 任务队列"]';
+ if(document.querySelector(dialog)){
+  window.__nativeWorkspaceShortcut={section:target.section,ready:true};
+  return 1;
+ }
+ if(shortcut&&shortcut.section===target.section&&shortcut.ready)return 1;
+ var action=planner?Array.from(root.querySelectorAll('main .section-toolbar button.button.primary')).find(function(button){
+  return button.textContent.trim()==='项目总览 · 智能组队';
+ }):root.querySelector('.topbar button[aria-label="AI 任务"]');
+ if(!action||action.disabled||!action.getClientRects().length||window.getComputedStyle(action).visibility!=='visible')return 0;
+ // Let the rendered page finish registering its React effects before clicking.
+ // If the dialog is not presented on the first attempt, try once more.
+ if(!shortcut||shortcut.section!==target.section){
+  window.__nativeWorkspaceShortcut={section:target.section,ready:false,attempts:0,lastAttempt:0};
+  return 0;
+ }
+ var now=Date.now();
+ if(shortcut.attempts>=2||(shortcut.attempts&&now-shortcut.lastAttempt<700))return 0;
+ shortcut.attempts++;
+ shortcut.lastAttempt=now;
+ action.click();
+ return 0;
+}
+if(target.section==='updates'||target.section==='ai-settings'){
+ var details=document.querySelector(target.selector);
+ if(!details.open){
+  if(shortcut&&shortcut.section===target.section)return shortcut.ready?1:0;
+  window.__nativeWorkspaceShortcut={section:target.section,ready:false};
+  details.open=true;
+  details.scrollIntoView({block:'start'});
+  return 0;
+ }
+ if(!details.querySelector(target.section==='updates'?'.up32-in':'.wa33-body'))return 0;
+ window.__nativeWorkspaceShortcut={section:target.section,ready:true};
+ return 1;
 }
 if(target.section!=='contracts')return 1;
 document.body.classList.add('native-ledger');
