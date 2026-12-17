@@ -4,7 +4,7 @@
 - 日期：2026-12-18（UTC+8）
 - 主责：04 移动端。02 核对工作台接口，06 审查测试，05 接续签名和发行验收。
 - 基线：草稿 PR #1 的头提交 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。
-- 交付：分支 `feat/BIIN-004-harmony-workspace`，提交 `cb389dc32d80a0da8afb6c47277515c3cdb6977e`，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 以 `chore/biin-dev-foundation` 为目标，源码位于 [`mobile/harmony/`](https://github.com/baize2755/biin/tree/cb389dc32d80a0da8afb6c47277515c3cdb6977e/mobile/harmony)。
+- 交付：分支 `feat/BIIN-004-harmony-workspace`，提交 `b613f262dc6d6fa8ae127793886a8d57d46aa806`，[草稿 PR #3](https://github.com/baize2755/biin/pull/3) 以 `chore/biin-dev-foundation` 为目标，源码位于 [`mobile/harmony/`](https://github.com/baize2755/biin/tree/b613f262dc6d6fa8ae127793886a8d57d46aa806/mobile/harmony)。
 
 ## 范围调整与实现
 
@@ -65,6 +65,8 @@
 ## 发布路径
 
 已为用户自助封装和真机试用生成 `BIIN-HarmonyOS-0.2.0-API26-cb389dc-Source.zip`，基于 `cb389dc32d80a0da8afb6c47277515c3cdb6977e`。ZIP 为 5,267,410 字节，SHA-256 为 `dab94bb93ba3ab241c18263d6f85f9592d4f4e9d54097d531799d0e121938448`。已将全部 574 个跟踪文件与提交逐字节核对，并从交付 ZIP 解压实测打印 HAR 校验与本机导入。包内附真机封装说明和源码清单，调试签名、HAP 构建及手机验证由本机 DevEco 完成。
+
+收到德佟 LPAPI 鸿蒙 SDK 2.2.0 后，核对主目录的 HAR 与片场账本源包的 HAR 完全一致，共 521,927 字节，SHA-256 为 `84ec3db7f6b9068d06f9f08c3425da0fb74f7ccbd14006605851a4f85cd5b05f`。`prepare_printer_sdk.py` 支持从厂商 ZIP 或原源码 ZIP 校验导入，已复验重复导入、拒绝异常条目和保留本机的不同版本文件。当前源码 ZIP `BIIN-HarmonyOS-0.2.0-API26-b613f26-Source.zip` 为 5,267,690 字节，SHA-256 为 `485411208f9e18be34114098f55c96365450d588221ca0573820c0504b451d49`。已对照提交核验 574 个跟踪文件，并从成包解压目录实测新 SDK 导入。厂商 HAR 保留在本机编译依赖路径，实体打印待真机核验。
 
 开发源码、任务、提交和评审留在 GitHub。待正式发版授权及验收后，从已核对的 GitHub 提交生成源码包、签名鸿蒙包、发行清单和 SHA-256 校验文件，再依发布方式提供豆包 Work 需要的仓库链接或 ZIP 与发布 Markdown。Gitee 回读完成后，成员安装 Markdown 使用实际版本、下载入口与校验信息。用户提供的两份 3.5.2 Markdown 用于核对流程，现有版本、摘要和安装说明均属于相应旧版发行。
 
