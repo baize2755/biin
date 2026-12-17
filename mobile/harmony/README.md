@@ -42,10 +42,10 @@
 API 26 的 ArkTS 规则、官方接口和 DevEco 验收步骤见 [鸿蒙 API 26 编码与构建](ARKTS_API26.md)。
 
 1. 准备 DevEco Studio 和 HarmonyOS API 26 SDK。使用仓库根目录作为以下命令的运行目录。
-2. 从用户提供的 **FilmLedger-HarmonyOS-2.2.3-API26-Source.zip** 导入德佟打印 HAR。脚本核对源包中指定的条目和 SHA-256，并把它放进项目忽略的本机依赖目录。
+2. 从德佟 **LPAPI 鸿蒙 SDK 2.2.0 ZIP** 或原 **FilmLedger-HarmonyOS-2.2.3-API26-Source.zip** 导入打印 HAR。两份归档内的打印库字节一致。脚本核对指定条目和 SHA-256，并安装到项目忽略的本机依赖目录。
 
 ```sh
-python3 mobile/harmony/prepare_printer_sdk.py /path/to/FilmLedger-HarmonyOS-2.2.3-API26-Source.zip
+python3 mobile/harmony/prepare_printer_sdk.py "/path/to/HarmonyOS SDK (鸿蒙) (1).zip"
 ```
 
 3. 在 DevEco Studio 打开 `mobile/harmony`，选择 `entry / default`，同步依赖。按目标设备配置本机调试签名。
