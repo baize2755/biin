@@ -1,0 +1,8 @@
+{
+  "name": "entry",
+  "version": "0.1.0",
+  "description": "柏应工作台主模块",
+  "main": "",
+  "license": "UNLICENSED",
+  "dependencies": {}
+}
