@@ -76,7 +76,7 @@ function diagnostic(e){
  if(code==='ERR_TLS_CERT_ALTNAME_INVALID')return '服务地址与证书不匹配。请向管理员确认域名或 IP。'+info;
  if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER/i.test(code))return '证书验证失败。使用自签 IP 时请核对部署时的 SHA-256 指纹。'+info;
  if(/SSL|TLS/.test(code))return 'HTTPS 协商失败。请核对端口、服务配置和网络连接。'+info;
- if(e.message==='bad-entry')return '没有找到对应的登录页。请核对服务类型、端口和反向代理配置。';
+ if(e.message==='bad-entry')return '没有找到对应的登录页。公网工作台地址不是柏应专用管理地址。如连接柏应，请先建立 SSH 安全隧道，再使用本机私有地址。';
  return '无法连接。请检查地址、服务状态和网络，使用私有中台时请先建立安全隧道。'+info;
 }
 async function listen(server){
@@ -89,7 +89,7 @@ async function reader(req){
  return JSON.parse(b);
 }
 // A separate random loopback origin per connection. Upstream credentials are kept only in process memory.
-async function bridge(client){
+async function bridge(client,icon){
  const {profile:{address,kind},agent,transport}=client,entry=basePath(kind),cookie='biin_'+rand().slice(0,18)+'='+rand();
  const jar=new Map(),tickets=new Map();
  let origin;
@@ -99,10 +99,11 @@ async function bridge(client){
    if('http://'+req.headers.host!==origin||!/^\/(?!\/)/.test(req.url)||req.url.includes('\\')||req.headers.origin&&req.headers.origin!==origin)return deny();
    const u=new URL(req.url,origin),p=u.pathname;
    if(u.origin!==origin)return deny();
+   if(icon&&req.method==='GET'&&['/favicon.ico','/app-icon.png'].includes(p)){res.writeHead(200,{'content-type':'image/png','cache-control':'no-store','x-content-type-options':'nosniff'});return res.end(icon)}
    if(p==='/.open'){
     if(req.method==='GET'){
-     res.writeHead(200,{'content-type':'text/html;charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"});
-     return res.end('<!doctype html><meta charset="utf-8"><title>连接工作台</title><p>正在打开…</p><script>const token=location.hash.slice(1);history.replaceState(null,"",location.pathname);fetch("/.open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})}).then(r=>r.json()).then(x=>{if(x.next)location.replace(x.next);else document.querySelector("p").textContent="请从桌面应用重新打开。"})</script>');
+     res.writeHead(200,{'content-type':'text/html;charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'"});
+     return res.end('<!doctype html><meta charset="utf-8"><title>连接工作台</title><link rel="icon" href="/app-icon.png" type="image/png"><p>正在打开…</p><script>const token=location.hash.slice(1);history.replaceState(null,"",location.pathname);fetch("/.open",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token})}).then(r=>r.json()).then(x=>{if(x.next)location.replace(x.next);else document.querySelector("p").textContent="请从桌面应用重新打开。"})</script>');
     }
     if(req.method!=='POST'||req.headers.origin!==origin)return deny();
     const {token}=await reader(req),v=tickets.get(token);tickets.delete(token);

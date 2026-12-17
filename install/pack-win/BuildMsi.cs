@@ -105,7 +105,7 @@ namespace BiinBuild {
             db.Insert("Media",1,seq,null,"#payload.cab",null,null);
             foreach (string dir in new[]{"DesktopFolder","ProgramMenuFolder"})
                 db.Insert("Shortcut","Link"+dir,dir,"B"+kind.ToUpperInvariant()+"|"+product,Component(db,""),
-                          "[#"+shortcut+"]",null,product,null,null,null,1,"INSTALLDIR",null,null,null,null);
+                          "[#"+shortcut+"]",null,product,null,"Product.ico",0,1,"INSTALLDIR",null,null,null,null);
         }
         static void State(Database db) {
             InstallTables.Create(db);

@@ -17,7 +17,7 @@ import native
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-APPS = {'cloud': ('柏策云端','柏策云'), 'hub': ('柏应管理端','柏应'), 'local': ('柏策本地版','柏策本地')}
+APPS = {'cloud': ('独立工作台云端','云端工作台'), 'hub': ('柏应管理端','柏应'), 'local': ('独立工作台本地版','本地工作台')}
 NODE = {
     'x86_64': ('x64','bb37f3a05d1104a9ca2488718a32ff07f3d0725b7b7b6a04bb26a5af7213fe12'),
     'arm64': ('arm64','9d050fd455b56426e25d4d603c7c501cbb2630348e836cf221dcce748e90588a'),
@@ -36,8 +36,8 @@ def runtime(cache):
     return native.universal(parts), license_text
 
 
-def icon():
-    png = (REPO/'build'/'baice-icon.png').read_bytes()
+def icon(kind):
+    png = (REPO/'build'/('hub-icon.png' if kind=='hub' else 'baice-icon.png')).read_bytes()
     assert png.startswith(b'\x89PNG\r\n\x1a\n') and struct.unpack_from('>II',png,16)==(512,512)
     return struct.pack('>4sI4sI',b'icns',16+len(png),b'ic09',8+len(png))+png
 
@@ -58,10 +58,10 @@ def stage(source, title, identifier, version, kind, cache, executable):
         'CFBundlePackageType':'APPL','CFBundleIconFile':'App.icns','CFBundleExecutable':'Menu',
         'CFBundleVersion':version,'CFBundleShortVersionString':version,'LSUIElement':True,
         'LSMinimumSystemVersion':'13.5','NSHighResolutionCapable':True,
-        'BIINMenu':APPS[kind][1],'BIINRemote':kind!='local',
+        'BIINMenu':APPS[kind][1],'BIINKind':kind,'BIINRemote':kind!='local',
     }
     put('Info.plist',plistlib.dumps(info))
-    put('Resources/App.icns',icon())
+    put('Resources/App.icns',icon(kind))
     put('MacOS/Menu',executable,0o100755)
     node,lic = runtime(cache)
     put('MacOS/node',node,0o100755)
@@ -139,7 +139,7 @@ def main():
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--llvm',type=Path)
     p.add_argument('--apple-release',action='store_true')
-    p.add_argument('--version',default=json.loads((REPO/'package.json').read_text('utf8'))['version'])
+    p.add_argument('--version',default='3.5.2')
     args=p.parse_args()
     title=APPS[args.kind][0]
     identifier='work.biin.desktop.'+args.kind

@@ -12,7 +12,7 @@ if args.windows:
  win=args.windows.resolve()
  if hashlib.sha256((win/'node.exe').read_bytes()).hexdigest()!='5c976096e04e5c2c1f091938926234cc9fbebfe9787ddd149351b3b0ecc707b5':sys.exit('Unexpected runtime')
  if not (win/'LICENSE').is_file():sys.exit('Missing Node license')
-common=['install/'+n for n in ['launch.cjs','connection.cjs','connect.html','connect.css','connect.js']]
+common=['install/'+n for n in ['launch.cjs','connection.cjs','connect.html','connect.css','connect.js','branding.cjs','personalise-windows.ps1']]
 local=['start.mjs','package.json']
 for area in ['cloud','desktop','lib','tools','network','third-party']:
  for f in sorted((root/area).rglob('*')):
@@ -29,8 +29,9 @@ for kind in ['cloud','hub','local']:
   f=d/n
   f.parent.mkdir(parents=True,exist_ok=True)
   shutil.copyfile(root/n,f)
-  if kind=='cloud' and n=='install/connect.html':
-   f.write_bytes(f.read_bytes().replace(b'3.5.0',b'3.5.1'))
+  if n=='install/connect.html':
+   f.write_bytes(f.read_bytes().replace(b'3.5.0',b'3.5.2'))
+ shutil.copyfile(root/'build'/('hub-icon.png' if kind=='hub' else 'baice-icon.png'),d/'install'/'app-icon.png')
  (d/'install/product.txt').write_text(kind,'ascii')
  if args.windows:
   shutil.copyfile(win/'node.exe',d/'node.exe')
