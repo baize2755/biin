@@ -7,7 +7,7 @@
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 从候选提交 `b972736816` 派生。当前 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的头分支为 `chore/biin-dev-foundation`，头提交为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
 - [BIIN-006](../tasks/BIIN-006.md) 的“合作方”定位修复经 [PR #2](https://github.com/baize2755/biin/pull/2) 合入 PR #1 的头分支。合入提交 `b37fb2e` 复跑浏览器 **6 个流程通过、0 页面错误**，类型检查通过，`npm test` **362 通过、0 失败、0 跳过**。交接基线多 1 项双客户端测试。
-- [BIIN-004](../tasks/BIIN-004.md) 已启动鸿蒙客户端，源码在 [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 的 `mobile/harmony/`。首批功能为工作室 HTTPS 登录、项目列表、只读排期和退出。鸿蒙模型及服务端契约 11 项通过，现有 BIIN 回归 362 项通过。待 API 26 编译、签名和设备验收。
+- [BIIN-004](../tasks/BIIN-004.md) 已将旧版鸿蒙原生业务工程接入柏应工作台，代码见 [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 的 `8f7ee06`。包含项目、账务、合同、报销、附件、PDF、快记与德佟标签打印，并加入同工作室的协作网络入口。兼容回归 284 项和连接、会话及 HTTPS 契约 5 项均通过。待 API 26 构建、签名、真机及实体打印验收。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -63,7 +63,7 @@
 | BIIN-001 开发治理及 3.5.2 源码基线 | Review | GitHub 候选分支、云端导入及 BIIN-006 浏览器回归已核对。工作线接入及总控验收见 [任务](../tasks/BIIN-001.md) |
 | BIIN-002 柏应云端管理免黑框连接 | Backlog | 安全入口设计及隔离验证；需生产授权 |
 | BIIN-003 云端/本地版跨端回归 | In Progress | [双客户端与跨工作室验证](../tasks/BIIN-003.md)通过，云端复验纳入 363 项基线。待本地断网重启、品牌及会话隔离、真实界面与真机验收 |
-| BIIN-004 鸿蒙工作台首个开发版本 | Review | [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 已备评审。见 [任务回执](../tasks/BIIN-004.md)，下一步为 DevEco API 26 构建和真机验证 |
+| BIIN-004 鸿蒙工作台原生业务移植 | Review | [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 已更新完整原生业务源码、同源协作入口和打印 SDK 导入脚本。见 [验收回执](../tasks/BIIN-004.md)，待 DevEco API 26 构建、真机及打印机验收 |
 | BIIN-005 发布完整性与镜像 | Backlog | 校验 GitHub/Gitee、建立可重复发布流程；不得擅自部署 |
 | BIIN-006 浏览器回归定位器及完整复验 | Merged | 06｜质量与安全。Linear `BII-2`。[PR #2](https://github.com/baize2755/biin/pull/2) 已纳入 PR #1 的头分支，见 [合入后验收回执](../tasks/BIIN-006.md) |
 | BIIN-007 Codex Cloud 接管与基线复验 | Accepted | [接管记录](../tasks/BIIN-007.md)记录环境、分支、测试、调度和 Linear 核验 |
