@@ -7,6 +7,13 @@ export const CONTRACT_STATES: string[] = ['草稿','待签署','已签署','履�
 export const IN_PAY: string[] = ['sale_bank','receive_ar','receive_advance'];
 export const OUT_PAY: string[] = ['vendor_bank','pay_vendor','prepay_vendor'];
 export function copyRecord(record: DataRecord): DataRecord { return JSON.parse(JSON.stringify(record)) as DataRecord; }
+export function withoutKeys(record: DataRecord, keys: string[]): DataRecord {
+  const result: DataRecord = {};
+  for (const key of Object.keys(record)) {
+    if (!keys.includes(key)) result[key] = record[key];
+  }
+  return result;
+}
 export function recordArray(record: DataRecord, key: string): DataRecord[] { return Array.isArray(record[key]) ? record[key] as DataRecord[] : []; }
 export function stringValues(record: DataRecord, key: string): Record<string,string> { return record[key] && typeof record[key] === 'object' ? record[key] as Record<string,string> : {}; }
 export function newContract(id: string, projectId: string = ''): DataRecord {
@@ -34,8 +41,9 @@ export function buildContract(original: DataRecord, values: Record<string,string
     if(!addonId||!base||text(base,'id')===text(result,'id')||text(base,'addonId')||['projectId','contactId','role'].some((key:string)=>text(base,key)!==text(result,key)))
       throw new LedgerError('主合同须与增补合同属于同一项目、合作方和我方角色');
   }
-  if(!addonId)delete result['addonId'];
-  if(!baseContractId)delete result['baseContractId'];
+  const omitted: string[] = [];
+  if (!addonId) omitted.push('addonId');
+  if (!baseContractId) omitted.push('baseContractId');
   result['amount'] = (parseCents(text(result,'amount'),true) / 100).toFixed(2);
   result['rate'] = rateNumber(text(result,'rate') || '0'); result['depositRate'] = rateNumber(text(result,'depositRate') || '0');
   if (text(result,'signDate') && !validDate(text(result,'signDate'))) throw new LedgerError('签约日期无效');
@@ -54,7 +62,7 @@ export function buildContract(original: DataRecord, values: Record<string,string
   }
   if (total > parseCents(text(result,'amount'),true)) throw new LedgerError('履约节点合计不能超过合同含税总额');
   result['values'] = allValues; result['milestones'] = milestones;
-  return result;
+  return omitted.length ? withoutKeys(result, omitted) : result;
 }
 export function templateUsage(template: DataRecord, records: DataRecord[]): number {
   const id = text(template,'id'), hash = text(template,'sha256');

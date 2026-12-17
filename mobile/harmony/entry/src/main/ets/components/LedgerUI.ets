@@ -19,7 +19,26 @@ export struct LedgerMenuRow {
   @Prop subtitle: string = '';
   @Prop value: string = '';
   onChoose: () => void = (): void => {};
-  build(){Button(){Row({space:12}){Column({space:5}){Text(this.title).fontSize(16).lineHeight(25).fontColor($r('app.color.text_primary')).width('100%').textAlign(TextAlign.Start);if(this.subtitle){Text(this.subtitle).fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)}}.layoutWeight(1);if(this.value){Text(this.value).fontSize(13).fontColor($r('app.color.text_secondary')).maxLines(1)};Image($r('app.media.contract_forward')).width(16).height(16)}.width('100%')}.type(ButtonType.Normal).width('100%').constraintSize({minHeight:72}).padding(16).backgroundColor($r('app.color.surface')).onClick(()=>{this.onChoose();})}
+  build() {
+    Button() {
+      Row({ space: 12 }) {
+        Column({ space: 5 }) {
+          Text(this.title).fontSize(16).lineHeight(25).fontColor($r('app.color.text_primary'))
+            .width('100%').textAlign(TextAlign.Start)
+          if (this.subtitle) {
+            Text(this.subtitle).fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary'))
+              .width('100%').textAlign(TextAlign.Start)
+          }
+        }.layoutWeight(1)
+        if (this.value) {
+          Text(this.value).fontSize(13).fontColor($r('app.color.text_secondary')).maxLines(1)
+        }
+        Image($r('app.media.contract_forward')).width(16).height(16)
+      }.width('100%')
+    }
+    .type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 72 }).padding(16)
+    .backgroundColor($r('app.color.surface')).onClick(() => { this.onChoose() })
+  }
 }
 @Component
 export struct LedgerEmpty {

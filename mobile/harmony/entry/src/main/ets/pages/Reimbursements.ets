@@ -7,7 +7,7 @@ import { ReimbursementAccount } from '../components/ReimbursementAccount';
 import { chooseVoucherFiles, saveCsv } from '../services/HarmonyServices';
 import { Attachment } from '../services/CloudClient';
 import { DataRecord, LedgerError, localDate, text } from '../core/LedgerCore';
-import { copyRecord, recordArray } from '../core/ContractForms';
+import { copyRecord, recordArray, withoutKeys } from '../core/ContractForms';
 import { calendarStart, calendarEnd, pickerDate, pickedValue } from '../core/DateFields';
 import { REIMBURSEMENT_KIND, REIMBURSEMENT_CATEGORIES, RECEIPT_STATES, VAT_REVIEW, INCOME_TAX_REVIEW,
   MAX_LINES, MAX_LINE_FILES, ReimbursementParams, blankExpense, expensePlaceholder, billTotal, billAmount, billStatus, applyVoucher, expenseReview, draftTotalLabel } from '../core/ReimbursementForms';
@@ -148,7 +148,8 @@ struct Reimbursements {
   }
   private draftAddons():DataRecord[]{return addonsForProject(this.records,text(this.draft,'projectId'));}
   private draftAddonOptions():SelectOption[]{
-    return [{value:'主项目'}].concat(this.draftAddons().map((row:DataRecord):SelectOption=>({value:text(row,'name')})));
+    const options: SelectOption[] = [{ value: '主项目' }];
+    return options.concat(this.draftAddons().map((row: DataRecord): SelectOption => ({ value: text(row, 'name') })));
   }
   private paymentOptions(): SelectOption[] {
     const options: SelectOption[] = [{ value: '按银行回单登记' }];
@@ -408,7 +409,7 @@ struct Reimbursements {
   private async submitAction(): Promise<void> {
     if (this.mode==='payment' && !(await this.confirm('登记实际还款？','请确认公司已打款，且回单或流水对应这张报销单。','确认还款记录'))) return;
     const file: DataRecord = this.action['file'] ? this.action['file'] as DataRecord : {};
-    const body=copyRecord(this.action);delete body['file'];
+    const body: DataRecord = withoutKeys(this.action, ['file']);
     body['id']=text(this.bill,'id');body['action']=this.mode==='payment' ? 'repay' : this.mode;body['confirmed']=true;
     body['lineId']=this.lineId;body['expectedVersion']=Number(this.bill['version']);body['fileId']=text(file,'id');
     this.run('保存核对结果',()=>this.send(body));
@@ -465,13 +466,13 @@ struct Reimbursements {
       .onSelect((index:number)=>{this.patchLine(this.expanded,'category',REIMBURSEMENT_CATEGORIES[index]);}).margin({bottom:16})
     FormField({label:'用途',value:this.draftValue('purpose'),onValueChange:(value:string)=>{this.patchLine(this.expanded,'purpose',value);}})
     FormField({label:'原收款商家',value:this.draftValue('merchant'),onValueChange:(value:string)=>{this.patchLine(this.expanded,'merchant',value);}})
-    FormField({label:'报销金额（元）',value:this.draftValue('amount'),inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.patchLine(this.expanded,'amount',value);}})
+    FormField({label:'报销金额（元）',value:this.draftValue('amount'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patchLine(this.expanded,'amount',value);}})
     Select(this.options(RECEIPT_STATES)).value(this.draftValue('receiptStatus')).height(50).width('100%').accessibilityText('票据状态')
       .onSelect((index:number)=>{this.patchLine(this.expanded,'receiptStatus',RECEIPT_STATES[index]);}).margin({bottom:16})
     this.secondary(this.invoiceOpen?'收起发票信息':'查看或填写发票信息',()=>{this.invoiceOpen=!this.invoiceOpen;})
     if(this.invoiceOpen){
     FormField({label:'发票号码',value:this.draftValue('invoiceNumber'),onValueChange:(value:string)=>{this.patchLine(this.expanded,'invoiceNumber',value);}})
-    FormField({label:'票面税额（元）',value:this.draftValue('invoiceTax'),inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.patchLine(this.expanded,'invoiceTax',value);}})
+    FormField({label:'票面税额（元）',value:this.draftValue('invoiceTax'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patchLine(this.expanded,'invoiceTax',value);}})
     FormDate({label:'开票日（选填）',optional:true,value:this.draftValue('invoiceDate'),onPick:()=>{this.pickDate('invoiceDate',this.draftValue('invoiceDate'),this.expanded);},onClear:()=>{this.patchLine(this.expanded,'invoiceDate','');}})
     }
     ForEach(recordArray(this.draftLine(this.expanded),'attachments'),(file:DataRecord)=>{
@@ -735,7 +736,7 @@ struct Reimbursements {
         }
         if (!text(this.action,'entryId')) {
           FormDate({label:'实际还款日',value:text(this.action,'date'),onPick:()=>{this.pickDate('date',text(this.action,'date'));}})
-          FormField({label:'实际还款金额（元）',value:text(this.action,'amount'),inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.patchAction('amount',value);}})
+          FormField({label:'实际还款金额（元）',value:text(this.action,'amount'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patchAction('amount',value);}})
         }
         FormField({label:'银行回单号（选填）',value:text(this.action,'bankRef'),onValueChange:(value:string)=>{this.patchAction('bankRef',value);}})
         this.secondary('上传银行回单',()=>{this.attachAction();})
@@ -743,7 +744,7 @@ struct Reimbursements {
         LedgerHeading({title:text(this.currentLine(),'purpose'),subtitle:text(this.currentLine(),'date')+' · 原费用 ¥ '+text(this.currentLine(),'amount')})
         this.secondary('上传发票并识别',()=>{this.attachAction();})
         FormField({label:'发票号码',value:text(this.action,'invoiceNumber'),onValueChange:(value:string)=>{this.patchAction('invoiceNumber',value);}})
-        FormField({label:'票面税额（元）',value:text(this.action,'invoiceTax'),inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.patchAction('invoiceTax',value);}})
+        FormField({label:'票面税额（元）',value:text(this.action,'invoiceTax'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patchAction('invoiceTax',value);}})
         FormDate({label:'开票日（选填）',optional:true,value:text(this.action,'invoiceDate'),onPick:()=>{this.pickDate('invoiceDate',text(this.action,'invoiceDate'));},onClear:()=>{this.patchAction('invoiceDate','');}})
         FormNote({label:'重复核对说明（如有提示）',value:text(this.action,'duplicateNote'),maxLength:500,onValueChange:(value:string)=>{this.patchAction('duplicateNote',value);}})
       } else {

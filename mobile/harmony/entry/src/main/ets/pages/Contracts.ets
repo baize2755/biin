@@ -189,8 +189,9 @@ struct Contracts {
     return this.list('contract').filter((row:DataRecord)=>!text(row,'addonId')&&text(row,'id')!==text(this.working,'id')&&
       text(row,'projectId')===this.form['projectId']&&text(row,'contactId')===this.form['contactId']&&text(row,'role')===this.form['role']);
   }
-  private optionalOptions(rows:DataRecord[],placeholder:string):SelectOption[]{
-    return [{value:placeholder}].concat(rows.map((row:DataRecord):SelectOption=>({value:text(row,'name')})));
+  private optionalOptions(rows: DataRecord[], placeholder: string): SelectOption[] {
+    const options: SelectOption[] = [{ value: placeholder }];
+    return options.concat(rows.map((row: DataRecord): SelectOption => ({ value: text(row, 'name') })));
   }
   editContract(record?: DataRecord, addon?:DataRecord): void {
     if (this.busy || !this.active()) return; this.generation++;
@@ -941,10 +942,10 @@ struct Contracts {
           Select(this.optionalOptions(this.mainContracts(),'暂不关联主合同')).value(this.form['baseContractId']?this.label(this.form['baseContractId']):'暂不关联主合同')
             .height(48).width('100%').onSelect((index:number)=>{this.setForm('baseContractId',text(this.mainContracts()[index-1]||{},'id'));}).margin({bottom:14})
         }
-        ContractField({label:this.form['addonId']?'本次增补含税金额 · 元':'合同含税金额 · 元',value:this.form['amount'],placeholder:'0.00',required:true,error:this.formErrors['amount'] || '',inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.setForm('amount',value);}})
+        ContractField({label:this.form['addonId']?'本次增补含税金额 · 元':'合同含税金额 · 元',value:this.form['amount'],placeholder:'0.00',required:true,error:this.formErrors['amount'] || '',inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.setForm('amount',value);}})
         Row({space:14}) {
-          Column() { ContractField({label:'税率 · %',value:this.form['rate'],inputType:InputType.NumberDecimal,error:this.formErrors['rate'] || '',onValueChange:(value:string)=>{this.setForm('rate',value);}}) }.layoutWeight(1)
-          Column() { ContractField({label:'首款比例 · %',value:this.form['depositRate'],inputType:InputType.NumberDecimal,error:this.formErrors['depositRate'] || '',onValueChange:(value:string)=>{this.setForm('depositRate',value);}}) }.layoutWeight(1)
+          Column() { ContractField({label:'税率 · %',value:this.form['rate'],inputType:InputType.NUMBER_DECIMAL,error:this.formErrors['rate'] || '',onValueChange:(value:string)=>{this.setForm('rate',value);}}) }.layoutWeight(1)
+          Column() { ContractField({label:'首款比例 · %',value:this.form['depositRate'],inputType:InputType.NUMBER_DECIMAL,error:this.formErrors['depositRate'] || '',onValueChange:(value:string)=>{this.setForm('depositRate',value);}}) }.layoutWeight(1)
         }.width('100%').alignItems(VerticalAlign.Top)
         Text('履约状态').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8})
         Select(this.options(CONTRACT_STATES)).value(this.form['status']).height(52).width('100%').font({size:16}).onSelect((index:number)=>{this.setForm('status',CONTRACT_STATES[index]);}).margin({bottom:20})
@@ -975,7 +976,7 @@ struct Contracts {
             Button('移除').height(40).fontSize(13).backgroundColor(Color.Transparent).fontColor($r('app.color.contract_danger')).onClick(()=>{this.milestones=this.milestones.filter((_r:DataRecord,at:number)=>at !== index);})
           }.width('100%').margin({bottom:10})
           ContractField({label:'节点名称',value:text(this.milestones[index],'name'),placeholder:'例如：收到首款',onValueChange:(value:string)=>{this.setMilestone(index,'name',value);}})
-          ContractField({label:'对应金额 · 元',value:text(this.milestones[index],'amount'),inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.setMilestone(index,'amount',value);}})
+          ContractField({label:'对应金额 · 元',value:text(this.milestones[index],'amount'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.setMilestone(index,'amount',value);}})
           FormDate({label:'到期日期 · 选填',value:text(this.milestones[index],'dueDate'),optional:true,onPick:()=>{this.pickDate('milestone',index);},onClear:()=>{this.setMilestone(index,'dueDate','');}})
           ContractNote({label:'完成条件',value:text(this.milestones[index],'condition'),placeholder:'例如：合同签署后3个工作日内支付',onValueChange:(value:string)=>{this.setMilestone(index,'condition',value);}})
           Row() { Text('已完成跟进').fontSize(14).fontColor($r('app.color.text_secondary')).layoutWeight(1);Toggle({type:ToggleType.Switch,isOn:this.milestones[index]['done'] === true}).onChange((value:boolean)=>{this.setMilestone(index,'done',value);}) }.width('100%')
@@ -1063,7 +1064,7 @@ struct Contracts {
             Select(this.options(['有效','作废'])).value(this.eventValues['status']).height(52).layoutWeight(1).onSelect((index:number)=>{this.setEvent('status',['有效','作废'][index]);})
           }.width('100%').margin({bottom:20})
         }
-        ContractField({label:'本合同对应金额 · 元',value:this.eventValues['amount'],required:true,placeholder:'正数金额',inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.setEvent('amount',value);}})
+        ContractField({label:'本合同对应金额 · 元',value:this.eventValues['amount'],required:true,placeholder:'正数金额',inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.setEvent('amount',value);}})
       }
       ContractNote({label:'备注',value:this.eventValues['note'],placeholder:'补充这次记录的说明',onValueChange:(value:string)=>{this.setEvent('note',value);}})
       if (this.linkedInvoice()) {

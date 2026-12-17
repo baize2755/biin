@@ -145,8 +145,9 @@ export struct ProjectAddons {
     return [text(contract,'name'),text(contact,'name'),'我方'+text(contract,'role'),
       this.cash(addonQuoteCents(text(contract,'amount'))),text(contract,'code')].filter((value:string)=>!!value).join(' · ');
   }
-  private contractOptions(rows:DataRecord[],placeholder:string):SelectOption[]{
-    return [{value:placeholder}].concat(rows.map((row:DataRecord):SelectOption=>({value:this.contractTitle(row)})));
+  private contractOptions(rows: DataRecord[], placeholder: string): SelectOption[] {
+    const options: SelectOption[] = [{ value: placeholder }];
+    return options.concat(rows.map((row: DataRecord): SelectOption => ({ value: this.contractTitle(row) })));
   }
   private async saveLink():Promise<void>{
     if(this.saving||!this.active()||!this.linkContractId)return;
@@ -284,7 +285,7 @@ export struct ProjectAddons {
         Text('进展').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
         Select(ADDON_STATES.map((value:string):SelectOption=>({value:value}))).value(text(this.form,'status')).height(48).width('100%')
           .onSelect((index:number)=>{this.patch('status',ADDON_STATES[index]);}).margin({bottom:12})
-        FormField({label:'增项报价 · 元（选填）',value:text(this.form,'quotedAmount'),inputType:InputType.NumberDecimal,onValueChange:(value:string)=>{this.patch('quotedAmount',value);}})
+        FormField({label:'增项报价 · 元（选填）',value:text(this.form,'quotedAmount'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patch('quotedAmount',value);}})
         Text('进行中、已完成的增项按含税报价暂计，签约后按已签客户增补金额计算。待确认和已取消的增项不计入。')
           .fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
         FormNote({label:'新增范围与确认事项',value:text(this.form,'note'),onValueChange:(value:string)=>{this.patch('note',value);}})

@@ -51,6 +51,12 @@ python3 mobile/harmony/prepare_printer_sdk.py "/path/to/HarmonyOS SDK (鸿蒙) (
 3. 在 DevEco Studio 打开 `mobile/harmony`，选择 `entry / default`，同步依赖。按目标设备配置本机调试签名。
 4. 在真机填写 OPC 工作室的 HTTPS 根地址和已开通账户。当前支持系统信任的 DNS 域名，可指定端口。用独立的测试工作室、合成凭证和实际打印机验收。
 
+### 首次登录工作台
+
+- 「工作台地址」填已开通的独立 OPC 工作台 HTTPS 根地址，例如 `https://studio.example.com` 或 `https://studio.example.com:8443`。如果电脑上的工作台页面显示 `/ledger/`，手机只填到域名和端口。账号和密码使用同一工作室已有的 OPC 账号。
+- 通过自签名证书和指纹连接的桌面 `IP:端口` 不能直接套用到当前鸿蒙版。手机需要能解析并访问该工作台的域名，且系统信任服务端证书。使用受控内网或 VPN 试用时也满足这两个条件。
+- 中国大陆服务器对公网提供网站服务前，按接入商要求完成 ICP 备案和接入。ICP备案与手机安装 HAP、工作室账户登录校验分别处理。[部署与证书说明](../../docs/DEPLOYMENT.md) · [工信部备案查询](https://beian.miit.gov.cn/)
+
 研发包名为 `com.biin.workspace`，正式分发的包名和签名主体待确认。已保存的会话使用系统安全存储，离线账套快照和草稿按工作台、账号及权限分区。旧片场账本的本机草稿继续保存在原应用中，柏应账号在新 App 内独立登录。外部模型识别使用 OPC 服务端已配置的模型。
 
 ## 可在 Cloud 复验

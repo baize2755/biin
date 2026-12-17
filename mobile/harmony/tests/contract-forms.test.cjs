@@ -3,6 +3,19 @@ const root=process.env.CORE_BUILD_DIR||path.join(__dirname,'../.test-build');con
 const party={id:'c',kind:'contact',name:'客户',bankAccount:'00001234'},project={id:'p',kind:'project',name:'拍摄',code:'P002'},template={id:'t',kind:'contractTemplate',name:'模板',role:'乙方',fields:[]};
 const records=[party,project,template];
 function contract(){return {...F.newContract('k','p'),name:'完整原生合同',contactId:'c',amount:'1060',templateId:'t',future:{keep:true}};}
+test('records omit only cleared keys without modifying form state or dropping attachment IDs', () => {
+  const original = { id: 'payment', file: { name: '凭证.pdf' }, fileId: 'attachment-1', amount: '120.00' };
+  assert.deepEqual(F.withoutKeys(original, ['file']), { id: 'payment', fileId: 'attachment-1', amount: '120.00' });
+  assert.deepEqual(original.file, { name: '凭证.pdf' });
+
+  const draft = { ...contract(), addonId: 'old-addon', baseContractId: 'old-base' };
+  const values = { ...F.contractForm(draft), addonId: '', baseContractId: '' };
+  const saved = F.buildContract(draft, values, {}, [], records);
+  assert.equal(Object.hasOwn(saved, 'addonId'), false);
+  assert.equal(Object.hasOwn(saved, 'baseContractId'), false);
+  assert.equal(draft.addonId, 'old-addon');
+  assert.deepEqual(saved.future, { keep: true });
+});
 test('contract editor preserves identity and unknown data, saves all business fields and milestone dates',()=>{const c=contract(),v=F.contractForm(c);v.bodyNumber='客户-NO-01';v.signDate='2026-11-09';v.note='履约';const r=F.buildContract(c,v,{field:'00001234'},[{id:'m',name:'首款',amount:'212',dueDate:'2026-11-10',done:false}],records);assert.equal(r.code,'');assert.deepEqual(r.future,{keep:true});assert.equal(r.amount,'1060.00');assert.equal(r.bodyNumber,'客户-NO-01');assert.equal(r.values.field,'00001234');assert.equal(r.milestones[0].dueDate,'2026-11-10');});
 test('contract rejects excessive milestone amount, invalid dates and archived new template selection',()=>{const c=contract(),v=F.contractForm(c);assert.throws(()=>F.buildContract(c,v,{},[{name:'超额',amount:'1060.01'}],records),/合计/);assert.throws(()=>F.buildContract(c,{...v,signDate:'2026-02-30'},{},[],records),/日期/);assert.throws(()=>F.buildContract({...c,templateId:''},v,{},[],[party,project,{...template,archived:true}]),/归档/);assert.doesNotThrow(()=>F.buildContract(c,v,{},[],[party,project,{...template,archived:true}]));});
 test('mapping fills exact financial amounts and identifiers while preserving manual edits',()=>{const c=contract(),settings={id:'settings',kind:'settings',name:'本公司',address:'未核验地址',profileVerified:false},fields=[{id:'a',binding:'partyA.bankAccount',original:'账号'},{id:'b',binding:'partyB.address',original:'地址'},{id:'g',binding:'finance.gross',original:'￥总价'},{id:'d',binding:'finance.deposit',original:'定金'},{id:'n',binding:'finance.net',original:'净额'}];const r=F.autofillContract(c,fields,[...records,settings],{g:'人工金额'});assert.equal(r.a,'00001234');assert.equal(r.b,undefined);assert.equal(r.g,'人工金额');assert.equal(r.d,'212.00');assert.equal(r.n,'1000.00');const r2=F.autofillContract(c,fields,[...records,settings],r,true);assert.equal(r2.g,'￥1060.00');});

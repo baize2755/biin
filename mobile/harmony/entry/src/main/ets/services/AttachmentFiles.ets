@@ -88,7 +88,7 @@ export class AttachmentFiles {
     try {
       await new Promise<void>((resolve,reject) => {
         let finished = false; let ended = false; let status = 0; let lastUpdate = 0;
-        const stop = (error: Error): void => { if (!finished) { finished = true; reject(error); } };
+        const stop = (error: Object): void => { if (!finished) { finished = true; reject(error); } };
         const finish = (): void => {
           if (finished || !ended || !status) return;
           if (!item.size || (item.total > 0 && item.size !== item.total) || fileIo.statSync(file.fd).size !== item.size) {
@@ -122,9 +122,9 @@ export class AttachmentFiles {
             if (Date.now() - lastUpdate >= 100 || item.size === item.total) {
               lastUpdate = Date.now(); item.listeners.forEach((f: Observer) => f(item.size,item.total));
             }
-          } catch (e) { stop(e as Error); }
+          } catch (e) { stop(e as Object); }
         });
-        conn.on('dataEnd',() => { ended = true; try { finish(); } catch (e) { stop(e as Error); } });
+        conn.on('dataEnd',() => { ended = true; try { finish(); } catch (e) { stop(e as Object); } });
         const options: http.HttpRequestOptions = { method:http.RequestMethod.GET, header:{ 'Cookie':cookie,'Accept':'application/octet-stream','Accept-Encoding':'identity' },
           maxRedirects:0, usingCache:false, maxLimit:FILE_LIMIT, connectTimeout:15000, readTimeout:300000 };
         conn.requestInStream(origin + '/ledger/api/files/' + id,options).then((code: number) => {
