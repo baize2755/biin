@@ -2,6 +2,14 @@
 
 **3.5.0**　为广告公司、制作工作室和独立创作者提供一套可独立运行的业务工作台。柏应负责跨工作室的委托、协作授权和运营管理。每家工作室自行命名，单独保存客户、项目、财务与文件。
 
+## 开发者与产品总控
+
+本仓库使用统一源码与独立任务工作区，无须为单独工作室复制代码分支。
+
+- [开发启动指南](docs/START_HERE.md) · [当前项目状态](docs/PROJECT_STATUS.md) · [长期开发规范](AGENTS.md)
+- [产品说明](docs/PRODUCT.md) · [技术架构](docs/ARCHITECTURE.md) · [API 契约](docs/API_CONTRACT.md) · [数据库](docs/DATABASE.md)
+- [任务登记](tasks/README.md) · [开发分工](docs/RESPONSIBILITIES.md) · [发布流程](docs/RELEASE_PROCESS.md) · [测试计划](docs/TEST_PLAN.md) · [变更记录](CHANGELOG.md)
+
 ## 安装与升级
 
 本次发行标签为 v3.5.2，独立工作台云端、本地版及柏应管理端客户端均更新为 3.5.2，服务及 OTA 沿用 3.5.0。通用安装器采用中性的工作台名称，安装部署时由各家设置自己的工作室名称与 Logo。3.5.1 的自签 IPv4 证书指纹校验修复保留。已有工作室无需重建账套或更换证书。
