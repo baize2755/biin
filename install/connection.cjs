@@ -12,11 +12,23 @@ const basePath=kind=>kind==='hub'?'/admin/':'/ledger/access/';
 const filter=(key)=>!['connection','upgrade','expect','keep-alive','te','trailer','transfer-encoding','host','origin','referer','cookie','set-cookie','authorization','forwarded','x-real-ip','proxy-authorization','proxy-authenticate','clear-site-data','alt-svc','strict-transport-security'].includes(key)&&!/^x-(?:forwarded|internal)-/.test(key);
 function parse(kind,form){
  const raw=String(form.address||'').trim();
+ const cloud=kind==='cloud';
  if(raw.length>1600||/[\s\\]/.test(raw))fail('请填写完整的服务器地址，地址中不能含空格。');
- let u;try{u=new URL(raw)}catch{fail('请从 https:// 开始填写地址。')}
+ // Bare names are convenient for ordinary workspaces. Addresses carrying a
+ // path, an activation fragment or an IP must continue to use an explicit URL.
+ const bare=cloud&&/^[^/:?#@%]+(?::\d{1,5})?\/?$/.test(raw);
+ let u;try{u=new URL(bare?'https://'+raw:raw)}catch{fail(cloud?'请填写工作室域名或从 https:// 开始的完整地址。':'请从 https:// 开始填写地址。')}
+ if(bare){
+  const domain=u.hostname.replace(/\.$/,'');
+  const labels=domain.split('.');
+  const validLabel=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+  if(isIP(domain)||domain.length>253||labels.length<2||!labels.every(label=>validLabel.test(label))||u.port==='0'){
+   fail('请输入有效的工作室域名。使用 IPv4 时请填写完整的 HTTPS 地址。');
+  }
+ }
  const tunnel=kind==='hub'&&u.origin==='http://127.0.0.1:8790';
- if(u.protocol!=='https:'&&!tunnel)fail('请使用 HTTPS。柏应私有管理可使用本机 8790 安全隧道。');
- if(u.username||u.password||u.search||!['/',basePath(kind),...(kind==='cloud'?['/ledger/']:[])].includes(u.pathname))fail('请使用服务根地址或本应用的开通链接，不要附带密码或查询参数。');
+ if(u.protocol!=='https:'&&!tunnel)fail(cloud?'请使用工作室的 HTTPS 地址。':'请使用 HTTPS。柏应私有管理可使用本机 8790 安全隧道。');
+ if(u.username||u.password||u.search||!['/',basePath(kind),...(cloud?['/ledger/']:[])].includes(u.pathname))fail('请使用服务根地址或本应用的开通链接，不要附带密码或查询参数。');
  if(u.hash&&!/^#setup=[a-zA-Z0-9_-]{12,160}$/.test(u.hash))fail('开通链接格式有误，请复制完整的管理员开通链接。');
  const pin=String(form.pin||'').replace(/[:\s]/g,'').toLowerCase();
  if(pin&&(!/^[a-f0-9]{64}$/.test(pin)||!isIP(u.hostname)||tunnel))fail('自签模式仅支持 HTTPS IPv4 和 64 位 SHA-256 证书指纹。');
@@ -67,7 +79,7 @@ async function verify(profile){
  }catch(e){agent.destroy();e.phase='验证登录页';throw e}
  return {profile,agent,transport};
 }
-function diagnostic(e){
+function diagnostic(e,kind){
  if(e.friendly)return e.message;
  const code=/^[A-Z0-9_]{1,70}$/.test(e.code||'')?e.code:'';
  const where=e.phase==='读取证书'?'读取证书':'验证登录页';
@@ -76,7 +88,12 @@ function diagnostic(e){
  if(code==='ERR_TLS_CERT_ALTNAME_INVALID')return '服务地址与证书不匹配。请向管理员确认域名或 IP。'+info;
  if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER/i.test(code))return '证书验证失败。使用自签 IP 时请核对部署时的 SHA-256 指纹。'+info;
  if(/SSL|TLS/.test(code))return 'HTTPS 协商失败。请核对端口、服务配置和网络连接。'+info;
- if(e.message==='bad-entry')return '没有找到对应的登录页。公网工作台地址不是柏应专用管理地址。如连接柏应，请先建立 SSH 安全隧道，再使用本机私有地址。';
+ if(e.message==='bad-entry'){
+  return kind==='cloud'
+   ?'该地址没有返回工作台登录页。请向管理员核对工作室的 HTTPS 根地址和服务配置。'
+   :'没有找到对应的登录页。公网工作台地址不是柏应专用管理地址。如连接柏应，请先建立 SSH 安全隧道，再使用本机私有地址。';
+ }
+ if(kind==='cloud')return '无法连接工作台。请检查工作室地址、服务状态和网络。'+info;
  return '无法连接。请检查地址、服务状态和网络，使用私有中台时请先建立安全隧道。'+info;
 }
 async function listen(server){
