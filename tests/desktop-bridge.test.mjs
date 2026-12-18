@@ -13,6 +13,7 @@ import {runInNewContext} from 'node:vm';
 import {deflateSync} from 'node:zlib';
 import {openHub,hubServer} from '../network/hub.mjs';
 import connection from '../install/connection.cjs';
+import { issueFirstOwner, waitForWorkspace } from './first-owner-fixture.cjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const loop='127.0.0.1';
@@ -214,7 +215,9 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  const env={BAICE_PUBLIC_ORIGIN:origin,BIIN_UPSTREAM_PORT:port,LEDGER_PORT:port,LEDGER_DATA_DIR:path.join(dir,'workspace')};
  fs.mkdirSync(env.LEDGER_DATA_DIR);
  const app=launch(t,dir,path.join(root,'start.mjs'),['--no-open'],env);
- const token=await app.match(/#setup=([a-zA-Z0-9_-]+)/);
+ const upstream='http://'+loop+':'+port;
+ await waitForWorkspace(upstream,app.p);
+ const token=await issueFirstOwner(upstream,{dataDirectory:env.LEDGER_DATA_DIR});
  const front=launch(t,dir,path.join(root,'deploy/cloud/front.mjs'),[],env);
  for(let attempt=0;attempt<60;attempt++){
   try{
@@ -234,10 +237,17 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  assert.equal((await call('/ledger/internal/summary')).status,403);
  assert.equal((await call('/admin/')).status,403);
  const username='opc_owner',password=pw();
- const owner={username,password},reg={...owner,token,brand:'独立工作室',month:'2026-12'};
- assert.equal((await call('/ledger/auth/activate',reg,{origin:'https://example.invalid'})).status,403);
- assert.ok((await call('/ledger/auth/activate',{...reg,password:'a'.repeat(12)})).status>=400);
- const activation=await call('/ledger/auth/activate',reg);
+ const owner={username,password},reg={...owner,brand:'独立工作室',month:'2026-12'};
+ assert.equal((await call('/ledger/auth/setup',{token},{origin:'https://example.invalid'})).status,403);
+ const setup=await call('/ledger/auth/setup',{token});
+ assert.equal(setup.status,200,setup.data?.error);
+ assert.ok(!setup.cookie);
+ assert.equal((await call('/ledger/access/')).status,200);
+ const resumed=await call('/ledger/auth/setup');
+ assert.equal(resumed.status,200);
+ assert.equal(resumed.data?.active,true);
+ assert.ok((await call('/ledger/auth/setup/complete',{...reg,password:'a'.repeat(12)})).status>=400);
+ const activation=await call('/ledger/auth/setup/complete',reg);
  assert.equal(activation.status,200,activation.data?.error);
  assert.ok(!activation.cookie);
  assert.equal((await call('/ledger/auth/me')).data.actor.username,username);

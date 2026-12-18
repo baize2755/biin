@@ -91,7 +91,7 @@ async function reader(req){
 // A separate random loopback origin per connection. Upstream credentials are kept only in process memory.
 async function bridge(client,icon){
  const {profile:{address,kind},agent,transport}=client,entry=basePath(kind),cookie='biin_'+rand().slice(0,18)+'='+rand();
- const jar=new Map(),tickets=new Map();
+ const jar=new Map(),setupJar=new Map(),tickets=new Map();
  let origin;
  const server=http.createServer({requestTimeout:1800000,headersTimeout:12000},async(req,res)=>{
   const deny=()=>json(res,403,{error:'该窗口已断开，请从桌面应用重新打开。'});
@@ -117,11 +117,24 @@ async function bridge(client,icon){
    if(kind==='hub'?!p.startsWith('/admin/'):(!p.startsWith('/ledger/')&&p!=='/account-session.js')||/^\/ledger\/+(?:internal|admin)(\/|$)/.test(p))return deny();
    const headers=Object.fromEntries(Object.entries(req.headers).filter(([k])=>filter(k)));
    if(req.headers.origin)headers.origin=address;
-   if(jar.size)headers.cookie=[...jar].map(([k,v])=>k+'='+v).join('; ');
+   const setupPath=kind==='cloud'&&/^\/ledger\/auth\/setup(?:\/|$)/.test(p);
+   const cookies=[...jar].map(([k,v])=>k+'='+v);
+   if(setupPath)for(const [name,{value,expires}] of setupJar){
+    if(expires>Date.now())cookies.push(name+'='+value);
+    else setupJar.delete(name);
+   }
+   if(cookies.length)headers.cookie=cookies.join('; ');
    const request=transport.request(address+u.pathname+u.search,{method:req.method,headers,agent},r=>{
     const h=Object.fromEntries(Object.entries(r.headers).filter(([k])=>filter(k)));
     h['cache-control']='no-store';h['referrer-policy']='no-referrer';
     for(const line of r.headers['set-cookie']||[]){
+     const setup=line.match(/^(baice_setup_[a-f0-9]{14})=([a-zA-Z0-9_-]*);/);
+     if(setup&&setupPath&&/;\s*Path=\/ledger\/auth\/setup(?:;|$)/i.test(line)&&
+        /;\s*Secure(?:;|$)/i.test(line)&&/;\s*HttpOnly(?:;|$)/i.test(line)){
+      const age=Number(/;\s*Max-Age=(\d+)(?:;|$)/i.exec(line)?.[1]);
+      if(setup[2]&&age>0)setupJar.set(setup[1],{value:setup[2],expires:Date.now()+1000*age});
+      else setupJar.delete(setup[1]);
+     }
      const m=line.match(/^((?:__Secure-)?(?:by_ops|baice)_[a-z0-9]+)=([a-zA-Z0-9_-]*);/);
      if(m){if(m[2])jar.set(m[1],m[2]);else jar.delete(m[1])}
     }
@@ -141,6 +154,6 @@ async function bridge(client,icon){
  return {origin,open(fragment=''){
    for(const [k,v] of tickets)if(v.expire<Date.now())tickets.delete(k);
    const t=rand();tickets.set(t,{fragment,expire:Date.now()+120000});return origin+'/.open#'+t
-  },close(){tickets.clear();jar.clear();server.close();server.closeAllConnections();agent.destroy()}};
+  },close(){tickets.clear();jar.clear();setupJar.clear();server.close();server.closeAllConnections();agent.destroy()}};
 }
 module.exports={parse,verify,diagnostic,bridge,listen,rand,reader,json,basePath};

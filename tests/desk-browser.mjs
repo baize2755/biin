@@ -1,3 +1,4 @@
+import { firstOwnerPage } from './first-owner-fixture.cjs';
 import { openHub, hubServer } from '../network/hub.mjs';
 
 import os from 'node:os';
@@ -21,12 +22,9 @@ async function api(page,route,body){
 async function setup(port,name){
  const child=spawn(process.execPath,['start.mjs','--no-open'],{windowsHide:true,cwd:root,env:{...process.env,BAICE_LEAD_ARK_KEY:'',BAICE_LEAD_ARK_MODEL:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',BAICE_PUBLIC_ORIGIN:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:path.join(scratch,String(port))}});
  processes.push(child);
- const link=await new Promise((resolve,reject)=>{
-  let output='';child.stdout.setEncoding('utf8');child.stdout.on('data',d=>{output+=d;const m=output.match(/http:[^\s]+\/access\/#setup=[^\s]+/);if(m)resolve(m[0])});
-  child.stderr.on('data',d=>{const err=d.toString();if(!err.includes('ExperimentalWarning'))console.log(err.slice(0,500))});
-  child.once('exit',()=>reject(Error('服务启动失败')));
-  setTimeout(()=>reject(Error('服务启动超时')),12000).unref()
- });
+ child.stdout.resume();
+ child.stderr.on('data',d=>{const err=d.toString();if(!err.includes('ExperimentalWarning'))console.log(err.slice(0,500))});
+ const link=await firstOwnerPage(port,path.join(scratch,String(port)),child);
  const p=await browser.newPage({viewport:{width:1380,height:940}});
  p.port=port;pages.push(p);p.setDefaultTimeout(12000);
  p.on('pageerror',e=>{console.log('page error',e.message);errors.push(e.message)});
@@ -35,7 +33,9 @@ async function setup(port,name){
  await p.goto(link);
  await p.fill('input[name=brand]',name);
  assert.match(await p.locator('input[name=month]').inputValue(),/^\d{4}-\d{2}$/);
- await p.fill('input[name=password]',randomBytes(20).toString('hex')+'Q.');
+ const password=randomBytes(20).toString('hex')+'Q.';
+ await p.fill('input[name=password]',password);
+ await p.fill('input[name=confirmPassword]',password);
  await p.click('#go');await p.waitForURL(/\/ledger\/(#.*)?$/);
  const c=await api(p,'data');
  const contact={id:'sample-contact-'+port,kind:'contact',name:port===19361?'云野品牌（示例）':'本地客户-'+port,role:'客户'};

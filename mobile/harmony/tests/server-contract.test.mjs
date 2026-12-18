@@ -10,6 +10,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createEdge } from '../../../deploy/cloud/front.mjs';
+import { issueFirstOwner } from '../../../tests/first-owner-fixture.cjs';
 import ts from 'typescript';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
@@ -136,12 +137,13 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.ifError(certificate.error);
   assert.equal(certificate.status, 0, certificate.stderr);
   const ca = readFileSync(path.join(directory, 'tls.crt'));
+  const bridgeToken = randomBytes(32).toString('hex');
 
   workspace = spawn(process.execPath, ['--input-type=module', '--eval', `
     import { once } from 'node:events';
-    const { server, initialActivation } = await import('./cloud/server.mjs');
+    const { server } = await import('./cloud/server.mjs');
     if (!server.listening) await once(server, 'listening');
-    process.send({ port: server.address().port, token: initialActivation });
+    process.send({ port: server.address().port });
   `], {
     cwd: repository,
     env: {
@@ -151,18 +153,18 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
       LEDGER_HOST: '127.0.0.1',
       LEDGER_PORT: '0',
       LEDGER_DATA_DIR: path.join(directory, 'workspace'),
-      LEDGER_BRIDGE_TOKEN: randomBytes(32).toString('hex')
+      LEDGER_BRIDGE_TOKEN: bridgeToken
     },
     stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     windowsHide: true
   });
   let startupError = '';
   workspace.stderr.on('data', chunk => { startupError = (startupError + chunk).slice(-1500); });
-  const [{ port: upstreamPort, token }] = await Promise.race([
+  const [{ port: upstreamPort }] = await Promise.race([
     once(workspace, 'message', { signal: AbortSignal.timeout(8000) }),
     once(workspace, 'exit').then(([code]) => { throw new Error(`工作台提前退出（${code}）\n${startupError}`); })
   ]);
-  assert.ok(token, '新建测试工作台应生成首位管理员激活口令');
+  const token = await issueFirstOwner('http://127.0.0.1:' + upstreamPort, { bridgeToken });
 
   const previousDirectory = process.cwd();
   try {
@@ -199,11 +201,18 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   );
   assert.equal((await exchange('/ledger/auth/me')).status, 401);
   const owner = { username: 'harmony_owner', password: 'Test8A' + randomBytes(16).toString('hex') };
-  const activation = await exchange('/ledger/auth/activate', {
-    body: { ...owner, token, month: '2026-12', brand: '鸿蒙联调工作室' }
+  const startSetup = await exchange('/ledger/auth/setup', { body: { token } });
+  assert.equal(startSetup.status, 200);
+  const setupCookie = startSetup.headers['set-cookie']?.find(line => /^baice_setup_[a-f0-9]{14}=[A-Za-z0-9_-]+;/.test(line));
+  assert.ok(setupCookie, 'HTTPS 开通交换应设置短期会话 Cookie');
+  const activation = await exchange('/ledger/auth/setup/complete', {
+    cookie: setupCookie.split(';')[0],
+    body: { ...owner, month: '2026-12', brand: '鸿蒙联调工作室' }
   });
   assert.equal(activation.status, 200, activation.body.toString('utf8'));
-  const setupCookie = activation.headers['set-cookie'][0].split(';')[0];
+  const loginCookie = activation.headers['set-cookie']?.find(line => /^baice_[a-f0-9]{14}=[A-Za-z0-9_-]+;/.test(line));
+  assert.ok(loginCookie, '首次开通完成后应签发管理员登录 Cookie');
+  const ownerCookie = loginCookie.split(';')[0];
 
   const { CloudClient, addonForms, scheduleForms } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
@@ -212,7 +221,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.equal(nativeSession.username, owner.username);
   assert.equal(nativeSession.isWorkspaceOwner, true);
   assert.equal(nativeSession.offlineAllowed, true);
-  assert.ok(nativeSession.cookie && nativeSession.cookie !== setupCookie);
+  assert.ok(nativeSession.cookie && nativeSession.cookie !== ownerCookie);
   assert.equal((await api.status()).account_id, nativeSession.accountId);
 
   const initial = await api.page('');
@@ -279,9 +288,9 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
 
   await t.test('移动端保存、跟进并转换线索，OPC 端批准报价及重试赢单均不会重复立项或入账', async () => {
     const crmUrl = '/ledger/api/crm';
-    const readOpc = () => json(crmUrl, { cookie: setupCookie });
+    const readOpc = () => json(crmUrl, { cookie: ownerCookie });
     const commandOpc = async (body, status = 200) => json(crmUrl, {
-      cookie: setupCookie,
+      cookie: ownerCookie,
       body: { revision: (await readOpc()).revision, ...body }
     }, status);
     assert.equal((await exchange(crmUrl)).status, 401);
@@ -391,7 +400,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
       });
       const records = (await api.page('')).records;
       assert.deepEqual(addonForms.addonContractAmounts(records, project.id, position.asOf), position.contractAmounts);
-      const opcPosition = await json('/ledger/api/projects/position?id=' + encodeURIComponent(project.id), { cookie: setupCookie });
+      const opcPosition = await json('/ledger/api/projects/position?id=' + encodeURIComponent(project.id), { cookie: ownerCookie });
       assert.deepEqual(opcPosition.contractAmounts, position.contractAmounts);
       return position.addons.find(row => row.id === addon.id);
     };
@@ -424,7 +433,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     });
 
     const mobile = await api.page('');
-    const opcLedger = await json('/ledger/api/data', { cookie: setupCookie });
+    const opcLedger = await json('/ledger/api/data', { cookie: ownerCookie });
     assert.deepEqual(opcLedger.records, mobile.records);
     assert.equal(mobile.records.find(row => row.id === project.id).contract, 1000);
     assert.equal(mobile.records.find(row => row.id === project.id).budget, 200);
@@ -438,7 +447,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     const username = 'harmony_contractor';
     const password = 'Test8A' + randomBytes(16).toString('hex');
     const { activationToken } = await json('/ledger/api/accounts', {
-      cookie: setupCookie,
+      cookie: ownerCookie,
       body: { action: 'invite', username, displayName: '合成摄影师', roles: ['contractor'], assignedProjects: [project.id],
         overrides: { 'project.createTask': 'allow', 'project.editTask': 'allow', 'project.progress': 'allow' } }
     });
@@ -471,7 +480,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
       ...form, id: task.id, location: '合成外景地'
     }));
     await assert.rejects(command(edited.revision, 'archiveTask', { id: task.id }), { status: 403 });
-    const opc = await json('/ledger/api/projects/overview?projectId=' + project.id, { cookie: setupCookie });
+    const opc = await json('/ledger/api/projects/overview?projectId=' + project.id, { cookie: ownerCookie });
     const persisted = opc.plan.tasks.find(row => row.id === task.id);
     assert.equal(persisted.done, true);
     assert.equal(persisted.actualDate, '2026-12-20');
@@ -483,5 +492,5 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   await api.logout();
   await assert.rejects(api.page(''), { status: 401 });
   assert.equal((await exchange('/ledger/auth/me', { cookie: nativeCookie })).status, 401);
-  assert.equal((await exchange('/ledger/auth/me', { cookie: setupCookie })).status, 200);
+  assert.equal((await exchange('/ledger/auth/me', { cookie: ownerCookie })).status, 200);
 });

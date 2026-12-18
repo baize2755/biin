@@ -71,7 +71,7 @@ parts=(start.mjs tools cloud desktop network lib)
 verify_source(){
  local bad f
  [[ ! -e "$source_root/.env" ]] || die '请使用独立的干净发布目录。'
- for f in start.mjs tools/workspace-manager.mjs cloud/public/index.html cloud/public/app.js cloud/public/style.css cloud/public/bridge.js cloud/public/access.html cloud/server.mjs lib/ledger.mjs network/operate.mjs network/control.html desktop/schema.sql desktop/vendor/openai-sdk.mjs deploy/cloud/preflight.mjs deploy/cloud/front.mjs; do
+ for f in start.mjs tools/workspace-manager.mjs tools/setup-entry.mjs cloud/public/index.html cloud/public/app.js cloud/public/style.css cloud/public/bridge.js cloud/public/access.html cloud/server.mjs lib/ledger.mjs network/operate.mjs network/control.html desktop/schema.sql desktop/vendor/openai-sdk.mjs deploy/cloud/preflight.mjs deploy/cloud/front.mjs; do
   [[ -s "$source_root/$f" && ! -L "$source_root/$f" ]] || die "缺少预构建文件 $f"
  done
  grep -Eq "export const VERSION *= *['\"]3\.5\.0['\"]" "$source_root/lib/ledger.mjs" || die '本工具仅适用于完整 3.5.0 构建。'
@@ -302,8 +302,8 @@ private_entry(){
   (cd "$base/app"; runuser -u "$name" -- env -i HOME="$data" PATH=/usr/bin:/bin BAOYING_DATA_DIR="$data/data" BAOYING_PORT="$port" BAOYING_PRIVATE_ADMIN=1 "$base/node" network/operate.mjs admin) |
     sed -E 's@^https://[^/]+/admin/@http://127.0.0.1:8790/admin/@'
  else
-  runuser -u "$name" -- grep -E '^https://[a-zA-Z0-9.:-]+/ledger/access/(#setup=[A-Za-z0-9_-]+)?$' "$data/startup.log" ||
-    die '未读到开通地址，请确认服务状态。'
+  runuser -u "$name" -- env -i HOME="$data" PATH=/usr/bin:/bin "$base/node" "$base/app/tools/setup-entry.mjs" \
+    --origin "$origin" --port "$port" --data-dir "$data/data"
  fi
 }
 restart_config(){
