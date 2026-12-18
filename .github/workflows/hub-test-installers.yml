@@ -4,6 +4,7 @@ on:
     branches: [feat/BIIN-018-hub-onboarding]
     paths:
       - 'install/**'
+      - 'tests/hub-installed-client.py'
       - 'build/hub-icon.png'
       - '.github/workflows/hub-test-installers.yml'
 permissions:
@@ -27,6 +28,7 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
           "$py" -B install/pack-hub.py "$RUNNER_TEMP/hub-candidate"
+          "$py" -B tests/hub-installed-client.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: BIIN-Hub-3.5.3-unsigned-${{ runner.os }}
