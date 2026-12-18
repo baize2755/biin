@@ -19,6 +19,7 @@
 - [BIIN-015](../tasks/BIIN-015.md) 的独立候选 `ops/BIIN-015-gitee-sync` 整合新版首任管理员开通、鸿蒙对接和此前已镜像的桌面改动。已准备豆包 Work 可直接执行的固定提交同步说明及逐步伙伴安装指引。待 Gitee 回读回执。
 - [BIIN-016](../tasks/BIIN-016.md) 根据真机截图优化鸿蒙 0.3.1 的线索、工作云盘、日历、「我的」和返回导航。经营加载状态与协作入网状态各自处理。源码与打印 HAR 已打包，待 API 26 构建和真机复验。[GitHub 候选](https://github.com/baize2755/biin/tree/feat/BIIN-016-harmony-ui-review)
 - [BIIN-017](../tasks/BIIN-017.md) 根据 0.3.1 的 DevEco ArkTS 报告修复两项编译阻断及伴随警告，更新编码规范和回归检查。鸿蒙 0.3.2 源码包含打印 HAR，已逐文件与固定提交核对，待 DevEco API 26 原生构建。[GitHub 候选](https://github.com/baize2755/biin/tree/fix/BIIN-017-harmony-arkts-build)
+- [BIIN-018](../tasks/BIIN-018.md) 在 [独立分支](https://github.com/baize2755/biin/tree/feat/BIIN-018-hub-onboarding) 交付中台 HTTPS 独立管理域名、私密首开、自选账号、桌面地址记忆和升级回退方案。候选提交 `8c3c7f2`，全量 382 项通过，[Windows 与 macOS 原生构建](https://github.com/baize2755/biin/actions/runs/50297593104) 通过。3.5.3 管理端为未签名测试包，服务端需配套启用。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -60,7 +61,7 @@
 ## 正式环境 / 已知限制
 
 - 上次交付记录为云端业务 3.5.0；本次正常证书校验的公开 HTTPS 健康请求因 IP 证书不受系统信任而终止，未能重新判定服务版本。没有绕过 TLS，也没有登录、改变、重启或部署云端服务器。
-- 柏应管理中台本体在云端，已知私有管理入口仍使用 SSH 隧道。安全 HTTPS 直连管理是待开发/验收事项；独立测试草案不是线上成果。
+- BIIN-018 已完成中台 HTTPS 管理候选与隔离验收。已部署实例的访问方式取决于实际版本和管理域名配置。本轮未变更线上入口。
 - 鸿蒙工程已进入研发评审，签名安装包和真机结果待验证。Android 与 iOS 已有 OPC 候选工程。德佟打印 SDK 下载来源已存档，两平台的厂商原 ZIP 与标签实机打印待核验。[BIIN-004](../tasks/BIIN-004.md#ios-和-android-打印-sdk-来源) · [BIIN-010](../tasks/BIIN-010.md)
 - 原版六个 3.5.2 桌面附件超过 Cloud 32 MiB 单文件传输上限，GitHub 未发现旧版发行件，Gitee 的下载路径受 Cloud 出网限制。旧包哈希、候选 Windows 和 macOS 安装及签名待目标平台验收。[BIIN-008](../tasks/BIIN-008.md)
 - 当前可用路径为总控会话内并行子任务、任务级 Git 工作树和仓库工单。独立云端任务的启动、读取及向 Linear 自动回写仍待验证。
@@ -72,7 +73,7 @@
 | 任务 | 状态 | 下一步 |
 | --- | --- | --- |
 | BIIN-001 开发治理及 3.5.2 源码基线 | Review | GitHub 候选分支、云端导入及 BIIN-006 浏览器回归已核对。工作线接入及总控验收见 [任务](../tasks/BIIN-001.md) |
-| BIIN-002 柏应云端管理免黑框连接 | Backlog | 安全入口设计及隔离验证；需生产授权 |
+| BIIN-002 柏应云端管理免黑框连接 | Review | [BIIN-018](../tasks/BIIN-018.md) 已实现，待指定中台部署验收 |
 | BIIN-003 云端/本地版跨端回归 | In Progress | [双客户端与跨工作室验证](../tasks/BIIN-003.md)通过，云端复验纳入 363 项基线。待本地断网重启、品牌及会话隔离、真实界面与真机验收 |
 | BIIN-004 鸿蒙工作台与 OPC 对齐 | Review | [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 交付 0.2.0 研发源码。见 [三方对照与验收回执](../tasks/BIIN-004.md)，待 DevEco API 26 构建和真机验收 |
 | BIIN-005 发布完整性与镜像 | Backlog | 校验 GitHub/Gitee、建立可重复发布流程；不得擅自部署 |
@@ -88,5 +89,6 @@
 | BIIN-015 GitHub 至 Gitee 源码同步与伙伴安装说明 | Review | [同步交接](../tasks/BIIN-015.md) 记录固定 Git 提交和校验值，待接收豆包 Work 的 Gitee 回执。 |
 | BIIN-016 鸿蒙真机 UI 反馈与经营数据状态 | Review | [体验与回归记录](../tasks/BIIN-016.md) 保存改动、旧版接口复现、下载包校验值和真机验收项。 |
 | BIIN-017 鸿蒙 API 26 ArkTS 编译修复 | Review | [编译反馈与回归](../tasks/BIIN-017.md) 保存规则、修复提交、修正版源码包和核验。待官方工具链及真机复验。 |
+| BIIN-018 柏应中台直连与首次开通 | Review | [实现、打包与验证](../tasks/BIIN-018.md) 记录开通方式、隔离边界、升级前提和安装包摘要。待签名、设备与服务器验收 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
