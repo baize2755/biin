@@ -2,7 +2,7 @@
 
 更新于 2026-12-18。适用于已关联 `baize2755/biin` 的云端环境。项目负责人可用一个总控对话提出业务需求。总控确认受影响的端、分配工单、协调共享接口、复核证据。以仓库和工单为持续记录，避免依赖其他对话的聊天历史。
 
-首次接管复验见 [BIIN-007](../tasks/BIIN-007.md)。新对话从同一交接分支的 [项目状态](PROJECT_STATUS.md) 读取当前进度，再按分配的工单核对实际基线。
+首次接管复验见 [BIIN-007](../tasks/BIIN-007.md)。新对话从同一交接分支的 [项目状态](PROJECT_STATUS.md) 读取当前进度，再按分配的工单核对实际基线。 新服务器按 [标准云端部署](https://github.com/baize2755/biin/blob/3ef7e83b25cf4740be838f7b196699bca444331e/deploy/cloud/STANDARD.md) 执行。既有测试实例的运行版本与验收见 [部署回执](../tasks/BIIN-018-deployment-receipt.md)。
 
 ## 第一次接手
 

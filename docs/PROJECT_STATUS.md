@@ -1,4 +1,4 @@
-# BIIN 项目状态｜2026-12-18
+# BIIN 项目状态｜2026-12-19
 
 本文件用于新对话恢复工作上下文。以实际 Git 提交、版本清单、测试回执和线上健康检查为证据。状态变化由总控更新，不写入真实服务器地址、凭据、成员隐私、生产数据。
 
@@ -12,14 +12,15 @@
 - [BIIN-008](../tasks/BIIN-008.md) 的三款桌面产品首次连接、开通指引和图标改动在 [草稿 PR #4](https://github.com/baize2755/biin/pull/4)，提交 `b2ee6b1`。连接成功后设备保存域名，日常启动自动连接。通过类型检查、363 项全量测试和 6 个浏览器流程。三款产品保留可重新打包的源码及脚本，安装包按需生成。
 - [BIIN-009](../tasks/BIIN-009.md) 已按豆包回执验收 GitHub → Gitee 候选源码同步。回执中的提交 `83e99d7ed4f0c50201deabe0eb88c9700126e269` 与 tree 均匹配 GitHub 草稿 PR #4 的交付版本。Codex Cloud 回读了 GitHub，Gitee 独立回读受出网代理限制。[Gitee 候选分支](https://gitee.com/little-black-lt/biin/tree/feat/BIIN-008-desktop-onboarding)
 - [BIIN-010](../tasks/BIIN-010.md) 已准备 Android 与 iOS 0.1.0 研发候选，采用鸿蒙 0.2.0 功能基线，使用同一 OPC 工作室。共用流程通过隔离 HTTPS 浏览器验证，Android 调试 APK 已构建、验证签名并安装至 Cloud 模拟器，系统解锁及实际 App 启动验收受 CPU 软件模拟阻塞。iOS 待 Mac/Xcode 运行。源码保留于任务工作树和已核验的源码包，平台运行验收后提交对应候选分支。
-- [BIIN-011](../tasks/BIIN-011.md) 东京独立测试工作台由 ChatGPT Work 部署，服务版本 3.5.0，测试入口使用 HTTPS 8443。Cloud 匿名复验通过健康接口、登录页、匿名数据拦截与内部路由隔离。待首位管理员私密开通、多端实际登录及独立证书续期配置。
-- [BIIN-012](../tasks/BIIN-012.md) 修复东京测试反馈的首开刷新丢失问题。[草稿 PR #5](https://github.com/baize2755/biin/pull/5) 已提供短时开通会话及无需重启的私密重签。构建、类型检查、372 项全量测试及 7 个浏览器流程通过。待与 PR #4 的桌面入口合并验证及后续发布验收。
+- [BIIN-011](../tasks/BIIN-011.md) 东京独立测试工作台由 ChatGPT Work 完成首装，后经 BIIN-014 升级。测试环境公网匿名验收通过，管理员已配置。待多端实机与证书自动续期。
+- [BIIN-012](../tasks/BIIN-012.md) 的首位管理员短时开通与私密重签已随 BIIN-014 整合提交部署到东京测试站。原账号保留，[草稿 PR #5](https://github.com/baize2755/biin/pull/5) 继续用于审查。
 - [BIIN-013](../tasks/BIIN-013.md) 鸿蒙 0.3.0 候选已原生接入商务、云盘、日历、协作、AI 任务与升级，重新组织总览和我的。[候选草稿 PR](https://github.com/baize2755/biin/pull/6) 待 DevEco API 26 编译、真机安装升级和集成验收。
-- [BIIN-014](../tasks/BIIN-014.md) 已交付鸿蒙 0.3.0 含打印 HAR 的 DevEco 源码包与东京测试站更新说明。独立服务整合分支 `ops/BIIN-014-harmony-test` 已通过隔离回归及旧版账套切换，待测试站执行与手机验收。
+- [BIIN-014](../tasks/BIIN-014.md) 已在东京测试站升级至 `1a4f2fb`。回执核对完整备份、SQLite 与原管理员、HTTPS 8443 公网验收。手机签名包和多端业务验收单列。
 - [BIIN-015](../tasks/BIIN-015.md) 的独立候选 `ops/BIIN-015-gitee-sync` 整合新版首任管理员开通、鸿蒙对接和此前已镜像的桌面改动。已准备豆包 Work 可直接执行的固定提交同步说明及逐步伙伴安装指引。待 Gitee 回读回执。
 - [BIIN-016](../tasks/BIIN-016.md) 根据真机截图优化鸿蒙 0.3.1 的线索、工作云盘、日历、「我的」和返回导航。经营加载状态与协作入网状态各自处理。源码与打印 HAR 已打包，待 API 26 构建和真机复验。[GitHub 候选](https://github.com/baize2755/biin/tree/feat/BIIN-016-harmony-ui-review)
 - [BIIN-017](../tasks/BIIN-017.md) 根据 0.3.1 的 DevEco ArkTS 报告修复两项编译阻断及伴随警告，更新编码规范和回归检查。鸿蒙 0.3.2 源码包含打印 HAR，已逐文件与固定提交核对，待 DevEco API 26 原生构建。[GitHub 候选](https://github.com/baize2755/biin/tree/fix/BIIN-017-harmony-arkts-build)
-- [BIIN-018](../tasks/BIIN-018.md) 在 [独立分支](https://github.com/baize2755/biin/tree/feat/BIIN-018-hub-onboarding) 交付中台 HTTPS 独立管理域名、私密首开、自选账号、桌面地址记忆和升级回退方案。候选提交 `8c3c7f2`，全量 382 项通过，[Windows 与 macOS 原生构建](https://github.com/baize2755/biin/actions/runs/50297593104) 通过。3.5.3 管理端为未签名测试包，服务端需配套启用。
+- [BIIN-018](../tasks/BIIN-018.md) 以 `8c3c7f2` 完成中台实际升级，管理域和签名域的 8 项公网隔离检查通过，管理员已配置。3.5.3 候选安装包已完成原生 CI 构建与包内程序启动，实体客户端和真实伙伴仍待验收。
+- [BIIN-019](../tasks/BIIN-019.md) 汇总回执、合并顺序、Windows/macOS 验收和续期。新服务器采用 [标准部署流程](https://github.com/baize2755/biin/blob/3ef7e83b25cf4740be838f7b196699bca444331e/deploy/cloud/STANDARD.md)。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -60,8 +61,8 @@
 
 ## 正式环境 / 已知限制
 
-- 上次交付记录为云端业务 3.5.0；本次正常证书校验的公开 HTTPS 健康请求因 IP 证书不受系统信任而终止，未能重新判定服务版本。没有绕过 TLS，也没有登录、改变、重启或部署云端服务器。
-- BIIN-018 已完成中台 HTTPS 管理候选与隔离验收。已部署实例的访问方式取决于实际版本和管理域名配置。本轮未变更线上入口。
+- 旧版受控自签 IP 的历史访问受 Cloud 对证书的标准校验限制。当前东京测试工作台公信 HTTPS 验收以 BIIN-018 回执及 BIIN-019 匿名复验为准。
+- 当前独立测试部署、运行提交和验证边界见 [实际回执](../tasks/BIIN-018-deployment-receipt.md)。线上证书自动续期尚未启用。
 - 鸿蒙工程已进入研发评审，签名安装包和真机结果待验证。Android 与 iOS 已有 OPC 候选工程。德佟打印 SDK 下载来源已存档，两平台的厂商原 ZIP 与标签实机打印待核验。[BIIN-004](../tasks/BIIN-004.md#ios-和-android-打印-sdk-来源) · [BIIN-010](../tasks/BIIN-010.md)
 - 原版六个 3.5.2 桌面附件超过 Cloud 32 MiB 单文件传输上限，GitHub 未发现旧版发行件，Gitee 的下载路径受 Cloud 出网限制。旧包哈希、候选 Windows 和 macOS 安装及签名待目标平台验收。[BIIN-008](../tasks/BIIN-008.md)
 - 当前可用路径为总控会话内并行子任务、任务级 Git 工作树和仓库工单。独立云端任务的启动、读取及向 Linear 自动回写仍待验证。
@@ -73,7 +74,7 @@
 | 任务 | 状态 | 下一步 |
 | --- | --- | --- |
 | BIIN-001 开发治理及 3.5.2 源码基线 | Review | GitHub 候选分支、云端导入及 BIIN-006 浏览器回归已核对。工作线接入及总控验收见 [任务](../tasks/BIIN-001.md) |
-| BIIN-002 柏应云端管理免黑框连接 | Review | [BIIN-018](../tasks/BIIN-018.md) 已实现，待指定中台部署验收 |
+| BIIN-002 柏应云端管理免黑框连接 | Review | [BIIN-018](../tasks/BIIN-018.md) 公网管理入口已部署验收，待 3.5.3 实机登录 |
 | BIIN-003 云端/本地版跨端回归 | In Progress | [双客户端与跨工作室验证](../tasks/BIIN-003.md)通过，云端复验纳入 363 项基线。待本地断网重启、品牌及会话隔离、真实界面与真机验收 |
 | BIIN-004 鸿蒙工作台与 OPC 对齐 | Review | [草稿 PR #3](https://github.com/baize2755/biin/pull/3) 交付 0.2.0 研发源码。见 [三方对照与验收回执](../tasks/BIIN-004.md)，待 DevEco API 26 构建和真机验收 |
 | BIIN-005 发布完整性与镜像 | Backlog | 校验 GitHub/Gitee、建立可重复发布流程；不得擅自部署 |
@@ -82,13 +83,14 @@
 | BIIN-008 桌面安装包验收与首次连接 | Review | [草稿 PR #4](https://github.com/baize2755/biin/pull/4) 保存三款桌面产品的改动及构建入口。按需打包并做目标系统验收。 |
 | BIIN-009 豆包伙伴安装与 Gitee 源码同步 | Accepted | [交接记录](../tasks/BIIN-009.md) 保存豆包回执摘要、固定提交及核对范围。 |
 | BIIN-010 OPC Android 与 iOS 客户端 | Blocked | [移动交接](../tasks/BIIN-010.md) 保存源码快照、测试与签名状态。待 Android 可用设备和 Mac/Xcode 运行验收。 |
-| BIIN-011 东京独立测试工作台 | In Progress | [测试环境交接](../tasks/BIIN-011.md) 记录首装与公网复验。待首位管理员、多端联调及证书续期。 |
-| BIIN-012 首位管理员开通与重签 | Review | [候选验收](../tasks/BIIN-012.md) 保存测试证据、旧版兼容及集成冲突。未部署。 |
+| BIIN-011 东京独立测试工作台 | In Progress | [测试环境交接](../tasks/BIIN-011.md) 公网验收及管理员配置完成。待多端实机、续期 |
+| BIIN-012 首位管理员开通与重签 | Review | [候选验收](../tasks/BIIN-012.md) 已随 BIIN-014 在测试站部署，进入整合审查 |
 | BIIN-013 鸿蒙原生工作台 0.3.0 | Review | [开发与验收](../tasks/BIIN-013.md) 记录原生路径、隔离测试及原生构建和发行验收缺项。 |
-| BIIN-014 鸿蒙真机试装与东京测试站交接 | Review | [打包与更新回执](../tasks/BIIN-014.md) 记录 ZIP、测试站更新说明、固定整合提交与验证结果。 |
+| BIIN-014 鸿蒙真机试装与东京测试站交接 | Review | [打包与升级回执](../tasks/BIIN-014.md) 服务端已升级验收，手机实测单列 |
 | BIIN-015 GitHub 至 Gitee 源码同步与伙伴安装说明 | Review | [同步交接](../tasks/BIIN-015.md) 记录固定 Git 提交和校验值，待接收豆包 Work 的 Gitee 回执。 |
 | BIIN-016 鸿蒙真机 UI 反馈与经营数据状态 | Review | [体验与回归记录](../tasks/BIIN-016.md) 保存改动、旧版接口复现、下载包校验值和真机验收项。 |
 | BIIN-017 鸿蒙 API 26 ArkTS 编译修复 | Review | [编译反馈与回归](../tasks/BIIN-017.md) 保存规则、修复提交、修正版源码包和核验。待官方工具链及真机复验。 |
-| BIIN-018 柏应中台直连与首次开通 | Review | [实现、打包与验证](../tasks/BIIN-018.md) 记录开通方式、隔离边界、升级前提和安装包摘要。待签名、设备与服务器验收 |
+| BIIN-018 柏应中台直连与首次开通 | Review | [实现、打包与实际部署](../tasks/BIIN-018.md) 中台与公网隔离验收通过，待实机签名和伙伴联调 |
+| BIIN-019 部署规范、签名接口与证书续期 | Review | [整合审查及运维计划](../tasks/BIIN-019.md) 已验证隔离回归，待真机、授权伙伴与线上续期 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
