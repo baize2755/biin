@@ -22,7 +22,7 @@ import * as filesRoute from '../desktop/files-route.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
 import {contractServices} from '../desktop/contract-service.mjs';
 import {contractTotals} from '../lib/contracts.mjs';
-import {calculate,DEFAULTS,money,VERSION} from '../lib/ledger.mjs';
+import {calculate,DEFAULTS,money,validateRecord,VERSION} from '../lib/ledger.mjs';
 import {DEFAULT_RULES,validateRules,reminderSnapshot,businessNodes} from './reminders.mjs';
 import {createAssistantTasks} from './assistant-tasks.mjs';
 import {createReceiptService} from './receipts.mjs';
@@ -178,16 +178,22 @@ async function workspaceAPI(req,res,p,u,actor){
  }
 }
 const installedLocal=standalone&&process.env.BIIN_INSTALLED_LOCAL==='1'&&!process.env.BAICE_PUBLIC_ORIGIN;
-const firstOwner={source:'bootstrap',role:'admin',id:'system-first-run'};
-function prepareFirstOwner(){
- if(!standalone)return '';
- const rows=store.sqlite.prepare('SELECT id,status,username FROM agency_accounts').all();
- if(rows.length===0)return accounts.command(firstOwner,{action:'invite',username:'admin',displayName:'工作室管理员',roles:['admin']}).activationToken;
- if(rows.length===1&&rows[0].status==='pending'&&rows[0].username==='admin'&&!store.sqlite.prepare("SELECT 1 FROM agency_account_audit WHERE action='activate' LIMIT 1").get())
-  return accounts.command(firstOwner,{action:'reset',id:rows[0].id}).activationToken;
- return '';
+function writeFirstOwnerSettings({brand,month}){
+ const db=store.sqlite;
+ // This runs inside the same SQLite transaction as the account and login session.
+ if(db.prepare('SELECT 1 FROM ledger_records WHERE owner=? LIMIT 1').get(OWNER))return false;
+ const record={...DEFAULTS,id:'settings',kind:'settings',workspaceName:brand,name:brand,startDate:month+'-01'};
+ const errors=validateRecord(record,[record]);
+ if(errors.length)throw fail(errors.join('。'));
+ const now=new Date().toISOString(),data=JSON.stringify(record);
+ db.prepare('INSERT INTO ledger_meta(owner,revision,token) VALUES(?,1,?) ON CONFLICT(owner) DO UPDATE SET revision=revision+1,token=excluded.token')
+  .run(OWNER,crypto.randomUUID());
+ db.prepare('INSERT INTO ledger_records(owner,id,kind,data,updated) VALUES(?,?,?,?,?)')
+  .run(OWNER,record.id,record.kind,data,now);
+ db.prepare('INSERT INTO ledger_audit(id,owner,at,action,record_id,before,after) VALUES(?,?,?,?,?,NULL,?)')
+  .run(crypto.randomUUID(),OWNER,now,'create',record.id,data);
+ return true;
 }
-export let initialActivation=prepareFirstOwner();
 const agencyPortal=createAgencySupplierPortal({store,operations});
 const safeStorage=cloudSecretStorage(bridgeToken);
 if(standalone)initWorkspaceAI(root,safeStorage,id=>{
@@ -237,14 +243,15 @@ async function authorize(req){
  const who=await res.json();if(!['admin','companion'].includes(who.role))throw fail('无账务权限',403);return who;
 }
 const sessionCookie=standalone?'baice_'+crypto.createHash('sha256').update(bridgeToken).digest('hex').slice(0,14):'baicework_session';
+const setupCookie='baice_setup_'+sessionCookie.slice('baice_'.length);
 const baseLegacyPermissions=['sales.read','sales.write','project.read','project.write','procurement.read','procurement.write','delivery.read','delivery.write','finance.read','finance.write'];
 const legacyAdminPermissions=[...baseLegacyPermissions,'accounts.manage','sales.approve','procurement.approve','delivery.approve','settings.manage'];
-function localSession(req){
+function localSession(req,name=sessionCookie){
  const header=req.headers.cookie||'';
  if(header.length>8192)throw fail('登录已过期，请重新登录。',401);
- const entries=header.split(';').map(value=>value.trim()).filter(value=>value.startsWith(sessionCookie+'='));
+ const entries=header.split(';').map(value=>value.trim()).filter(value=>value.startsWith(name+'='));
  if(!entries.length)return {present:false,token:null};
- const raw=entries.length===1?entries[0].slice(sessionCookie.length+1):'';
+ const raw=entries.length===1?entries[0].slice(name.length+1):'';
  return {present:true,token:/^[A-Za-z\d_-]{16,256}$/.test(raw)?raw:null};
 }
 async function requestActor(req){
@@ -278,9 +285,73 @@ function cookieHeader(req,token='',expiresAt=null,origin){
  const age=token?Math.max(1,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)):0;
  return sessionCookie+'='+token+'; Path=/ledger; HttpOnly; SameSite=Lax; Max-Age='+(Number.isFinite(age)?age:0)+(secure?'; Secure':'');
 }
+const loopbackHost=req=>'127.0.0.1:'+req.socket.localPort;
+const fromLocalControl=req=>req.socket.remoteAddress==='127.0.0.1'&&req.headers.host===loopbackHost(req);
+function requireSetupTransport(req){
+ const publicOrigin=process.env.BAICE_PUBLIC_ORIGIN;
+ if(publicOrigin){
+  if(req.headers.host!==new URL(publicOrigin).host||(!req.socket.encrypted&&
+    (req.socket.remoteAddress!=='127.0.0.1'||forwardedProtocol(req)!=='https')))
+   throw fail('请通过配置的 HTTPS 工作台地址开通。',403);
+  return publicOrigin;
+ }
+ if(!fromLocalControl(req))throw fail('请通过当前电脑的工作台地址开通。',403);
+ return 'http://'+loopbackHost(req);
+}
+function setupCookieHeader(origin,token='',expiresAt=null){
+ const age=token?Math.max(1,Math.ceil((Date.parse(expiresAt)-Date.now())/1000)):0;
+ return setupCookie+'='+token+'; Path=/ledger/auth/setup; HttpOnly; SameSite=Strict; Max-Age='+age+
+  (origin.startsWith('https:')?'; Secure':'');
+}
+function authRequestContext(req){
+ const direct=req.socket.remoteAddress;
+ const fromGateway=direct==='127.0.0.1'&&process.env.BAICE_PUBLIC_ORIGIN&&forwardedProtocol(req)==='https';
+ return {ip:fromGateway&&isIP(req.headers['x-real-ip']||'')?req.headers['x-real-ip']:direct||'unknown'};
+}
+async function handleSetup(req,res,path,headers){
+ const origin=requireSetupTransport(req);
+ const setup=path==='/auth/setup';
+ if(setup&&req.method==='GET'){
+  const session=accounts.setupSession(localSession(req,setupCookie).token);
+  return send(res,session?{active:true,...session}:{active:false},200,headers);
+ }
+ if(req.method!=='POST')return send(res,{error:'请使用提交方式操作。'},405,{...headers,allow:setup?'GET, POST':'POST'});
+ if(req.headers.origin!==origin)throw fail('请在原工作台页面开通。',403);
+ if(!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type']||'')))throw fail('请使用 JSON 提交。',415);
+ const body=await bodyJSON(req,16*1024);
+ const context=authRequestContext(req);
+ if(setup){
+  const {token,expiresAt}=accounts.exchangeSetup(body.token,context);
+  return send(res,{active:true,expiresAt},200,{...headers,'set-cookie':setupCookieHeader(origin,token,expiresAt)});
+ }
+ let wroteSettings=false;
+ const result=await accounts.completeSetup(body,{...context,token:localSession(req,setupCookie).token,
+  initializeWorkspace:settings=>{wroteSettings=writeFirstOwnerSettings(settings)}});
+ if(wroteSettings)autoBackup();
+ return send(res,{authenticated:true,actor:publicActor(result.actor)},200,{...headers,
+  'set-cookie':[cookieHeader(req,result.sessionToken,result.expiresAt,new URL(origin)),setupCookieHeader(origin)]});
+}
+async function reissueSetup(req,res,u){
+ if(!standalone||!fromLocalControl(req)||u.search||Object.keys(req.headers).some(name=>
+  ['origin','cookie','referer','forwarded','x-real-ip','sec-fetch-site'].includes(name)||name.startsWith('x-forwarded-')))
+  return send(res,{error:'Not found'},404);
+ if(req.method!=='POST')return send(res,{error:'Method not allowed'},405,{allow:'POST'});
+ if(!secureEqual(req.headers.authorization,'Bearer '+bridgeToken))return send(res,{error:'Unauthorized'},401);
+ try{
+  const body=await bodyJSON(req,1024);
+  if(Object.hasOwn(body,'origin')&&body.origin!==(process.env.BAICE_PUBLIC_ORIGIN||'http://'+loopbackHost(req)))
+   return send(res,{error:'工作台地址与运行配置不一致。'},400);
+  return send(res,accounts.issueSetup(),201);
+ }catch(error){
+  const status=error?.status;
+  return status===409?send(res,{error:error.message},409):
+   send(res,{error:'未能签发开通链接。'},status===400||status===413?status:500);
+ }
+}
 async function handleLocalAuth(req,res,path){
  const headers={'x-robots-tag':'noindex, nofollow, noarchive'};
  try{
+  if(standalone&&['/auth/setup','/auth/setup/complete'].includes(path))return await handleSetup(req,res,path,headers);
   if(path==='/auth/me')return req.method==='GET'
    ?send(res,{authenticated:true,actor:publicActor(await requestActor(req))},200,headers)
    :send(res,{error:'此登录接口仅接受读取。'},405,{...headers,allow:'GET'});
@@ -294,21 +365,8 @@ async function handleLocalAuth(req,res,path){
    if(token)await accounts.logout(token);
    return send(res,{ok:true},200,{...headers,'set-cookie':cookieHeader(req,'',null,origin)});
   }
-  const direct=req.socket.remoteAddress;
-  const fromGateway=direct==='127.0.0.1'&&process.env.BAICE_PUBLIC_ORIGIN&&forwardedProtocol(req)==='https';
-  const requestContext={ip:fromGateway&&isIP(req.headers['x-real-ip']||'')?req.headers['x-real-ip']:direct||'unknown'};
-  const isFirst=standalone&&path==='/auth/activate'&&!!initialActivation&&secureEqual(body.token,initialActivation);
-  if(isFirst&&(!/^.{1,40}$/u.test(String(body.brand||'').trim())||!/^20\d\d-(0[1-9]|1[0-2])$/.test(body.month||'')))throw fail('请填写工作室名称并选择启用月份');
-  if(isFirst){
-   if(typeof body.password!=='string'||!/[A-Za-z]/.test(body.password)||!/[0-9]/.test(body.password)||body.password.length<12||body.password.length>128)throw fail('新管理员密码应为 12–128 位，包含英文字母和数字。');
-   if(typeof body.brand!=='string'||/[\x00-\x1f\x7f]/.test(body.brand))throw fail('请填写有效的工作室名称。');
-   requestContext.firstOwnerName=body.username??'admin';
-  }
+  const requestContext=authRequestContext(req);
   const result=path==='/auth/login' ? await accounts.login(body,requestContext) : await accounts.activate(body,requestContext);
-  if(isFirst){
-   initialActivation='';
-   if(!store.snapshot().records.length)await exclusive(()=>saveRecord({...DEFAULTS,id:'settings',kind:'settings',workspaceName:body.brand.trim(),name:body.brand.trim(),startDate:body.month+'-01'}));
-  }
   return send(res,{authenticated:true,actor:publicActor(result.actor)},200,{...headers,
    'set-cookie':cookieHeader(req,result.sessionToken,result.expiresAt,origin)});
  }catch(error){
@@ -460,9 +518,10 @@ async function handleExternal(req,res,p){
 import {isIP} from 'node:net';
 async function route(req,res){
  const u=new URL(req.url,'http://filmledger.local');
+ if(u.pathname==='/ledger/internal/setup/reissue')return reissueSetup(req,res,u);
  if(standalone){
-  const host=process.env.BAICE_PUBLIC_ORIGIN?new URL(process.env.BAICE_PUBLIC_ORIGIN).host:'127.0.0.1:'+process.env.LEDGER_PORT;
-  const localManagement=req.socket.remoteAddress==='127.0.0.1'&&req.headers.host==='127.0.0.1:'+process.env.LEDGER_PORT;
+  const host=process.env.BAICE_PUBLIC_ORIGIN?new URL(process.env.BAICE_PUBLIC_ORIGIN).host:loopbackHost(req);
+  const localManagement=fromLocalControl(req);
   if(req.headers.host!==host&&!localManagement)throw fail('请使用配置的工作台地址',403);
   if(localManagement)delete req.headers['x-forwarded-proto'];
   if(!process.env.BAICE_PUBLIC_ORIGIN)delete req.headers['x-forwarded-proto'];

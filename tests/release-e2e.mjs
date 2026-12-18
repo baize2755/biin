@@ -15,6 +15,7 @@ import {packProgram,digest,validateRecord} from '../lib/update-format.mjs';
 import {VERSION} from '../lib/ledger.mjs';
 import {writeZip} from '../desktop/archive.mjs';
 import {restore} from '../tools/safecopy.mjs';
+import { issueFirstOwner, waitForWorkspace } from './first-owner-fixture.cjs';
 const source=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'ota-qa-')),company=path.join(root,'company');
 const home=process.env.TEST_WORKSPACE_DIR||source;
@@ -25,7 +26,9 @@ const headers={};let csrf,child;
 async function ask(base,p,body,expected=200){
  const binary=Buffer.isBuffer(body);
  const res=await fetch(base+p,{method:body===undefined?'GET':'POST',headers:{origin:base,...(headers[base]?{cookie:headers[base]}:{}),...(csrf&&base===origin?{'x-baoying-csrf':csrf}:{}),'content-type':binary?'application/octet-stream':'application/json'},body:binary?body:body!==undefined?JSON.stringify(body):undefined});
- const cookie=res.headers.get('set-cookie');if(cookie)headers[base]=cookie.split(';')[0];
+ const cookies=res.headers.getSetCookie();
+ const cookie=cookies.find(line=>/^[^=]+=[^;]+;/.test(line))||cookies[0];
+ if(cookie)headers[base]=cookie.split(';')[0];
  let data=await res.json();assert.equal(res.status,expected,p.split('?')[0]+' '+res.status+' '+(data.error||''));return data;
 }
 const post=(p,body,status)=>ask(workspace,'/ledger/api/'+p,body,status);
@@ -134,12 +137,9 @@ const fake=(v,bad=false)=>{
 async function start(){
  const env={...process.env,BAICE_PUBLIC_ORIGIN:'',BAICE_DISABLE_OTA:'',AI_INTERNAL_URL:'',LEDGER_DATA_DIR:company,LEDGER_PORT:'19491'};
  child=spawn(process.execPath,['start.mjs','--no-open'],{cwd:home,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
- let output='';child.stdout.on('data',b=>{output+=b});child.stderr.on('data',b=>console.error(String(b).slice(0,220)));
- for(let k=0;k<180;k++){
-  if(output.includes('/ledger/access/'))return output.match(/#setup=([\w-]+)/)?.[1]||'';
-  if(child.exitCode!=null)break;await wait(120)
- }
- throw Error('工作台未启动')
+ child.stdout.resume();
+ child.stderr.on('data',b=>console.error(String(b).slice(0,220)));
+ await waitForWorkspace(workspace,child);
 }
 async function stop(){
  if(!child||child.exitCode!==null||child.signalCode!==null)return;
@@ -158,8 +158,10 @@ try{
  server.listen(19492,'127.0.0.1');await once(server,'listening');
  let ticket=hub.issueSetup().split('#setup=')[1];
  const auth=await ask(origin,'/admin/setup',{ticket,password});csrf=auth.csrf;
- const token=await start();
- await ask(workspace,'/ledger/auth/activate',{username:'admin',token,password,month:'2026-12',brand:'测试工作室'});
+ await start();
+ const token=await issueFirstOwner(workspace,{dataDirectory:company});
+ await ask(workspace,'/ledger/auth/setup',{token});
+ await ask(workspace,'/ledger/auth/setup/complete',{username:'admin',password,month:'2026-12',brand:'测试工作室'});
  const j=await post('opc/join',{name:'测试工作室',city:'杭州',invitation:hub.invite({admin:false})});assert(j.connected);
  const startData=await post('data');
  await post('data',{revision:startData.revision,ops:[{action:'save',record:{id:'fixture-project',kind:'project',name:'本机升级验证项目',contract:1000,rate:6,status:'制作中',budget:200,categoryId:'tvc'}}]});
@@ -196,7 +198,8 @@ try{
  await verifyFile();console.log('3.2 fixture attachment bytes preserved');assert.equal((await post('assistant/status')).mode,'agent_plan');assert.equal((await post('drive/project?projectId=fixture-project')).project.id,'fixture-project');
  restore({archive:status.archive,password,destination:path.join(root,'restored')});
  console.log('upgrade '+v+' passed, encrypted restore OK');
- await stop();assert.equal(await start(),'');
+ await stop();await start();
+ assert.equal(await issueFirstOwner(workspace,{dataDirectory:company,expectedStatus:409}),undefined);
  await ask(workspace,'/ledger/auth/login',{username:'admin',password});assert.equal((await list()).current,v);
  await publish('workspace',v2,'bad-start.bup',fake(v2,true));
  await change((await list()).items.find(x=>x.version===v2),v,false);

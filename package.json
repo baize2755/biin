@@ -14,6 +14,7 @@
     "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc --noEmit",
     "test:browser": "node tests/receipt-browser.cjs",
+    "test:setup:browser": "node tests/first-owner-setup-browser.mjs",
     "build:workspace": "node build/build-ark.mjs && npm run build && node cloud/build-cloud.mjs"
   },
   "dependencies": {

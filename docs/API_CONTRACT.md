@@ -8,6 +8,10 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 
 | 路径 | 方法/用途 | 主要实现 |
 |---|---|---|
+| /ledger/auth/setup | GET 查询本浏览器的短时开通会话，POST 兑换首位管理员一次性链接 | cloud/server.mjs, cloud/agency-accounts.mjs |
+| /ledger/auth/setup/complete | POST 用有效的开通会话创建首位管理员并初始化工作室 | 同上 |
+| /ledger/internal/setup/reissue | POST 在服务器回环上由持有本机凭据的部署工具签发或重新签发 | cloud/server.mjs, tools/setup-entry.mjs |
+| /ledger/auth/activate | POST 使用常规成员邀请建立账号 | cloud/server.mjs, cloud/agency-accounts.mjs |
 | /ledger/api/info | GET；版本/修订/有限身份和能力信息 | cloud/server.mjs |
 | /ledger/api/mobile | GET；移动端能力标识与默认设置；不等同于已发行 App | 同上 |
 | /ledger/api/mobile/overview | GET；核算月份经营指标和财务待办；需本工作室财务读权限 | cloud/server.mjs, lib/ledger.mjs |
@@ -32,6 +36,8 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 | /ledger/api/backup、/ledger/api/backup/preview、/ledger/api/backup/restore | GET 下载、POST 预览/恢复；高风险、仅管理员 | cloud/server.mjs, desktop/backup.mjs |
 
 对外门户/资料分享由独立分享令牌和路径实现，**不**等同公开业务 API。内网 /ledger/internal/summary 等路径不能通过公共网关暴露；新网关配置在 `deploy/cloud/front.mjs`，验收时主动测试匿名 /ledger/api/data 与 /admin/、internal 路径隔离。所有写入保持现有 revision 并发检查、权限和审计语义；错误返回不得泄漏用户凭据。
+
+首位管理员链接在签发后 30 分钟内只能兑换一次。兑换设置路径为 `/ledger/auth/setup` 的短时 Cookie，从兑换时起有效 15 分钟，使用 `HttpOnly` 和 `SameSite=Strict`，HTTPS 上另外设置 `Secure`。浏览器通过 GET 请求恢复同一个开通会话，可在刷新后重新填写表单。提交成功时服务同时建立正常登录会话并清除开通 Cookie。每次重新签发会在同一事务内使旧链接和旧开通会话失效，已有正式账户的工作台拒绝再签发。签发接口只接受带本机凭据的直接回环请求，浏览器、桌面代理和公网网关均无法转发到该接口。
 
 鸿蒙线索页与 OPC 网页共用 `/ledger/api/crm`。`save_lead`、`touch_lead`、`archive_lead` 和 `convert_lead` 使用 CRM 自己的 `revision`。新建线索提交可带稳定的 `requestId`，重复请求由服务端拒绝，原线索可刷新查阅。转商机保留需求、预估金额及跟进历史。赢单和立项继续经过现有商机与报价流程。
 

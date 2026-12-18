@@ -106,18 +106,15 @@ async function local(){
  process.env.LEDGER_DATA_DIR=base;process.env.LEDGER_PORT=new URL(origin).port;
  process.env.BIIN_INSTALLED_LOCAL='1';
  process.argv.push('--no-open');
- const workspace=await import(pathToFileURL(path.join(root,'start.mjs')).href);
+ await import(pathToFileURL(path.join(root,'start.mjs')).href);
  started=true;
- openLocal=()=>{
-  let initial=workspace.initialActivation;
-  if(initial){
-   const {DatabaseSync}=require('node:sqlite');
-   const db=new DatabaseSync(path.join(base,'data','filmledger.sqlite3'),{readOnly:true});
-   try{if(db.prepare("SELECT 1 FROM agency_accounts WHERE status='active' LIMIT 1").get())initial=''}finally{db.close()}
-  }
-  browse(origin+'/ledger/access/'+(initial?'#setup='+initial:''));
- };
- openLocal()
+ const entry=origin+'/ledger/access/';
+ openLocal=()=>browse(entry);
+ if(!tray&&process.argv.includes('--check-ui'))return openLocal();
+ const {reissue}=await import(pathToFileURL(path.join(root,'tools','setup-entry.mjs')).href);
+ const reply=await reissue(Number(new URL(origin).port),process.env.LEDGER_BRIDGE_TOKEN,origin).catch(()=>null);
+ if(reply?.status===201)browse(entry+'#setup='+reply.token);
+ else openLocal();
 }
 async function main(){
  process.once('SIGINT',()=>{if(kind!=='local')stop()});

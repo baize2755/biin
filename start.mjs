@@ -44,15 +44,16 @@ if(!fs.existsSync(key)){
 ownerOnly(key);
 process.env.LEDGER_BRIDGE_TOKEN=fs.readFileSync(key,'utf8').trim();
 const {manage}=await import('./tools/workspace-manager.mjs');
-export const initialActivation=await manage(base,path.dirname(fileURLToPath(import.meta.url)));
-const link=origin+'/ledger/access/'+(initialActivation?'#setup='+initialActivation:'');
+await manage(base,path.dirname(fileURLToPath(import.meta.url)));
+const link=origin+'/ledger/access/';
 console.log('\n已启动工作台  '+origin+'/ledger/\n本机数据  '+base+'\n保持本窗口运行，按 Ctrl+C 安全关闭。');
 const noOpen=process.argv.includes('--no-open')||online||process.platform!=='win32';
-const manual=()=>console.log(initialActivation?'首次开通专用链接，仅本人打开，切勿转发。\n'+link:link);
+const manual=()=>console.log(link);
 if(process.env.BIIN_INSTALLED_LOCAL==='1'){/* The desktop launcher opens the private setup page. */}
 else if(noOpen)manual();
 else{
  const child=spawn('rundll32.exe',['url.dll,FileProtocolHandler',link],{env:browserEnv(),shell:false,windowsHide:true,stdio:'ignore'});
  child.once('error',manual);child.unref();
- if(initialActivation)console.log('已打开首次设置页面。如未显示，请按 Ctrl+C 后重新双击启动，或用 start.cmd --no-open 获取一次性入口。');
 }
+if(process.env.BIIN_INSTALLED_LOCAL!=='1'&&!online)
+ console.log('首次开通请在另一个私密终端运行 node tools/setup-entry.mjs（自定义端口或数据目录时请传入相同参数）。');

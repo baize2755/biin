@@ -1,14 +1,16 @@
 const {chromium}=require("playwright"),cp=require('child_process'),fs=require('fs'),path=require('path'),assert=require('node:assert/strict');
 const scratch=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'baice-vat-browser-'));
+const { firstOwnerPage } = require('./first-owner-fixture.cjs');
 const root=path.resolve(process.env.APPCHECK||'./'),dir=fs.mkdtempSync(path.join(scratch,'verify-')),port=18678,local='http://127.0.0.1:'+port+'/ledger/';
 let child,b,page,closed;
 const password='Baice!'+require('crypto').randomBytes(15).toString('hex');
-const start=async()=>new Promise((resolve,reject)=>{
- let s='';child=cp.spawn((fs.existsSync(path.resolve(root,'runtime/node.exe'))?path.resolve(root,'runtime/node.exe'):process.execPath),['start.mjs','--no-open'],{cwd:root,env:{...process.env,AI_INTERNAL_URL:'',BAICE_PUBLIC_ORIGIN:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
- closed=new Promise(r=>child.once('close',c=>{r();if(c)reject(Error('启动失败 '+c))}));
+const start=()=>{
+ child=cp.spawn((fs.existsSync(path.resolve(root,'runtime/node.exe'))?path.resolve(root,'runtime/node.exe'):process.execPath),['start.mjs','--no-open'],{cwd:root,env:{...process.env,AI_INTERNAL_URL:'',BAICE_PUBLIC_ORIGIN:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ child.stdout.resume();
+ closed=new Promise(resolve=>child.once('close',resolve));
  child.stderr.on('data',d=>console.log(d.toString().slice(0,500)));
- child.stdout.on('data',d=>{s+=d;const m=s.match(/http:\/\/127\.0\.0\.1:\d+\/ledger\/access\/(?:#setup=[A-Za-z0-9_-]+)?\s/);if(m)resolve(m[0].trim())});
-});
+ return firstOwnerPage(port,dir,child);
+};
 const snap=async name=>{await page.waitForTimeout(450);await page.screenshot({path:path.resolve(scratch,name+'.png')})};
 (async()=>{try{
  const link=await start();assert.ok(link.includes('#setup='));console.log('first startup');
@@ -16,7 +18,7 @@ const snap=async name=>{await page.waitForTimeout(450);await page.screenshot({pa
  page.on('pageerror',e=>console.log('PAGEERROR',e.message.slice(0,500)));
  page.on('response',async r=>{if(r.status()>=400)console.log('http',new URL(r.url()).pathname,r.status(),(await r.text().catch(()=>'')).slice(0,125))});
  const status=await fetch(local+'api/data');assert.equal(status.status,401);
- await page.addInitScript(()=>{const make=URL.createObjectURL.bind(URL);URL.createObjectURL=function(blob){window.latestBlob=blob;return make(blob)}});await page.goto(link);await page.locator('[name=brand]').fill('柏策');await page.locator('[name=month]').fill('2026-11');await snap('setup');await page.locator('[name=password]').fill(password);await page.locator('#go').click();
+ await page.addInitScript(()=>{const make=URL.createObjectURL.bind(URL);URL.createObjectURL=function(blob){window.latestBlob=blob;return make(blob)}});await page.goto(link);await page.locator('[name=brand]').fill('柏策');await page.locator('[name=month]').fill('2026-11');await snap('setup');await page.locator('[name=password]').fill(password);await page.locator('[name=confirmPassword]').fill(password);await page.locator('#go').click();
  await page.locator('.bw-home').waitFor();await snap('home');
  const nav=name=>page.locator('.sidebar nav').getByText(name,{exact:true}).click();
  const btn=name=>page.getByRole('button',{name,exact:true}).first().click();
