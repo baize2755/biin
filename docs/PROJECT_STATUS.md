@@ -11,6 +11,7 @@
 - 鸿蒙 API 26 标准源码 ZIP 支持从厂商或原片场账本 ZIP 校验导入德佟 2.2.0。已另给用户交付预置同一打印库的私有 DevEco 真机封装包。[BIIN-004](../tasks/BIIN-004.md#发布路径) 记录两份包的 SHA-256 及回读结果。
 - [BIIN-008](../tasks/BIIN-008.md) 的三款桌面产品首次连接、开通指引和图标改动在 [草稿 PR #4](https://github.com/baize2755/biin/pull/4)，提交 `b2ee6b1`。连接成功后设备保存域名，日常启动自动连接。通过类型检查、363 项全量测试和 6 个浏览器流程。三款产品保留可重新打包的源码及脚本，安装包按需生成。
 - [BIIN-009](../tasks/BIIN-009.md) 已按豆包回执验收 GitHub → Gitee 候选源码同步。回执中的提交 `83e99d7ed4f0c50201deabe0eb88c9700126e269` 与 tree 均匹配 GitHub 草稿 PR #4 的交付版本。Codex Cloud 回读了 GitHub，Gitee 独立回读受出网代理限制。[Gitee 候选分支](https://gitee.com/little-black-lt/biin/tree/feat/BIIN-008-desktop-onboarding)
+- [BIIN-010](../tasks/BIIN-010.md) 已准备 Android 与 iOS 0.1.0 研发候选，采用鸿蒙 0.2.0 功能基线，使用同一 OPC 工作室。共用流程通过隔离 HTTPS 浏览器验证，Android 调试 APK 已构建、验证签名并安装至 Cloud 模拟器，系统解锁及实际 App 启动验收受 CPU 软件模拟阻塞。iOS 待 Mac/Xcode 运行。源码保留于任务工作树和已核验的源码包，平台运行验收后提交对应候选分支。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -53,7 +54,7 @@
 
 - 上次交付记录为云端业务 3.5.0；本次正常证书校验的公开 HTTPS 健康请求因 IP 证书不受系统信任而终止，未能重新判定服务版本。没有绕过 TLS，也没有登录、改变、重启或部署云端服务器。
 - 柏应管理中台本体在云端，已知私有管理入口仍使用 SSH 隧道。安全 HTTPS 直连管理是待开发/验收事项；独立测试草案不是线上成果。
-- 鸿蒙工程已进入研发评审，签名安装包和真机结果待验证。Android 与 iOS 仍在路线图，德佟打印 SDK 下载来源已存档，原 ZIP 待取回核验。见 [BIIN-004](../tasks/BIIN-004.md#ios-和-android-打印-sdk-来源)。
+- 鸿蒙工程已进入研发评审，签名安装包和真机结果待验证。Android 与 iOS 已有 OPC 候选工程。德佟打印 SDK 下载来源已存档，两平台的厂商原 ZIP 与标签实机打印待核验。[BIIN-004](../tasks/BIIN-004.md#ios-和-android-打印-sdk-来源) · [BIIN-010](../tasks/BIIN-010.md)
 - 原版六个 3.5.2 桌面附件超过 Cloud 32 MiB 单文件传输上限，GitHub 未发现旧版发行件，Gitee 的下载路径受 Cloud 出网限制。旧包哈希、候选 Windows 和 macOS 安装及签名待目标平台验收。[BIIN-008](../tasks/BIIN-008.md)
 - 当前可用路径为总控会话内并行子任务、任务级 Git 工作树和仓库工单。独立云端任务的启动、读取及向 Linear 自动回写仍待验证。
 
@@ -72,5 +73,6 @@
 | BIIN-007 Codex Cloud 接管与基线复验 | Accepted | [接管记录](../tasks/BIIN-007.md)记录环境、分支、测试、调度和 Linear 核验 |
 | BIIN-008 桌面安装包验收与首次连接 | Review | [草稿 PR #4](https://github.com/baize2755/biin/pull/4) 保存三款桌面产品的改动及构建入口。按需打包并做目标系统验收。 |
 | BIIN-009 豆包伙伴安装与 Gitee 源码同步 | Accepted | [交接记录](../tasks/BIIN-009.md) 保存豆包回执摘要、固定提交及核对范围。 |
+| BIIN-010 OPC Android 与 iOS 客户端 | Blocked | [移动交接](../tasks/BIIN-010.md) 保存源码快照、测试与签名状态。待 Android 可用设备和 Mac/Xcode 运行验收。 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
