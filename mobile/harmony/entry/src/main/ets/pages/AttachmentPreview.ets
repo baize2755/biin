@@ -1,4 +1,5 @@
 // API26 compile hotfix 20261110-r2
+import { LedgerBackButton } from '../components/LedgerUI';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
@@ -211,7 +212,7 @@ struct AttachmentPreview {
   build() {
     Column() {
       Row({space:10}) {
-        Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{router.back();}).accessibilityText('返回')
+        LedgerBackButton({ onBack: () => { router.back(); } })
         Column({space:4}) {Text('附件预览').fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'));Text(this.name).fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).maxLines(2)}.alignItems(HorizontalAlign.Start).layoutWeight(1)
         Button(this.saving ? '保存中…' : '保存原件').fontSize(13).height(44).fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).enabled(this.active() && !this.saving).onClick(()=>{this.saveOriginal();})
       }.width('100%').padding({left:12,right:16,top:10,bottom:12})

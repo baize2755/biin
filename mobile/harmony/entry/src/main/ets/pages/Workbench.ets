@@ -1,3 +1,4 @@
+import { LedgerBackButton } from '../components/LedgerUI';
 import { webview } from '@kit.ArkWeb';
 import { router } from '@kit.ArkUI';
 import { picker } from '@kit.CoreFileKit';
@@ -245,7 +246,7 @@ struct Workbench {
   build() {
     Column() {
       Row({space:10}) {
-        Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{this.requestBack();}).accessibilityText('返回')
+        LedgerBackButton({ label: '返回', onBack: () => { this.requestBack(); } })
         Text(getWorkspaceSection(this.section).title).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.toolsMenu).accessibilityText('工作台操作菜单')
       }.width('100%').padding({left:12,right:16,top:10,bottom:12})

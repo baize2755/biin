@@ -6,7 +6,7 @@ import { pickerDate, pickedValue, calendarStart, calendarEnd } from '../core/Dat
 import { OpcState, amountText, checkedAmount, lineTotal, objectRecord, orderSubmission, readOpcState, recordList,
   stringList, updateRecord } from '../core/Collaboration';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
-import { LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 
 interface PlannerRoute {
   projectId?: string;
@@ -794,8 +794,7 @@ struct TeamPlanner {
   build() {
     Column() {
       Row({ space: 10 }) {
-        Button() { Image($r('app.media.contract_back')).width(22).height(22) }
-          .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('返回').onClick(() => { this.back(); })
+        LedgerBackButton({ onBack: () => { this.back(); } })
         Text('项目总览与智能组队').fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
       }.width('100%').padding({ left: 12, right: 16, top: 10, bottom: 12 })
       if (!this.active() || !this.visible) {

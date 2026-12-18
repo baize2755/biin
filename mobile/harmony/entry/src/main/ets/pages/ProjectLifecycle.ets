@@ -10,7 +10,7 @@ import { PHASE_KEYS,PHASE_NAMES,ANCHOR_KEYS,ANCHOR_NAMES,DOCUMENT_KEYS,DOCUMENT_
 import { calendarStart,calendarEnd,pickerDate,pickedValue } from '../core/DateFields';
 import { FormDate } from '../components/FormFields';
 import { ContractField,ContractNote,ContractHeading } from '../components/ContractFields';
-import { LedgerEmpty,LedgerInfoRow,LedgerMenuRow } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerEmpty,LedgerInfoRow,LedgerMenuRow } from '../components/LedgerUI';
 import { ProjectSchedule } from '../components/ProjectSchedule';
 import { QuoteBreakdown } from '../components/QuoteBreakdown';
 import { scheduleDayLabel, scheduleRange } from '../core/ProjectDisplay';
@@ -684,7 +684,7 @@ struct ProjectLifecycle {
     }
   }
 
-  build(){Column(){if(!this.active()){LedgerEmpty({title:'账本已锁定',subtitle:'解锁后继续查看项目。'})}else{Row({space:8}){Button(){Image($r('app.media.contract_back')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).onClick(()=>{this.onBackPress();});Column({space:4}){Text(this.title()).fontSize(21).lineHeight(29).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(2);Text(text(objectAt(this.data,'project'),'code')+(this.assigned()?'':' · 全周期管理')).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary'))}.layoutWeight(1).alignItems(HorizontalAlign.Start);if (this.assigned()) {
+  build(){Column(){if(!this.active()){LedgerEmpty({title:'账本已锁定',subtitle:'解锁后继续查看项目。'})}else{Row({space:8}){LedgerBackButton({ onBack: () => { this.onBackPress(); } });Column({space:4}){Text(this.title()).fontSize(21).lineHeight(29).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(2);Text(text(objectAt(this.data,'project'),'code')+(this.assigned()?'':' · 全周期管理')).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary'))}.layoutWeight(1).alignItems(HorizontalAlign.Start);if (this.assigned()) {
       Button('刷新').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
         .enabled(!this.busy).onClick(() => { this.refresh(); })
     } else {

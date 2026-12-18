@@ -6,7 +6,7 @@ import { shareText } from '../services/HarmonyServices';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { recordArray } from '../core/ContractForms';
 import { ReimbursementParams } from '../core/ReimbursementForms';
-import { LedgerHeading, LedgerMenuRow, LedgerEmpty, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerHeading, LedgerMenuRow, LedgerEmpty, LedgerStatus } from '../components/LedgerUI';
 import { FormField } from '../components/FormFields';
 import { ReimbursementAccount } from '../components/ReimbursementAccount';
 
@@ -470,8 +470,7 @@ struct ExternalIntake {
   build() {
     Column() {
       Row() {
-        Button('返回').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-          .enabled(!this.actionProgress).onClick(() => { this.back(); })
+        LedgerBackButton({ tapEnabled: !this.actionProgress, onBack: () => { this.back(); } })
         Text(this.pageTitle()).fontSize(22).layoutWeight(1)
           .fontColor($r('app.color.text_primary'))
         if (this.mode === 'list' && !this.locked) {

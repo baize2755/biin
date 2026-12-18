@@ -49,7 +49,7 @@ function harness({offline=false,permissions=accountPermissions,roles=['admin'],i
  const app={scope:'scope-1',policy:{biometric:false},snapshot:{records,revision:1,fetchedAt:1},
   client:{session:{username:'测试账号',permissionKey:JSON.stringify([roles,permissions]),isWorkspaceOwner},
    async workspaceGet(route){reads.push(route);return workspaceGet(route);}},
-  store:{async list(){return pending;}},async save(record,base){saved.push({record,base});if(offline)pending.push({id:record.id,scope:app.scope,state:'pending',recordJSON:JSON.stringify(record),baseJSON:base});else app.snapshot.records.push(record);return offline?'已存本机草稿':'已保存';}};
+  lock(){app.scope='';},store:{async list(){return pending;}},async save(record,base){saved.push({record,base});if(offline)pending.push({id:record.id,scope:app.scope,state:'pending',recordJSON:JSON.stringify(record),baseJSON:base});else app.snapshot.records.push(record);return offline?'已存本机草稿':'已保存';}};
  const modules={
   '@kit.ArkUI':{router:{pushUrl(value){routes.push(value);return Promise.resolve();}},uiMaterial:{ImmersiveMaterial:class{constructor(options){this.options=options;}},ImmersiveStyle:{ULTRA_THIN:0}}},'@kit.ArkTS':{util:{generateRandomUUID:()=> 'test-generated-id'}},
   '../services/AppController':{appController:app},'../services/HarmonyServices':services,'../core/EntryLabels':{TYPE_TITLES:{}}
@@ -110,6 +110,88 @@ test('切换账号后丢弃未结束的首页经营请求',async()=>{
  await refresh;
  assert.equal(h.page.homeMetric('receivable'),'—');
  assert.deepEqual(h.page.homeTodos(),[]);
+});
+
+const financeMonth='2026-12';
+const financeRoute='/ledger/api/mobile/overview?month='+financeMonth;
+function financeOverview() {
+ return {month:financeMonth,metrics:{receivable:5300,revenue:30000,grossProfit:30000,bank:26500},
+  items:[{id:'finance-test',kind:'receivable',title:'合成应收事项',target:'p1'}]};
+}
+
+test('未接入协作网络仍可正常显示经营数据和待办',async()=>{
+ const h=harness({workspaceGet:async route=>route===financeRoute?financeOverview():{connected:false,stale:true,orders:[]}});
+ h.page.homeMonth=financeMonth;
+ await h.page.refreshHome(true);
+ assert.equal(h.page.homeNetworkState,'disconnected');
+ assert.equal(h.page.homeFinanceState,'ready');
+ assert.match(h.page.homeSourceNote('network'),/尚未加入/);
+ assert.equal(h.page.homeSourceNote('finance'),'');
+ assert.equal(h.page.homeMetric('bank'),'¥ 265.00');
+ assert.equal(h.page.homeTodoTitle(),'待处理 1');
+});
+
+test('旧版权限网关返回 403 时经同权限描述接口识别版本，与账号权限不足区分',async()=>{
+ for(const supported of [false,true]) {
+  const h=harness({permissions:['finance.read'],roles:['finance'],workspaceGet:async route=>{
+   if(route==='/ledger/api/mobile'&&supported)return {version:'3.5.0',projectLifecycle:true};
+   throw new core.LedgerError('禁止访问',403);
+  }});
+  h.page.homeMonth=financeMonth;
+  await h.page.refreshHome(true);
+  assert.deepEqual(h.reads,[financeRoute,'/ledger/api/mobile']);
+  assert.equal(h.page.homeFinanceState,supported?'unsupported':'forbidden');
+  assert.match(h.page.homeSourceNote('finance'),supported?/云端版本及接口配置/:/当前账号没有/);
+  assert.equal(h.page.homeTodoTitle(),'待处理');
+  assert.equal(h.page.homeTodoIncomplete('项目'),false);
+  assert.equal(h.page.homeMetric('receivable'),'—');
+ }
+});
+
+test('分模块重试保留同月和其他模块的正常数据，数据缺失时不展示待办为零',async()=>{
+ let response='ready';
+ const h=harness({permissions:[...accountPermissions,'sales.read'],workspaceGet:async route=>{
+  if(route==='/ledger/api/crm')return {leads:[{id:'lead-stays',title:'现场咨询',status:'open'}],opportunities:[]};
+  if(route==='/ledger/api/opc/partners')return {connected:false,orders:[]};
+  if(response==='ready')return financeOverview();
+  if(response==='offline')throw new core.LedgerError('网络断开');
+  return {...financeOverview(),metrics:{receivable:4}};
+ }});
+ h.page.homeMonth=financeMonth;
+ await h.page.refreshHome(true);
+ assert.equal(h.page.homeTodoTitle(),'待处理 2');
+ h.reads.length=0;
+ response='offline';
+ await h.page.refreshHome(true,'finance');
+ assert.deepEqual(h.reads,[financeRoute]);
+ assert.equal(h.page.homeFinanceState,'offline');
+ assert.equal(h.page.homeMetric('receivable'),'¥ 53.00');
+ assert.equal(h.page.homeTodoTitle(),'待处理 · 已加载 2 项');
+ assert.match(h.page.homeSourceNote('finance'),/显示上次结果/);
+ h.page.homeMonth='2027-01';
+ response='invalid';
+ await h.page.refreshHome(true,'finance');
+ assert.equal(h.page.homeFinanceState,'invalid');
+ assert.equal(h.page.homeMetric('receivable'),'—');
+ assert.deepEqual(h.page.homeTodos().map(row=>row.id),['lead-stays']);
+ assert.match(h.page.homeSourceNote('finance'),/返回内容异常/);
+ assert.doesNotMatch(h.page.homeSourceNote('finance'),/显示上次结果/);
+});
+
+test('登录失效清理首页缓存并拒收其它模块晚到结果',async()=>{
+ let finish;
+ const pending=new Promise(resolve=>{finish=resolve;});
+ const h=harness({permissions:['finance.read','sales.read'],roles:['finance'],workspaceGet:route=>{
+  if(route==='/ledger/api/crm')return pending;
+  throw new core.LedgerError('已过期',401);
+ }});
+ const refresh=h.page.refreshHome(true);
+ await new Promise(setImmediate);
+ assert.equal(h.app.scope,'');
+ finish({leads:[{id:'old-lead',title:'原账号线索',status:'open'}],opportunities:[]});
+ await refresh;
+ assert.deepEqual(h.page.homeTodos(),[]);
+ assert.equal(h.page.homeLoading,false);
 });
 
 test('委托在当前工作台预填原生挂账，确认保存时写入委托关联',async()=>{

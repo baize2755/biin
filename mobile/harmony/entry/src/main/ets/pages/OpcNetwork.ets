@@ -10,7 +10,7 @@ import { OpcState, actionLabel, amountText, checkedAmount, checkSchedule, closed
   objectRecord, orderActions, orderStatus, orderSubmission, pendingOrder, readOpcState, recordList, signedDelta, updateRecord } from '../core/Collaboration';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
 import { DrivePicker } from '../components/DrivePicker';
-import { LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 
 interface NetworkRoute {
   projectId?: string;
@@ -1253,8 +1253,7 @@ struct OpcNetwork {
   build() {
     Column() {
       Row({ space: 10 }) {
-        Button() { Image($r('app.media.contract_back')).width(22).height(22) }
-          .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('返回').onClick(() => { this.back(); })
+        LedgerBackButton({ onBack: () => { this.back(); } })
         Text(this.heading()).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         if (this.screen === 'dashboard' && this.active()) {
           Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))

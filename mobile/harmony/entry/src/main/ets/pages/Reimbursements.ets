@@ -16,7 +16,7 @@ import { REIMBURSEMENT_KIND, REIMBURSEMENT_CATEGORIES, RECEIPT_STATES, VAT_REVIE
   MAX_LINES, MAX_LINE_FILES, ReimbursementParams, blankExpense, expensePlaceholder, billTotal, billAmount, billStatus, applyVoucher, expenseReview, draftTotalLabel } from '../core/ReimbursementForms';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
 import { addonsForProject } from '../core/ProjectAddons';
-import { LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 
 interface AttachmentParams { id: string; name: string; }
 
@@ -836,7 +836,7 @@ struct Reimbursements {
   build() {
     Column() {
       Row({space:9}) {
-        Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('返回').onClick(()=>{this.back();})
+        LedgerBackButton({ onBack: () => { this.back(); } })
         Text(this.title()).fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         if (this.mode==='detail' && !this.locked) {Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.detailMenu).accessibilityText('更多报销操作').enabled(!this.progress)}
       }.width('100%').padding({left:12,right:16,top:8,bottom:8})

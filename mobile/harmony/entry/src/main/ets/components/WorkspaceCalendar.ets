@@ -12,7 +12,7 @@ import {
   workspaceCalendarSource, workspaceCalendarWeek, workspaceCalendarWeekday
 } from '../core/WorkspaceCalendar';
 import { FormDate, FormField, FormNote } from './FormFields';
-import { LedgerEmpty, LedgerHeading } from './LedgerUI';
+import { LedgerHeading } from './LedgerUI';
 
 @Component
 export struct WorkspaceCalendar {
@@ -170,6 +170,12 @@ export struct WorkspaceCalendar {
     const next = shiftMonth(month, 1);
     const end = next === month ? month + '-31' : workspaceCalendarDay(next + '-01', -1);
     return workspaceCalendarEvents(this.currentEvents(), month + '-01', end);
+  }
+
+  private agendaEvents(): DataRecord[] {
+    if (this.mode() === 'list') return this.monthEvents();
+    const rows = this.dayEvents(this.selectedDate);
+    return this.compact ? rows.slice(0, 3) : rows;
   }
 
   private pendingEvents(): DataRecord[] {
@@ -348,10 +354,11 @@ export struct WorkspaceCalendar {
             Text(workspaceCalendarRange(event)).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Text('›').fontSize(22).fontColor($r('app.color.text_secondary'))
+        Image($r('app.media.contract_forward')).width(16).height(16)
       }.width('100%')
-    }.width('100%').constraintSize({ minHeight:44 }).padding(12).borderRadius(12)
-      .backgroundColor(this.compact ? $r('app.color.input_surface') : $r('app.color.surface'))
+    }.width('100%').constraintSize({ minHeight:44 }).padding({ left:12, right:12, top:10, bottom:10 })
+      .borderRadius(this.compact ? 12 : 0)
+      .backgroundColor(this.compact ? $r('app.color.input_surface') : Color.Transparent)
       .accessibilityText(text(event, 'title') + '，' + this.rowContext(event) + '，' + workspaceCalendarRange(event))
       .onClick(() => { this.openEvent(event); })
   }
@@ -385,20 +392,28 @@ export struct WorkspaceCalendar {
 
   @Builder
   dateBar() {
-    Row({ space:2 }) {
-      Button('‹').height(44).width(44).fontSize(23).padding(0).backgroundColor(Color.Transparent)
-        .fontColor($r('app.color.text_primary')).accessibilityText(this.mode() === 'week' ? '上一周' : '上个月')
-        .onClick(() => { this.move(-1); })
-      Button(monthLabel(this.selectedDate.slice(0, 7))).layoutWeight(1)
-        .constraintSize({ minHeight:44 }).fontSize(this.compact ? 14 : 16)
-        .fontColor($r('app.color.text_primary')).backgroundColor(Color.Transparent)
+    Row() {
+      Button({ type: ButtonType.Normal }) {
+        Text(monthLabel(this.selectedDate.slice(0, 7))).width('100%').textAlign(TextAlign.Start)
+          .fontSize(this.compact ? 15 : 18).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+      }.layoutWeight(1).constraintSize({ minHeight:44 }).padding({ left:6, right:2, top:4, bottom:4 })
+        .backgroundColor(Color.Transparent)
         .accessibilityText('跳转日期，当前' + scheduleDayLabel(this.selectedDate, true))
         .onClick(() => { this.pickDate('calendar'); })
-      Button('今天').height(44).width(48).padding(0).fontSize(13)
+      Button('今天', { type: ButtonType.Normal }).constraintSize({ minHeight:44, minWidth:44 })
+        .padding({ left:6, right:6, top:4, bottom:4 }).fontSize(14)
         .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
         .onClick(() => { this.select(chinaToday()); })
-      Button('›').height(44).width(44).fontSize(23).padding(0).backgroundColor(Color.Transparent)
-        .fontColor($r('app.color.text_primary')).accessibilityText(this.mode() === 'week' ? '下一周' : '下个月')
+      Button({ type: ButtonType.Normal }) {
+        Image($r('app.media.contract_back')).width(18).height(18)
+      }.width(44).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
+        .accessibilityText(this.mode() === 'week' ? '上一周' : '上个月')
+        .onClick(() => { this.move(-1); })
+      Button({ type: ButtonType.Normal }) {
+        Image($r('app.media.contract_forward')).width(18).height(18)
+      }.width(44).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
+        .accessibilityText(this.mode() === 'week' ? '下一周' : '下个月')
         .onClick(() => { this.move(1); })
     }.width('100%')
   }
@@ -431,61 +446,114 @@ export struct WorkspaceCalendar {
   }
 
   @Builder
-  chooser() {
-    Column({ space:8 }) {
-      Row({ space:6 }) {
+  viewChooser() {
+    Column() {
+      Row() {
         ForEach(['month','week','list'], (mode: string) => {
-          Button(mode === 'month' ? '月' : mode === 'week' ? '周' : '列表').layoutWeight(1)
-            .constraintSize({ minHeight:44 }).fontSize(14)
-            .fontColor(mode === this.viewMode ? $r('app.color.accent') : $r('app.color.text_secondary'))
-            .backgroundColor(mode === this.viewMode ? $r('app.color.accent_container') : $r('app.color.input_surface'))
+          Button({ type: ButtonType.Normal }) {
+            Column() {
+              Text(mode === 'month' ? '月' : mode === 'week' ? '周' : '列表').fontSize(15)
+                .fontWeight(mode === this.viewMode ? FontWeight.Medium : FontWeight.Normal)
+                .fontColor(mode === this.viewMode ? $r('app.color.accent') : $r('app.color.text_secondary'))
+                .textAlign(TextAlign.Center).width('100%')
+                .padding({ top:10, bottom:8 })
+              Divider().width(26).strokeWidth(2)
+                .color(mode === this.viewMode ? $r('app.color.accent') : Color.Transparent)
+            }.width('100%')
+          }.layoutWeight(1).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
+            .accessibilityText((mode === 'month' ? '月视图' : mode === 'week' ? '周视图' : '列表视图') +
+              (mode === this.viewMode ? '，当前视图' : ''))
             .onClick(() => { this.viewMode = mode; })
         }, (mode: string) => mode)
       }.width('100%')
-      Scroll() {
-        Row({ space:6 }) {
-          ForEach(WORKSPACE_CALENDAR_KINDS, (kind: string) => {
-            Button(workspaceCalendarKind(kind)).constraintSize({ minHeight:44 }).fontSize(13)
-              .fontColor(kind === this.kindFilter ? $r('app.color.accent') : $r('app.color.text_secondary'))
-              .backgroundColor(kind === this.kindFilter ? $r('app.color.accent_container') : $r('app.color.input_surface'))
-              .onClick(() => { this.kindFilter = kind; })
-          }, (kind: string) => kind)
-        }
-      }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
+      Divider().color($r('app.color.contract_line'))
+    }.width('100%')
+  }
+
+  @Builder
+  categoryMenu() {
+    Menu() {
+      ForEach(WORKSPACE_CALENDAR_KINDS, (kind: string) => {
+        MenuItem({ content: kind ? workspaceCalendarKind(kind) : '全部类别' })
+          .selected(kind === this.kindFilter)
+          .onClick(() => { this.kindFilter = kind; })
+      }, (kind: string) => kind)
+    }
+  }
+
+  @Builder
+  calendarMenu() {
+    Menu() {
+      MenuItem({ content: '刷新日历' }).enabled(!this.loading && !this.saving)
+        .onClick(() => { this.notice = ''; this.loadCalendar(); })
+    }
+  }
+
+  @Builder
+  agendaHeading() {
+    Row({ space:8 }) {
+      Column({ space:3 }) {
+        Text(this.mode() === 'list' ? '本月日程' : scheduleDayLabel(this.selectedDate)).fontSize(19)
+          .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+        Text((this.mode() === 'list' ? this.monthEvents().length : this.dayEvents(this.selectedDate).length) + ' 项日程')
+          .fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      if (!this.compact) {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space:6 }) {
+            Image($r('app.media.contract_filter')).width(18).height(18)
+            Text(workspaceCalendarKind(this.kindFilter)).fontSize(14)
+              .fontColor(this.kindFilter ? $r('app.color.accent') : $r('app.color.text_secondary'))
+          }
+        }.constraintSize({ minHeight:44 }).padding({ left:10, right:10, top:4, bottom:4 }).borderRadius(10)
+          .backgroundColor(this.kindFilter ? $r('app.color.accent_container') : Color.Transparent)
+          .accessibilityText('筛选日程类别，当前' + workspaceCalendarKind(this.kindFilter))
+          .bindMenu(this.categoryMenu)
+      }
     }.width('100%')
   }
 
   @Builder
   calendarRows() {
-    if (this.mode() === 'list') {
-      LedgerHeading({ title:'本月日程' })
-      ForEach(this.monthEvents(), (event: DataRecord) => { this.eventCard(event) },
-        (event: DataRecord) => JSON.stringify(event))
-      if (!this.monthEvents().length) {
-        LedgerEmpty({ title:'本月没有符合筛选的日程' })
-      }
+    this.agendaHeading()
+    if (this.mode() !== 'list' && workspaceCalendarConflict(this.dayEvents(this.selectedDate))) {
+      Text('同期有多项工作').fontSize(13).fontColor($r('app.color.warning_text'))
+        .padding(8).borderRadius(8).backgroundColor($r('app.color.warning_surface'))
+    }
+    if (this.agendaEvents().length) {
+      Column({ space: this.compact ? 6 : 0 }) {
+        ForEach(this.agendaEvents(), (event: DataRecord, index: number) => {
+          if (!this.compact && index > 0) {
+            Divider().color($r('app.color.contract_line')).margin({ left:24, right:12 })
+          }
+          this.eventCard(event)
+        }, (event: DataRecord, index: number) => index + '|' + JSON.stringify(event))
+      }.width('100%').borderRadius(16).clip(true)
+        .backgroundColor(this.compact ? Color.Transparent : $r('app.color.surface'))
     } else {
-      LedgerHeading({ title:scheduleDayLabel(this.selectedDate),
-        subtitle:this.dayEvents(this.selectedDate).length + ' 项日程' })
-      if (workspaceCalendarConflict(this.dayEvents(this.selectedDate))) {
-        Text('同期有多项工作').fontSize(13).fontColor($r('app.color.warning_text'))
-          .padding(8).borderRadius(8).backgroundColor($r('app.color.warning_surface'))
+      Text((this.mode() === 'list' ? '本月' : '当天') + (this.kindFilter ? '没有该类别的日程' : '没有日程'))
+        .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+      if (this.kindFilter) {
+        Button('清除筛选', { type: ButtonType.Normal }).constraintSize({ minHeight:44 }).fontSize(14)
+          .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).padding({ left:0, right:10 })
+          .onClick(() => { this.kindFilter = ''; })
       }
-      ForEach(this.compact ? this.dayEvents(this.selectedDate).slice(0, 3) : this.dayEvents(this.selectedDate),
-        (event: DataRecord) => { this.eventCard(event) }, (event: DataRecord) => JSON.stringify(event))
-      if (!this.dayEvents(this.selectedDate).length) {
-        Text('当天没有日程').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-      }
-      if (this.compact && this.dayEvents(this.selectedDate).length > 3) {
-        Button('查看当天全部日程').constraintSize({ minHeight:44 }).fontSize(13)
-          .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
-          .onClick(() => { this.onOpen(this.selectedDate); })
-      }
+    }
+    if (this.compact && this.dayEvents(this.selectedDate).length > 3) {
+      Button('查看当天全部日程').constraintSize({ minHeight:44 }).fontSize(13)
+        .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
+        .onClick(() => { this.onOpen(this.selectedDate); })
     }
     if (!this.compact && this.pendingEvents().length) {
       LedgerHeading({ title:'日期待定' })
-      ForEach(this.pendingEvents(), (event: DataRecord) => { this.eventCard(event) },
-        (event: DataRecord) => JSON.stringify(event))
+      Column() {
+        ForEach(this.pendingEvents(), (event: DataRecord, index: number) => {
+          if (index > 0) {
+            Divider().color($r('app.color.contract_line')).margin({ left:24, right:12 })
+          }
+          this.eventCard(event)
+        }, (event: DataRecord, index: number) => index + '|' + JSON.stringify(event))
+      }.width('100%').borderRadius(16).clip(true).backgroundColor($r('app.color.surface'))
     }
   }
 
@@ -583,9 +651,17 @@ export struct WorkspaceCalendar {
             .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
             .onClick(() => { this.onOpen(this.selectedDate); })
         } else {
-          Button(this.loading ? '刷新中…' : '刷新').constraintSize({ minHeight:44 }).fontSize(14)
-            .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).enabled(!this.loading)
-            .onClick(() => { this.notice = ''; this.loadCalendar(); })
+          if (this.mayWrite()) {
+            Button('新增日程', { type: ButtonType.Normal }).constraintSize({ minHeight:48 })
+              .padding({ left:12, right:12, top:4, bottom:4 }).borderRadius(12)
+              .fontSize(14).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+              .enabled(!this.saving && !this.loading).onClick(() => { this.editPersonal(); })
+          }
+          Button({ type: ButtonType.Normal }) {
+            Image($r('app.media.contract_more')).width(22).height(22)
+          }.width(44).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
+            .accessibilityText('更多日历操作').bindMenu(this.calendarMenu)
         }
       }.width('100%')
       if (this.notice) {
@@ -595,26 +671,23 @@ export struct WorkspaceCalendar {
         Text(this.error || this.warning).fontSize(13).fontColor($r('app.color.warning_text'))
           .width('100%').padding(10).borderRadius(10).backgroundColor($r('app.color.warning_surface'))
       }
-      if (this.compact && this.error) {
-        Button('重试').constraintSize({ minHeight:44 }).fontSize(14).fontColor($r('app.color.accent'))
-          .backgroundColor(Color.Transparent).enabled(!this.loading).onClick(() => { this.loadCalendar(); })
+      if (this.error) {
+        Button('重试', { type: ButtonType.Normal }).constraintSize({ minHeight:44 }).fontSize(14)
+          .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).enabled(!this.loading)
+          .padding({ left:0, right:10 }).onClick(() => { this.loadCalendar(); })
       }
-      if (this.loading && !this.loaded) {
-        Text('正在读取日历…').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+      if (this.loading) {
+        Text(this.loaded ? '正在刷新日历…' : '正在读取日历…')
+          .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
       }
       if (this.loaded) {
         if (!this.compact) {
-          this.chooser()
+          this.viewChooser()
         }
-        Column({ space:6 }) {
+        Column({ space:4 }) {
           this.dateBar()
           this.dateGrid()
         }.width('100%').padding(this.compact ? 0 : 8).borderRadius(16).backgroundColor($r('app.color.surface'))
-        if (!this.compact && this.mayWrite()) {
-          Button('新增个人日程').width('100%').constraintSize({ minHeight:48 })
-            .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
-            .enabled(!this.saving).onClick(() => { this.editPersonal(); })
-        }
         this.calendarRows()
       }
     }.width('100%').alignItems(HorizontalAlign.Start).padding(this.compact ? 16 : 0)

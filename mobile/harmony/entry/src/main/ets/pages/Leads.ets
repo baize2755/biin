@@ -2,7 +2,7 @@ import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
-import { LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 import { calendarStart, calendarEnd, pickerDate, pickedValue } from '../core/DateFields';
 import { formatMoney, LedgerError } from '../core/LedgerCore';
 import {
@@ -94,7 +94,9 @@ struct Leads {
   @State private commerceId: string = '';
   @State private commerceBack: number = 0;
   @State private leadStep: string = 'fields';
-  @State private showOptional: boolean = false;
+  @State private contactGroupOpen: boolean = false;
+  @State private detailGroupOpen: boolean = false;
+  @State private pasteVisible: boolean = false;
   @State private materials: LeadMaterial[] = [];
   @State private materialsChanged: boolean = false;
   @State private materialText: string = '';
@@ -116,6 +118,9 @@ struct Leads {
   private datePickerOpen: boolean = false;
   private active: boolean = false;
   private listScroller: Scroller = new Scroller();
+  private formScroller: Scroller = new Scroller();
+  private materialsReturnToFields: boolean = false;
+  private directDraft: boolean = false;
   private scopeEpoch: number = 0;
 
   async onPageShow(): Promise<void> {
@@ -137,7 +142,7 @@ struct Leads {
           if (target) this.openDetail(target);
           else this.notice = '这条线索已变更，或本账号没有查看权限。';
         } else if (route?.create) {
-          this.startForm('new');
+          this.startForm('new', true);
         }
       }
     }
@@ -176,6 +181,7 @@ struct Leads {
     this.pickingMaterials = false;
     this.runningRecognition = false;
     this.waitingConfirmation = false;
+    this.directDraft = false;
     this.copyFields(undefined);
   }
 
@@ -207,7 +213,10 @@ struct Leads {
     this.recognition = undefined;
     this.recognitionWarnings = [];
     this.recognitionReady = false;
-    this.showOptional = !!lead;
+    this.contactGroupOpen = false;
+    this.detailGroupOpen = false;
+    this.pasteVisible = false;
+    this.materialsReturnToFields = false;
     this.leadStep = 'fields';
   }
 
@@ -325,7 +334,7 @@ struct Leads {
     this.mode = 'detail';
   }
 
-  private startForm(mode: string): void {
+  private startForm(mode: string, directDraft: boolean = false): void {
     if (!this.allowWrite || this.loading || this.saving) return;
     if (mode === 'new') this.selected = undefined;
     const selected = mode === 'new' ? undefined : this.selected;
@@ -341,10 +350,9 @@ struct Leads {
     this.initialFields = this.formFields();
     this.mode = mode;
     this.notice = '';
-    if (mode === 'new') {
-      this.leadStep = 'materials';
-      this.checkRecognition();
-    }
+    this.directDraft = directDraft;
+    if (mode === 'new' && this.canSelectMaterials()) this.openMaterialStep(false);
+    else this.scrollToFormStart();
   }
 
   private visibleTabs(): CommerceTab[] {
@@ -367,7 +375,7 @@ struct Leads {
   }
 
   private closeMode(): void {
-    if (this.mode === 'list') {
+    if (this.mode === 'list' || (this.mode === 'new' && this.directDraft)) {
       router.back();
       return;
     }
@@ -381,6 +389,16 @@ struct Leads {
     if (this.section !== 'leads' && this.commerceMode !== 'list') {
       this.commerceBack += 1;
       return;
+    }
+    if (this.mode === 'new' || this.mode === 'edit') {
+      if (this.leadStep === 'materials' && this.materialsReturnToFields) {
+        this.openFormFields();
+        return;
+      }
+      if (this.mode === 'new' && this.leadStep === 'fields' && this.canSelectMaterials()) {
+        this.openMaterialStep(false);
+        return;
+      }
     }
     if (this.mode !== 'list' && this.mode !== 'detail' && this.formFields() !== this.initialFields) {
       try {
@@ -424,6 +442,44 @@ struct Leads {
 
   private canSelectMaterials(): boolean {
     return this.allowWrite && canAttachLeadMaterials(app.client.session.permissionKey);
+  }
+
+  private hasMaterialInput(): boolean {
+    return this.materials.length > 0 || !!this.materialText.trim();
+  }
+
+  private canUsePrimaryMaterialAction(): boolean {
+    return !this.pickingMaterials && !this.runningRecognition && !this.saving && !this.waitingConfirmation;
+  }
+
+  private materialActionTitle(): string {
+    if (this.pickingMaterials) return '正在处理材料…';
+    if (this.runningRecognition) return '正在识别…';
+    if (this.recognition) return '带入线索表单';
+    if (!this.canSelectMaterials()) return '手动填写';
+    return this.recognitionReady ? '用豆包识别' : '提取可读文字';
+  }
+
+  private recognizedBudget(): string {
+    const cents = this.recognition?.expectedCents;
+    return typeof cents === 'number' ? '¥' + formatMoney(cents) : '';
+  }
+
+  private scrollToFormStart(): void {
+    try { this.formScroller.scrollEdge(Edge.Top); } catch (_) {}
+  }
+
+  private openMaterialStep(returnToFields: boolean): void {
+    this.materialsReturnToFields = returnToFields;
+    this.leadStep = 'materials';
+    this.scrollToFormStart();
+    this.checkRecognition();
+  }
+
+  private openFormFields(): void {
+    this.materialsReturnToFields = false;
+    this.leadStep = 'fields';
+    this.scrollToFormStart();
   }
 
   private formCurrent(scope: string, epoch: number, request: string): boolean {
@@ -478,7 +534,7 @@ struct Leads {
           this.materialsChanged = true;
         }
       }
-      if (current()) this.materialStatus = '已确认内部材料。可以识别或继续手动填写。';
+      if (current()) this.materialStatus = '';
     } catch (error) {
       if (!current()) return;
       const reason = error as LedgerError;
@@ -509,7 +565,7 @@ struct Leads {
 
   private async recognizeMaterials(allowAI: boolean): Promise<void> {
     if (this.pickingMaterials || this.runningRecognition || this.saving || this.waitingConfirmation ||
-        !this.canSelectMaterials() || !this.materials.length && !this.materialText.trim()) return;
+        !this.canSelectMaterials() || !this.hasMaterialInput()) return;
     const scope = this.workspaceScope;
     const epoch = this.scopeEpoch;
     const request = this.requestId;
@@ -537,7 +593,8 @@ struct Leads {
         !!proposal.notes || proposal.expectedCents !== null;
       this.recognition = valid ? proposal : undefined;
       this.recognitionWarnings = Array.isArray(result.warnings) ? result.warnings.slice(0, 6) : [];
-      this.materialStatus = valid ? '已生成待核对建议。未保存线索。' : '暂未提取到可用字段，可以手动填写。';
+      this.materialStatus = valid ? '' : '暂未提取到可用字段，可以手动填写。';
+      if (valid) this.scrollToFormStart();
     } catch (error) {
       if (!this.formCurrent(scope, epoch, request)) return;
       const reason = error as LedgerError;
@@ -560,8 +617,9 @@ struct Leads {
     if (!this.sourceChanged && SOURCES.includes(proposal.source || '')) this.source = proposal.source || '';
     if (!this.budget.trim() && typeof proposal.expectedCents === 'number') this.budget = String(proposal.expectedCents / 100);
     this.notice = '已填入空白字段。请核对建议和原件，再确认保存。';
-    this.showOptional = true;
-    this.leadStep = 'fields';
+    this.contactGroupOpen = !!this.person || !!this.contact || !!this.followUpDate;
+    this.detailGroupOpen = !!this.budget || !!this.notes || this.source !== '其他';
+    this.openFormFields();
   }
 
   private async submit(): Promise<void> {
@@ -571,6 +629,7 @@ struct Leads {
     if (this.mode !== 'new' && !lead) return;
     if (this.mode !== 'touch' && !this.title.trim()) {
       this.notice = '请填写需求简述。';
+      this.scrollToFormStart();
       return;
     }
     if (this.mode === 'touch' && !this.notes.trim()) {
@@ -595,7 +654,12 @@ struct Leads {
     } else {
       let cents: number | null;
       try { cents = leadBudgetCents(this.budget); }
-      catch (_) { this.notice = '请填写有效预算，最多两位小数。'; return; }
+      catch (_) {
+        this.detailGroupOpen = true;
+        this.notice = '请填写有效预算，最多两位小数。';
+        this.scrollToFormStart();
+        return;
+      }
       const draft: LeadDraft = { title: this.title.trim(), company: this.company.trim(), categoryId: this.categoryId,
         person: this.person.trim(), contact: this.contact.trim(), notes: this.notes.trim(), source: this.source,
         followUpDate: date, expectedCents: cents };
@@ -842,124 +906,198 @@ struct Leads {
   }
 
   @Builder
+  MaterialSourceMenu() {
+    Menu() {
+      MenuItem({ content: '从相册选截图' }).enabled(this.materials.length < 8)
+        .onClick(() => { this.addMaterials(true); })
+      MenuItem({ content: '从文件选 Brief 或文档' }).enabled(this.materials.length < 8)
+        .onClick(() => { this.addMaterials(false); })
+      MenuItem({ content: '粘贴聊天或需求文字' }).onClick(() => { this.pasteVisible = true; })
+    }
+  }
+
+  @Builder
+  MaterialFileMenu(file: LeadMaterial) {
+    Menu() {
+      MenuItem({ content: '移除关联' }).onClick(() => { this.removeMaterial(file.id); })
+    }
+  }
+
+  @Builder
+  RecognitionPreview() {
+    if (this.recognition) {
+      Column({ space: 4 }) {
+        LedgerHeading({ title: '核对识别建议' })
+        if (this.recognition.title) { LedgerInfoRow({ label: '需求简述', value: this.recognition.title || '' }) }
+        if (this.recognition.company) { LedgerInfoRow({ label: '客户 / 品牌', value: this.recognition.company || '' }) }
+        if (this.recognition.person) { LedgerInfoRow({ label: '联系人', value: this.recognition.person || '' }) }
+        if (this.recognition.contact) { LedgerInfoRow({ label: '联系方式', value: this.recognition.contact || '' }) }
+        if (this.recognizedBudget()) {
+          LedgerInfoRow({ label: '预算（元）', value: this.recognizedBudget() })
+        }
+        if (this.recognition.notes) { LedgerInfoRow({ label: '需求备注', value: this.recognition.notes || '' }) }
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(20).borderRadius(20)
+        .backgroundColor($r('app.color.surface'))
+    }
+  }
+
+  @Builder
   MaterialContent() {
-    Column({ space: 14 }) {
-      Column({ space: 8 }) {
-        LedgerHeading({ title: '从客户材料开始', subtitle: '聊天截图、客户 Brief 或联系方式，先生成草稿，再核对保存。' })
-        if (this.canSelectMaterials()) {
-          Row({ space: 10 }) {
-            Button('从相册选截图', { buttonStyle: ButtonStyleMode.TEXTUAL })
-              .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-              .enabled(!this.pickingMaterials && !this.runningRecognition && this.materials.length < 8)
-              .onClick(() => { this.addMaterials(true); })
-            Button(this.materials.length ? '添加文件' : '选择文件', { buttonStyle: ButtonStyleMode.TEXTUAL })
-              .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-              .enabled(!this.pickingMaterials && !this.runningRecognition && this.materials.length < 8)
-              .onClick(() => { this.addMaterials(false); })
-          }.width('100%')
-          Text('最多 8 份，每份 8 MB 以内，合计不超过 24 MB。').fontSize(13).lineHeight(21)
+    Column({ space: 16 }) {
+      this.RecognitionPreview()
+      Column({ space: 12 }) {
+        if (!this.hasMaterialInput() && !this.pasteVisible) {
+          Image($r('app.media.contract_document')).width(48).height(48).padding(12)
+            .accessibilityLevel('no')
+            .backgroundColor($r('app.color.accent_container')).borderRadius(12)
+        }
+        Text(this.hasMaterialInput() ? '客户材料' : this.recognitionReady ? 'AI 识别客户材料' : '从客户材料开始')
+          .fontSize(19).lineHeight(28).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).width('100%')
+        if (!this.hasMaterialInput() && !this.pasteVisible) {
+          Text('选择聊天截图、客户 Brief 或粘贴文字，核对识别结果后保存。').fontSize(14).lineHeight(22)
             .fontColor($r('app.color.text_secondary')).width('100%')
         }
-        ForEach(this.materials, (file: LeadMaterial) => {
-          Column({ space: 2 }) {
-            LedgerMenuRow({ title: file.name, subtitle: '查看云盘原件',
-              onChoose: () => { this.previewMaterial(file); } })
-            Button('移除关联', { buttonStyle: ButtonStyleMode.TEXTUAL })
-              .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-              .enabled(this.canSelectMaterials() && !this.pickingMaterials && !this.runningRecognition)
-              .onClick(() => { this.removeMaterial(file.id); })
-          }.width('100%').alignItems(HorizontalAlign.Start)
-        }, (file: LeadMaterial) => file.id)
         if (this.canSelectMaterials()) {
-          FormNote({ label: '粘贴聊天或需求文字', value: this.materialText, maxLength: 16000,
-            placeholder: '例如客户名称、需求、交付时间和预算',
-            onValueChange: (value: string) => {
-              this.materialText = value;
-              this.recognition = undefined;
-              this.recognitionWarnings = [];
-            } })
-            .enabled(!this.pickingMaterials && !this.runningRecognition)
-        } else {
-          Text('当前账号可以手动录入线索。材料识别需工作台管理员权限。').fontSize(14).lineHeight(22)
-            .fontColor($r('app.color.text_secondary')).width('100%')
+          ForEach(this.materials, (file: LeadMaterial) => {
+            Row({ space: 4 }) {
+              LedgerMenuRow({ title: file.name, subtitle: '原件', onChoose: () => { this.previewMaterial(file); } })
+                .layoutWeight(1)
+              Button() { Image($r('app.media.contract_more')).width(21).height(21) }
+                .width(44).height(44).backgroundColor(Color.Transparent)
+                .enabled(!this.pickingMaterials && !this.runningRecognition)
+                .bindMenu(this.MaterialFileMenu(file)).accessibilityText('更多材料操作，' + file.name)
+            }.width('100%')
+          }, (file: LeadMaterial) => file.id)
+          if (this.pasteVisible) {
+            FormNote({ label: '聊天或需求文字', value: this.materialText, maxLength: 16000,
+              placeholder: '粘贴或输入客户需求',
+              onValueChange: (value: string) => {
+                this.materialText = value;
+                this.recognition = undefined;
+                this.recognitionWarnings = [];
+              } })
+              .enabled(!this.pickingMaterials && !this.runningRecognition)
+          }
+          if (this.hasMaterialInput()) {
+            Button('补充材料', { buttonStyle: ButtonStyleMode.TEXTUAL })
+              .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
+              .enabled(!this.pickingMaterials && !this.runningRecognition)
+              .bindMenu(this.MaterialSourceMenu)
+          }
         }
         if (this.materialStatus) {
-          Text(this.materialStatus).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
-        }
-        if (this.pickingMaterials || this.runningRecognition) {
-          LoadingProgress().width(24).height(24).color($r('app.color.accent'))
+          Text(this.materialStatus).fontSize(14).lineHeight(22)
+            .fontColor($r('app.color.text_secondary')).width('100%')
         }
       }.width('100%').alignItems(HorizontalAlign.Start).padding(20).borderRadius(20)
         .backgroundColor($r('app.color.surface'))
-      if (this.recognition) {
-        Column({ space: 10 }) {
-          LedgerHeading({ title: '待核对建议' })
-          if (this.recognition.title) { LedgerInfoRow({ label: '需求简述', value: this.recognition.title || '' }) }
-          if (this.recognition.company) { LedgerInfoRow({ label: '客户 / 品牌', value: this.recognition.company || '' }) }
-          if (this.recognition.person) { LedgerInfoRow({ label: '联系人', value: this.recognition.person || '' }) }
-          if (this.recognition.contact) { LedgerInfoRow({ label: '联系方式', value: this.recognition.contact || '' }) }
-          if (typeof this.recognition.expectedCents === 'number') {
-            LedgerInfoRow({ label: '预算（元）', value: '¥' + formatMoney(this.recognition.expectedCents || 0) })
-          }
-          if (this.recognition.notes) { LedgerInfoRow({ label: '需求备注', value: this.recognition.notes || '' }) }
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(20).borderRadius(20)
-          .backgroundColor($r('app.color.surface'))
-      }
       ForEach(this.recognitionWarnings, (warning: string) => {
         Text(warning).fontSize(13).lineHeight(21).width('100%').fontColor($r('app.color.warning_text'))
       }, (warning: string) => warning)
-      if (this.recognitionReady && (this.materials.length || this.materialText.trim()) && !this.recognition) {
+      if (this.recognitionReady && this.hasMaterialInput() && !this.recognition) {
         Button('仅提取可读文字', { buttonStyle: ButtonStyleMode.TEXTUAL })
           .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-          .enabled(!this.pickingMaterials && !this.runningRecognition).onClick(() => { this.recognizeMaterials(false); })
-      }
-      if (this.canSelectMaterials() || this.materialText.trim()) {
-        Button('手动填写线索', { buttonStyle: ButtonStyleMode.TEXTUAL })
-          .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-          .enabled(!this.pickingMaterials && !this.runningRecognition).onClick(() => { this.leadStep = 'fields'; })
+          .enabled(!this.pickingMaterials && !this.runningRecognition)
+          .onClick(() => { this.recognizeMaterials(false); })
       }
     }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  FormContent() {
-    Column() {
-      if (this.mode === 'touch') {
-        FormNote({ label: '沟通记录', value: this.notes, maxLength: 2200, placeholder: '记下本次沟通和下一步',
-          onValueChange: (value: string) => { this.notes = value; } })
-      } else if (this.mode === 'convert') {
-        this.ConvertContent()
-      } else {
-        FormField({ label: '需求简述', value: this.title, placeholder: '填写这次需求',
+  FollowUpField() {
+    FormDate({ label: '下次联系', value: this.followUpDate, optional: true,
+      onPick: () => { this.pickDate(); }, onClear: () => { this.followUpDate = ''; } })
+  }
+
+  @Builder
+  FormGroupToggle(group: string) {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: 12 }) {
+        Column({ space: 4 }) {
+          Text(group === 'contact' ? '联系与跟进' : '预算与备注').fontSize(17).lineHeight(25)
+            .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+            .textAlign(TextAlign.Start)
+          Text(group === 'contact' ? this.followUpDate ? '下次联系 ' + this.followUpDate : '联系人、联系方式、下次联系' :
+            this.budget ? '预算 ¥' + this.budget : '预算、线索来源、需求备注')
+            .fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
+            .textAlign(TextAlign.Start)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Image($r('app.media.contract_forward')).width(16).height(16)
+          .rotate({ angle: (group === 'contact' ? this.contactGroupOpen : this.detailGroupOpen) ? 270 : 90 })
+      }.width('100%')
+    }.width('100%').constraintSize({ minHeight: 48 }).padding({ bottom: 8 })
+      .backgroundColor(Color.Transparent)
+      .accessibilityText((group === 'contact' ? '联系与跟进' : '预算与备注') +
+        ((group === 'contact' ? this.contactGroupOpen : this.detailGroupOpen) ? '，已展开' : '，已折叠'))
+      .onClick(() => {
+        if (group === 'contact') this.contactGroupOpen = !this.contactGroupOpen;
+        else this.detailGroupOpen = !this.detailGroupOpen;
+      })
+  }
+
+  @Builder
+  LeadFields() {
+    Column({ space: 12 }) {
+      Column() {
+        Text('基本信息').fontSize(19).lineHeight(28).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).width('100%').margin({ bottom: 16 })
+        FormField({ label: '需求简述（必填）', value: this.title, placeholder: '例如品牌短片拍摄',
           onValueChange: (value: string) => { this.title = value; } })
         FormField({ label: '客户 / 品牌', value: this.company, placeholder: '选填',
           onValueChange: (value: string) => { this.company = value; } })
-        if (this.showOptional) {
+      }.width('100%').padding({ left: 20, right: 20, top: 18 }).borderRadius(20)
+        .backgroundColor($r('app.color.surface'))
+      Column() {
+        this.FormGroupToggle('contact')
+        if (this.contactGroupOpen) {
           FormField({ label: '联系人', value: this.person, placeholder: '选填',
             onValueChange: (value: string) => { this.person = value; } })
           FormField({ label: '联系方式', value: this.contact, placeholder: '手机号、微信或邮箱',
             onValueChange: (value: string) => { this.contact = value; } })
+          this.FollowUpField()
+        }
+      }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 6 }).borderRadius(20)
+        .backgroundColor($r('app.color.surface'))
+      Column() {
+        this.FormGroupToggle('details')
+        if (this.detailGroupOpen) {
           FormField({ label: '预算（元）', value: this.budget, placeholder: '待核对可留空', inputType: InputType.NUMBER_DECIMAL,
             onValueChange: (value: string) => { this.budget = value; } })
           this.FieldSelector('线索来源', this.source, this.selects(SOURCES), (index: number) => {
             this.source = SOURCES[index]; this.sourceChanged = true;
           })
-          FormNote({ label: '需求备注', value: this.notes, maxLength: 2000, placeholder: '范围、数量、时间和待确认事项',
+          FormNote({ label: '需求备注', value: this.notes, maxLength: 2000, placeholder: '范围、时间和待确认事项',
             onValueChange: (value: string) => { this.notes = value; } })
-        } else {
-          Button('补充联系人、预算和备注', { buttonStyle: ButtonStyleMode.TEXTUAL })
-            .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-            .onClick(() => { this.showOptional = true; })
         }
-        Button(this.materials.length ? '查看所选材料（' + this.materials.length + '）' : '添加材料或粘贴需求',
-          { buttonStyle: ButtonStyleMode.TEXTUAL })
-          .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-          .onClick(() => { this.leadStep = 'materials'; this.checkRecognition(); })
+      }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 6 }).borderRadius(20)
+        .backgroundColor($r('app.color.surface'))
+      if (this.canSelectMaterials()) {
+        Column() {
+          LedgerMenuRow({ title: '客户材料', subtitle: this.hasMaterialInput() ? '查看或补充' : '导入材料辅助录入',
+            value: this.materials.length ? this.materials.length + ' 份' : '',
+            onChoose: () => { this.openMaterialStep(true); } })
+        }.width('100%').borderRadius(20).clip(true)
       }
-      FormDate({ label: '下次联系', value: this.followUpDate, optional: true,
-        onPick: () => { this.pickDate(); }, onClear: () => { this.followUpDate = ''; } })
-    }.width('100%').padding(20).borderRadius(20).backgroundColor($r('app.color.surface'))
-      .enabled(!this.saving && !this.waitingConfirmation)
+    }.width('100%').enabled(!this.saving && !this.waitingConfirmation)
+  }
+
+  @Builder
+  FormContent() {
+    if (this.mode === 'new' || this.mode === 'edit') {
+      this.LeadFields()
+    } else {
+      Column() {
+        if (this.mode === 'touch') {
+          FormNote({ label: '沟通记录', value: this.notes, maxLength: 2200, placeholder: '记下本次沟通和下一步',
+            onValueChange: (value: string) => { this.notes = value; } })
+        } else if (this.mode === 'convert') {
+          this.ConvertContent()
+        }
+        this.FollowUpField()
+      }.width('100%').padding(20).borderRadius(20).backgroundColor($r('app.color.surface'))
+        .enabled(!this.saving && !this.waitingConfirmation)
+    }
   }
 
   private pageTitle(): string {
@@ -980,6 +1118,31 @@ struct Leads {
   }
 
   @Builder
+  MaterialActions() {
+    Column({ space: 4 }) {
+      if (!this.hasMaterialInput() && !this.recognition && this.canSelectMaterials() && this.canUsePrimaryMaterialAction()) {
+        Button('添加识别材料').width('100%').constraintSize({ minHeight: 50 })
+          .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+          .bindMenu(this.MaterialSourceMenu)
+      } else {
+        Button(this.materialActionTitle()).width('100%').constraintSize({ minHeight: 50 })
+          .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+          .enabled(this.canUsePrimaryMaterialAction())
+          .onClick(() => {
+            if (this.recognition) this.adoptSuggestion();
+            else if (this.canSelectMaterials()) this.recognizeMaterials(this.recognitionReady);
+            else this.openFormFields();
+          })
+      }
+      if (this.canSelectMaterials()) {
+        Button(this.materialsReturnToFields ? '返回线索表单' : '手动填写', { buttonStyle: ButtonStyleMode.TEXTUAL })
+          .width('100%').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
+          .enabled(this.canUsePrimaryMaterialAction()).onClick(() => { this.openFormFields(); })
+      }
+    }.width('100%')
+  }
+
+  @Builder
   PrimaryAction() {
     if (this.mode === 'list' && this.allowWrite) {
       Button('新建线索').width('100%').constraintSize({ minHeight: 50 })
@@ -994,20 +1157,10 @@ struct Leads {
           else this.startForm('touch');
         })
     } else if ((this.mode === 'new' || this.mode === 'edit') && this.leadStep === 'materials') {
-      Button(this.pickingMaterials ? '正在处理材料…' : this.runningRecognition ? '正在识别…' :
-        this.recognition ? '采用建议并核对' : this.materials.length || this.materialText.trim() ?
-          this.recognitionReady ? '用豆包识别' : '提取可读文字' : this.canSelectMaterials() ? '选择截图或 Brief' : '手动填写')
-        .width('100%').constraintSize({ minHeight: 50 })
-        .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
-        .enabled(!this.pickingMaterials && !this.runningRecognition && !this.saving)
-        .onClick(() => {
-          if (this.recognition) this.adoptSuggestion();
-          else if (this.materials.length || this.materialText.trim()) this.recognizeMaterials(this.recognitionReady);
-          else if (this.canSelectMaterials()) this.addMaterials(false);
-          else this.leadStep = 'fields';
-        })
+      this.MaterialActions()
     } else if (this.mode !== 'list' && this.mode !== 'detail') {
-      Button(this.saving ? '正在提交…' : this.mode === 'convert' ? '确认转商机' : '保存')
+      Button(this.saving ? '正在提交…' : this.mode === 'convert' ? '确认转商机' :
+        this.mode === 'touch' ? '保存跟进' : '保存线索')
         .width('100%').constraintSize({ minHeight: 50 })
         .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
         .enabled(this.allowWrite && !this.loading && !this.saving && !this.conflict && !this.waitingConfirmation)
@@ -1036,10 +1189,8 @@ struct Leads {
     } else {
       Column() {
         Row({ space: 8 }) {
-          Button('返回', { buttonStyle: ButtonStyleMode.TEXTUAL })
-            .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-            .enabled(!this.saving && !this.pickingMaterials && !this.runningRecognition && !this.waitingConfirmation)
-            .onClick(() => { this.goBack(); })
+          LedgerBackButton({ tapEnabled: this.canUsePrimaryMaterialAction(),
+            onBack: () => { this.onBackPress(); } })
           Text(this.pageTitle()).fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
           if (this.mode === 'list' && this.section === 'leads') {
@@ -1068,7 +1219,7 @@ struct Leads {
           }.width('100%').height('100%').align(Alignment.Top)
             .visibility(this.mode === 'list' ? Visibility.Visible : Visibility.Hidden)
           if (this.mode !== 'list') {
-            Scroll() {
+            Scroll(this.formScroller) {
               Column({ space: 12 }) {
                 this.Feedback()
                 if (this.mode === 'detail' && this.selected) {

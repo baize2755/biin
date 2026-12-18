@@ -1,3 +1,4 @@
+import { LedgerBackButton } from '../components/LedgerUI';
 import { addonsForProject } from '../core/ProjectAddons';
 import {LifeMilestonePreset} from '../components/ProjectMilestonePreset';
 // Contract experience 1.3.2 · API26 · preserve installed signing configuration
@@ -660,7 +661,7 @@ struct Contracts {
   @Builder
   rootHeader() {
     Row({space:10}) {
-      Button() { Image($r('app.media.contract_back')).width(22).height(22) }.height(44).width(40).backgroundColor(Color.Transparent).onClick(()=>{this.back();}).accessibilityText('返回账本')
+      LedgerBackButton({ label: '返回账本', onBack: () => { this.back(); } })
       Text('合同管理').fontSize(26).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
       Button() { Image($r('app.media.contract_more')).width(24).height(24) }.height(44).width(44).backgroundColor(Color.Transparent).enabled(!this.busy).bindMenu(this.rootMenu).accessibilityText('更多合同管理操作')
     }.width('100%').padding({left:12,right:16,top:8,bottom:4})
@@ -1139,7 +1140,8 @@ struct Contracts {
           Column() {this.actionBar(name)}.width('100%').constraintSize({maxWidth:760}).padding({left:16,right:16})
         }.width('100%').height('100%')
       }
-    }.title(this.pageTitle(name)).backgroundColor($r('app.color.canvas')).onBackPressed(()=>{this.back();return true;})
+    }.title(this.pageTitle(name)).backButtonIcon($r('app.media.contract_back'), '返回')
+      .backgroundColor($r('app.color.canvas')).onBackPressed(()=>{this.back();return true;})
   }
   @Builder
   filtersSheet() {

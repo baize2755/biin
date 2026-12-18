@@ -1,5 +1,20 @@
 import { statusTone } from '../core/LedgerStatus';
 
+@Component
+export struct LedgerBackButton {
+  @Prop label: string = '返回';
+  @Prop tapEnabled: boolean = true;
+  onBack: () => void = (): void => {};
+
+  build() {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Image($r('app.media.contract_back')).width(22).height(22)
+        .fillColor($r('app.color.text_primary')).accessibilityLevel('no')
+    }.width(44).height(44).padding(0).borderRadius(14).backgroundColor(Color.Transparent)
+      .enabled(this.tapEnabled).accessibilityText(this.label).onClick(() => { this.onBack(); })
+  }
+}
+
 // Shared workspace components. Future modules follow docs/UI设计规范.md.
 @Component
 export struct LedgerHeading {
@@ -18,10 +33,14 @@ export struct LedgerMenuRow {
   @Prop title: string = '';
   @Prop subtitle: string = '';
   @Prop value: string = '';
+  leadingIcon?: Resource;
   onChoose: () => void = (): void => {};
   build() {
     Button() {
       Row({ space: 12 }) {
+        if (this.leadingIcon) {
+          Image(this.leadingIcon).width(22).height(22).accessibilityLevel('no')
+        }
         Column({ space: 5 }) {
           Text(this.title).fontSize(16).lineHeight(25).fontColor($r('app.color.text_primary'))
             .width('100%').textAlign(TextAlign.Start)

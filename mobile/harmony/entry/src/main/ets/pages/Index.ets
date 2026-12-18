@@ -2,7 +2,7 @@ import { ProjectAddons } from '../components/ProjectAddons';
 import { DrivePicker } from '../components/DrivePicker';
 import { WorkspaceCalendar } from '../components/WorkspaceCalendar';
 import { WorkspaceAiSettings } from '../components/WorkspaceAiSettings';
-import { HomeTodo, workspaceTodos } from '../core/WorkspaceHome';
+import { HomeLoadState, HomeSource, HomeTodo, homeCanRetry, homeFailureState, homeResultState, homeStatusNote, workspaceTodos } from '../core/WorkspaceHome';
 import { addonContractAmounts, addonForEntry, addonsForProject, ProjectContractAmounts } from '../core/ProjectAddons';
 import { BusinessWorkspace } from '../components/BusinessWorkspace';
 import { ProjectPosition } from '../components/ProjectPosition';
@@ -20,7 +20,7 @@ import { businessGroups, businessChoices, amountLabel, requiresOriginalRate } fr
 import { ContactInput, ProjectInput, CONTACT_ROLES, PROJECT_STATUSES, buildContactRecord, buildProjectRecord, referenceRecords } from '../core/RecordForms';
 import { TYPE_TITLES } from '../core/EntryLabels';
 import { FormField, FormNote, FormDate } from '../components/FormFields';
-import { LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerEmpty } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerEmpty } from '../components/LedgerUI';
 import { recordArray, withoutKeys } from '../core/ContractForms';
 import { filterProjects, workspaceSteps, entrySummary, projectActivity } from '../core/WorkspacePresentation';
 import { generatedIdentifier } from '../core/Identifiers';
@@ -63,7 +63,9 @@ struct Index {
   @State private homeCrm: DataRecord = {};
   @State private homeNetwork: DataRecord = {};
   @State private homeFinance: DataRecord = {};
-  @State private homeWarning: string = '';
+  @State private homeFinanceState: HomeLoadState = 'idle';
+  @State private homeCrmState: HomeLoadState = 'idle';
+  @State private homeNetworkState: HomeLoadState = 'idle';
   @State private homeLoading: boolean = false;
   @State private homeFilter: string = '全部';
   @State private showAllTodos: boolean = false;
@@ -79,6 +81,7 @@ struct Index {
   private taskGeneration: number = 0;
   private taskRequestActive: boolean = false;
   private loadedHomeAt: number = 0;
+  private homeScope: string = '';
   @State viewportWidth: number = 380;
   @State records: DataRecord[] = [];
   @State drafts: Draft[] = [];
@@ -180,6 +183,8 @@ struct Index {
   private paths: NavPathStack = new NavPathStack();
   private editorScroller: Scroller = new Scroller();
   private detailScroller: Scroller = new Scroller();
+  private meScroller: Scroller = new Scroller();
+  private meMenuOffset: number = 0;
   private editorBaseline: string = '';
   private filterGeneration: number = 0;
   private previewReturn: boolean = false;
@@ -273,8 +278,8 @@ struct Index {
     if (this.locked) {
       this.nativeRequests++;
       this.taskGeneration++;
-      this.loadedHomeAt = 0; this.homeLoading = false; this.homeWarning = '';
-      this.homeCrm = {}; this.homeFinance = {}; this.homeNetwork = {}; this.homeFilter = '全部'; this.showAllTodos = false;
+      this.resetHome();
+      this.homeFilter = '全部'; this.showAllTodos = false;
       this.taskRows = []; this.taskRequestActive = false; this.taskSheetVisible = false; this.activeTaskId = ''; this.taskMessage = '';
       this.receiptSourceVisible = false; this.captureCloudOpen = false; this.editorCloudOpen = false; this.meSection = '';
       this.editorOpcOrderId = ''; AppStorage.setOrCreate('opcEntrySeed', '');
@@ -425,7 +430,14 @@ struct Index {
           if (this.locked || !this.visible || this.busy || this.recognizing || app.scope !== scope) return;
           const date = pickedValue(selected, isMonth);
           if (!date) return;
-          if (target === 'homeMonth') { this.homeMonth = date; this.homeFinance = {}; this.refreshHome(true); return; }
+          if (target === 'homeMonth') {
+            if (date !== this.homeMonth) {
+              this.homeMonth = date;
+              this.homeFinance = {};
+              this.refreshHome(true, this.homeLoading ? '' : 'finance');
+            }
+            return;
+          }
           if (target === 'filterMonth') { if (this.flowFiltersVisible && filterGeneration === this.filterGeneration) this.pendingFlowMonth = date; return; }
           if (target === 'month') { this.entryMonthFilter = date; this.limit = 60; return; }
           if (!this.editorVisible || this.editorId !== editorId || this.editorKind !== kind || generation !== this.editorGeneration) return;
@@ -871,44 +883,116 @@ struct Index {
   canUseWorkspaceSettings(): boolean {
     return this.permissions.includes('settings.manage') && this.permissions.includes('finance.read');
   }
-  private async refreshHome(force: boolean = false): Promise<void> {
+  private resetHome(): void {
+    this.homeScope = '';
+    this.loadedHomeAt = 0;
+    this.homeLoading = false;
+    this.homeFinance = {}; this.homeFinanceState = 'idle';
+    this.homeCrm = {}; this.homeCrmState = 'idle';
+    this.homeNetwork = {}; this.homeNetworkState = 'idle';
+  }
+  private homeStatus(source: HomeSource): HomeLoadState {
+    if (source === 'finance') return this.homeFinanceState;
+    return source === 'crm' ? this.homeCrmState : this.homeNetworkState;
+  }
+  private setHomeStatus(source: HomeSource, state: HomeLoadState): void {
+    if (source === 'finance') this.homeFinanceState = state;
+    else if (source === 'crm') this.homeCrmState = state;
+    else this.homeNetworkState = state;
+  }
+  private assignHome(source: HomeSource, result: DataRecord): void {
+    if (source === 'finance') this.homeFinance = result;
+    else if (source === 'crm') this.homeCrm = result;
+    else this.homeNetwork = result;
+  }
+  private homeHasMonth(): boolean {
+    return this.homeScope === app.scope && text(this.homeFinance, 'month') === this.homeMonth;
+  }
+  private homeSourceNote(source: HomeSource): string {
+    const cached = source === 'finance' ? this.homeHasMonth() : source === 'crm' ?
+      Array.isArray(this.homeCrm['leads']) : this.homeNetwork['connected'] === true;
+    return homeStatusNote(source, this.homeStatus(source), cached && this.homeScope === app.scope);
+  }
+  private homeSourceUnknown(source: HomeSource): boolean {
+    return !['ready', 'disconnected'].includes(this.homeStatus(source));
+  }
+  private async refreshHome(force: boolean = false, only: HomeSource | '' = ''): Promise<void> {
     if (!app.scope || this.locked || !this.visible) return;
-    if (!force && (this.homeLoading || Date.now() - this.loadedHomeAt < 90000)) return;
     const scope = app.scope;
+    if (scope !== this.homeScope) { this.resetHome(); this.homeScope = scope; }
+    if (!force && (this.homeLoading || Date.now() - this.loadedHomeAt < 90000)) return;
     const month = this.homeMonth;
     const call = ++this.nativeRequests;
     this.homeLoading = true;
-    const warnings: string[] = [];
     const client = app.client;
-    const active = (): boolean => call === this.nativeRequests && scope === app.scope && !this.locked && this.visible;
-    const load = async (path: string, available: boolean, label: string, assign: (value: DataRecord) => void): Promise<void> => {
+    const active = (): boolean => call === this.nativeRequests && scope === app.scope && client === app.client && !this.locked && this.visible;
+    const load = async (source: HomeSource, path: string, available: boolean): Promise<void> => {
+      if (only && only !== source) return;
+      if (!available) { this.assignHome(source, {}); this.setHomeStatus(source, 'idle'); return; }
+      this.setHomeStatus(source, 'loading');
       let result: DataRecord = {};
-      if (available) {
-        try { result = await client.workspaceGet(path); }
-        catch (_) { warnings.push(label); }
-        if (result['stale'] === true) warnings.push(label);
+      let state: HomeLoadState;
+      try {
+        result = await client.workspaceGet(path);
+        state = homeResultState(source, result, month);
+      } catch (error) { state = homeFailureState(error as Error); }
+      if (!active()) return;
+      if (source === 'finance' && state === 'forbidden') {
+        // Earlier OPC versions deny unknown endpoints with 403. Their existing mobile
+        // descriptor and the overview both require finance.read on the same session.
+        try {
+          const mobile = await client.workspaceGet('/ledger/api/mobile');
+          if (mobile?.['projectLifecycle'] === true && text(mobile, 'version')) state = 'unsupported';
+        } catch (error) {
+          if (homeFailureState(error as Error) === 'session') state = 'session';
+        }
+        if (!active()) return;
       }
-      if (active()) assign(result);
+      if (state === 'session') {
+        this.nativeRequests++;
+        this.resetHome();
+        app.lock();
+        return;
+      }
+      if (state === 'ready') this.assignHome(source, result);
+      else if (!homeCanRetry(state)) this.assignHome(source, {});
+      this.setHomeStatus(source, state);
     };
     try {
       await Promise.all([
-        load('/ledger/api/crm', this.permissions.includes('sales.read'), '商务', (value: DataRecord) => { this.homeCrm = value; }),
-        load('/ledger/api/opc/partners', this.canUseCollaboration(), '协作', (value: DataRecord) => { this.homeNetwork = value; }),
-        load('/ledger/api/mobile/overview?month=' + encodeURIComponent(month), this.canReadFinance(), '经营',
-          (value: DataRecord) => { this.homeFinance = value; })
+        load('crm', '/ledger/api/crm', this.permissions.includes('sales.read')),
+        load('network', '/ledger/api/opc/partners', this.canUseCollaboration()),
+        load('finance', '/ledger/api/mobile/overview?month=' + encodeURIComponent(month), this.canReadFinance())
       ]);
-      if (!active()) return;
-      this.homeWarning = warnings.length ? warnings.join('、') + '数据暂未同步' : '';
-      this.loadedHomeAt = Date.now();
+      if (active() && !only) this.loadedHomeAt = Date.now();
     } finally { if (call === this.nativeRequests) this.homeLoading = false; }
   }
   private homeMetric(key: string): string {
-    if (text(this.homeFinance, 'month') !== this.homeMonth || !this.homeFinance['metrics']) return '—';
+    if (!this.canReadFinance() || !this.homeHasMonth() || !this.homeFinance['metrics']) return '—';
     const value = (this.homeFinance['metrics'] as DataRecord)[key];
     return typeof value === 'number' && Number.isSafeInteger(value) ? '¥ ' + formatMoney(value) : '—';
   }
   private homeTodos(): HomeTodo[] {
-    return workspaceTodos(this.records, this.homeCrm, this.homeNetwork, this.homeFinance);
+    if (!this.homeScope || this.homeScope !== app.scope) return workspaceTodos(this.records, {}, {}, {});
+    return workspaceTodos(this.records, this.permissions.includes('sales.read') ? this.homeCrm : {},
+      this.canUseCollaboration() ? this.homeNetwork : {}, this.canReadFinance() && this.homeHasMonth() ? this.homeFinance : {});
+  }
+  private homeTodoIncomplete(filter: string = '全部'): boolean {
+    return ((filter === '全部' || filter === '商务') && this.permissions.includes('sales.read') && this.homeSourceUnknown('crm')) ||
+      ((filter === '全部' || filter === '协作') && this.canUseCollaboration() && this.homeSourceUnknown('network')) ||
+      ((filter === '全部' || filter === '财务') && this.canReadFinance() && this.homeSourceUnknown('finance'));
+  }
+  private homeTodoTitle(): string {
+    const count = this.homeTodos().length;
+    if (this.homeTodoIncomplete()) return count ? '待处理 · 已加载 ' + count + ' 项' : '待处理';
+    return '待处理 ' + count;
+  }
+  private emptyTodoLabel(): string {
+    if (this.homeFilter === '协作' && this.homeNetworkState === 'disconnected') return '';
+    if (!this.homeTodoIncomplete(this.homeFilter)) return '当前没有待处理事项';
+    if (this.homeFilter === '财务') return '请在经营情况查看本月读取状态。';
+    if (this.homeFilter === '全部') return this.homeLoading ? '正在读取待处理事项…' : '已加载范围内暂无待处理事项';
+    return '';
   }
   private filteredTodos(): HomeTodo[] {
     return this.homeTodos().filter((row: HomeTodo) => this.homeFilter === '全部' || this.homeFilter === row.category);
@@ -933,11 +1017,32 @@ struct Index {
       buttons: [{ text: '知道了', color: $r('app.color.accent') }] }).catch(() => {});
   }
   private openMe(section: string): void {
-    this.meSection = section; this.tab = 4;
+    if (this.tab === 4 && !this.meSection) {
+      this.meMenuOffset = this.meScroller.currentOffset().yOffset;
+    }
+    this.meSection = section;
+    this.tab = 4;
+    this.meScroller.scrollEdge(Edge.Top);
+  }
+  private closeMeSection(): void {
+    this.meSection = '';
+    this.message = '';
+    setTimeout(() => {
+      if (this.tab === 4 && !this.meSection && !this.locked) {
+        this.meScroller.scrollTo({ xOffset: 0, yOffset: this.meMenuOffset });
+      }
+    }, 0);
+  }
+  private meSectionTitle(): string {
+    if (this.meSection === 'contacts') return '往来';
+    if (this.meSection === 'sync') return '同步与草稿';
+    if (this.meSection === 'security') return '外观与应用锁';
+    if (this.meSection === 'finance') return '财务工具';
+    return '工作台设置';
   }
   onBackPress(): boolean {
     if (this.tab === 4 && this.meSection && !this.detailId && !this.editorVisible) {
-      this.meSection = '';
+      this.closeMeSection();
       return true;
     }
     return false;
@@ -1280,6 +1385,7 @@ struct Index {
         }.width('100%')
         Row({ space: 16 }) { this.metric('期末应收', 'receivable'); this.metric('本月确认收入', 'revenue'); }.width('100%').alignItems(VerticalAlign.Top)
         Row({ space: 16 }) { this.metric('本月项目毛利', 'grossProfit'); this.metric('期末银行账面', 'bank'); }.width('100%').alignItems(VerticalAlign.Top)
+        this.homeStatusRow('finance')
       }.width('100%').padding(20).borderRadius(20).backgroundColor($r('app.color.surface')).margin({ bottom: 16 })
     }
     if (this.canUseCollaboration() && this.permissions.includes('project.read')) {
@@ -1318,14 +1424,25 @@ struct Index {
     }
   }
   @Builder
+  homeStatusRow(source: HomeSource) {
+    if (this.homeSourceNote(source)) {
+      Row({ space: 6 }) {
+        Text(this.homeSourceNote(source)).fontSize(13).lineHeight(20).layoutWeight(1)
+          .fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Start)
+        if (homeCanRetry(this.homeStatus(source))) {
+          Button('重试').height(44).fontSize(13).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
+            .enabled(!this.homeLoading).accessibilityText(source === 'finance' ? '重试读取经营情况' :
+              source === 'crm' ? '重试读取商务待办' : '重试读取协作待办').onClick(() => { this.refreshHome(true, source); })
+        }
+      }.width('100%')
+    }
+  }
+  @Builder
   todoCard() {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Text('待处理 ' + this.homeTodos().length).fontSize(19).fontWeight(FontWeight.Medium)
+        Text(this.homeTodoTitle()).fontSize(19).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Button() { Image($r('app.media.sync')).width(20).height(20) }
-          .width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.homeLoading)
-          .accessibilityText('刷新待处理').onClick(() => { this.refreshHome(true); })
       }.width('100%')
       Scroll() {
         Row({ space: 8 }) {
@@ -1337,11 +1454,16 @@ struct Index {
           }, (filter: string) => filter)
         }
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
-      if (this.homeWarning) {
-        Text(this.homeWarning).fontSize(13).lineHeight(20).fontColor($r('app.color.warning_text')).width('100%')
+      if (this.permissions.includes('sales.read') && (this.homeFilter === '商务' ||
+          (this.homeFilter === '全部' && !['idle', 'loading'].includes(this.homeCrmState)))) {
+        this.homeStatusRow('crm')
       }
-      if (!this.filteredTodos().length) {
-        Text(this.homeLoading ? '正在同步待处理事项…' : this.homeWarning ? '刷新后再查看最新事项' : '当前没有待处理事项')
+      if (this.canUseCollaboration() && (this.homeFilter === '协作' ||
+          (this.homeFilter === '全部' && !['idle', 'loading', 'disconnected'].includes(this.homeNetworkState)))) {
+        this.homeStatusRow('network')
+      }
+      if (!this.filteredTodos().length && this.emptyTodoLabel()) {
+        Text(this.emptyTodoLabel())
           .fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%').padding({ bottom: 8 })
       }
       ForEach(this.filteredTodos().slice(0, this.showAllTodos ? this.filteredTodos().length : 5), (row: HomeTodo) => {
@@ -1422,7 +1544,7 @@ struct Index {
   meShortcut(title: string, icon: Resource, action: () => void) {
     Button() {
       Column({ space: 9 }) {
-        Image(icon).width(24).height(24).fillColor($r('app.color.accent'))
+        Image(icon).width(24).height(24).accessibilityLevel('no')
         Text(title).fontSize(15).lineHeight(23).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
           .width('100%').textAlign(TextAlign.Start)
       }.alignItems(HorizontalAlign.Start).width('100%')
@@ -1432,12 +1554,6 @@ struct Index {
   @Builder
   meView() {
     if (this.meSection) {
-      Button() {
-        Row({ space: 8 }) {
-          Image($r('app.media.contract_back')).width(20).height(20)
-          Text('我的').fontSize(15).fontColor($r('app.color.accent'))
-        }
-      }.height(44).backgroundColor(Color.Transparent).onClick(() => { this.meSection = ''; })
       if (this.meSection === 'contacts') {
         this.contactsView()
       } else if (this.meSection === 'sync') {
@@ -1452,7 +1568,7 @@ struct Index {
     } else {
       this.title('我的', '')
       Row({ space: 14 }) {
-        Image($r('app.media.nav_user')).width(30).height(30).fillColor($r('app.color.accent'))
+        Image($r('app.media.account_avatar')).width(30).height(30).fillColor($r('app.color.accent')).accessibilityLevel('no')
         Column({ space: 5 }) {
           Text(app.client.session.username).fontSize(18).lineHeight(26).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary')).width('100%')
@@ -1465,47 +1581,49 @@ struct Index {
       if (this.canUseCrm() || this.canUseCollaboration()) {
         Row({ space: 12 }) {
           if (this.canUseCrm()) {
-            this.meShortcut('商务与客户', $r('app.media.nav_contacts'), () => { this.openCommerce(); })
+            this.meShortcut('商务与客户', $r('app.media.my_clients'), () => { this.openCommerce(); })
           }
           if (this.canUseCollaboration()) {
-            this.meShortcut('协作网络', $r('app.media.nav_projects'), () => { this.openNetwork(); })
+            this.meShortcut('协作网络', $r('app.media.my_network'), () => { this.openNetwork(); })
           }
         }.width('100%').margin({ bottom: 12 })
       }
       Row({ space: 12 }) {
         if (this.canUseCollaboration()) {
-          this.meShortcut('工作云盘', $r('app.media.cloud'), () => { this.openNative('pages/Drive'); })
+          this.meShortcut('工作云盘', $r('app.media.my_cloud'), () => { this.openNative('pages/Drive'); })
         }
-        this.meShortcut('往来', $r('app.media.user'), () => { this.openMe('contacts'); })
+        this.meShortcut('往来', $r('app.media.nav_contacts'), () => { this.openMe('contacts'); })
       }.width('100%').margin({ bottom: 20 })
       Column() {
         if (this.canReadFinance()) {
-          LedgerMenuRow({ title: '财务工具', subtitle: '合同、发票、报表与月结', onChoose: () => { this.openMe('finance'); } })
+          LedgerMenuRow({ title: '财务工具', subtitle: '合同、发票、报表与月结', leadingIcon: $r('app.media.my_finance'),
+            onChoose: () => { this.openMe('finance'); } })
           Divider().color($r('app.color.contract_line'))
         }
-        LedgerMenuRow({ title: '工作台设置', subtitle: '工作室、权限和模型连接', onChoose: () => { this.openMe('workspace'); } })
+        LedgerMenuRow({ title: '工作台设置', subtitle: '工作室、权限和模型连接', leadingIcon: $r('app.media.my_settings'),
+          onChoose: () => { this.openMe('workspace'); } })
         Divider().color($r('app.color.contract_line'))
-        LedgerMenuRow({ title: '同步与草稿', value: this.drafts.length ? this.drafts.length + ' 份' : '',
+        LedgerMenuRow({ title: '同步与草稿', value: this.drafts.length ? this.drafts.length + ' 份' : '', leadingIcon: $r('app.media.my_sync'),
           onChoose: () => { this.openMe('sync'); } })
         Divider().color($r('app.color.contract_line'))
-        LedgerMenuRow({ title: '外观与应用锁', onChoose: () => { this.openMe('security'); } })
+        LedgerMenuRow({ title: '外观与应用锁', leadingIcon: $r('app.media.my_security'),
+          onChoose: () => { this.openMe('security'); } })
       }.width('100%').borderRadius(20).clip(true)
     }
   }
   @Builder
   securitySettings() {
-    LedgerHeading({title:'外观与应用锁'})
     Column(){Row({space:14}){Column({space:5}){Text('指纹 / 面容应用锁').fontSize(16).fontColor($r('app.color.text_primary')).width('100%');Text('离开应用30秒后重新解锁').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')}.layoutWeight(1);Toggle({type:ToggleType.Switch,isOn:this.biometric}).selectedColor($r('app.color.accent')).onChange(async(value:boolean)=>{try{await app.setBiometric(value);this.biometric=value;}catch(error){this.message=(error as Error).message;this.biometric=app.policy.biometric;}})}.width('100%').padding(16);Divider().color($r('app.color.contract_line')).margin({left:16,right:16});Row({space:14}){Column({space:5}){Text('减少动态效果').fontSize(16).fontColor($r('app.color.text_primary')).width('100%');Text('减轻转场和交互动效').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')}.layoutWeight(1);Toggle({type:ToggleType.Switch,isOn:this.reducedMotion}).selectedColor($r('app.color.accent')).onChange(async(value:boolean)=>{await app.setReducedMotion(value);})}.width('100%').padding(16)}.width('100%').backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:20})
   }
   @Builder
   draftSettings() {
-    LedgerHeading({title:'同步与草稿',subtitle:'最近读取 '+this.updatedAt()})
+    Text('最近读取 ' + this.updatedAt()).fontSize(13).lineHeight(21).fontColor($r('app.color.text_secondary'))
+      .width('100%').margin({ bottom: 12 })
     Column(){LedgerMenuRow({title:'本机草稿',subtitle:this.drafts.length ? '离线、冲突和等待确认的内容' : '没有待处理草稿',value:this.drafts.length+' 份',onChoose:()=>{this.draftExpanded=!this.draftExpanded;}});if(this.drafts.length){Divider().color($r('app.color.contract_line')).margin({left:16,right:16});Button(this.busy ? '正在同步…' : '同步草稿').width('100%').height(48).fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).enabled(!this.busy).onClick(()=>{this.sync();})}}.width('100%').backgroundColor($r('app.color.surface')).borderRadius(20).clip(true).margin({bottom:14})
     if(this.draftExpanded){ForEach(this.drafts,(draft:Draft)=>{Column({space:10}){Row(){Text(this.draftState(draft.state)).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.warning_text')).layoutWeight(1);Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.draftMenu(draft)).accessibilityText('草稿操作')}.width('100%');Text(draft.error || '等待同步').fontSize(13).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%');Button('继续编辑').height(44).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).enabled(['pending','blocked'].includes(draft.state)).onClick(()=>{this.openDraft(draft);})}.width('100%').padding(18).backgroundColor($r('app.color.warning_surface')).borderRadius(18).margin({bottom:12})},(draft:Draft)=>draft.id)}
   }
   @Builder
   workspaceSettings() {
-    this.title('工作台设置', '')
     if (this.canUseCollaboration() && app.client.session.isWorkspaceOwner) {
       WorkspaceAiSettings()
     }
@@ -1518,7 +1636,6 @@ struct Index {
   }
   @Builder
   financeSettings() {
-    this.title('财务工具', '')
     Column() {
       LedgerMenuRow({ title: '合同管理', subtitle: '模板、履约、收付与原件', onChoose: () => { this.openContracts(); } })
       this.WorkbenchModule('invoices', '发票与凭证', '整理票据及原件')
@@ -1534,7 +1651,8 @@ struct Index {
   }
   @Builder
   contactsView() {
-    this.title('往来',this.references('contact').length+' 位合作伙伴 · 资料填写一次，后续直接选用')
+    Text(this.references('contact').length + ' 位合作伙伴').fontSize(13).lineHeight(21)
+      .fontColor($r('app.color.text_secondary')).width('100%').margin({ bottom: 12 })
     Search({value:this.contactsQuery,placeholder:'搜索名称、税号、联系人或邮箱'}).height(48).textFont({size:15}).backgroundColor($r('app.color.input_surface')).borderRadius(14).onChange((value:string)=>{this.contactsQuery=value;this.contactLimit=60;}).margin({bottom:12})
     Row(){Text('往来类型').fontSize(13).fontColor($r('app.color.text_secondary')).layoutWeight(1);Select(['全部'].concat(CONTACT_ROLES).map((role:string):SelectOption=>{return {value:role};})).value(this.contactRoleFilter).height(44).font({size:14}).onSelect((index:number)=>{this.contactRoleFilter=['全部'].concat(CONTACT_ROLES)[index];this.contactLimit=60;})}.width('100%').margin({bottom:16})
     ForEach(this.contacts().slice(0,this.contactLimit),(record:DataRecord)=>{Button(){Row({space:12}){Column({space:8}){Text(text(record,'name')).fontSize(18).lineHeight(27).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%').maxLines(2).textAlign(TextAlign.Start);Text((this.isPending(text(record,'id')) ? '待同步 · ' : '')+text(record,'role')).fontSize(12).fontColor($r('app.color.accent')).width('100%').textAlign(TextAlign.Start);Text(text(record,'contactName') || text(record,'contactPhone') || (text(record,'taxId') ? '已填写开票资料' : '点击补充合作资料')).fontSize(13).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%').maxLines(2).textAlign(TextAlign.Start)}.layoutWeight(1);Image($r('app.media.contract_forward')).width(18).height(18)}.width('100%')}.type(ButtonType.Normal).width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:14}).enabled(!this.busy).onClick(()=>{this.openRecord(record);})},(record:DataRecord)=>text(record,'id')+':'+JSON.stringify(record))
@@ -1583,7 +1701,8 @@ struct Index {
   recordDestination(_name: string) {
     NavDestination(){if(this.locked || !this.visible){Text('账本已锁定').fontSize(16)}else if(!text(this.currentRecord(),'id')){LedgerEmpty({title:'记录已更新',subtitle:'请返回列表刷新后查看。'})}else{Column(){Scroll(this.detailScroller){Column(){this.status();Column({space:12}){Text(this.detailKind === 'entry' ? this.typeTitle(text(this.currentRecord(),'type')) : text(this.currentRecord(),'name')).fontSize(25).lineHeight(35).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%');Text(this.detailKind === 'entry' ? text(this.currentRecord(),'date') : this.detailKind === 'project' ? text(this.currentRecord(),'code')+' · '+projectBucket(this.currentRecord())+' · '+projectStage(this.detailId,this.records) : text(this.currentRecord(),'role')).fontSize(13).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%');if(this.detailKind === 'entry'){Text('业务金额').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%').margin({top:10});Text('¥ '+this.recordMoney(this.currentRecord(),'amount')).fontSize(30).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%').wordBreak(WordBreak.BREAK_ALL)}else if(this.detailKind === 'project'){Row(){this.ProjectContractSummary(addonContractAmounts(this.records,this.detailId))}.width('100%');Text('制作预算 '+this.projectBudgetValue(this.currentRecord())).fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%')}}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:18});Row({space:8}){ForEach(this.detailKind === 'entry' ? ['概览','票据附件'] : this.detailKind==='project'?['概览','业务','合同','增项']:['概览','业务','合同'],(label:string,index:number)=>{Button(label).height(44).layoutWeight(1).fontSize(14).fontColor(this.detailSection === index ? $r('app.color.accent') : $r('app.color.text_secondary')).backgroundColor(this.detailSection === index ? $r('app.color.accent_container') : Color.Transparent).onClick(()=>{this.detailSection=index;})},(label:string)=>label)}.width('100%').margin({bottom:18});if(this.detailSection === 0){this.recordOverview()}else if(this.detailKind==='project'&&this.detailSection===3){
       ProjectAddons({projectId:this.detailId,onContract:(addon:string,contract:string)=>{this.openContracts(this.detailId,addon,contract);},onEntry:(addon:string)=>{this.openAddonEntry(addon);}})
-    }else if(this.detailKind==='project'&&this.detailSection===1){this.businessList(this.detailId)}else if(this.detailKind !== 'entry' && this.detailSection === 1){ForEach(this.detailEntries(),(row:DataRecord)=>{this.entryRow(row)},(row:DataRecord)=>text(row,'id')+':'+JSON.stringify(row));if(!this.detailEntries().length){LedgerEmpty({title:'还没有关联业务',subtitle:'保存并关联到这里的流水会在此显示。'})}}else{this.recordDocuments()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').layoutWeight(1);if(this.detailKind !== 'entry' || this.canWriteFinance() || billIdForEntry(this.records,this.currentRecord())){Row({space:8}){if(this.detailKind === 'project'){Button('编辑').height(48).width(76).fontSize(15).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.openEditor('project',this.currentRecord());});Button('全周期管理').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.openProjectLifecycle(this.detailId);})}else{Button(this.detailKind === 'entry' ? (billIdForEntry(this.records,this.currentRecord()) ? '查看项目报销单' : '编辑流水') : '编辑资料').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.openEditor(this.detailKind,this.currentRecord());})}if(this.detailKind !== 'entry' || this.canWriteFinance()){Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.recordMenu).accessibilityText('更多记录操作')}}.width('calc(100% - 32vp)').constraintSize({maxWidth:728}).padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).enabled(!this.busy).margin({top:8,bottom:12})}}.width('100%').height('100%')}}.title(this.detailTitle()).backgroundColor($r('app.color.canvas')).onBackPressed(()=>{this.closeRecord();return true;})
+    }else if(this.detailKind==='project'&&this.detailSection===1){this.businessList(this.detailId)}else if(this.detailKind !== 'entry' && this.detailSection === 1){ForEach(this.detailEntries(),(row:DataRecord)=>{this.entryRow(row)},(row:DataRecord)=>text(row,'id')+':'+JSON.stringify(row));if(!this.detailEntries().length){LedgerEmpty({title:'还没有关联业务',subtitle:'保存并关联到这里的流水会在此显示。'})}}else{this.recordDocuments()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').layoutWeight(1);if(this.detailKind !== 'entry' || this.canWriteFinance() || billIdForEntry(this.records,this.currentRecord())){Row({space:8}){if(this.detailKind === 'project'){Button('编辑').height(48).width(76).fontSize(15).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.openEditor('project',this.currentRecord());});Button('全周期管理').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.openProjectLifecycle(this.detailId);})}else{Button(this.detailKind === 'entry' ? (billIdForEntry(this.records,this.currentRecord()) ? '查看项目报销单' : '编辑流水') : '编辑资料').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.openEditor(this.detailKind,this.currentRecord());})}if(this.detailKind !== 'entry' || this.canWriteFinance()){Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.recordMenu).accessibilityText('更多记录操作')}}.width('calc(100% - 32vp)').constraintSize({maxWidth:728}).padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).enabled(!this.busy).margin({top:8,bottom:12})}}.width('100%').height('100%')}}.title(this.detailTitle()).backButtonIcon($r('app.media.contract_back'), '返回')
+      .backgroundColor($r('app.color.canvas')).onBackPressed(() => { this.closeRecord(); return true; })
   }
   @Builder
   scenePicker() {
@@ -1723,7 +1842,7 @@ struct Index {
   }
   @Builder
   recordEditor() {
-    Column(){Row({space:10}){Button(){Image($r('app.media.contract_back')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{this.closeEditor();}).accessibilityText('返回并保留或放弃修改');Text((this.editingJSON ? '编辑' : '新建')+(this.editorKind === 'entry' ? '流水' : this.editorKind === 'project' ? '项目' : '往来方')).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);if(this.editingJSON || this.editorKind === 'contact' || this.hasRecognitionUndo){Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.editorMoreMenu).accessibilityText('更多表单操作')}}.width('100%').padding({left:12,right:16,top:12,bottom:10});Scroll(this.editorScroller){Column(){this.status();Row({space:6}){ForEach(this.steps(),(label:string,index:number)=>{Button(){Column({space:8}){Text(String(index+1)).fontSize(13).fontColor(index <= this.editorStep ? $r('app.color.accent') : $r('app.color.text_secondary')).width(26).height(26).textAlign(TextAlign.Center).borderRadius(13).backgroundColor(index <= this.editorStep ? $r('app.color.accent_container') : $r('app.color.input_surface'));Text(label).fontSize(13).lineHeight(22).fontColor(index === this.editorStep ? $r('app.color.text_primary') : $r('app.color.text_secondary'))}.width('100%')}.type(ButtonType.Normal).layoutWeight(1).constraintSize({minHeight:72}).padding({top:4,bottom:4}).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(index);})},(label:string)=>label)}.width('100%').margin({bottom:20});if(this.editorProblem){Text(this.editorProblem).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(14).backgroundColor($r('app.color.contract_danger_surface')).borderRadius(14).margin({bottom:16})}if(this.editorKind === 'entry'){if(this.editorStep === 0){this.entryBase()}else if(this.editorStep === 1){LedgerHeading({title:'关联业务资料',subtitle:'明确往来方和项目，后续对账更清楚'});Column(){this.selectContact()}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}else{this.entryDocuments()}}else if(this.editorKind === 'project'){this.projectEditor()}else{this.contactEditor()}this.deleteSection();Text('核对后保存；离线内容会保留为本机草稿。').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').margin({top:24,bottom:12})}.width('100%').padding({left:20,right:20,bottom:24}).alignItems(HorizontalAlign.Start).enabled(!this.busy)}.layoutWeight(1).width('100%').scrollBar(BarState.Auto);Row({space:10}){if(!this.editingJSON && this.editorStep > 0){Button('上一步').height(48).width(88).fontSize(14).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(this.editorStep-1);})}Button(this.busy ? '正在保存…' : this.editingJSON ? '保存修改' : this.editorStep < 2 ? '下一步' : '确认保存').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{if(this.editingJSON || this.editorStep === 2)this.saveEditor();else this.changeEditorStep(this.editorStep+1);})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+    Column(){Row({space:10}){LedgerBackButton({ tapEnabled: !this.busy && !this.recognizing && !this.contactRecognizing, onBack: () => { this.closeEditor(); } });Text((this.editingJSON ? '编辑' : '新建')+(this.editorKind === 'entry' ? '流水' : this.editorKind === 'project' ? '项目' : '往来方')).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);if(this.editingJSON || this.editorKind === 'contact' || this.hasRecognitionUndo){Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.editorMoreMenu).accessibilityText('更多表单操作')}}.width('100%').padding({left:12,right:16,top:12,bottom:10});Scroll(this.editorScroller){Column(){this.status();Row({space:6}){ForEach(this.steps(),(label:string,index:number)=>{Button(){Column({space:8}){Text(String(index+1)).fontSize(13).fontColor(index <= this.editorStep ? $r('app.color.accent') : $r('app.color.text_secondary')).width(26).height(26).textAlign(TextAlign.Center).borderRadius(13).backgroundColor(index <= this.editorStep ? $r('app.color.accent_container') : $r('app.color.input_surface'));Text(label).fontSize(13).lineHeight(22).fontColor(index === this.editorStep ? $r('app.color.text_primary') : $r('app.color.text_secondary'))}.width('100%')}.type(ButtonType.Normal).layoutWeight(1).constraintSize({minHeight:72}).padding({top:4,bottom:4}).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(index);})},(label:string)=>label)}.width('100%').margin({bottom:20});if(this.editorProblem){Text(this.editorProblem).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(14).backgroundColor($r('app.color.contract_danger_surface')).borderRadius(14).margin({bottom:16})}if(this.editorKind === 'entry'){if(this.editorStep === 0){this.entryBase()}else if(this.editorStep === 1){LedgerHeading({title:'关联业务资料',subtitle:'明确往来方和项目，后续对账更清楚'});Column(){this.selectContact()}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}else{this.entryDocuments()}}else if(this.editorKind === 'project'){this.projectEditor()}else{this.contactEditor()}this.deleteSection();Text('核对后保存；离线内容会保留为本机草稿。').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').margin({top:24,bottom:12})}.width('100%').padding({left:20,right:20,bottom:24}).alignItems(HorizontalAlign.Start).enabled(!this.busy)}.layoutWeight(1).width('100%').scrollBar(BarState.Auto);Row({space:10}){if(!this.editingJSON && this.editorStep > 0){Button('上一步').height(48).width(88).fontSize(14).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(this.editorStep-1);})}Button(this.busy ? '正在保存…' : this.editingJSON ? '保存修改' : this.editorStep < 2 ? '下一步' : '确认保存').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{if(this.editingJSON || this.editorStep === 2)this.saveEditor();else this.changeEditorStep(this.editorStep+1);})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
   }
   navigationMaterial(): uiMaterial.ImmersiveMaterial {
     // ArkUI's material level is device-adaptive by definition. ADAPTIVE belongs
@@ -1734,15 +1853,15 @@ struct Index {
     return new uiMaterial.ImmersiveMaterial(options);
   }
   navStyle(icon: Resource, title: string): BottomTabBarStyle {
-    const font: Font = { size: 10, weight: FontWeight.Medium };
-    const labels: LabelStyle = { font: font, maxLines: 1, selectedColor: $r('sys.color.font_primary'), unselectedColor: $r('sys.color.font_secondary') };
-    const icons: TabBarIconStyle = { selectedColor: $r('sys.color.icon_primary'), unselectedColor: $r('sys.color.icon_secondary') };
+    const font: Font = { size: 11, weight: FontWeight.Medium };
+    const labels: LabelStyle = { font: font, maxLines: 1, selectedColor: $r('app.color.accent'), unselectedColor: $r('app.color.text_secondary') };
+    const icons: TabBarIconStyle = { selectedColor: $r('app.color.accent'), unselectedColor: $r('app.color.text_secondary') };
     return BottomTabBarStyle.of(icon, title).labelStyle(labels).iconStyle(icons).layoutMode(LayoutMode.VERTICAL);
   }
   @Builder
   pageContent(index: number) {
     Column() {
-      Scroll() {
+      Scroll(index === 4 ? this.meScroller : undefined) {
         Column() {
           this.status()
           if (index === 0) {
@@ -1864,11 +1983,19 @@ struct Index {
       Column() {
         Navigation(this.paths) {
           Column() {
-            this.workspaceToolbar()
+            if (this.tab === 4 && this.meSection) {
+              Row({ space: 8 }) {
+                LedgerBackButton({ label: '返回我的', onBack: () => { this.closeMeSection(); } })
+                Text(this.meSectionTitle()).fontSize(22).lineHeight(30).fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.text_primary')).layoutWeight(1)
+              }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 12, right: 20, top: 6, bottom: 6 })
+            } else {
+              this.workspaceToolbar()
+            }
             Tabs({ barPosition: BarPosition.End, index: this.tab }) {
               TabContent() { this.pageContent(0) }.tabBar(this.navStyle($r('app.media.nav_home'), '总览'))
               TabContent() { this.pageContent(1) }.tabBar(this.navStyle($r('app.media.nav_projects'), '项目'))
-              TabContent() { this.pageContent(2) }.tabBar(this.navStyle($r('app.media.calendar'), '日历'))
+              TabContent() { this.pageContent(2) }.tabBar(this.navStyle($r('app.media.nav_calendar'), '日历'))
               TabContent() { this.pageContent(3) }.tabBar(this.navStyle($r('app.media.nav_ledger'), '流水'))
               TabContent() { this.pageContent(4) }.tabBar(this.navStyle($r('app.media.nav_user'), '我的'))
             }.layoutWeight(1).width('100%').scrollable(false).barOverlap(true).barHeight(66)

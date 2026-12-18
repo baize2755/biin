@@ -58,17 +58,17 @@ export struct FormDate {
       Text(this.label).fontSize(14).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%')
       Button({ type: ButtonType.Normal }) {
         Row({ space: 12 }) {
-          Image($r('app.media.calendar')).width(20).height(20).fillColor($r('app.color.accent'))
+          Image($r('app.media.nav_calendar')).width(20).height(20).accessibilityLevel('no')
           Text(this.value || (this.monthOnly ? '全部月份' : '请选择日期')).fontSize(16).lineHeight(24)
             .fontColor(this.value ? $r('app.color.text_primary') : $r('app.color.text_secondary'))
             .layoutWeight(1).textAlign(TextAlign.Start)
-          Text('选择').fontSize(12).fontColor($r('app.color.accent'))
+          Image($r('app.media.contract_forward')).width(16).height(16).accessibilityLevel('no')
         }.width('100%')
       }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 16, right: 16, top: 14, bottom: 14 })
         .backgroundColor($r('app.color.input_surface')).borderRadius(12).onClick(() => { this.onPick(); })
         .accessibilityText(this.label + '，' + (this.value || '未选择') + '，打开日期选择器')
       if (this.optional && this.value) {
-        Button(this.monthOnly ? '查看全部月份' : '清除日期').height(36).fontSize(12)
+        Button(this.monthOnly ? '查看全部月份' : '清除日期').constraintSize({ minHeight: 44 }).fontSize(13)
           .backgroundColor(Color.Transparent).fontColor($r('app.color.text_secondary'))
           .onClick(() => { this.onClear(); })
       }

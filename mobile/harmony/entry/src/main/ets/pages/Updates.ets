@@ -5,7 +5,7 @@ import { saveHarmonyRelease } from '../services/HarmonyUpdateFiles';
 import { HARMONY_RELEASE_STATUS, HarmonyRelease, HarmonyReleaseStatus, isHarmonyVersion,
   readHarmonyReleaseStatus, sameHarmonyRelease } from '../core/HarmonyUpdates';
 import { LedgerError } from '../core/LedgerCore';
-import { LedgerHeading, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerHeading, LedgerStatus } from '../components/LedgerUI';
 
 @Entry
 @Component
@@ -184,8 +184,7 @@ struct Updates {
   build() {
     Column() {
       Row({ space: 12 }) {
-        Button('返回').constraintSize({ minHeight: 44 }).fontColor($r('app.color.text_primary'))
-          .backgroundColor($r('app.color.surface')).onClick(() => { router.back(); })
+        LedgerBackButton({ onBack: () => { router.back(); } })
         Text('鸿蒙版本与升级').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
       }.width('100%').padding({ top: this.safeTop + 8, bottom: 8, left: this.safeLeft + 16, right: this.safeRight + 16 })
       Scroll() {

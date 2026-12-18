@@ -596,6 +596,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   await t.test('经营概况使用 OPC 含税和核算月规则，并返回应收与月结待办', async () => {
     const route = '/ledger/api/mobile/overview?month=2026-12';
     assert.equal((await exchange(route)).status, 401);
+    assert.equal((await api.workspaceGet('/ledger/api/opc/partners')).connected, false);
     const customer = { id: 'native-fixture-customer', kind: 'contact', name: '合成收入往来方', role: '客户' };
     let revision = await api.save((await api.page('')).revision, customer);
     const revenue = [

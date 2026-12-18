@@ -1,3 +1,4 @@
+import { LedgerBackButton } from '../components/LedgerUI';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { image } from '@kit.ImageKit';
@@ -198,9 +199,7 @@ struct ContractLabel {
   @Builder
   header() {
     Row({space:10}) {
-      Button() { Image($r('app.media.contract_back')).width(22).height(22) }
-        .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('返回合同详情')
-        .onClick(() => { this.goBack(); })
+      LedgerBackButton({ label: '返回合同详情', onBack: () => { this.goBack(); } })
       Text('打印归档标签').fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
     }.width('100%').padding({left:12,right:20,top:8,bottom:10})
   }
