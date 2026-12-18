@@ -10,28 +10,28 @@ const local='127.0.0.1';
 const fail=msg=>{throw Object.assign(Error(msg),{friendly:true})};
 const basePath=kind=>kind==='hub'?'/admin/':'/ledger/access/';
 const filter=(key)=>!['connection','upgrade','expect','keep-alive','te','trailer','transfer-encoding','host','origin','referer','cookie','set-cookie','authorization','forwarded','x-real-ip','proxy-authorization','proxy-authenticate','clear-site-data','alt-svc','strict-transport-security'].includes(key)&&!/^x-(?:forwarded|internal)-/.test(key);
+function dnsName(host){
+ const parts=host.split('.');
+ return !isIP(host)&&host.length<=253&&parts.length>=2&&parts.every(part=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part));
+}
 function parse(kind,form){
  const raw=String(form.address||'').trim();
  const cloud=kind==='cloud';
  if(raw.length>1600||/[\s\\]/.test(raw))fail('请填写完整的服务器地址，地址中不能含空格。');
- // Bare names are convenient for ordinary workspaces. Addresses carrying a
- // path, an activation fragment or an IP must continue to use an explicit URL.
- const bare=cloud&&/^[^/:?#@%]+(?::\d{1,5})?\/?$/.test(raw);
- let u;try{u=new URL(bare?'https://'+raw:raw)}catch{fail(cloud?'请填写工作室域名或从 https:// 开始的完整地址。':'请从 https:// 开始填写地址。')}
- if(bare){
-  const domain=u.hostname.replace(/\.$/,'');
-  const labels=domain.split('.');
-  const validLabel=/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-  if(isIP(domain)||domain.length>253||labels.length<2||!labels.every(label=>validLabel.test(label))||u.port==='0'){
-   fail('请输入有效的工作室域名。使用 IPv4 时请填写完整的 HTTPS 地址。');
-  }
- }
- const tunnel=kind==='hub'&&u.origin==='http://127.0.0.1:8790';
- if(u.protocol!=='https:'&&!tunnel)fail(cloud?'请使用工作室的 HTTPS 地址。':'请使用 HTTPS。柏应私有管理可使用本机 8790 安全隧道。');
+ const bare=/^[^/:?#@%]+(?::\d{1,5})?\/?$/.test(raw);
+ let u;try{u=new URL(bare?'https://'+raw:raw)}catch{fail(cloud?'请填写工作室域名或从 https:// 开始的完整地址。':'请填写柏应 HTTPS 管理域名或完整开通链接。')}
+ if(cloud&&bare&&(!dnsName(u.hostname.replace(/\.$/,''))||u.port==='0'))
+  fail('请输入有效的工作室域名。使用 IPv4 时请填写完整的 HTTPS 地址。');
+ if(u.protocol!=='https:')fail(cloud?'请使用工作室的 HTTPS 地址。':'请使用部署管理员提供的 HTTPS 管理域名。');
+ if(!cloud&&(!dnsName(u.hostname)||u.port==='0'))fail('请输入有效的柏应 HTTPS 管理域名，例如 admin.example.com。');
  if(u.username||u.password||u.search||!['/',basePath(kind),...(cloud?['/ledger/']:[])].includes(u.pathname))fail('请使用服务根地址或本应用的开通链接，不要附带密码或查询参数。');
- if(u.hash&&!/^#setup=[a-zA-Z0-9_-]{12,160}$/.test(u.hash))fail('开通链接格式有误，请复制完整的管理员开通链接。');
+ if(u.hash&&(!/^#setup=[a-zA-Z0-9_-]{12,160}$/.test(u.hash)||!cloud&&(u.pathname!==basePath(kind)||!/^#setup=[a-zA-Z0-9_-]{43}$/.test(u.hash))))fail('开通链接格式有误，请复制完整的管理员开通链接。');
  const pin=String(form.pin||'').replace(/[:\s]/g,'').toLowerCase();
- if(pin&&(!/^[a-f0-9]{64}$/.test(pin)||!isIP(u.hostname)||tunnel))fail('自签模式仅支持 HTTPS IPv4 和 64 位 SHA-256 证书指纹。');
+ if(!cloud){
+  if(pin)fail('柏应管理域名使用标准 HTTPS 证书校验。请向部署管理员核对地址和证书。');
+  return {profile:{kind,address:u.origin},fragment:u.hash};
+ }
+ if(pin&&(!/^[a-f0-9]{64}$/.test(pin)||!isIP(u.hostname)))fail('自签模式仅支持 HTTPS IPv4 和 64 位 SHA-256 证书指纹。');
  const label=String(form.label||'').trim();
  if([...label].length>40||/[\x00-\x1f]/.test(label))fail('工作室名称请控制在 40 字以内。');
  return {profile:{kind,address:u.origin,label,pin},fragment:u.hash};
@@ -52,7 +52,8 @@ function trustedLeaf(url,pin){
  });
 }
 async function verify(profile){
- const {address,pin,kind}=profile,u=new URL(address),secure=u.protocol==='https:';
+ if(profile.kind==='hub')profile=parse('hub',profile).profile;
+ const {address,pin,kind}=profile,u=new URL(address);
  // For explicitly pinned IPv4 endpoints only, the exact, independently verified
  // leaf is the trust anchor. Some older deployments have no issuer chain.
  // Require a fresh, fully checked TLS handshake on every new socket.
@@ -65,8 +66,8 @@ async function verify(profile){
    return tls.checkServerIdentity(hostname,cert);
   }
  }:{};
- const agent=secure?new https.Agent({keepAlive:true,minVersion:'TLSv1.2',rejectUnauthorized:true,...pinned}):new http.Agent({keepAlive:true});
- const transport=secure?https:http;
+ const agent=new https.Agent({keepAlive:true,minVersion:'TLSv1.2',rejectUnauthorized:true,...pinned});
+ const transport=https;
  try{
   await new Promise((resolve,reject)=>{
    const req=transport.get(address+basePath(kind),{agent,signal:AbortSignal.timeout(12000),headers:{accept:'text/html','accept-encoding':'identity'}},res=>{
@@ -86,15 +87,17 @@ function diagnostic(e,kind){
  const info=code?'（'+where+' · '+code+'）':'';
  if(code==='CERT_HAS_EXPIRED'||code==='CERT_NOT_YET_VALID')return '证书不在有效期内，请核对系统时间或联系管理员更新证书。'+info;
  if(code==='ERR_TLS_CERT_ALTNAME_INVALID')return '服务地址与证书不匹配。请向管理员确认域名或 IP。'+info;
- if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER/i.test(code))return '证书验证失败。使用自签 IP 时请核对部署时的 SHA-256 指纹。'+info;
+ if(/CERT|SELF_SIGNED|VERIFY_LEAF|ISSUER/i.test(code))return (kind==='hub'
+  ?'管理域名的 HTTPS 证书验证失败。请联系部署管理员核对证书及信任链。'
+  :'证书验证失败。使用自签 IP 时请核对部署时的 SHA-256 指纹。')+info;
  if(/SSL|TLS/.test(code))return 'HTTPS 协商失败。请核对端口、服务配置和网络连接。'+info;
  if(e.message==='bad-entry'){
   return kind==='cloud'
    ?'该地址没有返回工作台登录页。请向管理员核对工作室的 HTTPS 根地址和服务配置。'
-   :'没有找到对应的登录页。公网工作台地址不是柏应专用管理地址。如连接柏应，请先建立 SSH 安全隧道，再使用本机私有地址。';
+   :'该地址没有返回柏应运营中台登录页。请向部署管理员核对专用 HTTPS 管理域名和 /admin/ 入口。';
  }
  if(kind==='cloud')return '无法连接工作台。请检查工作室地址、服务状态和网络。'+info;
- return '无法连接。请检查地址、服务状态和网络，使用私有中台时请先建立安全隧道。'+info;
+ return '无法连接柏应中台。请检查 HTTPS 管理域名、服务状态和网络。'+info;
 }
 async function listen(server){
  server.listen(0,local);await once(server,'listening');
@@ -104,6 +107,13 @@ const json=(res,code,data)=>{res.writeHead(code,{'content-type':'application/jso
 async function reader(req){
  let b='';req.setEncoding('utf8');for await(const s of req){b+=s;if(b.length>8192)throw Error('size')}
  return JSON.parse(b);
+}
+function strictCookieAge(line,path){
+ const attrs=line.split(';').slice(1).map(part=>part.trim().toLowerCase());
+ if(!attrs.includes('path='+path)||!attrs.includes('secure')||!attrs.includes('httponly')||
+    !attrs.includes('samesite=strict')||attrs.some(part=>part.startsWith('domain=')))return -1;
+ const age=Number(/;\s*Max-Age=(\d+)(?:;|$)/i.exec(line)?.[1]);
+ return Number.isSafeInteger(age)?age:-1;
 }
 // A separate random loopback origin per connection. Upstream credentials are kept only in process memory.
 async function bridge(client,icon){
@@ -134,9 +144,10 @@ async function bridge(client,icon){
    if(kind==='hub'?!p.startsWith('/admin/'):(!p.startsWith('/ledger/')&&p!=='/account-session.js')||/^\/ledger\/+(?:internal|admin)(\/|$)/.test(p))return deny();
    const headers=Object.fromEntries(Object.entries(req.headers).filter(([k])=>filter(k)));
    if(req.headers.origin)headers.origin=address;
-   const setupPath=kind==='cloud'&&/^\/ledger\/auth\/setup(?:\/|$)/.test(p);
+   const cloudSetupPath=kind==='cloud'&&/^\/ledger\/auth\/setup(?:\/|$)/.test(p);
+   const hubSetupPath=kind==='hub'&&['/admin/session','/admin/setup'].includes(p);
    const cookies=[...jar].map(([k,v])=>k+'='+v);
-   if(setupPath)for(const [name,{value,expires}] of setupJar){
+   if(cloudSetupPath||hubSetupPath)for(const [name,{value,expires}] of setupJar){
     if(expires>Date.now())cookies.push(name+'='+value);
     else setupJar.delete(name);
    }
@@ -146,14 +157,27 @@ async function bridge(client,icon){
     h['cache-control']='no-store';h['referrer-policy']='no-referrer';
     for(const line of r.headers['set-cookie']||[]){
      const setup=line.match(/^(baice_setup_[a-f0-9]{14})=([a-zA-Z0-9_-]*);/);
-     if(setup&&setupPath&&/;\s*Path=\/ledger\/auth\/setup(?:;|$)/i.test(line)&&
+     if(setup&&cloudSetupPath&&/;\s*Path=\/ledger\/auth\/setup(?:;|$)/i.test(line)&&
         /;\s*Secure(?:;|$)/i.test(line)&&/;\s*HttpOnly(?:;|$)/i.test(line)){
       const age=Number(/;\s*Max-Age=(\d+)(?:;|$)/i.exec(line)?.[1]);
       if(setup[2]&&age>0)setupJar.set(setup[1],{value:setup[2],expires:Date.now()+1000*age});
       else setupJar.delete(setup[1]);
      }
-     const m=line.match(/^((?:__Secure-)?(?:by_ops|baice)_[a-z0-9]+)=([a-zA-Z0-9_-]*);/);
-     if(m){if(m[2])jar.set(m[1],m[2]);else jar.delete(m[1])}
+     const hubSetup=kind==='hub'&&['/admin/setup','/admin/setup/exchange'].includes(p)&&
+       line.match(/^((?:__Host-|__Secure-)by_setup_[a-f0-9]{12})=([a-zA-Z0-9_-]*);/);
+     if(hubSetup){
+      const age=strictCookieAge(line,hubSetup[1].startsWith('__Host-')?'/':'/admin/');
+      if(hubSetup[2]&&age>0)setupJar.set(hubSetup[1],{value:hubSetup[2],expires:Date.now()+1000*age});
+      else if(age===0)setupJar.delete(hubSetup[1]);
+     }
+     const m=kind==='hub'
+      ?line.match(/^((?:__Host-|__Secure-)by_ops_[a-f0-9]{12})=([a-zA-Z0-9_-]*);/)
+      :line.match(/^((?:__Secure-)?baice_[a-z0-9]+)=([a-zA-Z0-9_-]*);/);
+     if(m){
+      const age=kind==='hub'?strictCookieAge(line,m[1].startsWith('__Host-')?'/':'/admin/'):1;
+      if(m[2]&&age>0)jar.set(m[1],m[2]);
+      else if(age>=0)jar.delete(m[1]);
+     }
     }
     if(h.location){
      let v;try{v=new URL(h.location,address+u.pathname)}catch{}

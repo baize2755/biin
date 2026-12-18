@@ -2,7 +2,6 @@
 const get=id=>document.getElementById(id),key=location.hash.slice(1);
 history.replaceState(null,'','/');
 const show=(id,s)=>get(id).textContent=s;
-const tunnel='http://127.0.0.1:8790/admin/';
 const ipv4=/^(?:\d{1,3}\.){3}\d{1,3}$/;
 let current,brand='',savedIpPin=false;
 for(let i=0;i<48;i++){
@@ -16,14 +15,11 @@ async function post(path,v){
  if(!res.ok)throw Error(data.error||'窗口已过期，请从应用托盘重新打开。');
  return data;
 }
-function refreshGuidance(){
- get('more').hidden=current==='hub'&&!/^https:\/\//i.test(get('address').value.trim());
-}
 function feedback(error='',status=''){
  show('error',error);show('status',status);
 }
 function setSubmitting(value){
- for(const id of ['go','loop','clear','import'])get(id).disabled=value;
+ for(const id of ['go','clear','import'])get(id).disabled=value;
  for(const id of ['address','label','pin'])get(id).readOnly=value;
 }
 function addressHost(address){
@@ -36,27 +32,27 @@ function fill(v){
  for(const id of ['address','label','pin'])get(id).value=v?.[id]||'';
  savedIpPin=!!v?.pin&&ipv4.test(addressHost(v.address));
  get('first-use').open=false;get('more').open=!!v?.pin;
- refreshGuidance();displayName();feedback();show('go','验证并连接　→');
+ displayName();feedback();show('go','验证并连接　→');
 }
 post('/info',{}).then(v=>{
  current=v.kind;brand=v.brand||'';
  const hub=current==='hub';
  if(hub){
-  document.body.classList.add('hub');show('eyebrow','柏应 · 私有管理');show('logo','柏应　/　BIIN');
+  document.body.classList.add('hub');show('eyebrow','柏应 · 运营管理');show('logo','柏应　/　BIIN');
   get('headline').replaceChildren('管理协作网络，',document.createElement('br'),'掌握每次发布。');
   show('sub','仅限平台管理员使用。工作室成员请打开自己的工作台。');
-  show('title','连接柏应中台');show('hint','先建立专用 SSH 安全隧道，再连接本机管理地址。专用 HTTPS 管理地址由平台管理员提供。');
-  show('address-label','私有管理地址');get('address').placeholder=tunnel;get('first-use').hidden=true;
-  show('pin-title','专用 HTTPS 证书指纹');show('pin-help','仅用于获准的 HTTPS IPv4 管理地址。请从受信任的管理终端独立核对指纹。本机 SSH 隧道无需填写指纹。');
-  show('lab','中台备注（选填）');get('label').placeholder='例如，运营中台';get('loop').hidden=false;
+  show('title','连接柏应运营中台');show('hint','首次开通请粘贴私密链接。已有运营账号，填写一次管理域名即可。');
+  show('address-label','管理域名或开通链接');get('address').placeholder='例如 admin.example.com';
+  show('first-use-help','首次开通时，将一次性链接完整粘贴到上方，包括 /admin/#setup=…，连接后按页面提示操作。');
+  get('more').hidden=true;get('lab').hidden=true;get('label').hidden=true;
+  show('note','应用只记住验证通过的管理域名。开通后直接使用原运营账号和密码登录。');
  }
  document.title=get('title').textContent+' · BIIN';
  if(v.connected)show('note','切换成功后，当前客户端与原服务器的连接会关闭。请先保存未提交的内容。');
- const config=hub?v.config||{address:tunnel}:v.config;
+ const config=v.config;
  fill({...config,label:brand||config?.label});feedback(v.issue);setSubmitting(false);get('address').focus();
 }).catch(e=>show('error',e.message));
-get('loop').onclick=()=>{fill({label:get('label').value,address:tunnel});get('address').focus()};
-get('address').oninput=refreshGuidance;get('label').oninput=displayName;
+get('label').oninput=displayName;
 get('pin').oninput=()=>{savedIpPin=false};
 get('clear').onclick=()=>{fill(null);get('address').focus()};
 get('import').onclick=()=>get('file').click();
@@ -74,6 +70,7 @@ get('form').onsubmit=async e=>{
  feedback();setSubmitting(true);show('go','正在核验服务器…');
  try{
   const address=get('address').value.trim(),host=addressHost(address);
+  if(current==='hub'&&address.includes('#'))get('address').value=address.split('#')[0];
   let pin=get('more').hidden?'':get('pin').value.trim();
   if(current==='cloud'&&pin&&savedIpPin&&host.includes('.')&&!ipv4.test(host)){
    // A saved IPv4 fingerprint does not apply when switching to a DNS name.

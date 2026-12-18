@@ -65,13 +65,14 @@ async function connect(input,save){
  finally{working=false}
 }
 async function remote(){
- let issue='';
+ let issue='',rewrite=false;
  if(fs.existsSync(pref)){
   try{
    const data=JSON.parse(fs.readFileSync(pref,'utf8'));
    if(data.kind!==kind)throw Error('kind');
    config=parse(kind,data).profile;
-  }catch{issue='旧连接无法识别，请核对地址后重新连接。'}
+   rewrite=kind==='hub'&&(data.address!==config.address||Object.keys(data).some(field=>!['kind','address'].includes(field)));
+  }catch{issue=kind==='hub'?'请重新连接，填写部署管理员提供的柏应 HTTPS 管理域名。':'旧连接无法识别，请核对地址后重新连接。'}
  }
  const assets={'/':['connect.html','text/html'],'/connect.js':['connect.js','text/javascript'],'/connect.css':['connect.css','text/css']};
  formServer=http.createServer(async(req,res)=>{
@@ -94,7 +95,7 @@ async function remote(){
   }catch(e){json(res,400,{error:diagnostic(e,kind)})}
  });
  formOrigin=await listen(formServer);
- if(config){try{return browse(await connect(config,false))}catch(e){issue=diagnostic(e,kind)}}
+ if(config){try{return browse(await connect(config,rewrite))}catch(e){issue=diagnostic(e,kind)}}
  present('settings');
 }
 async function local(){

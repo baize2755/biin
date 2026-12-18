@@ -20,6 +20,14 @@
 & .\install\pack-win\build.ps1 -Kind cloud -Payload .\staging\cloud -Output ".\release\独立工作台云端-$version-Windows-x64.msi" -Version $version
 ```
 
+柏应管理端 3.5.3 候选包使用独立的 `hub` 负载。先用 `install/fetch-runtimes.py` 准备经过校验的 Node 运行时，再在 Windows x64 构建机运行以下命令。普通连接使用中台 HTTPS 域名。首位管理员在连接页粘贴私密的一次性开通链接。
+
+```powershell
+$version='3.5.3'
+python install/prepare.py ../payload --kind hub --windows ../runtime/windows --version $version
+& .\install\pack-win\build.ps1 -Kind hub -Payload ..\payload\hub -Output "..\dist\柏应管理端-$version-Windows-x64.msi" -Version $version
+```
+
 - 版本号使用三段十进制数。按产品区分升级标识，每次发布递增版本号。三个产品可以共存。
 - 输出路径不能指向已有文件或位于运行目录内部。独立工作台默认使用 `build/baice-icon.png`，柏应管理端默认使用 `build/hub-icon.png`。可使用 `-IconPath` 指定图标。桌面和开始菜单快捷方式使用 `Biin.exe` 内嵌的图标，Windows 已安装应用列表使用 MSI 内的产品图标。
 - 构建时验证安装数据库及快捷方式目标，读回内嵌 CAB 并解压逐文件核对 SHA-256，通过只读 Windows Installer 句柄检查运行条件、安装目录及空间核算。不在构建机注册产品。

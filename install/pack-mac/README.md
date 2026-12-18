@@ -7,7 +7,7 @@
 | 构建参数 | 安装到应用程序 | 菜单栏 | 业务位置 |
 | --- | --- | --- | --- |
 | cloud | 独立工作台云端.app | 云端工作台 | 自己部署的云端工作台 |
-| hub | 柏应管理端.app | 柏应 | 已有的私有柏应服务 |
+| hub | 柏应管理端.app | 柏应 | 专用 HTTPS 柏应中台 |
 | local | 独立工作台本地版.app | 本地工作台 | 当前用户的 ~/BiinLocal/Workspace |
 
 打开应用后，系统默认浏览器显示工作台或首次设置页。关掉网页后应用仍在菜单栏运行，选择“打开工作台”可返回。云端版和管理端可通过“切换服务器…”更换连接。退出请使用菜单栏的“退出”。卸载程序不会清除用户目录的业务数据。更新前需先备份数据并退出正在运行的同名应用。
@@ -24,6 +24,15 @@ python3 -B install/pack-mac/build.py --kind cloud --version "$version" --source 
 python3 -B install/pack-mac/build.py --kind hub --version "$version" --source ../payload/hub --runtime-dir ../runtime --output "../dist/柏应管理端-$version-macOS.pkg"
 python3 -B install/pack-mac/build.py --kind local --version "$version" --source ../payload/local --runtime-dir ../runtime --output "../dist/独立工作台本地版-$version-macOS.pkg"
 python3 -B install/pack-mac/verify.py ../dist/*.pkg
+```
+
+仅构建柏应管理端 3.5.3 候选包时，在运行时准备完成后执行以下命令。首位管理员在连接页粘贴私密的一次性开通链接。已有管理员使用中台 HTTPS 域名登录。
+
+```sh
+version=3.5.3
+python3 install/prepare.py ../payload --kind hub --version "$version"
+python3 -B install/pack-mac/build.py --kind hub --version "$version" --source ../payload/hub --runtime-dir ../runtime --output "../dist/柏应管理端-$version-macOS.pkg"
+python3 -B install/pack-mac/verify.py "../dist/柏应管理端-$version-macOS.pkg"
 ```
 
 在 macOS 上使用 Xcode 命令行工具。其他系统交叉构建时给每条 build.py 命令添加 `--llvm /path/to/llvm/bin`，该目录应有支持 arm64、x86_64 和 Mach-O 的 clang 与 ld64.lld。默认构建的是供内部验证的未签名组件包。每次构建会校验两个架构的运行时及许可文件、XAR 目录、BOM 清单、CPIO 负载、应用标识和运行权限。未完成 macOS 实机验收及发布者签名的产物不应作为正式公证版分发。

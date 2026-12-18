@@ -14,9 +14,13 @@ const command=process.argv[2]||'open',arg=process.argv[3];
 let hub,server;
 async function run(){
  let origin=process.env.BAOYING_ORIGIN;
- const fresh=!fs.existsSync(db);
+ const fresh=!fs.existsSync(db),initialize=command==='init'||command==='init-db';
+ const interactive=stdin.isTTY&&stdout.isTTY;
+ if((command==='admin'||command==='reset-admin')&&!interactive)
+   throw Error('管理员入口仅在授权的私密交互终端提供，请勿重定向。');
+ if(fresh&&!initialize&&command!=='open')throw Error('未找到现有网络，请核对数据目录。');
  if(fresh){
-  if(command==='init')origin=arg||origin;
+  if(initialize)origin=arg||origin;
   else if(command==='open'&&!origin){
    const ui=createInterface({input:stdin,output:stdout});
    try{
@@ -27,21 +31,21 @@ async function run(){
   if(!origin)throw Error('请先执行 node network/operate.mjs init https://你的域名');
   if(!fs.existsSync(dir)){fs.mkdirSync(dir,{recursive:true,mode:0o700});ownerOnly(dir,true)}
  }
- if(command==='init'&&!fresh)throw Error('该网络已存在。直接启动或使用 owner 生成新的管理员邀请。');
+ if(initialize&&!fresh)throw Error('该网络已存在。直接启动或使用 owner 生成新的管理员邀请。');
  if(origin?.startsWith('http:')&&origin!==local)throw Error('本机请使用 '+local);
  if(fresh && origin && !/^https:\/\/[^/?#]+$/.test(origin)&&origin!==local)throw Error('请输入正确的 https://域名，不含路径或结尾斜杠。');
  hub=openHub(dir,{origin});
- const consoleUrl=hub.origin+'/admin/';
- const access=()=>hub.adminReady()?consoleUrl:hub.issueSetup();
+ const consoleUrl=hub.adminOrigin+'/admin/';
  function announce(){
    console.log('柏应 · 私有运营中台（仅管理员）');
    if(hub.adminReady())console.log(consoleUrl);
-   else console.log('首位管理员 admin 的 30 分钟一次性激活链接。请勿转发或交给工作室。\n'+access());
+   else if(interactive)console.log('首次开通链接 30 分钟内有效。请本人设置管理员账号和密码，切勿转发。\n'+hub.issueSetup());
+   else console.log('请在私密交互终端领取首次开通链接。');
  }
  if(command==='init')announce();
  if(fresh&&(command==='init'||command==='open'))console.log('首位运营方专用邀请，24 小时内有效，仅供本人粘贴到工作台。\n'+hub.invite({admin:true}));
  switch(command){
-  case 'init':break;
+  case 'init-db':case 'init':break;
   case 'admin':announce();break;
   case 'reset-admin':{
    if(!arg)throw Error('请指定要重置的管理员账号。');
@@ -72,7 +76,7 @@ async function run(){
    if(fs.existsSync(path.join(dir,'releases')))console.log('此副本不含版本目录及签名密钥。请另行安全备份整个 releases 目录。');
    break
   }
-  default:throw Error('可用命令 init / serve / admin / reset-admin / list / invite / owner / revoke / recover / cancel / backup');
+  default:throw Error('可用命令 init / init-db / serve / admin / reset-admin / list / invite / owner / revoke / recover / cancel / backup');
  }
  hub.close();
 }

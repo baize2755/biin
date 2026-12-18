@@ -55,7 +55,10 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 
 ## 管理与发行契约
 
-- 私有中台 `/admin/`：/admin/login、/admin/setup、/admin/logout（POST）；/admin/session、/admin/state（GET）；/admin/command（POST）。`network/control.mjs` 使用管理会话、CSRF 与独立角色。主/成员/只读角色有不同写权限。成员签名和工作台账号均不能登录中台。
+- 指定 `BAOYING_ADMIN_ORIGIN` 后，仅独立管理域可代理 `/admin/`。协作域只允许原签名请求。管理请求校验 Host、Origin、来源网关及限流，写操作继续校验角色和 CSRF。工作台账号及成员签名不能登录中台。
+- 首次开通由私密终端签发 30 分钟链接。页面 POST `/admin/setup/exchange` 提交片段凭证，服务端原子替换 `by_admins.setup_hash` 为独立会话摘要，设置 Secure、HttpOnly、SameSite=Strict、主机限定的 Cookie。有效期沿用原时限。再次签发会同时撤销旧链接及开通会话。凭证不能单独读取管理数据。
+- GET `/admin/session` 返回登录身份与 CSRF，或匿名状态 `needsSetup`、`managementOrigin` 和仅限有效开通会话的 `setup`。POST `/admin/setup` 提交账号及密码，只有首次主管理员可以改名。旧私有入口兼容原票据提交。已开通实例及密码恢复期间均禁止再次初始化。
+- 日常使用 POST `/admin/login`、`/admin/logout`，GET `/admin/state`、POST `/admin/command`。会话最长 8 小时，权限、停用和重置操作沿用原规则。
 - `/admin/releases/list`、`/admin/releases/download`（GET），`/admin/releases/publish`、`/admin/releases/withdraw`（写动作）；供授权管理员。
 - `POST /v1/releases/list` 与 `POST /v1/releases/file` 为签名成员接口，目录版本、文件下载、摘要及签名的校验由 `network/releases.mjs` 与 `cloud/updates.mjs` 完成。发布不是自动升级所有实例；OTA 工作台包和多平台桌面安装器是不同发行渠道。发布管理必须同时校验签名、版本兼容、文件摘要。
 

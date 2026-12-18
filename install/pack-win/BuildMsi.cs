@@ -130,9 +130,11 @@ namespace BiinBuild {
             db.Insert("Directory","INSTALLDIR","UserPrograms","B"+kind.ToUpperInvariant()+"|"+folder);
             db.Insert("Feature","Application",null,product,product,0,1,"INSTALLDIR",8);
             string description=kind=="local" ? "在这台电脑上运行工作台和数据库。主机无需云服务器，电脑离线时仍可管理本地资料。" :
-                kind=="hub" ? "连接工作室授权的柏应管理服务。请先接入管理员指定的网络，准备好中台地址及管理账号。" :
+                kind=="hub" ? "使用管理员提供的专用 HTTPS 地址，连接柏应中台。" :
                               "使用工作室自己的云端工作台。准备好服务器的 HTTPS 地址与账号，换电脑也能访问同一份业务资料。";
-            string hint=kind=="local" ? "首次运行时按提示设置工作室名称和管理员账号。" : "首次运行时请先连接服务器，再登录账号。";
+            string hint=kind=="local" ? "首次运行时按提示设置工作室名称和管理员账号。" :
+                kind=="hub" ? "首次开通可粘贴一次性链接。已有账号请先连接服务器，再登录。" :
+                              "首次运行时请先连接服务器，再登录账号。";
             InstallTables.Interface(db,description,hint);
             InstallTables.Sequences(db);
             Payload(db);

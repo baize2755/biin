@@ -34,13 +34,15 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
    hub.db.prepare('UPDATE orders SET data=?,updated=? WHERE id=?').run(JSON.stringify(o),o.updatedAt,o.id);
   }
   const errors=[];
-  browser=await chromium.launch({channel:'chrome',headless:true});
+  const executablePath=process.env.BROWSER_EXECUTABLE||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
+  browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{channel:'chrome'})});
   const p=await browser.newPage({viewport:{width:1440,height:975}});p.setDefaultTimeout(8500);
   p.on('response',r=>{if(r.status()>=400)errors.push(new URL(r.url()).pathname)});p.on('pageerror',err=>errors.push(err.message));p.on('console',c=>{if(c.type()==='error')errors.push(c.text())});
   const password=crypto.randomBytes(18).toString('hex');
-  await p.goto(hub.issueSetup());await p.locator('input[name=password]').fill(password);await p.locator('input[name=check]').fill(password);
+  try{await p.goto(hub.issueSetup())}catch{throw Error('Chromium could not open the private setup URL')}
+  await p.locator('input[name=password]').fill(password);await p.locator('input[name=check]').fill(password);
   const click=name=>p.getByRole('button',{name,exact:true}).first().click();
-  await click('激活并登录');await p.locator('.by-graph').waitFor();await p.locator('#by-toast').waitFor({state:'hidden'});
+  await click('开通并登录');await p.locator('.by-graph').waitFor();await p.locator('#by-toast').waitFor({state:'hidden'});
   if(process.env.BY_OPS_SHOTS)await p.screenshot({path:path.resolve(process.env.BY_OPS_SHOTS,'guide-admin.png')});
   await click('工作室');await click('分配柏应号');
   await p.locator('input[name=code]').fill('822716');await click('生成一次性邀请');await p.locator('#by-secret').waitFor();

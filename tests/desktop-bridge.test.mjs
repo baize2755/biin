@@ -41,13 +41,24 @@ test('ordinary desktop normalizes bare DNS while preserving explicit HTTPS setup
   'studio.example.test/ledger/access/'+firstUse, 'http://studio.example.test', 'https://name@studio.example.test'
  ])assert.throws(()=>connection.parse('cloud',{address}));
  assert.throws(()=>connection.parse('cloud',{address:'studio.example.test',pin}));
- assert.throws(()=>connection.parse('hub',{address:'studio.example.test'}));
- assert.equal(connection.parse('hub',{address:'http://127.0.0.1:8790/admin/'}).profile.address,'http://127.0.0.1:8790');
- const missingPage=Error('bad-entry');
- assert.match(connection.diagnostic(missingPage,'cloud'),/工作室的 HTTPS 根地址/);
- assert.match(connection.diagnostic(missingPage,'hub'),/SSH 安全隧道/);
+ assert.match(connection.diagnostic(Error('bad-entry'),'cloud'),/工作室的 HTTPS 根地址/);
 });
-test('connection form defaults to a simple private hub tunnel and neutral workspace name',async()=>{
+test('hub desktop accepts only HTTPS management domains and keeps credentials out of the profile',()=>{
+ const origin='https://admin.example.test';
+ const fragment='#setup='+randomBytes(32).toString('base64url');
+ assert.deepEqual(connection.parse('hub',{address:'Admin.Example.Test/'}),
+  {profile:{kind:'hub',address:origin},fragment:''});
+ assert.deepEqual(connection.parse('hub',{address:origin+'/admin/'+fragment,label:'旧备注'}),
+  {profile:{kind:'hub',address:origin},fragment});
+ for(const address of ['http://127.0.0.1:8790/admin/','http://admin.example.test','https://127.0.0.1:8790',
+  'https://localhost','https://admin.example.test:0','https://name@admin.example.test',
+  'https://admin.example.test/ledger/','https://admin.example.test/?wrong=1',origin+'/'+fragment]){
+  assert.throws(()=>connection.parse('hub',{address}));
+ }
+ assert.throws(()=>connection.parse('hub',{address:origin,pin:'1'.repeat(64)}),/标准 HTTPS/);
+ assert.match(connection.diagnostic(Error('bad-entry'),'hub'),/HTTPS 管理域名/);
+});
+test('connection form starts with a blank hub management address and a neutral workspace name',async()=>{
  const source=fs.readFileSync(path.join(root,'install','connect.js'),'utf8');
  function form(info){
   const controls=new Map();const get=id=>{if(!controls.has(id))controls.set(id,{value:'',textContent:'',disabled:false,hidden:false,open:false,setAttribute(){},append(){},replaceChildren(...x){this.textContent=x.filter(y=>typeof y==='string').join('')},focus(){}});return controls.get(id)};
@@ -56,9 +67,13 @@ test('connection form defaults to a simple private hub tunnel and neutral worksp
  }
  const hub=form({kind:'hub',config:null,issue:'',brand:''}),cloud=form({kind:'cloud',config:null,issue:'',brand:''});
  await delay(20);
- assert.equal(hub.get('address').value,'http://127.0.0.1:8790/admin/');assert.ok(hub.get('more').hidden);assert.match(hub.get('hint').textContent,/SSH 安全隧道/);
- hub.get('address').value='https://example.invalid';hub.get('address').oninput();assert.equal(hub.get('more').hidden,false);
- hub.get('loop').onclick();assert.ok(hub.get('more').hidden);
+ assert.equal(hub.get('address').value,'');
+ assert.equal(hub.get('address').placeholder,'例如 admin.example.com');
+ assert.ok(hub.get('more').hidden);
+ assert.ok(hub.get('label').hidden);
+ assert.equal(hub.get('first-use').hidden,false);
+ assert.match(hub.get('first-use-help').textContent,/\/admin\/#setup=/);
+ assert.doesNotMatch(hub.get('hint').textContent,/SSH|8790/);
  assert.equal(cloud.get('logo').textContent,'独立工作台');assert.ok(!cloud.document.title.includes('柏策'));
  cloud.get('label').value='北双';cloud.get('label').oninput();assert.equal(cloud.get('logo').textContent,'北双');assert.match(cloud.document.title,/北双/);
 });
@@ -115,20 +130,13 @@ function launch(t,folder,entry,args,extra={}){
   throw Error('Test process did not become ready: '+path.basename(entry)+' exit='+p.exitCode);
  }};
 }
-function setupDesktop(t,folder,kind,testTunnel){
+function setupDesktop(t,folder,kind,env={}){
  const home=path.join(folder,'install');
  fs.mkdirSync(home,{recursive:true});
  for(const n of ['launch.cjs','connection.cjs','branding.cjs','connect.html','connect.js','connect.css'])fs.copyFileSync(path.join(root,'install',n),path.join(home,n));
  fs.copyFileSync(path.join(root,'build',kind==='hub'?'hub-icon.png':'baice-icon.png'),path.join(home,'app-icon.png'));
- if(testTunnel){
-  const file=path.join(home,'connection.cjs');
-  const before=fs.readFileSync(file,'utf8');
-  const after=before.replace('http://127.0.0.1:8790',testTunnel);
-  assert.notEqual(before,after,'Temporary tunnel fixture should use only its own test port');
-  fs.writeFileSync(file,after);
- }
  fs.writeFileSync(path.join(home,'product.txt'),kind);
- return launch(t,folder,path.join(home,'launch.cjs'),['--check-ui']);
+ return launch(t,folder,path.join(home,'launch.cjs'),['--check-ui'],env);
 }
 async function req(origin,path,cookie,body,more={}){
  assert.equal(new URL(origin).hostname,loop);
@@ -140,7 +148,7 @@ async function req(origin,path,cookie,body,more={}){
  let text=await res.text(),data;try{data=JSON.parse(text)}catch{}
  return {status:res.status,data,text,cookie:res.headers.get('set-cookie')};
 }
-async function connect(client,fields){
+async function desktopForm(client){
  const ui=new URL(await client.match(/WINDOW (http:\/\/127\.0\.0\.1:\d+\/[^\s]+)/));
  const k={'x-biin-window':ui.hash.slice(1)};
  for(const p of ['/','/connect.js','/connect.css'])assert.equal((await req(ui.origin,p)).status,200);
@@ -149,7 +157,11 @@ async function connect(client,fields){
  assert.deepEqual(Buffer.from(await logo.arrayBuffer()),fs.readFileSync(path.join(root,'build',info.kind==='hub'?'hub-icon.png':'baice-icon.png')));
  assert.equal((await req(ui.origin,'/info',null,{})).status,403);
  assert.equal((await req(ui.origin,'/info',null,{},k)).status,200);
- const r=await req(ui.origin,'/connect',null,fields,k);
+ return {origin:ui.origin,info, headers:k};
+}
+async function connect(client,fields){
+ const {origin,headers}=await desktopForm(client);
+ const r=await req(origin,'/connect',null,fields,headers);
  assert.equal(r.status,200,r.data?.error||'connect failed');
  return new URL(r.data.next);
 }
@@ -169,7 +181,7 @@ async function redeem(link,fragment){
  return call;
 }
 // Ephemeral loopback-only test certificate. The generated key exists only in this isolated test.
-function makeCertificate(dir){
+function makeCertificate(dir,names=[]){
  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
  const hex=s=>Buffer.from(s,'hex');
  const der=(tag,...parts)=>{
@@ -177,10 +189,11 @@ function makeCertificate(dir){
   return Buffer.concat([Buffer.from(n<128?[tag,n]:n<256?[tag,129,n]:[tag,130,n>>8,n&255]),b]);
  };
  const seq=(...p)=>der(48,...p),alg=hex('300a06082a8648ce3d040302');
- const name=seq(der(49,seq(hex('0603550403'),der(12,Buffer.from(loop)))));
+ const name=seq(der(49,seq(hex('0603550403'),der(12,Buffer.from(names[0]||loop)))));
  const stamp=t=>der(23,Buffer.from(new Date(t).toISOString().replace(/\D/g,'').slice(2,14)+'Z'));
  const ext=(id,data)=>seq(hex(id),der(4,data));
- const exts=seq(ext('0603551d13',seq()),ext('0603551d11',seq(der(135,hex('7f000001')))),ext('0603551d25',seq(hex('06082b06010505070301'))));
+ const identities=names.length?names.map(host=>der(130,Buffer.from(host))):[der(135,hex('7f000001'))];
+ const exts=seq(ext('0603551d13',seq()),ext('0603551d11',seq(...identities)),ext('0603551d25',seq(hex('06082b06010505070301'))));
  const toSign=seq(hex('a003020102020101'),alg,name,seq(stamp(Date.now()-60000),stamp(Date.now()+86400000)),name,publicKey.export({format:'der',type:'spki'}),der(163,exts));
  const leaf=new X509Certificate(seq(toSign,alg,der(3,Buffer.from([0]),sign('sha256',toSign,privateKey))));
  fs.writeFileSync(path.join(dir,'tls.key'),privateKey.export({format:'pem',type:'pkcs8'}),{mode:0o600});
@@ -189,34 +202,94 @@ function makeCertificate(dir){
 }
 const pw=()=>randomBytes(5).toString('hex')+'Z3';
 
-for(const mode of ['private HTTPS','private tunnel'])test('hub desktop verifies the admin route and maintains a private session over '+mode,async t=>{
- const dir=scratch(t),secure=mode==='private HTTPS';
- const pin=secure?makeCertificate(dir):'';
+test('hub desktop onboards once through the dedicated HTTPS management origin and remembers only the domain',async t=>{
+ const dir=scratch(t),adminHost='admin.example.test',networkHost='network.example.test';
+ makeCertificate(dir,[adminHost,networkHost]);
  const port=Number(await freePort());
- const origin=(secure?'https':'http')+'://127.0.0.1:'+port;
- const hub=openHub(path.join(dir,'hub'),{origin});
- const plain=hubServer(hub);
- const s=secure?https.createServer({key:fs.readFileSync(path.join(dir,'tls.key')),cert:fs.readFileSync(path.join(dir,'tls.crt'))},(q,r)=>plain.emit('request',q,r)):plain;
- t.addCleanup(()=>{s.close();s.closeAllConnections();hub.close()});
- s.listen(port,loop);await once(s,'listening');
- const url=new URL(hub.issueSetup()),ticket=url.hash.slice(7);
- let link;
- if(secure){
-  link=await connect(setupDesktop(t,dir,'hub'),{address:url.href,label:'运营方',pin});
- }else{
-  // Exercise the real tunnel policy, then use an ephemeral test port so we never touch an active 8790.
-  const tunnel='http://127.0.0.1:8790';
-  const {profile,fragment}=connection.parse('hub',{address:tunnel+'/admin/'+url.hash});
-  assert.equal(profile.address,tunnel);
-  assert.throws(()=>connection.parse('cloud',{address:tunnel}));
-  assert.throws(()=>connection.parse('hub',{address:'http://127.0.0.1:8888'}));
-  link=await connect(setupDesktop(t,dir,'hub',origin),{address:origin+'/admin/'+fragment,label:'私有通道'});
+ const origin='https://'+adminHost+':'+port,networkOrigin='https://'+networkHost+':'+port;
+ const previous=process.env.BAOYING_ADMIN_ORIGIN;
+ let hub;
+ try{
+  process.env.BAOYING_ADMIN_ORIGIN=origin;
+  hub=openHub(path.join(dir,'hub'),{origin:networkOrigin});
+ }finally{
+  if(previous===undefined)delete process.env.BAOYING_ADMIN_ORIGIN;
+  else process.env.BAOYING_ADMIN_ORIGIN=previous;
  }
+ const plain=hubServer(hub);
+ const seen=[];
+ plain.on('request',request=>{
+  const names=(request.headers.cookie||'').split(/;\s*/).filter(Boolean).map(pair=>pair.split('=')[0]);
+  seen.push({path:request.url,names});
+ });
+ t.addCleanup(()=>{plain.close();plain.closeAllConnections();hub.close()});
+ plain.listen(0,loop);await once(plain,'listening');
+ const gateway=launch(t,dir,path.join(root,'deploy/cloud/front.mjs'),[],{
+  BIIN_TLS_ROLE:'hub',BAOYING_ORIGIN:networkOrigin,BAOYING_ADMIN_ORIGIN:origin,
+  BIIN_UPSTREAM_PORT:String(plain.address().port),BIIN_TLS_LISTEN:loop
+ });
+ const cert=fs.readFileSync(path.join(dir,'tls.crt'));
+ for(let attempt=0;attempt<60;attempt++){
+  try{
+   const status=await new Promise((resolve,reject)=>{
+    const request=https.get({host:loop,port,servername:adminHost,ca:cert,path:'/admin/',
+      headers:{host:new URL(origin).host},signal:AbortSignal.timeout(1500)}, response=>{
+       response.resume();resolve(response.statusCode);
+      });
+    request.on('error',reject);
+   });
+   assert.equal(status,200);break;
+  }catch(error){
+   if(gateway.p.exitCode!==null||attempt===59)throw error;
+   await delay(100);
+  }
+ }
+ // The test resolver points only the two fixture names to loopback. TLS SNI,
+ // hostname validation and trust-chain validation all remain enabled.
+ const resolver=path.join(dir,'fixture-dns.cjs');
+ fs.writeFileSync(resolver,`const dns=require('node:dns');
+ const names=new Set(${JSON.stringify([adminHost,networkHost])});
+ const resolve=dns.lookup;dns.lookup=(host,...args)=>resolve(names.has(host)?'127.0.0.1':host,...args);`);
+ const resolverEnv={NODE_OPTIONS:'--require "'+resolver.replaceAll('\\','/')+'"'};
+ const env={...resolverEnv,NODE_EXTRA_CA_CERTS:path.join(dir,'tls.crt')};
+ const url=new URL(hub.issueSetup()),ticket=url.hash.slice(7);
+ const saved=path.join(dir,'.biin-desktop','hub','server.json');
+ fs.mkdirSync(path.dirname(saved),{recursive:true});
+ fs.writeFileSync(saved,JSON.stringify({kind:'hub',address:'http://127.0.0.1:8790'}));
+ const client=setupDesktop(t,dir,'hub',env);
+ const form=await desktopForm(client);
+ assert.equal(form.info.config,undefined);
+ assert.match(form.info.issue,/HTTPS 管理域名/);
+ assert.doesNotMatch(form.info.issue,/8790|SSH/);
+ const wrong=await req(form.origin,'/connect',null,{address:networkOrigin+'/admin/'+url.hash},form.headers);
+ assert.equal(wrong.status,400);
+ assert.match(wrong.data.error,/专用 HTTPS 管理域名/);
+ assert.ok(!wrong.text.includes(ticket));
+ const untrusted=path.join(dir,'untrusted');
+ fs.mkdirSync(untrusted);
+ const rejectedForm=await desktopForm(setupDesktop(t,untrusted,'hub',resolverEnv));
+ const denied=await req(rejectedForm.origin,'/connect',null,{address:url.href},rejectedForm.headers);
+ assert.equal(denied.status,400);
+ assert.match(denied.data.error,/HTTPS 证书验证失败/);
+ assert.ok(!denied.text.includes(ticket));
+
+ const link=await connect(client,{address:url.href});
  const call=await redeem(link,url.hash);
  assert.equal((await call('/ledger/')).status,403);
  assert.equal((await call('/admin/state')).status,401);
  const password=pw();
- const act=await call('/admin/setup',{password,ticket});
+ const unauthorized=await call('/admin/setup',{username:'ops_owner',password,ticket});
+ assert.equal(unauthorized.status,410);
+ const exchange=await call('/admin/setup/exchange',{ticket});
+ assert.equal(exchange.status,200);
+ assert.ok(!exchange.cookie);
+ const resumed=await call('/admin/session');
+ assert.equal(resumed.data.setup?.firstOwner,true);
+ assert.equal(resumed.data.managementOrigin,origin);
+ assert.equal((await call('/admin/state')).status,401);
+ assert.ok(seen.findLast(request=>request.path==='/admin/session').names.some(name=>name.startsWith('__Host-by_setup_')));
+ assert.ok(!seen.findLast(request=>request.path==='/admin/state').names.some(name=>name.startsWith('__Host-by_setup_')));
+ const act=await call('/admin/setup',{username:'ops_owner',password});
  assert.equal(act.status,200,act.data?.error);
  assert.ok(!act.cookie);
  assert.equal((await call('/admin/state')).status,200);
@@ -224,14 +297,21 @@ for(const mode of ['private HTTPS','private tunnel'])test('hub desktop verifies 
  assert.equal((await call('/admin/logout',{})).status,403);
  assert.equal((await call('/admin/logout',{}, {'x-baoying-csrf':act.data.csrf})).status,200);
  assert.equal((await call('/admin/state')).status,401);
- const login=await call('/admin/login',{username:'admin',password});
+ const login=await call('/admin/login',{username:'ops_owner',password});
  assert.equal(login.status,200);
- assert.equal((await call('/admin/session')).data.admin.username,'admin');
+ assert.equal((await call('/admin/session')).data.admin.username,'ops_owner');
+ assert.ok(!seen.findLast(request=>request.path==='/admin/session').names.some(name=>name.startsWith('__Host-by_setup_')));
+ assert.ok(seen.findLast(request=>request.path==='/admin/session').names.some(name=>name.startsWith('__Host-by_ops_')));
  assert.equal((await call('/admin/logout',{}, {'x-baoying-csrf':login.data.csrf})).status,200);
- {
-  const stored=fs.readFileSync(path.join(dir,'.biin-desktop','hub','server.json'),'utf8');
-  assert.ok(!stored.includes(password)&&!stored.includes(ticket)&&!stored.includes('#setup'));
- }
+ assert.deepEqual(JSON.parse(fs.readFileSync(saved,'utf8')),{kind:'hub',address:origin});
+ await client.stop();
+ fs.writeFileSync(saved,JSON.stringify({kind:'hub',address:url.href,label:'旧备注'}));
+ const second=setupDesktop(t,dir,'hub',env);
+ const secondLink=new URL(await second.match(/WINDOW (http:\/\/127\.0\.0\.1:\d+\/[^\s]+)/));
+ const secondCall=await redeem(secondLink,'/admin/');
+ assert.equal((await secondCall('/admin/session')).data.admin,null);
+ assert.equal((await secondCall('/admin/login',{username:'ops_owner',password})).status,200);
+ assert.deepEqual(JSON.parse(fs.readFileSync(saved,'utf8')),{kind:'hub',address:origin});
 });
 
 async function freePort(){
