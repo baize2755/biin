@@ -18,6 +18,7 @@
 - [BIIN-014](../tasks/BIIN-014.md) 已交付鸿蒙 0.3.0 含打印 HAR 的 DevEco 源码包与东京测试站更新说明。独立服务整合分支 `ops/BIIN-014-harmony-test` 已通过隔离回归及旧版账套切换，待测试站执行与手机验收。
 - [BIIN-015](../tasks/BIIN-015.md) 的独立候选 `ops/BIIN-015-gitee-sync` 整合新版首任管理员开通、鸿蒙对接和此前已镜像的桌面改动。已准备豆包 Work 可直接执行的固定提交同步说明及逐步伙伴安装指引。待 Gitee 回读回执。
 - [BIIN-016](../tasks/BIIN-016.md) 根据真机截图优化鸿蒙 0.3.1 的线索、工作云盘、日历、「我的」和返回导航。经营加载状态与协作入网状态各自处理。源码与打印 HAR 已打包，待 API 26 构建和真机复验。[GitHub 候选](https://github.com/baize2755/biin/tree/feat/BIIN-016-harmony-ui-review)
+- [BIIN-017](../tasks/BIIN-017.md) 根据 0.3.1 的 DevEco ArkTS 报告修复两项编译阻断及伴随警告，更新编码规范和回归检查。鸿蒙 0.3.2 源码包含打印 HAR，已逐文件与固定提交核对，待 DevEco API 26 原生构建。[GitHub 候选](https://github.com/baize2755/biin/tree/fix/BIIN-017-harmony-arkts-build)
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -86,5 +87,6 @@
 | BIIN-014 鸿蒙真机试装与东京测试站交接 | Review | [打包与更新回执](../tasks/BIIN-014.md) 记录 ZIP、测试站更新说明、固定整合提交与验证结果。 |
 | BIIN-015 GitHub 至 Gitee 源码同步与伙伴安装说明 | Review | [同步交接](../tasks/BIIN-015.md) 记录固定 Git 提交和校验值，待接收豆包 Work 的 Gitee 回执。 |
 | BIIN-016 鸿蒙真机 UI 反馈与经营数据状态 | Review | [体验与回归记录](../tasks/BIIN-016.md) 保存改动、旧版接口复现、下载包校验值和真机验收项。 |
+| BIIN-017 鸿蒙 API 26 ArkTS 编译修复 | Review | [编译反馈与回归](../tasks/BIIN-017.md) 保存规则、修复提交、修正版源码包和核验。待官方工具链及真机复验。 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
