@@ -64,8 +64,9 @@ function httpsStatus(port, ca, name, route, { host = name, origin, method = 'GET
             },
         }, res => {
             res.on('error', reject);
-            res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
-            res.resume();
+            const chunks = [];
+            res.on('data', chunk => chunks.push(chunk));
+            res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location, body: Buffer.concat(chunks).toString('utf8') }));
         });
         req.on('error', reject);
         req.end(payload);
@@ -141,17 +142,55 @@ test('Chromium · 柏应中台 HTTPS 私密开通、刷新、退出和再次登�
     assert.equal((await inspect(adminHost, '/admin/setup/exchange', {
         method: 'POST', origin: networkOrigin, json: {},
     })).status, 403);
-    const { publicKey: workspacePublicKey, privateKey: workspacePrivateKey } = generateKeyPairSync('ed25519');
-    const invite = readInvite(hub.invite());
-    assert.equal(invite.origin, networkOrigin);
-    const join = {
-        publicKey: workspacePublicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
-        nonce: randomBytes(16).toString('base64url'),
-        time: Date.now(),
-        data: { ticket: invite.ticket, name: '验收工作室' },
-    };
-    const signedJoin = { ...join, signature: sign(null, signedBytes(networkOrigin, 'join', join), workspacePrivateKey).toString('base64url') };
-    assert.equal((await inspect(networkHost, '/v1/join', { method: 'POST', json: signedJoin })).status, 200);
+    async function partner(name) {
+        const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+        const envelope = (op, data = {}) => {
+            const request = {
+                publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+                nonce: randomBytes(16).toString('base64url'), time: Date.now(), data,
+            };
+            return { ...request, signature: sign(null, signedBytes(networkOrigin, op, request), privateKey).toString('base64url') };
+        };
+        const invite = readInvite(hub.invite());
+        assert.equal(invite.origin, networkOrigin);
+        const result = await postSigned(networkHost, 'join', envelope('join', { ticket: invite.ticket, name }));
+        assert.equal(result.status, 200);
+        return { envelope, code: JSON.parse(result.body).me.code };
+    }
+    const postSigned = (host, op, json) => inspect(host, '/v1/' + op, { method: 'POST', json });
+    const first = await partner('验收工作室甲'), second = await partner('验收工作室乙');
+    assert.notEqual(first.code, second.code);
+    for (const member of [first, second]) {
+        const state = await postSigned(networkHost, 'state', member.envelope('state'));
+        assert.equal(state.status, 200);
+        assert.equal(JSON.parse(state.body).me.code, member.code);
+        assert.equal((await postSigned(networkHost, 'invite', member.envelope('invite'))).status, 403);
+    }
+    // A properly signed request still belongs only on the signed API host.
+    assert.equal((await postSigned(adminHost, 'state', first.envelope('state'))).status, 404);
+    const listing = await postSigned(networkHost, 'releases/list', first.envelope('releases/list'));
+    assert.equal(listing.status, 200);
+    const profile = JSON.parse((await postSigned(networkHost, 'state', second.envelope('state'))).body).me;
+    const supplier = await postSigned(networkHost, 'profile', second.envelope('profile', {
+        ...profile, services: [{ id: 'film', name: '测试制作', unit: '项', group: '制作', priceCents: 100000 }],
+    }));
+    assert.equal(supplier.status, 200);
+    const order = await postSigned(networkHost, 'order', first.envelope('order', {
+        to: second.code, title: '隔离验收委托', scope: '仅合成资料', amountCents: 100000,
+        lines: [{ id: 'film', qty: 1 }], profileVersion: JSON.parse(supplier.body).me.version,
+        requestId: 'ac3ed80d-68d0-41c8-a369-038d2a7df117',
+        due: '2027-02-01', payDue: '2027-03-01',
+    }));
+    assert.equal(order.status, 200);
+    const { id, version } = JSON.parse(order.body).orders[0];
+    const accepted = await postSigned(networkHost, 'action', second.envelope('action', {
+        id, version, action: 'accept', requestId: 'c0f922e3-e320-4bf0-a10e-a8088838b373',
+    }));
+    assert.equal(accepted.status, 200);
+    assert.equal(JSON.parse(accepted.body).orders[0].status, 'accepted');
+    hub.revoke(second.code);
+    assert.equal((await postSigned(networkHost, 'state', second.envelope('state'))).status, 401);
+    assert.equal((await postSigned(networkHost, 'state', first.envelope('state'))).status, 200);
 
     const executablePath = process.env.BROWSER_EXECUTABLE || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
     browser = await chromium.launch({

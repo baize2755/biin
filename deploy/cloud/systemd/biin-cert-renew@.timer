@@ -1,0 +1,10 @@
+[Unit]
+Description=Check BIIN certificate renewal twice daily for %i
+
+[Timer]
+OnCalendar=*-*-* 01,13:21:00 UTC
+RandomizedDelaySec=25m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
