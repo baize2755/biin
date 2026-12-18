@@ -12,7 +12,7 @@
 - [BIIN-008](../tasks/BIIN-008.md) 的三款桌面产品首次连接、开通指引和图标改动在 [草稿 PR #4](https://github.com/baize2755/biin/pull/4)，提交 `b2ee6b1`。连接成功后设备保存域名，日常启动自动连接。通过类型检查、363 项全量测试和 6 个浏览器流程。三款产品保留可重新打包的源码及脚本，安装包按需生成。
 - [BIIN-009](../tasks/BIIN-009.md) 已按豆包回执验收 GitHub → Gitee 候选源码同步。回执中的提交 `83e99d7ed4f0c50201deabe0eb88c9700126e269` 与 tree 均匹配 GitHub 草稿 PR #4 的交付版本。Codex Cloud 回读了 GitHub，Gitee 独立回读受出网代理限制。[Gitee 候选分支](https://gitee.com/little-black-lt/biin/tree/feat/BIIN-008-desktop-onboarding)
 - [BIIN-010](../tasks/BIIN-010.md) 已准备 Android 与 iOS 0.1.0 研发候选，采用鸿蒙 0.2.0 功能基线，使用同一 OPC 工作室。共用流程通过隔离 HTTPS 浏览器验证，Android 调试 APK 已构建、验证签名并安装至 Cloud 模拟器，系统解锁及实际 App 启动验收受 CPU 软件模拟阻塞。iOS 待 Mac/Xcode 运行。源码保留于任务工作树和已核验的源码包，平台运行验收后提交对应候选分支。
-- [BIIN-011](../tasks/BIIN-011.md) 准备东京独立测试工作台。联调服务源码已通过 8 项隔离网关及移动契约测试，已确认公网 A 记录和 Windows 公钥 SSH。主机预检显示 443 有在用服务，选择独立 8443 和 80 临时证书验证。待从用户的 SSH 会话执行首装并完成外部 HTTPS 验收。Codex Cloud 没有到目标的独立 TCP 运维入口。
+- [BIIN-011](../tasks/BIIN-011.md) 准备东京独立测试工作台。联调服务源码已通过 8 项隔离网关及移动契约测试，已确认公网 A 记录和 Windows 公钥 SSH。主机预检显示 443 有在用服务，选择独立 8443 和 80 临时证书验证。控制台下载入口已核验，待从用户的 Vultr 控制台或 SSH 运行首装并完成外部 HTTPS 验收。Codex Cloud 没有到目标的独立 TCP 运维入口。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
