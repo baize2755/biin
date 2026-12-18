@@ -1,0 +1,36 @@
+name: Build BIIN Hub test installers
+on:
+  push:
+    branches: [feat/BIIN-018-hub-onboarding]
+    paths:
+      - 'install/**'
+      - 'build/hub-icon.png'
+      - '.github/workflows/hub-test-installers.yml'
+permissions:
+  contents: read
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and verify only the unsigned hub client
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          "$py" -B install/pack-hub.py "$RUNNER_TEMP/hub-candidate"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: BIIN-Hub-3.5.3-unsigned-${{ runner.os }}
+          path: ${{ runner.temp }}/hub-candidate/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
