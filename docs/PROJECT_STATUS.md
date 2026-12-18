@@ -12,6 +12,7 @@
 - [BIIN-008](../tasks/BIIN-008.md) 的三款桌面产品首次连接、开通指引和图标改动在 [草稿 PR #4](https://github.com/baize2755/biin/pull/4)，提交 `b2ee6b1`。连接成功后设备保存域名，日常启动自动连接。通过类型检查、363 项全量测试和 6 个浏览器流程。三款产品保留可重新打包的源码及脚本，安装包按需生成。
 - [BIIN-009](../tasks/BIIN-009.md) 已按豆包回执验收 GitHub → Gitee 候选源码同步。回执中的提交 `83e99d7ed4f0c50201deabe0eb88c9700126e269` 与 tree 均匹配 GitHub 草稿 PR #4 的交付版本。Codex Cloud 回读了 GitHub，Gitee 独立回读受出网代理限制。[Gitee 候选分支](https://gitee.com/little-black-lt/biin/tree/feat/BIIN-008-desktop-onboarding)
 - [BIIN-010](../tasks/BIIN-010.md) 已准备 Android 与 iOS 0.1.0 研发候选，采用鸿蒙 0.2.0 功能基线，使用同一 OPC 工作室。共用流程通过隔离 HTTPS 浏览器验证，Android 调试 APK 已构建、验证签名并安装至 Cloud 模拟器，系统解锁及实际 App 启动验收受 CPU 软件模拟阻塞。iOS 待 Mac/Xcode 运行。源码保留于任务工作树和已核验的源码包，平台运行验收后提交对应候选分支。
+- [BIIN-011](../tasks/BIIN-011.md) 准备东京独立测试工作台。已固定联调用的服务源码并通过 8 项隔离网关及移动契约测试。拟用子域尚未在实际权威 DNS 生效，Codex Cloud 缺少到目标的授权运维入口。已交付可转交的部署说明。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -74,5 +75,6 @@
 | BIIN-008 桌面安装包验收与首次连接 | Review | [草稿 PR #4](https://github.com/baize2755/biin/pull/4) 保存三款桌面产品的改动及构建入口。按需打包并做目标系统验收。 |
 | BIIN-009 豆包伙伴安装与 Gitee 源码同步 | Accepted | [交接记录](../tasks/BIIN-009.md) 保存豆包回执摘要、固定提交及核对范围。 |
 | BIIN-010 OPC Android 与 iOS 客户端 | Blocked | [移动交接](../tasks/BIIN-010.md) 保存源码快照、测试与签名状态。待 Android 可用设备和 Mac/Xcode 运行验收。 |
+| BIIN-011 东京独立测试工作台 | Blocked | [测试环境交接](../tasks/BIIN-011.md) 保存固定服务提交、DNS 核对及跨端验收范围。等待权威 DNS 记录和服务器接入。 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
