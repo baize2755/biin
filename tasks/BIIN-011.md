@@ -1,13 +1,14 @@
 # BIIN-011｜东京测试工作台与多端联调
 
-- 状态为 Blocked。用户授权在指定东京 Vultr 实例部署独立测试工作台。当前测试子域公网解析为空，Codex Cloud 缺少可达服务器的授权运维入口。
+- 状态为 Blocked。用户授权在指定东京 Vultr 实例部署独立测试工作台。公网已观察到正确的测试 A 记录，用户从 Windows 连到 SSH 后被公钥认证拒绝。需要在 Vultr 私有控制台核对并授权运维公钥，Codex Cloud 仍缺少到目标的 TCP 运维入口。
 - 05 云端与发布主责，02 工作台、03 桌面、04 移动及 06 验证协同。源版本固定为 [GitHub 草稿 PR #3](https://github.com/baize2755/biin/pull/3) 的 `bb5d3fd524588e583b551457b025cc3890124ee2`，该工作台服务版本为 3.5.0。应用安装件、服务版本与生产发布分别验收。
 
 ## 实查与准备
 
 - 用户控制台截图显示东京 Debian 13 x64，1 vCPU、1 GiB 内存及 25 GB 磁盘。目标主机实际架构、磁盘剩余、现有网站、监听范围、SSH 主机身份及备份仍待授权终端核对。工作台使用已跟踪的预构建前端与固定 Node 24.x，无须在目标机完整构建。
-- 独立查询公共 DNS 的 NS、SOA 与 A/AAAA。域名的现行权威 DNS 为阿里云，拟用测试子域返回 NXDOMAIN，Vultr 中创建的同名区域当前未被委派。需要在现行权威区域仅为测试子域确认或添加 A 记录，保留根域、邮件及其他现用记录。DNS 就绪后签发匹配该子域的公信 HTTPS 证书。
-- Cloud 无到目标的 TCP SSH 通道，Vultr 控制台浏览器无法启动。测试域名已在当前 Cloud 的 HTTPS 授权范围，因无解析仍未完成外部握手。正式 SSH 与外部 HTTPS 是两项独立验证。
+- 独立查询公共 DNS 的 NS、SOA 与 A/AAAA。域名的现行权威 DNS 为阿里云。首次查测试子域为 NXDOMAIN，Vultr 中的同名区域未被委派。用户在现行权威区新增 A 记录后独立复核，已多次取得正确 IPv4，TTL 600 秒。同期部分公共递归查询仍返回 NXDOMAIN，证书签发和实机前应等待目标网络稳定解析。
+- 确认 Cloud 未配置 VPN，TCP 出站域名及 IP 范围皆为空，无法通过 Cloud SSH 到目标。浏览器侧无法打开 Vultr 控制台。对已允许的测试域名发出 HTTPS 查询，Cloud 代理返回 503 上游连接错误，未拿到测试工作台的 HTTPS 响应。
+- 用户从自己的 Windows 测试标准 SSH，反馈 `Permission denied (publickey)`，表明 Windows 到目标的 SSH 可达，此会话未接受客户端公钥。Vultr 控制台内的实际 SSH 配置和已授权公钥尚未读回。只读检查有效账号策略后，通过控制台将对应运维公钥添加至被允许的账号。保留现有 SSH 登录策略。
 - 对固定源码运行 `bash -n deploy/cloud/setup.sh`，以及 `node --test tests/cloud-gateway.test.mjs mobile/harmony/tests/server-contract.test.mjs`。8 项全部通过，含隔离 TLS、身份边界、移动端线索、增项与附件等真实回环服务契约。目标机尚未部署，测试账号和外部入口尚未开通。
 - 已交付经过语法检查的私有《豆包Work-BIIN-Vultr测试部署.md》，可交由有权访问目标主机的环境执行。指定地址及访问凭据留在私下沟通。发布范围仅为独立测试服务。
 
