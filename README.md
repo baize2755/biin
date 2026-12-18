@@ -22,7 +22,8 @@
 
 Windows 10/11 x64 使用 MSI，macOS 13.5 及以上 Intel 和 Apple 芯片使用通用 PKG。运行环境随包提供。Windows 通过托盘管理，Mac 使用菜单栏。客户端通过本机浏览器界面工作。使用云端工作台需要持续联网，本地版的客户、项目、账务、附件不依赖云主机。协作、豆包、在线升级与对外网站需要相应的网络条件。每家工作室的云端服务应有独立的数据目录、凭据、账号和备份。
 
-- [豆包更新 Gitee 的提示词](docs/Doubao-Gitee-3.5.2.md) · [按系统选包和交互安装](docs/Doubao-Work-3.5.2.md) · [发布清单校验工具](docs/doubao-release-352.mjs)
+- [发给 OPC 伙伴的豆包安装提示词](docs/Doubao-Work.md) · [发行方用豆包同步 Gitee 源码](docs/Doubao-Gitee-Sync.md)
+- 3.5.2 正式发行资料：[Gitee 发行附件提交模板](docs/Doubao-Gitee-3.5.2.md) · [成员安装模板](docs/Doubao-Work-3.5.2.md) · [发布清单校验工具](docs/doubao-release-352.mjs)
 - [部署 HTTPS、切换域名和升级旧中台](deploy/cloud/README.md) · [版本发布与 OTA](docs/升级发布.md) · [中台使用说明](docs/柏应运营中台.md)
 - [桌面客户端构建与验收](install/README.md) · [Windows MSI](install/pack-win/README.md) · [macOS PKG](install/pack-mac/README.md)
 - [项目协作](docs/项目协作与制作报价.md) · [工作台云盘](docs/工作台云盘.md) · [备份恢复](docs/备份恢复.md)

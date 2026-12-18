@@ -50,6 +50,7 @@ function showForm(setup) {
  q('#confirm').hidden = !setup;
  q('#hint').hidden = !setup;
  q('#member-entry').hidden = setup;
+ q('#back-to-login').hidden = !setup;
  firstUse.hidden = setup;
  q('#user span').textContent = setup ? '管理员账号' : '登录账号';
  q('#pass span').textContent = setup ? '设置管理员密码' : '工作台密码';
@@ -95,16 +96,17 @@ async function initialize() {
  const fragments = new URLSearchParams(hash.slice(1));
  const candidates = fragments.getAll('setup');
  const token = candidates.length === 1 && /^[A-Za-z0-9_-]{43}$/.test(candidates[0]) ? candidates[0] : '';
+ const loginOnly = !candidates.length && new URLSearchParams(location.search).get('mode') === 'login';
  checking.textContent = candidates.length ? '正在核验开通链接…' : '正在检查登录状态…';
  checking.hidden = false;
- if (!token) scrubAddress(hash);
+ if (!token && !loginOnly) scrubAddress(hash);
  const exchange = token ? await authRequest('setup', { token }) : null;
 
  // Confirm the browser kept the cookie. This also recovers a completed exchange
  // when the original response was interrupted or its link was already used.
- const setup = await authRequest('setup');
- const active = setup.ok && setup.data?.active === true;
- const missingSession = exchange?.ok && exchange.data?.active === true && setup.ok && setup.data?.active === false;
+ const setup = loginOnly ? null : await authRequest('setup');
+ const active = setup?.ok && setup.data?.active === true;
+ const missingSession = exchange?.ok && exchange.data?.active === true && setup?.ok && setup.data?.active === false;
  if (active || missingSession || rejectedLink(exchange)) scrubAddress(hash);
  if (active) {
   showForm(true);

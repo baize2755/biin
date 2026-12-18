@@ -17,6 +17,36 @@ import { issueFirstOwner, waitForWorkspace } from './first-owner-fixture.cjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 const loop='127.0.0.1';
+test('ordinary desktop normalizes bare DNS while preserving explicit HTTPS setup and pinned IPv4',()=>{
+ const origin='https://studio.example.test';
+ const firstUse='#setup=fixture_token_01234';
+ for(const [address,canonical] of [
+  ['Studio.Example.Test',origin],
+  ['studio.example.test:443/',origin],
+  ['studio.example.test:8443',origin+':8443'],
+  [origin+'/ledger/',origin]
+ ]){
+  const {profile,fragment}=connection.parse('cloud',{address});
+  assert.equal(profile.address,canonical);
+  assert.equal(profile.pin,'');
+  assert.equal(fragment,'');
+ }
+ const setup=connection.parse('cloud',{address:origin+'/ledger/access/'+firstUse});
+ assert.equal(setup.fragment,firstUse);
+ assert.equal(setup.profile.address,origin);
+ const pin='a'.repeat(64);
+ assert.equal(connection.parse('cloud',{address:'https://127.0.0.1:8443',pin}).profile.pin,pin);
+ for(const address of [
+  '127.0.0.1:8443', 'localhost', 'studio..example.test', 'studio.example.test:0',
+  'studio.example.test/ledger/access/'+firstUse, 'http://studio.example.test', 'https://name@studio.example.test'
+ ])assert.throws(()=>connection.parse('cloud',{address}));
+ assert.throws(()=>connection.parse('cloud',{address:'studio.example.test',pin}));
+ assert.throws(()=>connection.parse('hub',{address:'studio.example.test'}));
+ assert.equal(connection.parse('hub',{address:'http://127.0.0.1:8790/admin/'}).profile.address,'http://127.0.0.1:8790');
+ const missingPage=Error('bad-entry');
+ assert.match(connection.diagnostic(missingPage,'cloud'),/工作室的 HTTPS 根地址/);
+ assert.match(connection.diagnostic(missingPage,'hub'),/SSH 安全隧道/);
+});
 test('connection form defaults to a simple private hub tunnel and neutral workspace name',async()=>{
  const source=fs.readFileSync(path.join(root,'install','connect.js'),'utf8');
  function form(info){
@@ -26,7 +56,7 @@ test('connection form defaults to a simple private hub tunnel and neutral worksp
  }
  const hub=form({kind:'hub',config:null,issue:'',brand:''}),cloud=form({kind:'cloud',config:null,issue:'',brand:''});
  await delay(20);
- assert.equal(hub.get('address').value,'http://127.0.0.1:8790/admin/');assert.ok(hub.get('more').hidden);assert.match(hub.get('hint').textContent,/公网柏策工作台地址和证书指纹不能用作/);
+ assert.equal(hub.get('address').value,'http://127.0.0.1:8790/admin/');assert.ok(hub.get('more').hidden);assert.match(hub.get('hint').textContent,/SSH 安全隧道/);
  hub.get('address').value='https://example.invalid';hub.get('address').oninput();assert.equal(hub.get('more').hidden,false);
  hub.get('loop').onclick();assert.ok(hub.get('more').hidden);
  assert.equal(cloud.get('logo').textContent,'独立工作台');assert.ok(!cloud.document.title.includes('柏策'));
@@ -229,6 +259,15 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
   }
  }
  const client=setupDesktop(t,dir,'cloud');
+ const username='opc_owner',password=pw();
+ const owner={username,password},registration={...owner,brand:'独立工作室',month:'2026-12'};
+ const plainLink=await connect(client,{address:origin,pin,label:'独立工作室'});
+ const plain=await redeem(plainLink,'/ledger/access/');
+ assert.equal((await plain('/ledger/auth/me')).status,401);
+ assert.equal((await plain('/ledger/auth/login',owner)).status,401);
+ const denied=await plain('/ledger/auth/activate',registration);
+ assert.equal(denied.status,400);
+ assert.match(denied.data.error,/邀请链接无效/);
  const url=origin+'/ledger/access/#setup='+token;
  const link=await connect(client,{address:url,pin,label:'独立工作室'});
  const call=await redeem(link,'#setup='+token);
@@ -236,8 +275,6 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  assert.equal((await call('/ledger/api/data')).status,401);
  assert.equal((await call('/ledger/internal/summary')).status,403);
  assert.equal((await call('/admin/')).status,403);
- const username='opc_owner',password=pw();
- const owner={username,password},reg={...owner,brand:'独立工作室',month:'2026-12'};
  assert.equal((await call('/ledger/auth/setup',{token},{origin:'https://example.invalid'})).status,403);
  const setup=await call('/ledger/auth/setup',{token});
  assert.equal(setup.status,200,setup.data?.error);
@@ -246,14 +283,14 @@ test('cloud desktop verifies TLS, activates a named owner, edits a studio and pe
  const resumed=await call('/ledger/auth/setup');
  assert.equal(resumed.status,200);
  assert.equal(resumed.data?.active,true);
- assert.ok((await call('/ledger/auth/setup/complete',{...reg,password:'a'.repeat(12)})).status>=400);
- const activation=await call('/ledger/auth/setup/complete',reg);
+ assert.ok((await call('/ledger/auth/setup/complete',{...registration,password:'a'.repeat(12)})).status>=400);
+ const activation=await call('/ledger/auth/setup/complete',registration);
  assert.equal(activation.status,200,activation.data?.error);
  assert.ok(!activation.cookie);
  assert.equal((await call('/ledger/auth/me')).data.actor.username,username);
  const data=(await call('/ledger/api/data')).data;
  const settings=data.records.find(x=>x.kind==='settings');
- assert.equal(settings.workspaceName,reg.brand);
+ assert.equal(settings.workspaceName,registration.brand);
  const rename=await call('/ledger/api/data',{revision:data.revision,ops:[{action:'save',record:{...settings,workspaceName:'工作室乙'}}]});
  assert.equal(rename.status,200,rename.data?.error);
  assert.equal((await call('/ledger/api/crm',{action:'save_client',name:'测试客户甲'})).status,200);

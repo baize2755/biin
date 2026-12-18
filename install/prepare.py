@@ -1,11 +1,17 @@
 """Build clean, independent application input trees. Never include user data."""
 from pathlib import Path
-import argparse,shutil,hashlib,sys
+import argparse,shutil,hashlib,re,sys
 root=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser()
 p.add_argument('dest',type=Path)
 p.add_argument('--windows',type=Path,help='directory with node.exe and LICENSE')
+p.add_argument('--version',default='3.5.2',help='desktop package version')
 args=p.parse_args()
+if not re.fullmatch(r'(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}',args.version):
+ p.error('--version must be a three-part desktop package version')
+major,minor,patch=map(int,args.version.split('.'))
+if major>255 or minor>255 or patch>65534:p.error('--version exceeds MSI version limits')
+desktop_version=args.version.encode('ascii')
 dest=args.dest.resolve()
 if dest==root or root in dest.parents:sys.exit('Use a fresh directory outside the repository')
 if args.windows:
@@ -30,7 +36,7 @@ for kind in ['cloud','hub','local']:
   f.parent.mkdir(parents=True,exist_ok=True)
   shutil.copyfile(root/n,f)
   if n=='install/connect.html':
-   f.write_bytes(f.read_bytes().replace(b'3.5.0',b'3.5.2'))
+   f.write_bytes(f.read_bytes().replace(b'3.5.0</footer>',desktop_version+b'</footer>'))
  shutil.copyfile(root/'build'/('hub-icon.png' if kind=='hub' else 'baice-icon.png'),d/'install'/'app-icon.png')
  (d/'install/product.txt').write_text(kind,'ascii')
  if args.windows:

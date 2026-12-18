@@ -87,6 +87,14 @@ test('Chromium · 首次开通刷新可继续，撤销后切回登录，开通�
     assert.ok(setupCookie?.httpOnly && setupCookie.secure && setupCookie.sameSite === 'Strict');
     assert.ok(!cookies.some(value => value.path === '/ledger'), 'The browser has no normal login cookie before setup');
 
+    await fresh.getByRole('link', { name: '返回登录', exact: true }).click();
+    await fresh.getByRole('heading', { name: loginHeading, exact: true }).waitFor();
+    assert.equal(new URL(fresh.url()).search, '?mode=login');
+    await fresh.reload();
+    await fresh.getByRole('heading', { name: loginHeading, exact: true }).waitFor();
+    await fresh.goto(app.origin + accessPath);
+    await fresh.getByRole('heading', { name: setupHeading, exact: true }).waitFor();
+
     await fresh.reload();
     await fresh.getByRole('heading', { name: setupHeading, exact: true }).waitFor();
     assert.equal(new URL(fresh.url()).hash, '');
