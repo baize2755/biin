@@ -13,11 +13,11 @@
 - 首装命令固定目标仓库提交，使用官方经 SHA-256 核验的 Node.js 24.20.0 x64 与独立 Certbot 配置目录。重新检查目标端口、DNS 与已存在的 BIIN 目录后执行。已在 Cloud 验证固定提交浅拉取、Bash 语法和官方 Node 摘要。Cloud 预部署的 8443 请求由代理返回上游超时，实机安装及公网证书回执待补。
 - 多行粘贴受终端输入状态影响，新增 Vultr 网页控制台的单次下载入口。通用脚本在单独分支 `ops/BIIN-011-bootstrap`，固定脚本提交 `f1a0f56db7b921a952115dc235deb527db2eab14`，目标域名和 IPv4 由操作者在控制台声明。已验证 GitHub 原始下载逐字节相同、Bash 语法通过、四项参数错误安全停止。[控制台引导脚本](https://github.com/baize2755/biin/blob/f1a0f56db7b921a952115dc235deb527db2eab14/deploy/test.sh)
 - 对固定源码运行 `bash -n deploy/cloud/setup.sh`，以及 `node --test tests/cloud-gateway.test.mjs mobile/harmony/tests/server-contract.test.mjs`。8 项全部通过，含隔离 TLS、身份边界、移动端线索、增项与附件等真实回环服务契约。
-- 已交付经过语法检查的私有《豆包Work-BIIN-Vultr测试部署.md》，可交由有权访问目标主机的环境执行。指定地址及访问凭据留在私下沟通。发布范围仅为独立测试服务。
+- 已私下交付并检查东京测试站部署说明。旧文件标题包含「豆包 Work」，实际执行环境以用户确认的 ChatGPT Work 为准。指定地址及访问凭据留在私下沟通。发布范围仅为独立测试服务。
 
 ## 实际部署与公网验收
 
-- 用户提供的部署回执确认从获准环境完成 SSH 预检、首装、公信证书签发和服务开机自启。测试网关使用 8443，临时验证用的 80 已收回，443 上的原有 Xray 进程继续运行。回执注明源站 Let's Encrypt 证书有效期至 2027-03-18，独立证书目录暂未配置自动续期。
+- 用户确认东京测试站由 ChatGPT Work 完成部署。部署回执记录了 SSH 预检、首装、公信证书签发和服务开机自启。测试网关使用 8443，临时验证用的 80 已收回，443 上的原有 Xray 进程继续运行。回执注明源站 Let's Encrypt 证书有效期至 2027-03-18，独立证书目录暂未配置自动续期。
 - Cloud 独立匿名复验了测试入口的 8 个路径。根地址 `302` 转至同源 `/ledger/`，`/ledger/health` 返回 `200`、`ok:true`、版本 `3.5.0`，`/ledger/access/` 返回 `200` 并包含账号、密码与登录脚本。`/ledger/auth/me`、`/ledger/api/data`、`/ledger/api/mobile` 均返回 `401`，`/admin/` 和 `/ledger/internal/summary` 均返回 `404`。
 - Cloud 的 HTTPS 校验通过其网络代理进行，观测到代理的叶证书。源站证书有效期、服务自启、80 已收回和 Xray 运行情况依据部署回执。后续由能直连源站的设备实测证书链及各客户端。
 
