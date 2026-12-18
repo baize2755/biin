@@ -58,7 +58,8 @@ export function createEdge(env=process.env){
   const error=permitted(req,domain,hub);if(error)return stop(error);
   if(Number(req.headers['content-length']||0)>(hub?12*1024*1024:2147483648))return stop(413);
   const ip=req.socket.remoteAddress;
-  if(!hub&&/^\/ledger\/auth\/(login|activate)(?:\?|$)/.test(req.url)&&limit(ip))return stop(429);
+  const authPath=!hub&&req.method==='POST'&&/^\/ledger\/auth\/(login|activate|setup(?:\/complete)?)(?:\?|$)/.exec(req.url);
+  if(authPath&&limit(authPath[1].startsWith('setup')?ip+' setup':ip))return stop(429);
   const headers={...clean(req.headers),host:domain.host,'x-forwarded-proto':'https','x-real-ip':ip};
   const upstream=http.request({host:'127.0.0.1',port,path:req.url,method:req.method,headers,agent:false},r=>{
    const h=clean(r.headers);

@@ -65,7 +65,7 @@ export async function manage(root,original){
     if(m.type==='ready'){
      clearTimeout(timer);
      if(m.version!==release.version){handle.expected=true;worker.terminate();reject(Error('版本自检失败。'));return}
-     ready=true;resolve({handle,activation:m.initialActivation});
+     ready=true;resolve(handle);
     }else if(!precheck&&m.type==='install'&&handle===live&&!busy&&!quitting){
      apply(m).catch(()=>{console.error('无法恢复服务，请核对备份。');process.exitCode=1})
     }
@@ -89,7 +89,7 @@ export async function manage(root,original){
    if(compare(m.record.version,current.version)<=0)throw Error();
    const candidate=stage(m.record,Buffer.from(m.bytes));
    phase='隔离启动自检';
-   await stop((await run(candidate,true)).handle);
+   await stop(await run(candidate,true));
    phase='等候工作台关闭';paused=true;await stop(live);
    phase='加密备份与完整性验证';
    const result=backup({root,password:m.password,pausedProcess:process.pid});m.password=null;archive=result.archive;
@@ -113,6 +113,5 @@ export async function manage(root,original){
  }
  const quit=async()=>{if(quitting)return;quitting=true;if(!busy)await stop(live).catch(()=>{});if(process.connected)process.disconnect();};
  process.on('SIGINT',quit);process.on('SIGTERM',quit);
- const initial=await run(current);
- return initial.activation;
+ await run(current);
 }

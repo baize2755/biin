@@ -28,7 +28,9 @@ $env:LEDGER_PORT = '18887'
 node start.mjs --no-open
 ```
 
-首次开通链接只显示给授权测试人员本人。不同工作台使用独立数据目录与端口；不要提交 `dev-data/`、运行配置、业务数据或凭据。在仓库外设置测试数据更佳。`start.cmd` 等默认路径可能指向用户原账套；本地安装版数据位于 `~/BiinLocal/Workspace`，源码运行默认 `~/BaiceData`；柏应默认 `~/BaoyingNetwork`。不启动工作台第二个实例写同一个目录。网络内测初始化详见《运营与部署.md》及《柏应运营中台.md》，单独设置 BAOYING_DATA_DIR、BAOYING_PORT、BAOYING_ORIGIN（按新建的回环测试网络地址），不能拿正式邀请做测试。
+跑源码环境时，常规启动输出只包含登录地址。由授权测试人员在另一个私密交互终端运行 `node tools/setup-entry.mjs --data-dir "<该实例的实际数据目录>" --port 18887`，直接使用终端展示的链接。服务继续使用原进程，端口和数据目录与该测试实例相同。请把开通链接留在私密终端和工作台页面。
+
+不同工作台使用独立数据目录与端口；不要提交 `dev-data/`、运行配置、业务数据或凭据。在仓库外设置测试数据更佳。`start.cmd` 等默认路径可能指向用户原账套；本地安装版数据位于 `~/BiinLocal/Workspace`，源码运行默认 `~/BaiceData`；柏应默认 `~/BaoyingNetwork`。不启动工作台第二个实例写同一个目录。网络内测初始化详见《运营与部署.md》及《柏应运营中台.md》，单独设置 BAOYING_DATA_DIR、BAOYING_PORT、BAOYING_ORIGIN（按新建的回环测试网络地址），不能拿正式邀请做测试。
 
 ## 3. 新 OPC 云端部署（仅新实例）
 
@@ -40,12 +42,11 @@ sudo bash deploy/cloud/setup.sh check
 sudo bash deploy/cloud/setup.sh install https://10.0.1.10:8443
 sudo bash deploy/cloud/setup.sh install https://studio.example.org --cert /etc/ssl/studio/fullchain.pem --key /etc/ssl/studio/privkey.pem --icp-confirmed
 sudo bash /opt/biin-opc/setup.sh status
-sudo bash /opt/biin-opc/setup.sh entry
 ```
 
 新普通 OPC 安装服务 `biin-opc`、`biin-opc-edge`；程序 `/opt/biin-opc`、数据 `/var/lib/biin-opc`、配置证书 `/etc/biin-opc`；内部 127.0.0.1:8787。安全组和防火墙不由脚本修改，网关会监听 IPv4。先检查原端口与安全边界，不能停用已有其他网站或开放内部数据库/管理接口。
 
-`entry` 仅供本人在私密终端操作，不能抄进日志、任务或公共仓库。初次配置真实工作室名、启用月份、账号（默认 admin）、至少 12 位同时含字母数字的独立密码，Logo 后续配置。安装云端客户端选择本工作室 HTTPS 地址；自签 IP 需独立可信渠道确认 TLS 叶证书完整 SHA-256 和到期日。禁用证书校验不是修复方式。公信域名应使用标准信任链。数据留在云端，其他电脑安装客户端并登录同一实例即可；本地版没有云服务器则全部业务数据本机隔离运行。云端/本地账套迁移不是自动完成，先独立验收导入。
+由工作室负责人在私密交互终端亲自运行 `sudo bash /opt/biin-opc/setup.sh entry`，在工作台页面填写真实工作室名、启用月份、账号和密码。每次重新领用会作废此前的链接与开通会话。操作细节见 [首位管理员开通](../deploy/cloud/README.md#首位管理员开通)。安装云端客户端选择本工作室 HTTPS 地址；自签 IP 需独立可信渠道确认 TLS 叶证书完整 SHA-256 和到期日。公信域名应使用标准信任链。数据留在云端，其他电脑安装客户端并登录同一实例即可；本地版没有云服务器则全部业务数据本机隔离运行。云端/本地账套迁移不是自动完成，先独立验收导入。
 
 ### 新柏应运营方（普通成员不执行）
 
