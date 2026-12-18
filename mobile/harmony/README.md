@@ -2,7 +2,7 @@
 
 鸿蒙工作台以用户提供的片场账本 2.2.3 原生工程为基础，使用 ArkTS、ArkUI 和 HarmonyOS API 26。项目、账务和协作使用同一个 OPC 工作室账号及账套。
 
-当前研发候选为 0.3.1。应用 ID `com.biin.workspace` 和 API 26 保持原配置。旧版源码与 OPC 的对照见 [0.2.0 基线](AUDIT.md)。
+当前研发候选为 0.3.2，修复 0.3.1 真机构建报告中的 ArkTS 问题。应用 ID `com.biin.workspace` 和 API 26 保持原配置。旧版源码与 OPC 的对照见 [0.2.0 基线](AUDIT.md)。
 
 ## 工作台导航
 

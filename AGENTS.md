@@ -35,4 +35,5 @@ Biin（柏应）是统一协作网络及独立广告工作台产品。柏应 Net
 - 基本流程（依据环境和改动范围）：`npm ci`、`npm run build:workspace`、`npm run typecheck`、`npm test`；另加 HTTP、浏览器、跨工作台协作、安装包与平台真机回归。未实测不写通过；记录环境、命令、结果、失败原因、未覆盖内容。
 - 财务、合同、项目、云盘引用、委托、权限与升级兼容测试必须包含负向或隔离用例。数据库变更须说明迁移、历史余额与附件、备份恢复、回滚；新 API 须考虑旧服务器或旧客户端。
 - 源码与构建产物可能同时存在；先改源码，运行规定构建命令，再检查生成差异，不手工重写生成文件替代源码改动。
+- 鸿蒙 `.ets` 按 [API 26 编码与构建规范](mobile/harmony/ARKTS_API26.md) 编写。SDK 对象字面量需要显式类型上下文；向 `ArrayBuffer` 接口传自己分配并持有的缓冲区；`@Component` 与 `@ComponentV2` 不声明名为 `create` 的成员。打包后从 ZIP 回读这次修复涉及的文件，逐字节核对实际提交。只能把 DevEco/Hvigor 的实际编译结果记为原生构建通过。
 - 按 `docs/DEV_WORKFLOW.md` 在 `tasks/` 留交接记录，含 ID、branch、base/final commit、影响接口与数据、测试证据、未测、审查结论、发布授权状态；维护 `docs/PROJECT_STATUS.md`。报告不得泄露凭据。

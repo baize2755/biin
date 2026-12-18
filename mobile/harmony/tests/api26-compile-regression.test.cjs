@@ -3,7 +3,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js')),root=path.resolve(__dirname,'..');
 function diagnostics(source){const file=path.join(root,'.test-build/api26-boundaries.ts'),options={strict:true,noEmit:true,target:ts.ScriptTarget.ES2019,skipLibCheck:true};const host=ts.createCompilerHost(options);const get=host.getSourceFile.bind(host);host.getSourceFile=(name,version,...rest)=>path.resolve(name)===file?ts.createSourceFile(file,source,version,true):get(name,version,...rest);return ts.getPreEmitDiagnostics(ts.createProgram([file],options,host)).filter(d=>d.category===ts.DiagnosticCategory.Error);}
-function page(name){const source=fs.readFileSync(path.join(root,'entry/src/main/ets/pages',name+'.ets'),'utf8');return ts.createSourceFile(name+'.ts',source.slice(0,source.indexOf('  @Builder'))+'\n}',ts.ScriptTarget.Latest,true);}
 function contract(){const s=fs.readFileSync(path.join(root,'entry/src/main/ets/pages/Contracts.ets'),'utf8'),head=s.slice(0,s.indexOf('  @Builder')).replace('struct Contracts','class Contracts');const parsed=ts.createSourceFile('Contracts.ts',head+'\n}',ts.ScriptTarget.Latest,true);const node=parsed.statements.find(ts.isClassDeclaration);assert.ok(node);return{parsed,node,head};}
 test('source attachment conversion and preview identifier satisfy semantic type boundaries',()=>{const {parsed,node}=contract();const member=name=>node.members.find(m=>m.name?.getText(parsed)===name);const attachmentType=member('eventAttachments').type.getText(parsed);const methods=['openEvent','attachEvent'].map(name=>member(name).getText(parsed)).join('\n');const preview=fs.readFileSync(path.join(root,'entry/src/main/ets/pages/AttachmentPreview.ets'),'utf8');const identifier=preview.match(/private (?:id|attachmentId): string = '';/);assert.ok(identifier);const source=`type DataRecord=Record<string,Object>;
 interface Attachment {id:string;name:string;size:number}
@@ -33,4 +32,111 @@ test('DevEco 26 report patterns stay out of the affected native sources', () => 
   }
   assert.doesNotMatch(source('services/AttachmentFiles.ets'), /const\s+stop\s*=\s*\(\s*error\s*:\s*Error\b/);
   assert.doesNotMatch(source('components/LedgerUI.ets'), /\}\s*;\s*Image\(\$r\('app\.media\.contract_forward'\)\)/);
+});
+
+function parseNativeLogic(area, name) {
+  const source = fs.readFileSync(path.join(root, 'entry/src/main/ets', area, name + '.ets'), 'utf8');
+  const boundary = source.indexOf('  @Builder');
+  const logic = boundary < 0 ? source : source.slice(0, boundary).replace('struct ' + name, 'class ' + name) + '\n}';
+  return ts.createSourceFile(name + '.ts', logic, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+}
+
+function matchingNodes(rootNode, match) {
+  const matches = [];
+  function visit(node) {
+    if (match(node)) matches.push(node);
+    ts.forEachChild(node, visit);
+  }
+  visit(rootNode);
+  return matches;
+}
+
+test('鸿蒙 multipart 文本参数使用显式 NetworkKit 类型', () => {
+  const source = parseNativeLogic('services', 'CloudClient');
+  const [form] = matchingNodes(source, node =>
+    ts.isMethodDeclaration(node) && node.name.getText(source) === 'workspaceForm');
+  assert.ok(form);
+  const [part] = matchingNodes(form, node => ts.isObjectLiteralExpression(node) &&
+    node.properties.some(property => ts.isPropertyAssignment(property) && property.name.getText(source) === 'contentType'));
+  assert.ok(part, 'multipart 文本字段仍须生成明确的 MIME 类型和字段值');
+  assert.ok(ts.isVariableDeclaration(part.parent) && part.parent.type?.getText(source) === 'http.MultiFormData',
+    'ArkTS 不会从 map 的赋值上下文为匿名对象推断 NetworkKit 接口，需显式声明 multipart 对象类型');
+  for (const callback of matchingNodes(form, node => ts.isArrowFunction(node) &&
+    ts.isCallExpression(node.parent) && ts.isPropertyAccessExpression(node.parent.expression) &&
+    node.parent.expression.name.text === 'map')) {
+    assert.equal(callback.type?.getText(source), 'http.MultiFormData');
+  }
+});
+
+test('鸿蒙线索上传保留自己分配的 ArrayBuffer', () => {
+  const source = parseNativeLogic('services', 'LeadMaterials');
+  const [upload] = matchingNodes(source, node =>
+    ts.isFunctionDeclaration(node) && node.name?.text === 'uploadLeadMaterial');
+  assert.ok(upload);
+  const boundary = `export {};
+    type DataRecord = Record<string, Object>;
+    interface LeadMaterial { id: string; name: string; mime: string; size: number }
+    interface LeadSelection { uri: string; name: string; size: number }
+    interface UploadedMaterial extends LeadMaterial { private: boolean; trash?: boolean }
+    declare class LedgerError extends Error { constructor(message: string, status?: number); }
+    declare class CloudClient { workspaceUploadBytes(path: string, bytes: ArrayBuffer): Promise<DataRecord>; }
+    declare const fileIo: {
+      OpenMode: { READ_ONLY: number };
+      open(path: string, mode: number): Promise<{ fd: number }>;
+      stat(fd: number): Promise<{ size: number }>;
+      read(fd: number, buffer: ArrayBuffer, options: { offset: number; length: number }): Promise<number>;
+      close(file: { fd: number }): Promise<void>;
+    };
+    // API 26 reports the view's .buffer as ArrayBufferLike. TS 5.9 may infer a
+    // narrower buffer from its generic Uint8Array constructor, hiding the error.
+    declare class HarmonyByteView {
+      constructor(buffer: number | ArrayBuffer, offset?: number, length?: number);
+      readonly buffer: ArrayBufferLike;
+      set(view: HarmonyByteView, offset: number): void;
+    }
+    declare const Uint8Array: typeof HarmonyByteView;
+  `;
+  const [request] = matchingNodes(upload, node => ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'workspaceUploadBytes');
+  assert.ok(request);
+  const buffer = request.arguments[1];
+  assert.ok(buffer && ts.isIdentifier(buffer), '将保留的原始缓冲区传给客户端');
+  const [allocation] = matchingNodes(upload, node => ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) && node.name.text === buffer.text);
+  assert.equal(allocation?.type?.getText(source), 'ArrayBuffer');
+  assert.ok(allocation.initializer && ts.isNewExpression(allocation.initializer) &&
+    allocation.initializer.expression.getText(source) === 'ArrayBuffer');
+  const errors = diagnostics(boundary + upload.getText(source));
+  assert.deepEqual(errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, ' ')), []);
+  const legacyErrors = diagnostics(boundary + `declare const client: CloudClient;
+    const legacy = new Uint8Array(16);
+    void client.workspaceUploadBytes('/ledger/api/drive/upload', legacy.buffer);
+  `);
+  assert.ok(legacyErrors.some(error => error.code === 2345), '应能复现原有 ArrayBufferLike 参数类型错误');
+});
+
+test('外部报销组件避免使用保留的 create 方法名并维持服务端操作', () => {
+  const source = parseNativeLogic('pages', 'ExternalIntake');
+  const [component] = matchingNodes(source, node =>
+    ts.isClassDeclaration(node) && node.name?.text === 'ExternalIntake');
+  assert.ok(component);
+  const names = component.members.filter(ts.isMethodDeclaration).map(method => method.name.getText(source));
+  assert.ok(!names.includes('create'), '组件的业务方法不能占用 ArkUI create');
+  const calls = matchingNodes(component, node => ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'externalCommand');
+  const sendsCreate = calls.some(call => {
+    const [payload] = call.arguments;
+    return payload && ts.isObjectLiteralExpression(payload) && payload.properties.some(property =>
+      ts.isPropertyAssignment(property) && ts.isStringLiteral(property.name) && property.name.text === 'action' &&
+      ts.isStringLiteral(property.initializer) && property.initializer.text === 'create');
+  });
+  assert.ok(sendsCreate, '生成填写链接继续使用原有服务端 create 操作');
+});
+
+test('鸿蒙版本页的宿主上下文和返回操作通过当前 UIContext 获取', () => {
+  const source = fs.readFileSync(path.join(root, 'entry/src/main/ets/pages/Updates.ets'), 'utf8');
+  assert.match(source, /\bthis\s*\.\s*getUIContext\(\)\s*\.\s*getHostContext\(\)/);
+  assert.match(source, /\bthis\s*\.\s*getUIContext\(\)\s*\.\s*getRouter\(\)\s*\.\s*back\(\)/);
+  assert.doesNotMatch(source, /\bgetContext\s*\(\s*this\s*\)/);
+  assert.doesNotMatch(source, /\bimport\s*\{[^}]*\brouter\b[^}]*\}\s*from\s*['"]@kit\.ArkUI['"]/);
 });

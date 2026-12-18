@@ -52,8 +52,9 @@ export async function selectLeadMaterials(context: common.UIAbilityContext, capa
 export async function uploadLeadMaterial(client: CloudClient, selection: LeadSelection,
   current: () => boolean): Promise<LeadMaterial | undefined> {
   if (!current()) return undefined;
+  const buffer: ArrayBuffer = new ArrayBuffer(selection.size);
+  const bytes = new Uint8Array(buffer);
   const file = await fileIo.open(selection.uri, fileIo.OpenMode.READ_ONLY);
-  const bytes = new Uint8Array(selection.size);
   try {
     if ((await fileIo.stat(file.fd)).size !== selection.size) throw new LedgerError('文件已变化，请重新选择。', 409);
     let offset = 0;
@@ -71,7 +72,7 @@ export async function uploadLeadMaterial(client: CloudClient, selection: LeadSel
   }
   if (!current()) return undefined;
   const reply = await client.workspaceUploadBytes('/ledger/api/drive/upload?private=1&name=' +
-    encodeURIComponent(selection.name), bytes.buffer);
+    encodeURIComponent(selection.name), buffer);
   const material = reply as Object as UploadedMaterial;
   if (!material || !/^[a-f0-9-]{36}$/.test(material.id) || material.private !== true || material.trash === true ||
       typeof material.name !== 'string' || typeof material.mime !== 'string' || material.size !== selection.size) {

@@ -1,5 +1,4 @@
 import { bundleManager, common } from '@kit.AbilityKit';
-import { router } from '@kit.ArkUI';
 import { appController as app } from '../services/AppController';
 import { saveHarmonyRelease } from '../services/HarmonyUpdateFiles';
 import { HARMONY_RELEASE_STATUS, HarmonyRelease, HarmonyReleaseStatus, isHarmonyVersion,
@@ -137,7 +136,9 @@ struct Updates {
       this.progress = '正在复核柏应发布信息…';
       await app.verifyWorkspaceSession();
       await verify();
-      const context = getContext(this) as common.UIAbilityContext;
+      const host = this.getUIContext().getHostContext();
+      if (!host) throw new LedgerError('系统窗口暂不可用，请重新打开版本与升级。');
+      const context = host as common.UIAbilityContext;
       if (item.url) {
         await context.openLink(item.url, { appLinkingOnly: true });
         if (active()) this.message = '已将应用市场地址交给系统处理。';
@@ -184,7 +185,7 @@ struct Updates {
   build() {
     Column() {
       Row({ space: 12 }) {
-        LedgerBackButton({ onBack: () => { router.back(); } })
+        LedgerBackButton({ onBack: () => { this.getUIContext().getRouter().back(); } })
         Text('鸿蒙版本与升级').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
       }.width('100%').padding({ top: this.safeTop + 8, bottom: 8, left: this.safeLeft + 16, right: this.safeRight + 16 })
       Scroll() {

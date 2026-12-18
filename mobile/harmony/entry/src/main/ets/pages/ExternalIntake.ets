@@ -231,7 +231,7 @@ struct ExternalIntake {
       });
     }
   }
-  private create(): void {
+  private createIntakeLink(): void {
     this.runAction('生成一次性链接',async (scope: string, version: number): Promise<void> => {
       if (this.optionIndex('project',this.projectId) < 0) {
         this.message = this.catalog('project').length ? '请先选择所属项目。' : '还没有可用项目，请先同步或新建项目。';
@@ -457,7 +457,7 @@ struct ExternalIntake {
     return '生成填写链接';
   }
   private performPrimaryAction(): void {
-    if (this.mode === 'create') this.create();
+    if (this.mode === 'create') this.createIntakeLink();
     else if (this.mode === 'review') this.adopt();
     else if (this.mode === 'share') this.share();
     else this.beginCreate();

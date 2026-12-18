@@ -318,8 +318,10 @@ export class CloudClient implements Gateway {
   }
   async workspaceForm(path: string, fields: WorkspaceFormField[]): Promise<DataRecord> {
     nativeModulePath(path);
-    const form: http.MultiFormData[] = fields.map((field: WorkspaceFormField) =>
-      ({ name: field.name, contentType: 'text/plain', data: field.value }));
+    const form: http.MultiFormData[] = fields.map((field: WorkspaceFormField): http.MultiFormData => {
+      const part: http.MultiFormData = { name: field.name, contentType: 'text/plain', data: field.value };
+      return part;
+    });
     return JSON.parse((await this.request(path, http.RequestMethod.POST, '', form)).result as string) as DataRecord;
   }
   async workspaceUploadBytes(path: string, bytes: ArrayBuffer): Promise<DataRecord> {
