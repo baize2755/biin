@@ -36,24 +36,26 @@ function harness(){
  const compiled=ts.transpileModule(page,{fileName:'Reimbursements.ts',reportDiagnostics:true,
    compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
  assert.deepEqual(compiled.diagnostics,[]);
- const apiCalls=[];const files=[{id:'proof-1',name:'酒店.pdf',size:12},{id:'proof-2',name:'道具.pdf',size:13},{id:'proof-3',name:'停车.png',size:14}];
+ const apiCalls=[], recognitionCalls=[], localPicks=[];
+ const files=[{id:'proof-1',name:'酒店.pdf',size:12},{id:'proof-2',name:'道具.pdf',size:13},{id:'proof-3',name:'停车.png',size:14}];
  const app={scope:'active',snapshot:{records:[]},async refresh(){},client:{
-   async reimbursementReceipt(id){if(id==='proof-3')throw Error('识别不可用');
+   async reimbursementReceipt(id){recognitionCalls.push(id);if(id==='proof-3')throw Error('识别不可用');
     return id==='proof-1'?{use:'invoice',label:'发票',fields:{invoiceNumber:'000000000600',date:'2026-11-06',category:'住宿',amount:'600.00',invoiceTax:'0.00'}}:{use:'evidence',label:'付款凭证',fields:{amount:'320.00',date:'2026-11-05',category:'道具'}};},
    async reimbursementCommand(input){apiCalls.push(input);return{bill:{...input,status:'draft',version:1},duplicates:[],payments:[],canReview:true};}
  }};
  let serial=0;
  const deps={'../services/AppController':{appController:app},'@kit.ArkUI':{router:{getParams:()=>({id:''})}},
   '@kit.ArkTS':{util:{generateRandomUUID:()=> 'expense-id-'+(++serial)}},'../services/HarmonyServices':{},'../services/VoucherPicker':{
-   async pickVouchers(_context,_client,_capacity,active,onFile){for (const [index,file] of files.entries())if(active())await onFile(file,index+1,files.length);return [];}
+   async pickVouchers(_context,_client,_capacity,active,onFile){localPicks.push('phone');for (const [index,file] of files.entries())if(active())await onFile(file,index+1,files.length);return [];}
   }};
+ deps['../services/DriveService']={canUseDrive:()=>!!app.scope};
  const requireModule=name=>Object.hasOwn(deps,name)?deps[name]:require(path.join(out,path.basename(name)+'.js'));
  const module={exports:{}};
  const initialize=vm.runInThisContext('(function(exports,require,module,Scroller,Edge){\n'+compiled.outputText+'\n})');
  initialize(module.exports,requireModule,module,class {scrollEdge(){}},{Top:0});
  const controller=new module.exports.Reimbursements();
  Object.assign(controller,{alive:true,scope:'active',locked:false,visible:true,ready:true,context:{}});
- return {controller,app,apiCalls};
+ return {controller,app,apiCalls,recognitionCalls,localPicks};
 }
 
 async function waitIdle(page){for(let i=0;i<20&&page.progress;i++)await new Promise(setImmediate);assert.equal(page.progress,'');}
@@ -66,6 +68,24 @@ test('鸿蒙批量识别增加逐票明细，识别失败保留原件，保存�
  page.patchLine(page.draft.lines[2].id,'amount','30');page.saveDraft();await waitIdle(page);
  assert.equal(forms.billTotal(apiCalls[0]),95000);assert.equal(apiCalls[0].action,'save');assert.equal(apiCalls[0].expectedVersion,0);
  assert.equal(page.mode,'detail');
+});
+
+test('云盘选择沿用票据识别和人工保存，只传已转入的附件 ID',async()=>{
+ const {controller:page,app,apiCalls,recognitionCalls,localPicks}=harness();
+ page.editDraft(false);
+ page.openCloudPicker('batch');
+ assert.equal(page.cloudPickerOpen,true);
+ page.useCloudVouchers([{id:'proof-1',name:'云盘发票.pdf',size:12}]);
+ await waitIdle(page);
+ assert.equal(page.cloudPickerOpen,false);
+ assert.deepEqual(recognitionCalls,['proof-1']);
+ assert.deepEqual(localPicks,[]);
+ assert.deepEqual(apiCalls,[]);
+ assert.equal(page.draft.lines[0].attachments[0].id,'proof-1');
+ page.openCloudPicker('batch');
+ app.scope='different-workspace';
+ page.useCloudVouchers([{id:'foreign',name:'其他工作室.pdf',size:15}]);
+ assert.deepEqual(recognitionCalls,['proof-1']);
 });
 
 test('铁路电子客票映射至费用，无票凭证保留待补票，重试不覆盖手填',()=>{

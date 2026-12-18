@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,8 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createEdge } from '../../../deploy/cloud/front.mjs';
+import { hubServer, openHub } from '../../../network/hub.mjs';
+import { readInvite, signedBytes } from '../../../network/protocol.mjs';
 import ts from 'typescript';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
@@ -43,6 +46,8 @@ function loadNativeModules(http) {
   return {
     CloudClient: load(path.join(nativeSource, 'services/CloudClient.ets')).CloudClient,
     addonForms: load(path.join(nativeSource, 'core/ProjectAddons.ts')),
+    collaboration: load(path.join(nativeSource, 'core/Collaboration.ts')),
+    workspaceHome: load(path.join(nativeSource, 'core/WorkspaceHome.ts')),
     scheduleForms: load(path.join(nativeSource, 'core/ProjectWorkspace.ts'))
   };
 }
@@ -86,11 +91,17 @@ function nativeNetworkKit(port, ca) {
           assert.equal(options.maxRedirects, 0);
           const headers = { ...options.header };
           let body = options.extraData;
+          if (body instanceof ArrayBuffer) body = Buffer.from(body);
           if (options.multiFormDataList) {
             assert.equal(headers['Content-Type'], 'multipart/form-data');
             const form = new FormData();
             for (const file of options.multiFormDataList) {
-              form.append(file.name, new Blob([readFileSync(file.filePath)], { type: file.contentType }), file.remoteFileName);
+              assert.ok(file.contentType, 'API 26 MultiFormData requires a content type on every part');
+              if (file.filePath) {
+                form.append(file.name, new Blob([readFileSync(file.filePath)], { type: file.contentType }), file.remoteFileName);
+              } else {
+                form.append(file.name, file.data);
+              }
             }
             const payload = new Response(form);
             headers['Content-Type'] = payload.headers.get('content-type');
@@ -205,7 +216,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.equal(activation.status, 200, activation.body.toString('utf8'));
   const setupCookie = activation.headers['set-cookie'][0].split(';')[0];
 
-  const { CloudClient, addonForms, scheduleForms } = loadNativeModules(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
@@ -277,6 +288,79 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.equal(JSON.parse(opc.body).connected, false);
   assert.equal((await exchange('/ledger/api/opc/state')).status, 401);
 
+  await t.test('原生日历使用服务端个人日程版本，并与 OPC 读取结果一致', async () => {
+    const statePath = '/ledger/api/calendar/state';
+    const personalPath = '/ledger/api/calendar/personal';
+    assert.equal((await exchange(statePath)).status, 401);
+    const state = await api.workspaceGet(statePath);
+    assert.ok(state.events.some(event => event.kind === 'task' && event.ref === savedSchedule.plan.tasks[0].id));
+    const schedule = {
+      title: '制片筹备沟通', start: '2026-12-18', end: '2026-12-18',
+      fromTime: '09:30', toTime: '10:30', note: '合成外景筹备', busy: true, done: false
+    };
+    await api.workspacePost(personalPath, { ...schedule, personalVersion: state.personalVersion });
+    const synced = await json(statePath, { cookie: setupCookie });
+    const event = synced.events.find(row => row.kind === 'personal' && row.title === schedule.title);
+    assert.ok(event?.ref);
+    assert.deepEqual([event.fromTime, event.toTime, event.note, event.busy, event.reserve],
+      [schedule.fromTime, schedule.toTime, schedule.note, true, true]);
+    await assert.rejects(api.workspacePost(personalPath, { ...schedule, personalVersion: state.personalVersion }), { status: 409 });
+    await api.workspacePost(personalPath, { ...schedule, id: event.ref, done: true, personalVersion: synced.personalVersion });
+    const updated = await api.workspaceGet(statePath);
+    assert.deepEqual(updated.events.filter(row => row.ref === event.ref).map(row => [row.done, row.busy, row.reserve]), [[true, false, true]]);
+    await api.workspacePost(personalPath, { id: event.ref, remove: true, personalVersion: updated.personalVersion });
+    assert.ok(!(await api.workspaceGet(statePath)).events.some(row => row.ref === event.ref));
+  });
+
+  await t.test('原生云盘上传、原件下载与报销附件留档共用 OPC 存储', async () => {
+    const original = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO9hfXcAAAAASUVORK5CYII=', 'base64');
+    const content = Uint8Array.from(original).buffer;
+    const name = 'native-drive-fixture.png';
+    const query = new URLSearchParams({ name, projectId: project.id, private: '1' });
+    const uploaded = await api.workspaceUploadBytes('/ledger/api/drive/upload?' + query, content);
+    const state = await json('/ledger/api/drive/state', { cookie: setupCookie });
+    assert.ok(state.files.some(file => file.id === uploaded.id && file.name === name && file.projectId === project.id));
+    const filePath = '/ledger/api/drive/file/' + uploaded.id;
+    assert.equal((await exchange(filePath)).status, 401);
+    assert.deepEqual(Buffer.from(await api.workspaceDownload(filePath)), original);
+
+    const recognize = id => api.workspacePost('/ledger/api/receipts/recognize', { kind: 'entry', fileId: id });
+    await assert.rejects(recognize(uploaded.id), { status: 404 });
+    const adopted = await api.workspacePost('/ledger/api/drive/adopt', { id: uploaded.id });
+    assert.notEqual(adopted.id, uploaded.id);
+    assert.equal(adopted.name, name);
+    assert.equal(adopted.size, original.byteLength);
+    const retained = await exchange('/ledger/api/files/' + adopted.id, { cookie: setupCookie });
+    assert.equal(retained.status, 200);
+    assert.deepEqual(retained.body, original);
+    await assert.rejects(recognize(adopted.id), { status: 409 });
+    assert.deepEqual(Buffer.from(await api.workspaceDownload(filePath)), original);
+  });
+
+  await t.test('没有连接柏应网络时，鸿蒙更新网关只显示空目录并拒绝下载', async () => {
+    const statusPath = '/ledger/api/updates/harmony/status';
+    const downloadPath = '/ledger/api/updates/harmony/download?id=' + randomUUID();
+    assert.equal((await exchange(statusPath)).status, 401);
+    assert.deepEqual(await api.workspaceGet(statusPath), { connected: false, trusted: false, items: [] });
+    await assert.rejects(api.workspaceDownload(downloadPath), { status: 409 });
+    assert.equal((await exchange(statusPath, { cookie: setupCookie, body: {} })).status, 404);
+  });
+
+  await t.test('原生 AI 队列沿用工作台权限，模型未连接时不会新建或重试任务', async () => {
+    const queue = '/ledger/api/assistant/tasks';
+    assert.equal((await exchange(queue)).status, 401);
+    const status = await api.workspaceGet('/ledger/api/assistant/status');
+    assert.equal(status.mode, 'agent_plan');
+    assert.equal(status.available, true);
+    assert.equal(status.configured, false);
+    assert.deepEqual(await api.workspaceGet(queue), { tasks: [] });
+    const deferred = { id: randomUUID(), action: 'start', kind: 'planner', input: { mode: 'draft', allowAI: true }, draft: {} };
+    await assert.rejects(api.workspacePost(queue, deferred), { status: 409 });
+    await assert.rejects(api.workspacePost(queue, { ...deferred, id: randomUUID() }), { status: 409 });
+    assert.deepEqual(await api.workspaceGet(queue), { tasks: [] });
+    await assert.rejects(api.workspaceGet('/ledger/'), { status: 400 });
+  });
+
   await t.test('移动端保存、跟进并转换线索，OPC 端批准报价及重试赢单均不会重复立项或入账', async () => {
     const crmUrl = '/ledger/api/crm';
     const readOpc = () => json(crmUrl, { cookie: setupCookie });
@@ -288,21 +372,36 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
 
     const before = await api.leads();
     assert.equal(before.canWrite, true);
-    const material = new FormData();
-    material.set('text', '客户：示例松茂饮品\n联系人：陈制片\n邮箱：producer@example.test\n项目名称：松茂品牌新品短片\n需求：品牌 TVC 主片和竖版\n预算：12 万元\n来源：微信');
-    material.set('allowAI', 'false');
-    const recognized = await json('/ledger/api/leads/recognize', { cookie: nativeSession.cookie, body: material });
+    const materialIds = [];
+    for (const [name, contents] of [
+      ['synthetic-brief.txt', '补充说明：在杭州完成外景拍摄，须先现场勘景。'],
+      ['synthetic-delivery.txt', '成片请带独立字幕文件及竖版封面。']
+    ]) {
+      const material = await api.workspaceUploadBytes('/ledger/api/drive/upload?private=1&name=' + name,
+        Uint8Array.from(Buffer.from(contents)).buffer);
+      assert.equal(material.private, true);
+      materialIds.push(material.id);
+    }
+    const recognized = await api.workspaceForm('/ledger/api/leads/recognize', [
+      { name: 'text', value: '客户：示例松茂饮品\n联系人：陈制片\n邮箱：producer@example.test\n项目名称：松茂品牌新品短片\n需求：品牌 TVC 主片和竖版\n预算：12 万元\n来源：微信' },
+      { name: 'allowAI', value: 'false' },
+      ...materialIds.map(id => ({ name: 'id', value: id }))
+    ]);
     assert.equal(recognized.source, '本地');
     assert.equal(recognized.draft.expectedCents, 12_000_000);
     assert.equal(recognized.draft.categoryId, 'tvc');
+    assert.match(recognized.draft.notes, /现场勘景/);
+    assert.match(recognized.draft.notes, /独立字幕文件/);
     assert.equal((await api.leads()).revision, before.revision);
     assert.equal((await readOpc()).leads.length, before.leads.length);
 
-    const draft = { ...recognized.draft, followUpDate: '2027-01-18' };
+    const draft = { ...recognized.draft, materialIds, followUpDate: '2027-01-18' };
     const requestId = randomUUID();
     const saved = await api.saveLead(before.revision, draft, requestId);
     const firstRead = await readOpc();
-    assert.equal(firstRead.leads.find(row => row.id === saved.id).title, draft.title);
+    const persistedLead = firstRead.leads.find(row => row.id === saved.id);
+    assert.equal(persistedLead.title, draft.title);
+    assert.deepEqual(persistedLead.materials.map(row => row.id), materialIds);
     assert.ok(!(await api.page('')).records.some(row => row.name === draft.company));
     await assert.rejects(api.saveLead(firstRead.revision, draft, requestId), { status: 409 });
     assert.equal((await readOpc()).revision, firstRead.revision);
@@ -449,6 +548,12 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     const staffSession = await staff.login(username, password);
     assert.equal(staffSession.isWorkspaceOwner, false);
     assert.equal(staffSession.offlineAllowed, false);
+    await assert.rejects(staff.workspaceGet('/ledger/api/calendar/state'), { status: 403 });
+    await assert.rejects(staff.workspaceGet('/ledger/api/mobile/overview?month=2026-12'), { status: 403 });
+    await assert.rejects(staff.workspaceGet('/ledger/api/opc/disclosure?projectId=' + project.id), { status: 403 });
+    await assert.rejects(staff.workspaceGet('/ledger/api/assistant/tasks'), { status: 403 });
+    assert.deepEqual(await staff.workspaceGet('/ledger/api/updates/harmony/status'), { connected: false, trusted: false, items: [] });
+    await assert.rejects(staff.workspaceGet('/ledger/api/updates/status'), { status: 403 });
     assert.deepEqual((await staff.page('')).records.map(row => row.id), [project.id]);
     const otherProject = (await api.page('')).records.find(row => row.kind === 'project' && row.id !== project.id);
     assert.ok(otherProject);
@@ -477,6 +582,128 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     assert.equal(persisted.actualDate, '2026-12-20');
     assert.equal(persisted.location, '合成外景地');
     await staff.logout();
+  });
+
+  await t.test('经营概况使用 OPC 含税和核算月规则，并返回应收与月结待办', async () => {
+    const route = '/ledger/api/mobile/overview?month=2026-12';
+    assert.equal((await exchange(route)).status, 401);
+    const customer = { id: 'native-fixture-customer', kind: 'contact', name: '合成收入往来方', role: '客户' };
+    let revision = await api.save((await api.page('')).revision, customer);
+    const revenue = [
+      { id: 'fixture-ar', date: '2026-12-10', type: 'sale_ar', amount: 106, rate: 6 },
+      { id: 'fixture-cash', date: '2026-12-12', type: 'sale_bank', amount: 212, rate: 6 },
+      { id: 'fixture-collected', date: '2026-12-13', type: 'receive_ar', amount: 53, rate: 0 }
+    ];
+    for (const entry of revenue) {
+      revision = await api.save(revision, {
+        ...entry, kind: 'entry', doc: entry.id, projectId: project.id, contactId: customer.id, evidence: '齐全'
+      });
+    }
+    const overview = await api.workspaceGet(route);
+    assert.equal(overview.month, '2026-12');
+    assert.deepEqual(overview.metrics, { receivable: 5300, revenue: 30000, grossProfit: 30000, bank: 26500 });
+    assert.ok(overview.items.some(item => item.kind === 'receivable' && item.target === project.id && item.title === project.name));
+    assert.ok(overview.items.some(item => item.kind === 'issue' && item.title.includes('税务参数尚未核实')));
+    assert.deepEqual((await api.workspaceGet('/ledger/api/mobile/overview?month=2026-11')).metrics,
+      { receivable: 0, revenue: 0, grossProfit: 0, bank: 0 });
+    await assert.rejects(api.workspaceGet('/ledger/api/mobile/overview?month=2026-13'), { status: 400 });
+    assert.equal((await exchange(route, { cookie: setupCookie, body: {} })).status, 405);
+  });
+
+  await t.test('原生协作按伙伴报价版本与稳定操作编号确认委托，并同步首页待办', async subtest => {
+    const listener = http.createServer();
+    let hub;
+    subtest.after(async () => {
+      if (listener.listening) await new Promise(resolve => listener.close(resolve));
+      hub?.close();
+    });
+    listener.listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    const hubOrigin = 'http://127.0.0.1:' + listener.address().port;
+    hub = openHub(path.join(directory, 'harmony-network'), { origin: hubOrigin });
+    listener.on('request', hubServer(hub).listeners('request')[0]);
+
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const peer = (operation, data = {}) => {
+      const envelope = {
+        publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64url'),
+        time: Date.now(), nonce: randomBytes(20).toString('base64url'), data
+      };
+      envelope.signature = sign(null, signedBytes(hubOrigin, operation, envelope), privateKey).toString('base64url');
+      return hub.process(operation, envelope);
+    };
+
+    const service = { id: 'native-camera', group: '制作', name: '拍摄', unit: '天', priceCents: 300000 };
+    const { me } = peer('join', { ticket: readInvite(hub.invite()).ticket, name: '合成摄制伙伴', city: '杭州' });
+    peer('profile', { ...me, available: true, services: [service] });
+    const join = await api.workspacePost('/ledger/api/opc/join', { invitation: hub.invite(), name: '鸿蒙联调工作室', city: '北京' });
+    const partner = join.members.find(row => row.code === me.code);
+    assert.ok(partner);
+
+    const order = collaboration.orderSubmission({
+      ...collaboration.newOrderDraft('2026-12-20', project.id),
+      title: '合成摄制委托', scope: '拍摄并交付一套素材', due: '2026-12-21', payDue: '2026-12-27'
+    }, partner, [{ id: service.id, qty: 2 }], randomUUID(), []);
+    const orderPath = '/ledger/api/opc/order';
+    await assert.rejects(api.workspacePost(orderPath, { ...order, profileVersion: partner.version - 1 }), { status: 409 });
+    const sent = await api.workspacePost(orderPath, order);
+    const invitation = sent.orders.find(row => row.title === order.title);
+    assert.equal(invitation.amountCents, 600000);
+    assert.equal((await api.workspacePost(orderPath, order)).orders.filter(row => row.id === invitation.id).length, 1);
+    assert.ok(!invitation.projectView?.details?.budget, 'financial data is not disclosed by default');
+    const previewPath = '/ledger/api/opc/disclosure?projectId=' + project.id;
+    assert.equal((await exchange(previewPath)).status, 401);
+    const disclosure = await api.workspaceGet(previewPath);
+    const budget = disclosure.fields.find(field => field.key === 'budget');
+    assert.equal(budget.value, 20000);
+    assert.equal(budget.amount, true);
+    const sharing = {
+      id: invitation.id, version: invitation.version, action: 'share', requestId: randomUUID(),
+      projectView: { name: invitation.title, timeline: null, fields: ['budget'], details: { budget: budget.value, month: disclosure.month } }
+    };
+    const actions = '/ledger/api/opc/action';
+    await assert.rejects(api.workspacePost(actions, sharing), { status: 400 });
+    await assert.rejects(api.workspacePost(actions, {
+      ...sharing, projectView: { ...sharing.projectView, confirmed: true, details: { ...sharing.projectView.details, budget: budget.value + 1 } }
+    }), { status: 409 });
+    const shared = await api.workspacePost(actions, { ...sharing, projectView: { ...sharing.projectView, confirmed: true } });
+    const disclosedOrder = shared.orders.find(row => row.id === invitation.id);
+    assert.deepEqual(disclosedOrder.projectView.details, sharing.projectView.details);
+
+    const react = (action, revision, detail = {}) => peer('action', {
+      id: invitation.id, version: revision, action, requestId: randomUUID(), ...detail
+    }).orders.find(row => row.id === invitation.id);
+    const accepted = react('accept', disclosedOrder.version);
+    const delivered = react('deliver', accepted.version, { url: 'https://delivery.example.test/native', note: '合成交付素材' });
+    const dashboard = () => api.workspaceGet('/ledger/api/opc/partners');
+    const awaitingReview = workspaceHome.workspaceTodos((await api.page('')).records, {}, await dashboard(), {});
+    assert.equal(awaitingReview[0].target, invitation.id);
+    assert.match(awaitingReview[0].detail, /验收成果/);
+
+    const actionPath = '/ledger/api/opc/action';
+    const approval = { id: invitation.id, action: 'approve', version: delivered.version, requestId: randomUUID() };
+    await assert.rejects(api.workspacePost(actionPath, { ...approval, version: accepted.version }), { status: 409 });
+    await api.workspacePost(actionPath, approval);
+    await api.workspacePost(actionPath, approval);
+    const updated = (await json('/ledger/api/opc/state', { cookie: setupCookie })).orders.find(row => row.id === invitation.id);
+    assert.equal(updated.status, 'approved');
+    assert.equal(updated.events.filter(event => event.action === 'approve').length, 1);
+    const awaitingPayment = workspaceHome.workspaceTodos((await api.page('')).records, {}, await dashboard(), {});
+    assert.match(awaitingPayment[0].detail, /登记付款/);
+    assert.equal(awaitingPayment[0].day, '2026-12-27');
+
+    const ledger = await api.page('');
+    assert.ok(!ledger.records.some(record => record.opcOrderId === invitation.id));
+    const payee = { id: 'harmony-native-order-payee', kind: 'contact', name: partner.name, role: '供应商' };
+    const contactRevision = await api.save(ledger.revision, payee);
+    const payable = {
+      id: 'harmony-native-order-payable', kind: 'entry', type: 'vendor_ap', date: '2026-12-21', doc: 'OPC-FIXTURE-1',
+      amount: '6000.00', rate: 6, contactId: payee.id, projectId: project.id, opcOrderId: invitation.id, evidence: '齐全'
+    };
+    const bookedRevision = await api.save(contactRevision, payable);
+    await assert.rejects(api.save(bookedRevision, { ...payable, id: payable.id + '-duplicate', doc: 'OPC-FIXTURE-2' }), { status: 400 });
+    const checked = await json('/ledger/api/data', { cookie: setupCookie });
+    assert.equal(checked.records.filter(record => record.opcOrderId === invitation.id).length, 1);
   });
 
   const nativeCookie = nativeSession.cookie;

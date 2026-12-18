@@ -23,6 +23,7 @@ export interface LeadDraft {
   notes: string;
   followUpDate: string;
   expectedCents: number | null;
+  materialIds?: string[];
 }
 
 export interface Lead extends LeadDraft {
@@ -85,6 +86,7 @@ export interface LeadCommandPacket {
   notes?: string;
   followUpDate?: string;
   expectedCents?: number | null;
+  materialIds?: string[];
   note?: string;
   archived?: boolean;
   clientId?: string;
@@ -110,6 +112,58 @@ interface LeadResultReply {
   ok?: boolean;
   id?: string;
   revision?: number;
+}
+
+export interface LeadSuggestionFields {
+  title?: string;
+  categoryId?: string;
+  company?: string;
+  person?: string;
+  contact?: string;
+  source?: string;
+  notes?: string;
+  expectedCents?: number | null;
+}
+
+export interface LeadRecognition {
+  draft?: LeadSuggestionFields;
+  warnings?: string[];
+  source?: string;
+}
+
+export const LEAD_MATERIAL_LIMIT = 8 * 1024 * 1024;
+export const LEAD_BATCH_LIMIT = 24 * 1024 * 1024;
+const LEAD_MATERIAL_TYPES: string[] = ['jpg', 'jpeg', 'png', 'webp', 'txt', 'md', 'csv', 'pdf', 'doc', 'docx', 'xlsx', 'pptx'];
+
+export function leadMaterialFits(name: string, size: number): boolean {
+  return Number.isSafeInteger(size) && size > 0 && size <= LEAD_MATERIAL_LIMIT &&
+    LEAD_MATERIAL_TYPES.includes(name.slice(name.lastIndexOf('.') + 1).toLowerCase());
+}
+
+export function canAttachLeadMaterials(permissionKey: string): boolean {
+  try {
+    const grants = JSON.parse(permissionKey) as string[][];
+    if (!Array.isArray(grants[0]) || !Array.isArray(grants[1]) || !grants[0].includes('admin')) return false;
+    return ['accounts.manage', 'settings.manage', 'finance.read', 'procurement.approve', 'sales.read', 'sales.write']
+      .every((right: string) => grants[1].includes(right));
+  } catch (_) {
+    return false;
+  }
+}
+
+export function leadSuggestion(value: LeadSuggestionFields | undefined): LeadSuggestionFields {
+  const budget = value?.expectedCents;
+  return {
+    title: stringField(value?.title).slice(0, 160),
+    company: stringField(value?.company).slice(0, 160),
+    person: stringField(value?.person).slice(0, 140),
+    contact: stringField(value?.contact).slice(0, 140),
+    source: stringField(value?.source).slice(0, 50),
+    categoryId: stringField(value?.categoryId).slice(0, 100),
+    notes: stringField(value?.notes).slice(0, 2000),
+    expectedCents: typeof budget === 'number' && Number.isSafeInteger(budget) &&
+      budget >= 0 && budget <= 1000000000000 ? budget : null
+  };
 }
 
 function stringField(value: string | undefined): string {

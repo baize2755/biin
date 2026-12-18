@@ -4,6 +4,9 @@ import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
 import { pickVouchers } from '../services/VoucherPicker';
 import { ReimbursementAccount } from '../components/ReimbursementAccount';
+import { DrivePicker } from '../components/DrivePicker';
+import { canUseDrive } from '../services/DriveService';
+import { DRIVE_LIMIT, DRIVE_VOUCHER_LIMIT } from '../core/Drive';
 import { chooseVoucherFiles, saveCsv } from '../services/HarmonyServices';
 import { Attachment } from '../services/CloudClient';
 import { DataRecord, LedgerError, localDate, text } from '../core/LedgerCore';
@@ -48,12 +51,16 @@ struct Reimbursements {
   @State private existingWriteOff: boolean = false;
   @State private correctionId: string = '';
   @State private advanceReview: DataRecord = {};
+  @State private cloudPickerOpen: boolean = false;
+  @State private cloudPickerLimit: number = 1;
   private scope: string = '';
   private initialId: string = '';
   private baseline: string = '';
   private context: common.UIAbilityContext | undefined = undefined;
   private alive: boolean = false;
   private dateOpen: boolean = false;
+  private cloudTarget: string = '';
+  private cloudOwnerId: string = '';
   private scroll: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -68,6 +75,7 @@ struct Reimbursements {
   privacyChanged(): void {
     if (this.active()) return;
     this.records=[];this.view={};this.bill={};this.draft={};this.action={};this.baseline='';this.error='';this.message='';this.ready=false;this.detailLineId='';this.paymentOpen=false;
+    this.closeCloudPicker();
     this.resetAdvance();
   }
   readSnapshot(): void { if (this.active()) this.records=app.snapshot.records.slice(); }
@@ -212,7 +220,39 @@ struct Reimbursements {
     }
     throw new Error('票据服务暂忙，可对原附件重试');
   }
-  private importInvoices(source: string = 'file'): void {
+  private openCloudPicker(target: string): void {
+    if (!this.active() || !this.visible || this.progress || !canUseDrive()) return;
+    this.cloudPickerLimit = 1;
+    if (target === 'batch') {
+      const lines = recordArray(this.draft,'lines').filter((row: DataRecord): boolean => !expensePlaceholder(row));
+      this.cloudPickerLimit = MAX_LINES - lines.length;
+      if (this.cloudPickerLimit < 1) { this.error='本单最多 50 条明细'; return; }
+    } else if (target === 'line') {
+      if (recordArray(this.draftLine(this.expanded),'attachments').length >= MAX_LINE_FILES) {
+        this.error='每条明细最多 8 份附件'; return;
+      }
+    }
+    this.cloudTarget = target;
+    this.cloudOwnerId = target === 'line' ? this.expanded : target === 'batch' ? text(this.draft,'id') : text(this.bill,'id') + ':' + this.mode;
+    this.cloudPickerOpen = true;
+  }
+  private closeCloudPicker(): void { this.cloudPickerOpen = false; this.cloudOwnerId = ''; this.cloudTarget = ''; }
+  private useCloudVouchers(files: Attachment[]): void {
+    const target = this.cloudTarget;
+    const ownerId = this.cloudOwnerId;
+    const capacity = this.cloudPickerLimit;
+    this.closeCloudPicker();
+    if (!files.length || files.length > capacity || !this.active() || !this.visible || !canUseDrive()) return;
+    if (target === 'batch' && this.mode === 'draft' && ownerId === text(this.draft,'id')) this.importInvoices('drive',files);
+    if (target === 'line' && this.mode === 'draft' && ownerId === this.expanded) this.attachLine(this.draftLine(ownerId),'drive',files);
+    if (target === 'action' && ownerId === text(this.bill,'id') + ':' + this.mode) this.attachAction(files);
+  }
+  private async acceptCloudVouchers(files: Attachment[], active: () => boolean,
+      onFile: (file: Attachment, index: number, total: number) => Promise<void>): Promise<string[]> {
+    for (let index = 0; index < files.length && active(); index++) await onFile(files[index],index + 1,files.length);
+    return [];
+  }
+  private importInvoices(source: string = 'file', cloudFiles: Attachment[] = []): void {
     const context=this.context;if(!context)return;
     this.run('选择票据和凭证',async (): Promise<void>=>{
       const existing=recordArray(this.draft,'lines').filter((row:DataRecord)=>!expensePlaceholder(row));
@@ -230,8 +270,7 @@ struct Reimbursements {
       }
       const added:DataRecord[]=[];
       const warnings:string[]=[];
-      const failed=await pickVouchers(context,app.client,MAX_LINES-existing.length,inDraft,
-        async(file:Attachment,index:number,total:number):Promise<void>=>{
+      const add=async(file:Attachment,index:number,total:number):Promise<void>=>{
           this.progress='正在识别 '+index+' / '+total+' · '+file.name;
           let line=blankExpense(util.generateRandomUUID());
           let use='evidence';
@@ -249,19 +288,22 @@ struct Reimbursements {
           if(number)seen.add(number);
           line['attachments']=[this.proof(file,use)];
           added.push(line);this.patchDraft('lines',existing.concat(added));this.expanded='';
-        },source);
+        };
+      const failed=source === 'drive' ?
+        await this.acceptCloudVouchers(cloudFiles.slice(0,MAX_LINES-existing.length),inDraft,add) :
+        await pickVouchers(context,app.client,MAX_LINES-existing.length,inDraft,add,source);
       if(!inDraft())return;
       if(added.length)this.message='已导入 '+added.length+' 条。点开待补信息的明细即可核对。';
       this.error=warnings.concat(failed).join('。');
     });
   }
-  private attachLine(row:DataRecord,source:string='file'):void{
+  private attachLine(row:DataRecord,source:string='file',cloudFiles:Attachment[]=[]):void{
     const context=this.context;if(!context)return;
     this.run('添加票据或凭证',async():Promise<void>=>{
       let line=copyRecord(row);
       const files=recordArray(line,'attachments').slice();
       if(files.length>=MAX_LINE_FILES)throw new Error('每条明细最多 8 份附件');
-      const failed=await pickVouchers(context,app.client,1,()=>this.active(),async(file:Attachment):Promise<void>=>{
+      const add=async(file:Attachment):Promise<void>=>{
         let use='evidence';
         try{
           const reply=await this.voucher(file);
@@ -271,7 +313,10 @@ struct Reimbursements {
         }catch(error){if(this.active())this.error=(error as Error).message;}
         if(!this.active())return;
         files.push(this.proof(file,use));line['attachments']=files;this.replaceLine(line);
-      },source);
+      };
+      const failed=source === 'drive' ?
+        await this.acceptCloudVouchers(cloudFiles.slice(0,1),()=>this.active(),add) :
+        await pickVouchers(context,app.client,1,()=>this.active(),add,source);
       if(this.active()&&failed.length)this.error=failed.join('。');
     });
   }
@@ -373,11 +418,11 @@ struct Reimbursements {
       });
     }
   }
-  private attachAction(): void {
+  private attachAction(cloudFiles: Attachment[] = []): void {
     const context=this.context;if (!context) return;
     this.run('上传附件原件',async (): Promise<void> => {
       const supplement=this.mode==='supplement';const warnings: string[] = [];
-      const failed=await chooseVoucherFiles(context,app.client,1,()=>this.active(),async (file:Attachment): Promise<void> => {
+      const add=async (file:Attachment): Promise<void> => {
         this.patchAction('file',this.proof(file,supplement ? 'invoice' : 'evidence'));
         if (!supplement) return;
         try {
@@ -385,7 +430,9 @@ struct Reimbursements {
           if(text(reply,'use')!=='invoice')throw new Error('未确认是发票，请核对原件或更换补票附件');
           if(this.active())this.action=applyVoucher(this.action,reply,true);
         } catch (error) { warnings.push((error as Error).message); }
-      });
+      };
+      const failed=cloudFiles.length ? await this.acceptCloudVouchers(cloudFiles.slice(0,1),()=>this.active(),add) :
+        await chooseVoucherFiles(context,app.client,1,()=>this.active(),add);
       if (this.active()) this.error=warnings.concat(failed).join('。');
     });
   }
@@ -451,6 +498,7 @@ struct Reimbursements {
   sourceMenu(batch:boolean) {
     Menu(){
       MenuItem({content:'文件 · PDF 或图片'}).onClick(()=>{if(batch)this.importInvoices('file');else this.attachLine(this.draftLine(this.expanded),'file');})
+      if (canUseDrive()) { MenuItem({content:'从工作云盘选择'}).onClick(() => { this.openCloudPicker(batch ? 'batch' : 'line'); }) }
       MenuItem({content:'从相册选择'}).onClick(()=>{if(batch)this.importInvoices('photos');else this.attachLine(this.draftLine(this.expanded),'photos');})
       MenuItem({content:'拍照'}).onClick(()=>{if(batch)this.importInvoices('camera');else this.attachLine(this.draftLine(this.expanded),'camera');})
     }
@@ -739,10 +787,12 @@ struct Reimbursements {
           FormField({label:'实际还款金额（元）',value:text(this.action,'amount'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patchAction('amount',value);}})
         }
         FormField({label:'银行回单号（选填）',value:text(this.action,'bankRef'),onValueChange:(value:string)=>{this.patchAction('bankRef',value);}})
-        this.secondary('上传银行回单',()=>{this.attachAction();})
+        this.secondary('从手机上传银行回单',()=>{this.attachAction();})
+        if (canUseDrive()) { this.secondary('从工作云盘选择回单',()=>{this.openCloudPicker('action');}) }
       } else if (this.mode==='supplement') {
         LedgerHeading({title:text(this.currentLine(),'purpose'),subtitle:text(this.currentLine(),'date')+' · 原费用 ¥ '+text(this.currentLine(),'amount')})
-        this.secondary('上传发票并识别',()=>{this.attachAction();})
+        this.secondary('从手机上传发票并识别',()=>{this.attachAction();})
+        if (canUseDrive()) { this.secondary('从工作云盘选择发票',()=>{this.openCloudPicker('action');}) }
         FormField({label:'发票号码',value:text(this.action,'invoiceNumber'),onValueChange:(value:string)=>{this.patchAction('invoiceNumber',value);}})
         FormField({label:'票面税额（元）',value:text(this.action,'invoiceTax'),inputType:InputType.NUMBER_DECIMAL,onValueChange:(value:string)=>{this.patchAction('invoiceTax',value);}})
         FormDate({label:'开票日（选填）',optional:true,value:text(this.action,'invoiceDate'),onPick:()=>{this.pickDate('invoiceDate',text(this.action,'invoiceDate'));},onClear:()=>{this.patchAction('invoiceDate','');}})
@@ -776,6 +826,13 @@ struct Reimbursements {
         }else this.submitAction();})
     }
   }
+  @Builder
+  cloudAttachmentSheet() {
+    DrivePicker({maxSelection:this.cloudPickerLimit,voucherOnly:true,
+      voucherLimit:this.cloudTarget === 'action' && this.mode === 'payment' ? DRIVE_LIMIT : DRIVE_VOUCHER_LIMIT,
+      onChoose:(files: Attachment[]): void => { this.useCloudVouchers(files); },
+      onClose:(): void => { this.closeCloudPicker(); }})
+  }
   build() {
     Column() {
       Row({space:9}) {
@@ -806,5 +863,7 @@ struct Reimbursements {
       }
     }.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight})
       .backgroundColor($r('app.color.canvas'))
+      .bindSheet($$this.cloudPickerOpen,this.cloudAttachmentSheet,{height:SheetSize.LARGE,showClose:false,
+        backgroundColor:$r('app.color.canvas'),onWillDismiss:(action: DismissSheetAction): void => { this.closeCloudPicker(); action.dismiss(); }})
   }
 }
