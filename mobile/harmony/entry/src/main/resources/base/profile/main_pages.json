@@ -8,6 +8,10 @@
     "pages/ProjectLifecycle",
     "pages/ContractLabel",
     "pages/Reimbursements",
-    "pages/ExternalIntake"
+    "pages/ExternalIntake",
+    "pages/Drive",
+    "pages/OpcNetwork",
+    "pages/TeamPlanner",
+    "pages/Updates"
   ]
 }

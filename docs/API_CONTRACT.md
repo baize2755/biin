@@ -10,6 +10,8 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 |---|---|---|
 | /ledger/api/info | GET；版本/修订/有限身份和能力信息 | cloud/server.mjs |
 | /ledger/api/mobile | GET；移动端能力标识与默认设置；不等同于已发行 App | 同上 |
+| /ledger/api/mobile/overview | GET；核算月份经营指标和财务待办；需本工作室财务读权限 | cloud/server.mjs, lib/ledger.mjs |
+| /ledger/api/updates/harmony/{status,download} | GET；读取受信鸿蒙发行目录及分段下载；工作室会话与发行方签名校验 | cloud/updates.mjs, network/releases.mjs |
 | /ledger/api/data | GET/POST；读账套、按 revision 与 ops 更新；非财务权限采用限权投影 | desktop/data-route.mjs, cloud/server.mjs, cloud/agency-authority.mjs |
 | /ledger/api/accounts | 成员账号、权限与操作 | cloud/agency-accounts.mjs |
 | /ledger/api/crm、/ledger/api/crm/operations、/ledger/api/crm/portal | CRM、业务操作、合作门户；按动作权限 | cloud/agency-crm.mjs, agency-operations.mjs, agency-supplier-portal.mjs |
@@ -25,6 +27,7 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 | /ledger/api/opening/status、/ledger/api/opening/recognize | GET 识别状态、POST 期初资料识别 | cloud/statements.mjs |
 | /ledger/api/assistant/status、/ledger/api/assistant/chat、/ledger/api/assistant/config、/ledger/api/assistant/tasks、/ledger/api/project-planner | AI配置、聊天、任务与组队；有相应权限才可读写 | cloud/workspace-ai.mjs, assistant-tasks.mjs, project-planner.mjs |
 | /ledger/api/opc/* | 工作台内的网络桥；state 为 GET，其他动作 POST，详见下一节 | cloud/opc-network.mjs |
+| /ledger/api/opc/disclosure | GET；工作室管理员核对拟共享的项目字段，默认无授权。发送时服务重新校验已勾选值 | cloud/server.mjs, lib/project-disclosure.mjs |
 | /ledger/api/calendar/*、/ledger/api/updates/* | 工作日历、发布目录与升级 | cloud/calendar.mjs, updates.mjs |
 | /ledger/api/backup、/ledger/api/backup/preview、/ledger/api/backup/restore | GET 下载、POST 预览/恢复；高风险、仅管理员 | cloud/server.mjs, desktop/backup.mjs |
 

@@ -6,6 +6,7 @@ import {recognizeStatement,statementAIReady} from './statements.mjs';
 import {createOpcNetwork} from './opc-network.mjs';
 import {businessCases,businessResponse,projectPosition} from '../lib/business-view.mjs';
 import {projectContractAmounts} from '../lib/project-addons.mjs';
+import {detailsKeys,disclosureValues,moneyFields,textFields} from '../lib/project-disclosure.mjs';
 import {createProjectService} from './project-service.mjs';
 import {createProjectProvider} from './project-documents.mjs';
 import {attachmentInfo,previewPdfPage} from './file-preview.mjs';
@@ -21,7 +22,7 @@ import * as filesRoute from '../desktop/files-route.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
 import {contractServices} from '../desktop/contract-service.mjs';
 import {contractTotals} from '../lib/contracts.mjs';
-import {DEFAULTS,VERSION} from '../lib/ledger.mjs';
+import {calculate,DEFAULTS,money,VERSION} from '../lib/ledger.mjs';
 import {DEFAULT_RULES,validateRules,reminderSnapshot,businessNodes} from './reminders.mjs';
 import {createAssistantTasks} from './assistant-tasks.mjs';
 import {createReceiptService} from './receipts.mjs';
@@ -93,7 +94,9 @@ async function workspaceAPI(req,res,p,u,actor){
  try{
   const api=p.startsWith('/api/');
   if(api){
-   if(!studioAdmin(actor))throw fail('仅限本工作室的公司管理员',403);
+   const harmonyRead=standalone&&req.method==='GET'&&p.startsWith('/api/updates/harmony/')&&localActor(actor)&&
+    ['project.read','sales.read','finance.read','accounts.manage'].some(permission=>has(actor,permission));
+   if(!harmonyRead&&!studioAdmin(actor))throw fail('仅限本工作室的公司管理员',403);
    if(!['GET','HEAD'].includes(req.method))requireLocalOrigin(req);
   }else if(!['GET','HEAD'].includes(req.method))throw fail('不支持此请求',405);
   if(p==='/api/drive/naming'){
@@ -494,10 +497,37 @@ async function route(req,res){
   if(req.method!=='GET'&&req.headers.origin){let origin;try{origin=new URL(req.headers.origin)}catch{throw fail('不允许跨站写入',403)}if(origin.host!==req.headers.host)throw fail('不允许跨站写入',403)}
   const actor=await requestActor(req);
   if(standalone)bindWorkspaceActor(actor);
+  if(p==='/api/mobile/overview'){
+   if(req.method!=='GET')throw fail('经营概况仅支持读取。',405);
+   if(!localActor(actor)||!has(actor,'finance.read'))throw fail('没有查看经营数据的权限。',403);
+   const month=u.searchParams.get('month')||'';
+   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))throw fail('请选择有效的核算月份。');
+   const snapshot=store.snapshot();
+   const result=calculate(snapshot.records,month);
+   const receivable=result.projects.filter(project=>project.ar>0).map(project=>({
+    id:'ar-'+project.id,target:project.id,title:project.name,detail:'应收余额 ¥'+money(project.ar),kind:'receivable'
+   }));
+   const issues=result.issues.filter(issue=>['error','warn'].includes(issue.level)).map((issue,index)=>({
+    id:'issue-'+index,title:issue.text,detail:'月结核对 · '+month,kind:'issue'
+   }));
+   return send(res,{month,metrics:{receivable:result.balance.receivable,revenue:result.pl.revenue,
+    grossProfit:result.pl.grossProfit,bank:result.balance.bank},items:[...receivable,...issues]});
+  }
   if(p==='/api/project-planner'||/^\/api\/(assistant|drive|website|opening|calendar|leads|updates)\//.test(p))return workspaceAPI(req,res,p,u,actor);
   if(p.startsWith('/api/opc/')){
    if(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'settings.manage')||!has(actor,'accounts.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'))throw fail('仅限本工作室的公司管理员',403);
    if(!['GET','POST'].includes(req.method))throw fail('不支持此请求',405);
+   if(p==='/api/opc/disclosure'){
+    if(req.method!=='GET')throw fail('共享预览仅支持读取。',405);
+    const projectId=u.searchParams.get('projectId');
+    const {records}=store.snapshot();
+    if(!projectId||!records.some(record=>record.kind==='project'&&record.id===projectId))throw fail('没有找到该项目。',404);
+    const details=disclosureValues(records,projectId,detailsKeys);
+    const fields=detailsKeys.filter(key=>Object.hasOwn(details,key)).map(key=>({
+     key,label:textFields[key]||moneyFields[key],value:details[key],amount:Object.hasOwn(moneyFields,key)
+    }));
+    return send(res,{fields,month:details.month||''});
+   }
    if(req.method==='POST'){
     requireLocalOrigin(req);
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);

@@ -8,8 +8,9 @@ import { pdfService, pdfViewManager, PdfView } from '@kit.PDFKit';
 import { appController as app } from '../services/AppController';
 import { OriginalFile } from '../services/AttachmentFiles';
 import { DataRecord, text } from '../core/LedgerCore';
+import { driveGrant } from '../core/Drive';
 
-interface PreviewParams { id: string; name: string; }
+interface PreviewParams { id: string; name: string; drive?: boolean; }
 @Entry
 @Component
 struct AttachmentPreview {
@@ -42,6 +43,7 @@ struct AttachmentPreview {
   private requestedPage: number = 1;
   private previewEpoch: number = 0;
   private attachmentId: string = '';
+  private driveOriginal: boolean = false;
   private scope: string = '';
   private generation: number = 0;
   private renderToken: number = 0;
@@ -59,11 +61,15 @@ struct AttachmentPreview {
   aboutToAppear(): void {
     const params = router.getParams() as PreviewParams;
     this.attachmentId = params && typeof params.id === 'string' ? params.id : '';
+    this.driveOriginal = !!params && params.drive === true;
     this.name = params && params.name ? params.name : '附件';
     this.context = getContext(this) as common.UIAbilityContext;
     this.scope = app.scope; this.alive = true; this.load();
   }
-  permitted(): boolean { return this.alive && !!this.scope && this.scope === app.scope && !this.locked; }
+  permitted(): boolean {
+    return this.alive && !!this.scope && this.scope === app.scope && !this.locked &&
+      (!this.driveOriginal || (!app.offline && driveGrant(app.client.session.permissionKey)));
+  }
   active(): boolean { return this.permitted() && this.visible; }
   aboutToDisappear(): void { this.alive = false; this.release(); }
   privacyChanged(): void {
@@ -86,7 +92,7 @@ struct AttachmentPreview {
   }
   async originalPath(): Promise<string> {
     if (!this.permitted()) throw new Error('请先解锁账本');
-    if (!this.original) this.original = app.originals.open(this.scope,app.workspaceOrigin,app.client.session.cookie,this.attachmentId,this.name,this.progressChanged);
+    if (!this.original) this.original = app.originals.open(this.scope,app.workspaceOrigin,app.client.session.cookie,this.attachmentId,this.name,this.progressChanged,this.driveOriginal);
     const file = this.original;
     try { return await file.ready; }
     catch (e) { if (this.original === file) { app.originals.release(file,this.progressChanged); this.original = undefined; } throw e as Error; }
@@ -99,6 +105,7 @@ struct AttachmentPreview {
       const suffix = this.name.toLowerCase().split('.').pop() || '';
       let kind = suffix === 'pdf' ? 'pdf' : ['jpg','jpeg','png','webp'].includes(suffix) ? 'image' : '';
       if (!kind) {
+        if (this.driveOriginal) { this.kind = 'unsupported'; this.message = '此格式可保存原件后查看'; this.stage = ''; return; }
         const info: DataRecord = await app.client.attachmentInfo(this.attachmentId);
         if (!this.permitted() || g !== this.previewEpoch) return;
         this.name = text(info,'name') || this.name; this.notice = text(info,'notice'); kind = text(info,'previewKind');
@@ -132,9 +139,9 @@ struct AttachmentPreview {
     if (this.kind && this.localPath) { this.stage = '打开附件'; return; }
     this.load();
   }
-  canReadPages(): boolean { return this.kind === 'pdf' || this.name.toLowerCase().endsWith('.pdf'); }
+  canReadPages(): boolean { return !this.driveOriginal && (this.kind === 'pdf' || this.name.toLowerCase().endsWith('.pdf')); }
   async showPage(page: number): Promise<void> {
-    if (!this.active() || this.pageLoading || page < 1) return;
+    if (!this.active() || this.driveOriginal || this.pageLoading || page < 1) return;
     if (!this.pageMode) {
       this.previewEpoch++; this.loading = false; this.stage = ''; this.message = ''; this.resetRenderer();
       if (this.original && !this.original.complete && !this.saving) {

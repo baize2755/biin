@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { leadBudgetCents, leadDate, readLeadOverview, readLeadResult } from '../entry/src/main/ets/core/Leads.ts';
+import { canAttachLeadMaterials, leadBudgetCents, leadDate, leadMaterialFits, leadSuggestion, LEAD_MATERIAL_LIMIT,
+  readLeadOverview, readLeadResult } from '../entry/src/main/ets/core/Leads.ts';
 
 test('native lead budget keeps whole cents and distinguishes zero from empty', () => {
   assert.equal(leadBudgetCents(''), null);
@@ -48,4 +49,27 @@ test('native lead writes require an explicit CRM confirmation and revision', () 
 test('native follow-up dates roll over on the OPC business day', () => {
   assert.equal(leadDate(new Date('2026-01-03T15:59:59Z')), '2026-01-03');
   assert.equal(leadDate(new Date('2026-01-03T16:00:00Z')), '2026-01-04');
+});
+
+test('lead material selection mirrors the private Drive permissions and supported file limits', () => {
+  const rights = ['accounts.manage', 'settings.manage', 'finance.read', 'procurement.approve', 'sales.read', 'sales.write'];
+  assert.equal(canAttachLeadMaterials(JSON.stringify([['admin'], rights])), true);
+  assert.equal(canAttachLeadMaterials(JSON.stringify([['admin'], rights.slice(0, -1)])), false);
+  assert.equal(canAttachLeadMaterials(JSON.stringify([['sales'], rights])), false);
+  assert.equal(canAttachLeadMaterials('{}'), false);
+  assert.equal(leadMaterialFits('客户 Brief.PPTX', LEAD_MATERIAL_LIMIT), true);
+  assert.equal(leadMaterialFits('聊天截图.webp', 2048), true);
+  assert.equal(leadMaterialFits('伪装文档.pdf.zip', 1), false);
+  assert.equal(leadMaterialFits('零字节.pdf', 0), false);
+  assert.equal(leadMaterialFits('过大截图.jpg', LEAD_MATERIAL_LIMIT + 1), false);
+});
+
+test('new lead suggestions retain legitimate zero budgets and bound server-supplied draft fields', () => {
+  const result = leadSuggestion({ title: '拍'.repeat(200), company: '示例客户', expectedCents: 0 });
+  assert.equal(result.title.length, 160);
+  assert.equal(result.company, '示例客户');
+  assert.equal(result.expectedCents, 0);
+  assert.equal(leadSuggestion({ expectedCents: 3.5 }).expectedCents, null);
+  assert.equal(leadSuggestion({ expectedCents: -5 }).expectedCents, null);
+  assert.equal(leadSuggestion(undefined).title, '');
 });

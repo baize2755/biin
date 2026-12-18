@@ -15,6 +15,14 @@ interface ContactTextRequest { text: string; }
 interface ContractRequest { arg: Object; native: boolean; }
 interface ErrorReply { error?: string; }
 export interface Attachment { id: string; name: string; size: number; }
+export interface WorkspaceFormField { name: string; value: string; }
+
+function nativeModulePath(path: string): string {
+  const pathname = path.split('?')[0];
+  if (!/^\/ledger\/api\/(?:crm|calendar|drive|leads|opc|assistant|updates|project-planner|mobile|receipts)(?:\/[a-zA-Z0-9_-]+)*$/.test(pathname) ||
+      /[#\\\r\n]/.test(path)) throw new LedgerError('工作台模块路径无效。', 400);
+  return pathname;
+}
 
 function sessionCookieHeaders(response: http.HttpResponse): string[] {
   const headers = response.header as Record<string, string | string[]>;
@@ -59,9 +67,12 @@ function responseFailure(response: http.HttpResponse): LedgerError {
 }
 
 function requestReadTimeout(path: string, upload: boolean): number {
+  if (path.startsWith('/ledger/api/updates/harmony/download?')) return 75000;
   if (upload || path === '/ledger/api/projects/recognize') return 300000;
   // Allow for the workspace AI's 180-second deadline and document preparation.
-  if (path.endsWith('/recognize') || path === '/ledger/api/contracts/analyze') return 210000;
+  if (path.endsWith('/recognize') || path === '/ledger/api/contracts/analyze' ||
+      path === '/ledger/api/project-planner' || path === '/ledger/api/assistant/config' ||
+      path === '/ledger/api/opc/costPreview') return 210000;
   if (path === '/ledger/api/reimbursements/command') return 110000;
   if (path.includes('/pages/')) return 100000;
   if (path.includes('/contracts/')) return 60000;
@@ -80,7 +91,7 @@ export class CloudClient implements Gateway {
     }
   }
 
-  private async request(path: string, method: http.RequestMethod, body: string = '', files?: http.MultiFormData[], binary: boolean = false): Promise<http.HttpResponse> {
+  private async request(path: string, method: http.RequestMethod, body: string | ArrayBuffer = '', files?: http.MultiFormData[], binary: boolean = false): Promise<http.HttpResponse> {
     if (!this.origin) throw new LedgerError('请先填写 HTTPS 工作台地址。', 400);
     const login = path === '/ledger/auth/login';
     const logout = path === '/ledger/auth/logout';
@@ -98,11 +109,11 @@ export class CloudClient implements Gateway {
     if (!login) headers['Cookie'] = session.cookie;
     if (method !== http.RequestMethod.GET) {
       headers['Origin'] = this.origin;
-      headers['Content-Type'] = files ? 'multipart/form-data' : 'application/json';
+      headers['Content-Type'] = files ? 'multipart/form-data' : typeof body === 'string' ? 'application/json' : 'application/octet-stream';
     }
     const options: http.HttpRequestOptions = {
       method: method, header: headers, expectDataType: binary ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING,
-      usingCache: false, connectTimeout: 12000, readTimeout: requestReadTimeout(path, files !== undefined),
+      usingCache: false, connectTimeout: 12000, readTimeout: requestReadTimeout(path, files !== undefined || typeof body !== 'string' || binary),
       maxRedirects: 0
     };
     if (binary) options.maxLimit=24*1024*1024;
@@ -203,7 +214,7 @@ export class CloudClient implements Gateway {
     return this.leadCommand({
       action: 'save_lead', revision, id, requestId, title: draft.title, categoryId: draft.categoryId,
       company: draft.company, person: draft.person, contact: draft.contact, source: draft.source,
-      notes: draft.notes, followUpDate: draft.followUpDate, expectedCents: draft.expectedCents
+      notes: draft.notes, followUpDate: draft.followUpDate, expectedCents: draft.expectedCents, materialIds: draft.materialIds
     });
   }
   async touchLead(revision: number, id: string, note: string, followUpDate: string): Promise<LeadResult> {
@@ -297,6 +308,28 @@ export class CloudClient implements Gateway {
     return result['file'] as Attachment;
   }
   async mobileInfo(): Promise<DataRecord> { return JSON.parse((await this.request('/ledger/api/mobile', http.RequestMethod.GET)).result as string) as DataRecord; }
+  async workspaceGet(path: string): Promise<DataRecord> {
+    nativeModulePath(path);
+    return JSON.parse((await this.request(path, http.RequestMethod.GET)).result as string) as DataRecord;
+  }
+  async workspacePost(path: string, data: DataRecord): Promise<DataRecord> {
+    nativeModulePath(path);
+    return JSON.parse((await this.request(path, http.RequestMethod.POST, JSON.stringify(data))).result as string) as DataRecord;
+  }
+  async workspaceForm(path: string, fields: WorkspaceFormField[]): Promise<DataRecord> {
+    nativeModulePath(path);
+    const form: http.MultiFormData[] = fields.map((field: WorkspaceFormField) =>
+      ({ name: field.name, contentType: 'text/plain', data: field.value }));
+    return JSON.parse((await this.request(path, http.RequestMethod.POST, '', form)).result as string) as DataRecord;
+  }
+  async workspaceUploadBytes(path: string, bytes: ArrayBuffer): Promise<DataRecord> {
+    if (nativeModulePath(path) !== '/ledger/api/drive/upload') throw new LedgerError('此模块不接受文件上传。', 400);
+    return JSON.parse((await this.request(path, http.RequestMethod.POST, bytes)).result as string) as DataRecord;
+  }
+  async workspaceDownload(path: string): Promise<ArrayBuffer> {
+    nativeModulePath(path);
+    return (await this.request(path, http.RequestMethod.GET, '', undefined, true)).result as ArrayBuffer;
+  }
   async reimbursement(id: string = ''): Promise<DataRecord> {
     const query = id ? '?id=' + encodeURIComponent(id) : '';
     return JSON.parse((await this.request('/ledger/api/reimbursements'+query,http.RequestMethod.GET)).result as string) as DataRecord;

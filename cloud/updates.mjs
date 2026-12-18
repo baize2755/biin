@@ -6,7 +6,9 @@ import {parentPort,workerData} from 'node:worker_threads';
 import {remote} from './opc-network.mjs';
 import {signedBytes} from '../network/protocol.mjs';
 import {cloudSecretStorage} from './secrets.mjs';
-import {validateRecord,hubOnly,fingerprint,digest,compare,reject,readBundle,maxPackage} from '../lib/update-format.mjs';
+import {validateRecord,hubOnly,harmonyStoreUrl,fingerprint,compare,reject,readBundle,maxPackage} from '../lib/update-format.mjs';
+
+const HARMONY_DOWNLOAD_WINDOW=8*1024*1024;
 
 export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
  const credentials=path.join(root,'opc-connection.bin'),trustFile=path.join(root,'release-trust.json');
@@ -32,15 +34,23 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   const items=list.items.map(m=>validateRecord(m,list.publicKey,c.origin)).filter(m=>!hubOnly(m.platform)).sort((a,b)=>compare(b.version,a.version));
   return {...meta(),connected:true,fingerprint:fingerprint(list.publicKey),origin:c.origin,publicKey:list.publicKey,trusted:!!saved,items};
  }
+ function packageHeaders(item,size){
+  return {'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+item.name+'"',
+   'Content-Length':size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
+ }
+ async function releaseChunk(c,item,offset){
+  const chunk=await call(c,'releases/file',{id:item.id,offset});
+  const bytes=Buffer.from(chunk.base64||'','base64');
+  if(chunk.id!==item.id||chunk.offset!==offset||!bytes.length||offset+bytes.length>item.size)reject('下载数据不一致。',409);
+  return bytes;
+ }
  async function download(c,m,res){
   const hash=crypto.createHash('sha256'),buffers=[];
   if(m.platform==='workspace'&&m.size>maxPackage)reject('程序包过大。');
   let offset=0;
   while(offset<m.size){
    if(res?.destroyed)return;
-   const chunk=await call(c,'releases/file',{id:m.id,offset});
-   const b=Buffer.from(chunk.base64||'','base64');
-   if(chunk.id!==m.id||chunk.offset!==offset||b.length===0||offset+b.length>m.size)reject('下载数据不一致。',409);
+   const b=await releaseChunk(c,m,offset);
    hash.update(b);offset+=b.length;
    if(res){
     if(res.destroyed)return;
@@ -52,14 +62,49 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   if(hash.digest('hex')!==m.sha256)reject('升级包校验失败。',409);
   return Buffer.concat(buffers)
  }
+ async function harmonyStatus(c){
+  const connected=!!c?.code&&!c.revoked;
+  if(!connected)return {connected:false,trusted:false,items:[]};
+  const list=await catalog(c);
+  const items=list.trusted?list.items.filter(item=>item.platform==='harmony'&&(!item.url||harmonyStoreUrl(item.url))):[];
+  return {connected:true,trusted:list.trusted,origin:list.origin,fingerprint:list.fingerprint,items};
+ }
+ async function harmonyDownload(c,query,res){
+  const status=await harmonyStatus(c);
+  if(!status.connected)reject('请先在协作网络连接工作室。',409);
+  if(!status.trusted)reject('请先由工作室管理员核对柏应发布方签名指纹。',403);
+  const item=status.items.find(row=>row.id===query.get('id')&&!row.url);
+  if(!item)reject('鸿蒙安装包不存在或已撤回。',404);
+  if(!query.has('offset')){
+   res.writeHead(200,packageHeaders(item,item.size));
+   try{return await download(c,item,res)}catch{res.destroy();return}
+  }
+  const raw=query.get('offset'),offset=Number(raw);
+  if(!/^\d{1,9}$/.test(raw)||!Number.isSafeInteger(offset)||offset>=item.size||offset%HARMONY_DOWNLOAD_WINDOW!==0){
+   reject('鸿蒙安装包下载位置无效。');
+  }
+  const size=Math.min(HARMONY_DOWNLOAD_WINDOW,item.size-offset),chunks=[];
+  for(let position=offset;position<offset+size;){
+   if(res.destroyed)return;
+   const bytes=await releaseChunk(c,item,position);
+   if(position+bytes.length>offset+size)reject('下载数据不一致。',409);
+   chunks.push(bytes);position+=bytes.length;
+  }
+  if(res.destroyed)return;
+  res.writeHead(200,packageHeaders(item,size));
+  res.end(Buffer.concat(chunks,size));
+ }
  return {async handle({req,res,path:p,query}){
   const c=read(),connected=!!c?.code&&!c.revoked;
+  if(req.method==='GET'&&p==='/api/updates/harmony/status')return send(res,await harmonyStatus(c));
+  if(req.method==='GET'&&p==='/api/updates/harmony/download')return await harmonyDownload(c,query,res);
+  if(p.startsWith('/api/updates/harmony/'))reject('没有此操作。',404);
   if(p==='/api/updates/status'&&req.method==='GET')return send(res,connected?await catalog(c):{...meta(),connected:false,items:[]});
   if(!connected)reject('请先在协作网络连接工作室。',409);
   if(p==='/api/updates/download'&&req.method==='GET'){
    const list=await catalog(c),item=list.items.find(m=>m.id===query.get('id'));
    if(!list.trusted)reject('请先核对发布方签名指纹。',403);if(!item||item.url||hubOnly(item.platform))reject('安装包不可用。',404);
-   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+item.name+'"','Content-Length':item.size,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+   res.writeHead(200,packageHeaders(item,item.size));
    return await download(c,item,res)
   }
   if(req.method!=='POST')reject('无此操作。',405);

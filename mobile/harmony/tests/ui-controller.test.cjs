@@ -43,11 +43,12 @@ class FakePathStack {constructor(){this.names=[];}getAllPathName(){return this.n
 class FakeScroller {scrollEdge(){}}
 const compiledController=controllerSource();
 const accountPermissions=['finance.read','finance.write','project.read','accounts.manage','settings.manage','procurement.approve'];
-function harness({offline=false,permissions=accountPermissions,roles=['admin'],isWorkspaceOwner=false}={}){
- const saved=[],pending=[],routes=[],dateDialogs=[];const services={};
+function harness({offline=false,permissions=accountPermissions,roles=['admin'],isWorkspaceOwner=false,workspaceGet=async()=>({})}={}){
+ const saved=[],pending=[],routes=[],reads=[],dateDialogs=[],prompts=[];const services={},storage=new Map();
  const records=[{id:'c1',kind:'contact',name:'测试供应商',role:'供应商',taxId:'TAX-1'},{id:'p1',kind:'project',name:'拍摄',code:'P1',contract:'1060',budget:'500',rate:6,status:'制作中'}];
  const app={scope:'scope-1',policy:{biometric:false},snapshot:{records,revision:1,fetchedAt:1},
-  client:{session:{username:'测试账号',permissionKey:JSON.stringify([roles,permissions]),isWorkspaceOwner}},
+  client:{session:{username:'测试账号',permissionKey:JSON.stringify([roles,permissions]),isWorkspaceOwner},
+   async workspaceGet(route){reads.push(route);return workspaceGet(route);}},
   store:{async list(){return pending;}},async save(record,base){saved.push({record,base});if(offline)pending.push({id:record.id,scope:app.scope,state:'pending',recordJSON:JSON.stringify(record),baseJSON:base});else app.snapshot.records.push(record);return offline?'已存本机草稿':'已保存';}};
  const modules={
   '@kit.ArkUI':{router:{pushUrl(value){routes.push(value);return Promise.resolve();}},uiMaterial:{ImmersiveMaterial:class{constructor(options){this.options=options;}},ImmersiveStyle:{ULTRA_THIN:0}}},'@kit.ArkTS':{util:{generateRandomUUID:()=> 'test-generated-id'}},
@@ -59,12 +60,94 @@ function harness({offline=false,permissions=accountPermissions,roles=['admin'],i
   if(id.startsWith('../core/'))return require(path.join(out,path.basename(id)+'.js'));
   throw new Error('Unexpected page dependency '+id);
  };
- const run=vm.runInThisContext('(function(exports,require,module,DatePickerMode,FontWeight,$r,getContext,NavPathStack,Scroller,Edge){\n'+compiledController+'\n})');run(module.exports,requireModule,module,{DATE:0,YEAR_AND_MONTH:1},{Medium:500},name=>name,()=>({}),FakePathStack,FakeScroller,{Top:0});
+ const appStorage={get:key=>storage.get(key),setOrCreate:(key,value)=>storage.set(key,value)};
+ const run=vm.runInThisContext('(function(exports,require,module,DatePickerMode,FontWeight,$r,getContext,NavPathStack,Scroller,Edge,AppStorage){\n'+compiledController+'\n})');run(module.exports,requireModule,module,{DATE:0,YEAR_AND_MONTH:1},{Medium:500},name=>name,()=>({}),FakePathStack,FakeScroller,{Top:0},appStorage);
  const page=new module.exports.Index();page.locked=false;page.visible=true;page.ready=true;page.records=records.slice();
  page.permissions=permissions.slice();page.accountRoles=roles.slice();
- page.getUIContext=()=>({showDatePickerDialog(options){dateDialogs.push(options);},getPromptAction:()=>({async showDialog(){return{index:1};}})});
- return{page,app,saved,pending,routes,dateDialogs,services};
+ page.getUIContext=()=>({showDatePickerDialog(options){dateDialogs.push(options);},getPromptAction:()=>({async showDialog(options){prompts.push(options);return{index:1};}})});
+ return{page,app,saved,pending,routes,reads,dateDialogs,prompts,storage,services};
 }
+
+test('首页按权限读取经营和商务，协作优先并打开原生委托与线索',async()=>{
+ const month='2026-12';
+ const reads={
+  ['/ledger/api/mobile/overview?month='+month]:{month,metrics:{receivable:5300,revenue:30000,grossProfit:30000,bank:26500},
+   items:[{id:'finance',kind:'receivable',title:'拍摄',target:'p1',detail:'应收余额'},
+    {id:'closing',kind:'issue',title:'合成核对提醒',detail:'月结核对 · 2026-12'}]},
+  '/ledger/api/crm':{leads:[{id:'lead1',status:'open',title:'合成线索',followUpDate:'2026-12-03'}],opportunities:[]},
+  '/ledger/api/opc/partners':{connected:true,me:{code:'100145'},
+   orders:[{id:'order1',from:'100921',to:'100145',status:'invited',title:'合成委托',due:'2026-12-24',version:2}]}
+ };
+ const h=harness({permissions:[...accountPermissions,'sales.read'],workspaceGet:async route=>reads[route]});
+ h.page.homeMonth=month;
+ await h.page.refreshHome(true);
+ assert.deepEqual(h.reads.slice().sort(),Object.keys(reads).sort());
+ assert.equal(h.page.homeMetric('receivable'),'¥ 53.00');
+ const todos=h.page.homeTodos();
+ assert.deepEqual(todos.map(row=>row.category),['协作','商务','财务','财务']);
+ h.page.openTodo(todos[0]);
+ h.page.openTodo(todos[1]);
+ h.page.openTodo(todos[3]);
+ assert.deepEqual(h.routes.map(route=>route.url),['pages/OpcNetwork','pages/Leads']);
+ assert.equal(h.routes[0].params.orderId,'order1');
+ assert.equal(h.routes[1].params.leadId,'lead1');
+ assert.equal(h.prompts[0].message,'合成核对提醒');
+
+ const restricted=harness({permissions:['project.read'],roles:['contractor']});
+ await restricted.page.refreshHome(true);
+ assert.deepEqual(restricted.reads,[]);
+ assert.deepEqual(restricted.page.todoFilters(),['全部','项目']);
+});
+
+test('切换账号后丢弃未结束的首页经营请求',async()=>{
+ let finish;
+ const waiting=new Promise(resolve=>{finish=resolve;});
+ const h=harness({permissions:['finance.read'],roles:['finance'],workspaceGet:()=>waiting});
+ h.page.homeMonth='2026-12';
+ const refresh=h.page.refreshHome(true);
+ h.app.scope='different-workspace-or-account';
+ finish({month:'2026-12',metrics:{receivable:5000},items:[{id:'old',kind:'receivable',title:'旧账号数据'}]});
+ await refresh;
+ assert.equal(h.page.homeMetric('receivable'),'—');
+ assert.deepEqual(h.page.homeTodos(),[]);
+});
+
+test('委托在当前工作台预填原生挂账，确认保存时写入委托关联',async()=>{
+ for(const incoming of [true,false]){
+  const h=harness();
+  h.storage.set('opcEntrySeed',JSON.stringify({scope:h.app.scope,id:'order-1',amountCents:12305,incoming,
+   projectId:'p1',partnerName:'测试供应商',partnerCode:'100012',title:'合成拍摄'}));
+  h.page.consumeOpcEntry();
+  assert.equal(h.storage.get('opcEntrySeed'),'');
+  assert.equal(h.page.editorVisible,true);
+  assert.equal(h.page.formType,incoming?'sale_ar':'vendor_ap');
+  assert.equal(h.page.formAmount,'123.05');
+  assert.equal(h.page.formContact,'c1');
+  assert.equal(h.page.formProject,'p1');
+  assert.equal(h.saved.length,0);
+  assert.deepEqual(h.routes,[]);
+  h.page.formRate='6';
+  await h.page.saveEditor();
+  assert.equal(h.saved.length,1);
+  assert.equal(h.saved[0].record.opcOrderId,'order-1');
+ }
+});
+
+test('挂账入口丢弃其他工作台种子，同一委托已有流水时打开原记录',()=>{
+ const h=harness();
+ const seed={scope:'stale-scope',id:'order-1',amountCents:12305,incoming:false,
+  projectId:'p1',partnerName:'测试供应商',partnerCode:'100012',title:'合成拍摄'};
+ h.storage.set('opcEntrySeed',JSON.stringify(seed));
+ h.page.consumeOpcEntry();
+ assert.equal(h.storage.get('opcEntrySeed'),'');
+ assert.equal(h.page.editorVisible,false);
+ h.page.records.push({id:'linked-entry',kind:'entry',type:'vendor_ap',amount:'123.05',date:'2026-12-15',opcOrderId:seed.id});
+ h.storage.set('opcEntrySeed',JSON.stringify({...seed,scope:h.app.scope}));
+ h.page.consumeOpcEntry();
+ assert.equal(h.page.detailId,'linked-entry');
+ assert.equal(h.page.editorVisible,false);
+ assert.equal(h.saved.length,0);
+});
 
 test('financial access separates reading from editing and blocks unauthorized receipt uploads',async()=>{
  const roles=[
