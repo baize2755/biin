@@ -21,6 +21,7 @@
 - [BIIN-017](../tasks/BIIN-017.md) 根据 0.3.1 的 DevEco ArkTS 报告修复两项编译阻断及伴随警告，更新编码规范和回归检查。鸿蒙 0.3.2 源码包含打印 HAR，已逐文件与固定提交核对，待 DevEco API 26 原生构建。[GitHub 候选](https://github.com/baize2755/biin/tree/fix/BIIN-017-harmony-arkts-build)
 - [BIIN-018](../tasks/BIIN-018.md) 以 `8c3c7f2` 完成中台实际升级，管理域和签名域的 8 项公网隔离检查通过，管理员已配置。3.5.3 候选安装包已完成原生 CI 构建与包内程序启动，实体客户端和真实伙伴仍待验收。
 - [BIIN-019](../tasks/BIIN-019.md) 汇总回执、合并顺序、Windows/macOS 验收和续期。新服务器采用 [标准部署流程](https://github.com/baize2755/biin/blob/3ef7e83b25cf4740be838f7b196699bca444331e/deploy/cloud/STANDARD.md)。
+- [BIIN-020](../tasks/BIIN-020.md) 已交付东京两套证书的 [ChatGPT Work 执行稿](https://github.com/baize2755/biin/blob/fc66d57bbc2ea71734f1dac0d47ad3e7a41342f1/deploy/cloud/ChatGPT-Work-Tokyo-TLS.md)。续期、网关与回退回归 10 项通过，源站证书当前到期日、两套 staging 及定时器启用状态待运维回执。
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
@@ -92,5 +93,6 @@
 | BIIN-017 鸿蒙 API 26 ArkTS 编译修复 | Review | [编译反馈与回归](../tasks/BIIN-017.md) 保存规则、修复提交、修正版源码包和核验。待官方工具链及真机复验。 |
 | BIIN-018 柏应中台直连与首次开通 | Review | [实现、打包与实际部署](../tasks/BIIN-018.md) 中台与公网隔离验收通过，待实机签名和伙伴联调 |
 | BIIN-019 部署规范、签名接口与证书续期 | Review | [整合审查及运维计划](../tasks/BIIN-019.md) 已验证隔离回归，待真机、授权伙伴与线上续期 |
+| BIIN-020 东京双实例证书续期 | In Progress | [运维执行稿及证据](../tasks/BIIN-020.md) 已完成，待授权环境核对在用证书、跑 staging 并启用定时器 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。
