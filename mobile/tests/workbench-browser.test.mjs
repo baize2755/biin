@@ -316,9 +316,11 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
         if (option === 'fuzzy') {
           await dialog.getByLabel('企业搜索词').fill('示例品牌');
           await dialog.getByLabel('企业搜索词').press('Enter');
-          assert.match(await dialog.locator('button[type="submit"]').innerText(), /886/);
+          assert.equal(await dialog.locator('button[type="submit"]').innerText(), '确认查询');
+          assert.match(await dialog.locator('.qcc-price').innerText(), /按页计费/);
           await noOverflow(page);
         }
+        assert.doesNotMatch(await dialog.innerText(), /\b(?:410|886|2001|2003|2006)\b/);
         assert.equal(await dialog.locator('button[type="submit"]').isDisabled(), true);
       }
       assert.equal(await page.evaluate(() => window.BiinMobile.open('projects')), 0);

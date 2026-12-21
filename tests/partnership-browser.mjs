@@ -16,7 +16,7 @@ const click=(scope,name)=>scope.getByRole('button',{name,exact:true}).click();
 const label=(scope,name)=>scope.getByLabel(name,{exact:true});
 const see=(scope,text)=>scope.getByText(text,{exact:true}).first().waitFor();
 
-test('项目详情 · 豆包预算经过确认，流水关联不重复入账，伙伴隔离原始票据', {timeout:70000},async t=>{
+test('项目详情 · 立项自动评估、重评和赢单自动填入预算，流水关联不重复入账，伙伴隔离原始票据', {timeout:70000},async t=>{
  const app=await firstOwnerFixture(t);
  if(!app)return;
  const directory=mkdtempSync(join(tmpdir(),'biin-partnership-browser-'));
@@ -33,9 +33,14 @@ test('项目详情 · 豆包预算经过确认，流水关联不重复入账，�
  });
  const origin='http://127.0.0.1:'+server.address().port;
  const proposal={summary:'合成预算依据',budgetCents:1500000,stages:[{name:'布景',bps:3500},{name:'拍摄',bps:6500}]};
- hub=openHub(directory,{origin,chat:async({messages})=>{
+ const overview={summary:'先核对舞台交付计划',roles:['摄影指导'],steps:['勘景','验收'],risks:['场地安全']};
+ hub=openHub(directory,{origin,chat:async({messages,responseFormat})=>{
   chatRequests.push(JSON.stringify(messages));
-  return {text:JSON.stringify(proposal)};
+  if(responseFormat?.json_schema?.name==='biin_project_assessment_v1'){
+   return {text:JSON.stringify({budget:{...proposal,stages:[{name:'舞美',bps:4500},{name:'执行',bps:5500}]},
+    overview:{...overview,summary:overview.summary+chatRequests.length}})};
+  }
+  return {text:JSON.stringify({...proposal,summary:'补充说明后的预算'})};
  }});
  const keys=generateKeyPairSync('ed25519');
  const publicKey=keys.publicKey.export({format:'der',type:'spki'}).toString('base64url');
@@ -45,6 +50,8 @@ test('项目详情 · 豆包预算经过确认，流水关联不重复入账，�
   return hub.process(op,{...packet,signature});
  };
  const b=other('join',{name:'合成伙伴',ticket:readInvite(hub.invite()).ticket}).me.code;
+ other('profile',{...other('state',{}).me,available:true,
+  services:[{id:'dop',name:'摄影指导',group:'制作',unit:'天',priceCents:120000}]});
  const executablePath=process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
  const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
  t.after(()=>browser.close());
@@ -61,7 +68,7 @@ test('项目详情 · 豆包预算经过确认，流水关联不重复入账，�
  const {me}=await opc('/join',{invitation:hub.invite(),name:'合成甲方'});
  hub.providers.admin({action:'save',provider:'doubao',key:randomBytes(24).toString('hex')},'fixture');
  const grant=(revision,quota)=>hub.providers.admin({action:'grant',code:me.code,doubao:quota,qcc:0,scenes:[],revision},'fixture');
- grant(0,2);
+ grant(0,3);
  await opc('/providers',{action:'source',provider:'doubao',source:'hub',confirmed:true});
  const data=body=>page.evaluate(payload=>window.filmledger.request({route:'/api/data',method:payload?'POST':'GET',body:payload}),body);
  const project={id:'local-project',kind:'project',name:'合成舞台项目',code:'P001',contract:30000,budget:10000,rate:6,status:'制作中'};
@@ -73,28 +80,56 @@ test('项目详情 · 豆包预算经过确认，流水关联不重复入账，�
  const baseline=(await data()).body;
  await page.reload();
  await click(page,'项目管理');
- await page.locator('.project-card').filter({hasText:project.name}).click();
+ const card=page.locator('.bw-card').filter({has:page.locator('.project-card'),hasText:project.name});
+ await card.locator('.project-card').click();
+ const reviewPanel=page.locator('.pa-review');
+ await see(reviewPanel,overview.summary+'1');
+ assert.equal(chatRequests.length,1);
+ assert.ok(!chatRequests[0].includes(bill.invoice));
+ await reviewPanel.getByText(/组队建议.*合成伙伴/).waitFor();
+ await click(reviewPanel,'智能组队');
+ const planner=page.getByRole('dialog',{name:'项目总览',exact:true});
+ await planner.locator('.gv-order').getByText(/合成伙伴/).first().waitFor();
+ await click(planner,'关闭项目总览');
+ await planner.waitFor({state:'hidden'});
+ assert.equal(hub.db.prepare('SELECT count(*) AS n FROM orders').get().n,0);
+ assert.equal(chatRequests.length,1);
  const budget=page.locator('.pt-project');
  await budget.locator(':scope > summary').click();
- assert.equal(await label(budget,'共担预算上限（元）').inputValue(),'10000');
- await budget.getByText('豆包分析项目预算',{exact:true}).click();
- await budget.locator('textarea').fill('使用影棚并准备两套布景。');
- assert.deepEqual(chatRequests,[]);
- await click(budget,'同意并分析预算');
  await see(budget,proposal.summary);
- assert.equal(chatRequests.length,1);
- assert.ok(chatRequests[0].includes('使用影棚'));
- assert.ok(!chatRequests[0].includes(bill.invoice));
- assert.equal(await label(budget,'费用分项 1').inputValue(),'前期筹备');
+ assert.equal(await label(budget,'共担预算上限（元）').inputValue(),'10000');
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
+ await click(reviewPanel,'编辑总览');
+ await reviewPanel.getByRole('textbox',{name:/项目思路/}).fill('人工补充执行说明');
+ await click(reviewPanel,'保存总览');
+ await see(reviewPanel,'人工补充执行说明');
+ await budget.getByText('补充说明，单独试算预算',{exact:true}).click();
+ await budget.locator('textarea').fill('使用影棚并准备两套布景。');
+ await click(budget,'按说明试算');
+ await see(budget,'补充说明后的预算');
+ assert.equal(chatRequests.length,2);
+ assert.ok(chatRequests[1].includes('使用影棚'));
+ assert.ok(!chatRequests[1].includes(bill.invoice));
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
  await click(budget,'采用建议并替换当前分项');
  assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
  assert.equal(await label(budget,'共担预算上限（元）').inputValue(),'10000');
  await click(budget,'保存项目预算');
- await budget.getByText(/已保存项目预算 V1/).waitFor();
+ await budget.getByText(/已保存项目预算 V2/).waitFor();
+ await click(page,'关闭项目详情');
+ await click(card,'重新评估该项目');
+ await card.locator('.project-card').click();
+ await see(reviewPanel,'人工补充执行说明');
+ await reviewPanel.getByText('查看豆包建议',{exact:true}).click();
+ await see(reviewPanel,overview.summary+'3');
+ assert.equal(chatRequests.length,3);
+ await budget.locator(':scope > summary').click();
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
  grant(1,0);
- await click(budget,'同意并分析预算');
+ await budget.getByText('补充说明，单独试算预算',{exact:true}).click();
+ await click(budget,'按说明试算');
  await budget.getByRole('alert').waitFor();
- assert.equal(chatRequests.length,1);
+ assert.equal(chatRequests.length,3);
  assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
  await click(budget,'带入项目合伙');
  const panel=page.locator('[data-biin-panel=partnerships]');
@@ -155,18 +190,18 @@ test('项目详情 · 豆包预算经过确认，流水关联不重复入账，�
  await click(page,'商务与客户');
  await click(page,'打开商机 '+title);
  await click(page,'赢单并立项');
- const optIn=page.getByRole('checkbox',{name:'立项后请豆包分析项目预算'});
- assert.equal(await optIn.isChecked(),false);
- await optIn.check();
- assert.equal(chatRequests.length,1);
- await click(page,'确认赢单');
+ assert.equal(await page.getByRole('checkbox',{name:'立项后请豆包分析项目预算'}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'确认赢单'}).count(),0);
+ await see(reviewPanel,overview.summary+'4');
+ await budget.locator(':scope > summary').click();
  await see(budget,proposal.summary);
- assert.equal(chatRequests.length,2);
- assert.ok(chatRequests[1].includes('设计四个虚拟舞台')&&!chatRequests[1].includes('person@example.invalid'));
+ assert.equal(chatRequests.length,4);
+ assert.ok(chatRequests[3].includes('设计四个虚拟舞台')&&!chatRequests[3].includes('person@example.invalid'));
  assert.equal(await label(budget,'预计项目收入（元）').inputValue(),'22500');
- await click(budget,'采用建议并替换当前分项');
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
+ await label(budget,'费用分项 1').fill('布景');
  await click(budget,'保存项目预算');
- await budget.getByText(/已保存项目预算 V1/).waitFor();
+ await budget.getByText(/已保存项目预算 V2/).waitFor();
  const won=(await crm()).opportunities.find(row=>row.id===opp.id);
  const saved=await opc('/budget',{action:'read',projectId:won.projectId});
  assert.equal(saved.budgetCents,proposal.budgetCents);
@@ -174,6 +209,6 @@ test('项目详情 · 豆包预算经过确认，流水关联不重复入账，�
  await click(page,'打开商机 '+title);
  await budget.locator(':scope > summary').click();
  assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
- assert.equal(chatRequests.length,2);
+ assert.equal(chatRequests.length,4);
  assert.deepEqual(errors,[]);
 });

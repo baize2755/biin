@@ -124,7 +124,7 @@ async function generate({system,text='',images=[],max=5200,fetcher=fetch,respons
    if(planner)throw Object.assign(Error('需要完整的 JSON 对象。'),{status:422,workspaceSafe:true,invalidAssignment:true});
    fail('豆包返回的内容不完整，请减少资料或复核模型设置。',422);
   }
-  if(planner)rejectDuplicateKeys(reply.text);
+  if(planner||responseFormat?.json_schema?.name==='biin_project_assessment_v1')rejectDuplicateKeys(reply.text);
   return {result,model:PLAN_MODEL,usage:reply.usage};
  });
 }
@@ -139,6 +139,10 @@ export function workspaceContractAI(){
   },
   save:()=>fail('请在公司与设置的豆包助手中修改配置。',409),import:()=>fail('请在公司与设置中连接豆包助手。',409)
  }
+}
+export function workspaceConnectionId(){
+ const status=configStatus();
+ return status.configured?status.connection_id:'';
 }
 function configStatus(){
  const status=workspaceAIStatus();

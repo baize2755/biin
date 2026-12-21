@@ -246,6 +246,14 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.deepEqual(listed.records.filter(row => row.kind === 'project'), [{ ...project, code: 'P001' }]);
   assert.equal(listed.next, null);
 
+  await t.test('主账号未连接豆包时仍可立项、查看预算，不创建空评估或触发额外调用', async () => {
+    const read = { action: 'read', projectId: project.id };
+    assert.deepEqual(await api.workspacePost(partnerships.ASSESSMENT_API, read), { status: 'unconfigured', version: 0 });
+    await assert.rejects(api.workspacePost(partnerships.ASSESSMENT_API, { ...read, action: 'start' }), { status: 409 });
+    assert.deepEqual(await api.workspacePost(partnerships.BUDGET_API, read), { version: 0 });
+    assert.ok(!(await api.workspaceGet('/ledger/api/assistant/tasks')).tasks.some(t => t.kind === 'assessment'));
+  });
+
   const overview = await api.projectAction('overview', { projectId: project.id });
   const input = { title: '拍摄', phase: 'shoot', startDate: '2026-12-18', endDate: '2026-12-19' };
   const savedSchedule = await api.projectAction('command', {

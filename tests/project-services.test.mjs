@@ -194,3 +194,21 @@ test('886 中台代理须单独授权，按页限额，撤权立即阻止读取�
   assert.ok(!JSON.stringify(calls).includes('private'));
   assert.ok(!JSON.stringify(hub.db.prepare('SELECT * FROM events').all()).includes(request.keyword));
 });
+
+test('企查查参考价按来源独立保存，允许免费项，拒绝无效单价，不发起查询或回显凭据',async t=>{
+  const {studio}=await fixture(t);
+  let calls=0;
+  const a=await studio('试算工作室',()=>{calls++});
+  const keyValue=key();
+  await a.services.manage({action:'save',key:keyValue,secret:key()});
+  const prices={local:{search:0.08,fuzzy:0,identity:0.0123},hub:{search:0.1,risk:1.28}};
+  const response=await a.services.manage({action:'prices',prices});
+  assert.deepEqual(response.qcc.prices,prices);
+  assert.ok(!JSON.stringify(response).includes(keyValue));
+  for(const invalid of [{local:{fuzzy:-1}},{local:{fuzzy:1.01234}},{local:{fuzzy:'3'}},{hub:{report:2}},{fake:{search:1}}])
+    await assert.rejects(a.services.manage({action:'prices',prices:invalid}),{status:400});
+  const {qcc}=await workspaceServices(a.settings).manage({action:'status'});
+  assert.deepEqual(qcc.prices,prices);
+  assert.equal(qcc.configured,true);
+  assert.equal(calls,0);
+});

@@ -96,3 +96,26 @@
 .acrm .pt-after-win input[type=checkbox] {flex:none;width:18px;height:18px;margin:1px 0 0;accent-color:#354f9c}
 .acrm .pt-after-win small {display:block;font-size:12px;line-height:1.65;margin-top:5px;color:#596988}
 .pt-root .pt-ratio small {grid-column:1/-1}
+
+/* Project assessment in the drawer, CRM and project grid. */
+.pa-action {display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
+.pa-action button {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;background:none;border:0;border-radius:9px;padding:5px 8px;color:#50618b;cursor:pointer;font:inherit;font-size:13px;font-weight:550}
+.pa-action button:hover:enabled {background:#eef2ff;color:#364f9d}
+.pa-action button:focus-visible {outline:3px solid #b1c4fc;outline-offset:1px}
+.pa-action button:disabled {cursor:wait}
+.pa-action small {color:#a13539;overflow-wrap:anywhere}
+.bw-card .pa-action {grid-column:1/-1;align-self:end}
+.pt-root.pa-review {margin:14px 0 0;background:#fff;border:1px solid var(--pt-line);padding:10px 15px 4px;border-radius:14px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.pa-review .pa-heading {display:inline-flex;align-items:center;gap:7px;color:var(--pt-accent);min-height:32px}
+.pa-review [role=status]:empty {display:none}
+.pa-review .pa-content {display:grid;gap:11px;margin:0 0 5px}
+.pa-review .pa-content>p {font-size:14px;color:var(--pt-ink);white-space:pre-line}
+.pa-review .pa-roles {display:flex;gap:6px;flex-wrap:wrap}
+.pa-review .pa-roles span {background:var(--pt-wash);color:var(--pt-accent);border-radius:8px;padding:4px 9px;font-size:13px}
+.pa-review ol {margin:0;padding-left:21px;line-height:1.75}
+.pa-review li::marker {color:var(--pt-accent);font-weight:600}
+.pa-review .pa-risks {padding-left:10px;border-left:3px solid #d69956;font-size:13px}
+.pa-review .pa-tools {border-top:1px solid var(--pt-line);padding-top:4px}
+@media (max-width:600px) {
+ .pa-action button,.pa-review .pt-btn.pt-text {min-height:44px}
+}

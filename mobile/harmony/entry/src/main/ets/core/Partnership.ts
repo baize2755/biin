@@ -2,8 +2,30 @@ import { DataRecord, LedgerError, parseCents, text } from './LedgerCore';
 import { amountText, checkedAmount, cloudCents, objectRecord, recordList, updateRecord } from './Collaboration';
 
 export const AGREEMENTS_API = '/ledger/api/opc/partnerships';
+export const ASSESSMENT_API = '/ledger/api/opc/assessment';
 export const BUDGET_API = '/ledger/api/opc/budget';
 export const SHARE_RISK = '按项目份额共担开支和亏损，预计利润可能为负。份额只适用于本项目，不涉及公司股权。';
+
+function overviewLines(value: string): string[] {
+  const lines = value.split('\n').map((row: string): string => row.trim()).filter((row: string): boolean => row.length > 0);
+  if (lines.length > 12 || lines.some((row: string) => row.length > 250)) {
+    throw new LedgerError('每类最多填写 12 行，每行不超过 250 字。');
+  }
+  return lines;
+}
+
+export function overviewRequest(projectId: string, version: number, fields: DataRecord): DataRecord {
+  if (!projectId || !Number.isSafeInteger(version) || version < 1) {
+    throw new LedgerError('请先读取项目总览。');
+  }
+  const summary = text(fields, 'summary').trim();
+  if (!summary || summary.length > 1500) {
+    throw new LedgerError('请填写项目思路，最多 1500 字。');
+  }
+  const overview: DataRecord = { summary: summary, roles: overviewLines(text(fields, 'roles')),
+    steps: overviewLines(text(fields, 'steps')), risks: overviewLines(text(fields, 'risks')) };
+  return { action: 'edit', projectId: projectId, version: version, overview: overview };
+}
 
 export function percent(bps: number): string {
   if (!Number.isInteger(bps) || bps < 0 || bps > 10000) return '待核对';

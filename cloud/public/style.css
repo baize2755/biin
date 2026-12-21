@@ -2990,8 +2990,42 @@ dialog.pm-dialog{width:min(1140px,96vw);overscroll-behavior:contain}
 .acrm .pt-after-win small {display:block;font-size:12px;line-height:1.65;margin-top:5px;color:#596988}
 .pt-root .pt-ratio small {grid-column:1/-1}
 
-.qcc-trigger,.qcc-dialog button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-family:inherit;font-size:13px;font-weight:600;line-height:1.4;color:#284d8e;background:#eef3fb;border:1px solid #d2def1;padding:8px 12px;min-height:36px;border-radius:9px;max-width:100%;width:fit-content;cursor:pointer}
-.qcc-trigger:hover,.qcc-dialog button:hover{background:#e1eaf9}
+/* Project assessment in the drawer, CRM and project grid. */
+.pa-action {display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
+.pa-action button {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;background:none;border:0;border-radius:9px;padding:5px 8px;color:#50618b;cursor:pointer;font:inherit;font-size:13px;font-weight:550}
+.pa-action button:hover:enabled {background:#eef2ff;color:#364f9d}
+.pa-action button:focus-visible {outline:3px solid #b1c4fc;outline-offset:1px}
+.pa-action button:disabled {cursor:wait}
+.pa-action small {color:#a13539;overflow-wrap:anywhere}
+.bw-card .pa-action {grid-column:1/-1;align-self:end}
+.pt-root.pa-review {margin:14px 0 0;background:#fff;border:1px solid var(--pt-line);padding:10px 15px 4px;border-radius:14px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.pa-review .pa-heading {display:inline-flex;align-items:center;gap:7px;color:var(--pt-accent);min-height:32px}
+.pa-review [role=status]:empty {display:none}
+.pa-review .pa-content {display:grid;gap:11px;margin:0 0 5px}
+.pa-review .pa-content>p {font-size:14px;color:var(--pt-ink);white-space:pre-line}
+.pa-review .pa-roles {display:flex;gap:6px;flex-wrap:wrap}
+.pa-review .pa-roles span {background:var(--pt-wash);color:var(--pt-accent);border-radius:8px;padding:4px 9px;font-size:13px}
+.pa-review ol {margin:0;padding-left:21px;line-height:1.75}
+.pa-review li::marker {color:var(--pt-accent);font-weight:600}
+.pa-review .pa-risks {padding-left:10px;border-left:3px solid #d69956;font-size:13px}
+.pa-review .pa-tools {border-top:1px solid var(--pt-line);padding-top:4px}
+@media (max-width:600px) {
+ .pa-action button,.pa-review .pt-btn.pt-text {min-height:44px}
+}
+
+.qcc-dialog button{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-family:inherit;font-size:13px;font-weight:600;line-height:1.4;color:#284d8e;background:#eef3fb;border:1px solid #d2def1;padding:8px 12px;min-height:36px;border-radius:9px;max-width:100%;width:fit-content;cursor:pointer}
+.qcc-dialog button:hover{background:#e1eaf9}
+.qcc-control{position:relative;min-width:0;isolation:isolate}
+.acrm .qcc-control>:is(input,select,button){scroll-margin-block:76px}
+button.qcc-trigger{display:inline-flex;align-items:center;justify-content:center;gap:5px;justify-self:start;align-self:center;font:inherit;font-size:13px;font-weight:550;line-height:1.4;color:#34558c;background:transparent;border:0;box-shadow:none;border-radius:8px;padding:5px 7px;min-height:34px;max-width:100%;width:fit-content;cursor:pointer;white-space:nowrap}
+button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
+.qcc-control>button.qcc-trigger{position:absolute;z-index:1;right:2px;top:2px;bottom:2px;height:calc(100% - 4px);min-height:0;width:38px;padding:0}
+.qcc-control:has(>button.qcc-trigger)>input{padding-right:44px}
+.qcc-control:has(>button.qcc-trigger)>select{appearance:none;padding-right:66px;text-overflow:ellipsis}
+.qcc-control:has(>button.qcc-trigger):has(>select)::before{content:"";position:absolute;right:48px;top:50%;width:6px;height:6px;border:solid #75849a;border-width:0 1.5px 1.5px 0;transform:translateY(-65%) rotate(45deg);pointer-events:none}
+.qcc-dialog .qcc-purpose{display:grid;gap:5px;margin-bottom:14px}
+.qcc-dialog .qcc-price{color:#405e91;font-variant-numeric:tabular-nums}
+.qcc-dialog .qcc-price:empty{display:none}
 .qcc-trigger svg,.qcc-dialog svg{flex-shrink:0}
 .qcc-dialog{box-sizing:border-box;width:min(530px,calc(100% - 24px));max-width:100%;max-height:88vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;border:none;border-radius:20px;background:#fff;color:#142644;box-shadow:0 22px 75px #10254838;margin:auto;padding:0 22px 22px;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
 .qcc-dialog *{box-sizing:border-box}
@@ -3037,3 +3071,15 @@ dialog.pm-dialog{width:min(1140px,96vw);overscroll-behavior:contain}
 .qcc-dialog .qcc-pages{justify-content:center;margin-top:12px}
 .qcc-dialog .qcc-pages .qcc-confirm{width:100%}
 .qcc-dialog .qcc-pages button{flex:1}
+
+.qcc-price-editor{font-size:13px;color:#405575}
+.qcc-price-editor summary{cursor:pointer;font-weight:600;padding:6px 0}
+.qcc-price-editor p,.qcc-price-editor small{font-size:12px;font-weight:400;line-height:1.55;color:#566a83;margin:0}
+.qcc-price-editor fieldset{display:grid;grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr));gap:8px;align-items:center;margin:10px 0 14px;border:0;padding:0;min-width:0}
+.qcc-price-editor .qcc-price-row{display:contents}
+.qcc-price-editor .qcc-price-row small{display:block}
+.company-services .qcc-price-editor .qcc-price-row input[type=number]{padding:7px;min-height:36px}
+@media(max-width:720px){
+ .qcc-control:has(>button.qcc-trigger)>:is(input,select){min-height:44px}
+ .qcc-control>button.qcc-trigger{width:42px;right:1px}
+}

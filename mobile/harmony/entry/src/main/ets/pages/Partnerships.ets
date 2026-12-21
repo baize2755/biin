@@ -3,8 +3,8 @@ import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { readOpcState, updateRecord, amountText, checkedAmount, cloudCents, objectRecord, recordList, stringList } from '../core/Collaboration';
-import { AGREEMENTS_API, BUDGET_API, SHARE_RISK, percent, starterStages, changeStage, stageAmounts,
-  checkedStages, projectAmounts, budgetRequest, saveBudgetRequest, profitPreview, invitationRequest, claimRequest,
+import { AGREEMENTS_API, ASSESSMENT_API, BUDGET_API, SHARE_RISK, percent, starterStages, changeStage, stageAmounts,
+  checkedStages, projectAmounts, overviewRequest, budgetRequest, saveBudgetRequest, profitPreview, invitationRequest, claimRequest,
   costRequest, partnershipState, shareInput, eligibleEntries, linkedReview, payoutPreview, checkedAgreements } from '../core/Partnership';
 import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 import { FormField, FormNote } from '../components/FormFields';
@@ -13,12 +13,11 @@ interface PartnershipRoute {
   projectId?: string;
   agreementId?: string;
   quoteCents?: number;
-  promptAnalysis?: boolean;
 }
 
 const INVOICE: Record<string, string> = { 'pending': '待补票', 'received': '已收票', 'none': '无需发票' };
 const PAYMENT: Record<string, string> = { 'due': '待付款', 'paid': '已付待核实', 'verified': '已核实' };
-const STEPS: Record<string, string> = { 'list': '项目合伙', 'select': '选择项目', 'budget': '费用预算',
+const STEPS: Record<string, string> = { 'list': '项目合伙', 'select': '选择项目', 'budget': '项目评估与预算', 'overview': '编辑项目总览',
   'invite': '按序邀请', 'detail': '合伙详情', 'expense': '共担开支', 'invoice': '票税核对', 'settle': '结算清分' };
 
 @Entry
@@ -43,6 +42,15 @@ struct Partnerships {
   @State private stages: DataRecord[] = [];
   @State private summary: string = '';
   @State private suggestion: DataRecord = {};
+  @State private assessment: DataRecord = {};
+  @State private assessmentNote: string = '';
+  @State private overviewForm: DataRecord = {};
+  @State private conflict: DataRecord = {};
+  private originalOverview: string = '';
+  @State private autoBudget: boolean = false;
+  private assessmentTimer: number = -1;
+  private budgetRoute: boolean = false;
+  private pageActive: boolean = true;
   @State private invitees: string[] = [];
   @State private shareValue: string = '20';
   @State private cost: DataRecord = {};
@@ -62,13 +70,30 @@ struct Partnerships {
     this.projects = app.snapshot.records.filter((row: DataRecord) => text(row, 'kind') === 'project' && text(row, 'status') !== '已归档');
     const project = this.projects.find((row: DataRecord) => text(row, 'id') === params?.projectId);
     if (project) {
-      this.openBudget(project, params?.quoteCents || 0, params?.promptAnalysis === true);
+      this.budgetRoute = true;
+      this.openBudget(project, params?.quoteCents || 0);
     } else {
       this.load(params?.agreementId || '');
     }
   }
 
+  onPageHide(): void {
+    this.pageActive = false;
+    this.stopPolling();
+  }
+
+  onPageShow(): void {
+    this.pageActive = true;
+    this.scheduleRead();
+  }
+
   aboutToDisappear(): void {
+    this.stopPolling();
+    this.assessment = {};
+    this.assessmentNote = '';
+    this.overviewForm = {};
+    this.conflict = {};
+    this.originalOverview = '';
     this.generation++;
     this.scope = '';
   }
@@ -102,7 +127,9 @@ struct Partnerships {
   }
 
   private go(next: string): void {
+    this.stopPolling();
     this.screen = next;
+    this.scheduleRead();
     this.message('');
     this.query = '';
     try {
@@ -136,12 +163,24 @@ struct Partnerships {
       this.getUIContext().getRouter().back();
       return;
     }
+    if (this.screen === 'overview') {
+      if (this.originalOverview !== JSON.stringify(this.overviewForm) &&
+        !await this.confirm('放弃总览修改？', '原有方案和预算将保留。', '放弃')) {
+        return;
+      }
+      this.finishOverview();
+      return;
+    }
     if (this.screen === 'invite') {
       this.go('budget');
       return;
     }
     if (this.dirty && !await this.confirm('放弃本次填写？', '未提交的修改会丢失。', '放弃')) return;
     this.dirty = false;
+    if (this.screen === 'budget' && this.budgetRoute) {
+      this.getUIContext().getRouter().back();
+      return;
+    }
     if (['expense', 'invoice', 'settle'].includes(this.screen)) {
       this.go('detail');
     } else {
@@ -227,7 +266,179 @@ struct Partnerships {
     this.choose(this.existingId());
   }
 
-  private async openBudget(project: DataRecord, quoteCents: number = 0, promptAnalysis: boolean = false): Promise<void> {
+  private stopPolling(): void {
+    if (this.assessmentTimer >= 0) {
+      clearTimeout(this.assessmentTimer);
+      this.assessmentTimer = -1;
+    }
+  }
+
+  private pendingAssessment(): boolean {
+    return ['queued', 'running'].includes(text(this.assessment, 'status'));
+  }
+
+  private scheduleRead(): void {
+    this.stopPolling();
+    if (this.screen !== 'budget' || !this.pendingAssessment() || !this.pageActive ||
+      !this.valid(this.generation) || !this.visible) {
+      return;
+    }
+    this.assessmentTimer = setTimeout(() => { this.pollAssessment(); }, 3000);
+  }
+
+  private async pollAssessment(): Promise<void> {
+    if (!this.valid(this.generation) || !this.visible || !this.pageActive ||
+      this.screen !== 'budget' || !this.pendingAssessment()) {
+      return;
+    }
+    if (this.busy) {
+      this.scheduleRead();
+      return;
+    }
+    const run = this.generation;
+    await this.readAssessment(run);
+    if (!this.valid(run) || this.screen !== 'budget' || !this.pageActive || !this.visible) {
+      return;
+    }
+    if (text(this.assessment, 'status') === 'done') {
+      await this.budget('read');
+    }
+    this.scheduleRead();
+  }
+
+  private async readAssessment(run: number): Promise<void> {
+    const projectId = text(this.draft, 'projectId');
+    if (!app.client.session.isWorkspaceOwner || !this.valid(run) || !projectId) {
+      return;
+    }
+    try {
+      const packet: DataRecord = { action: 'read', projectId: projectId };
+      const reply = await app.client.workspacePost(ASSESSMENT_API, packet);
+      if (!this.valid(run) || this.screen !== 'budget' || text(this.draft, 'projectId') !== projectId) {
+        return;
+      }
+      this.assessment = reply;
+      const status = text(reply, 'status');
+      if (this.pendingAssessment()) {
+        this.assessmentNote = '正在评估项目，完成后会更新建议。';
+      } else if (status === 'unconfigured') {
+        this.assessmentNote = '连接豆包后可在项目卡片重新评估。';
+      } else if (status === 'failed' || status === 'cancelled') {
+        this.assessmentNote = text(reply, 'error') || '本次评估未完成，可以从项目卡片重新评估。';
+      } else {
+        this.assessmentNote = '';
+      }
+    } catch (error) {
+      if (this.valid(run) && this.screen === 'budget') {
+        this.assessment = {};
+        this.assessmentNote = (error as LedgerError).status === 404 ? '' : '暂时无法读取评估，仍可查看或编辑预算。';
+      }
+    }
+  }
+
+  private overview(): DataRecord {
+    const result = objectRecord(this.assessment['result']);
+    return objectRecord(this.assessment['overview'] || result['overview']);
+  }
+
+  private beginOverview(value: DataRecord): void {
+    if (this.busy || this.pendingAssessment() || !this.valid(this.generation)) {
+      return;
+    }
+    this.conflict = {};
+    this.overviewForm = { summary: text(value, 'summary'), steps: stringList(value['steps']).join('\n'),
+      roles: stringList(value['roles']).join('\n'), risks: stringList(value['risks']).join('\n') };
+    this.originalOverview = JSON.stringify(this.overviewForm);
+    this.go('overview');
+  }
+
+  private finishOverview(): void {
+    this.conflict = {};
+    this.overviewForm = {};
+    this.originalOverview = '';
+    this.go('budget');
+  }
+
+  private acceptVersion(): void {
+    if (!this.conflict['version']) {
+      return;
+    }
+    this.assessment = this.conflict;
+    this.conflict = {};
+    this.message('已保留本页修改，核对后再保存。');
+  }
+
+  private async saveOverview(): Promise<void> {
+    if (this.busy || this.screen !== 'overview' || !this.valid(this.generation) || this.conflict['version']) {
+      return;
+    }
+    const run = ++this.generation;
+    const projectId = text(this.draft, 'projectId');
+    this.busy = '正在保存项目总览…';
+    try {
+      const version = cloudCents(this.assessment['version']);
+      const packet = overviewRequest(projectId, version, this.overviewForm);
+      const next = await app.client.workspacePost(ASSESSMENT_API, packet);
+      if (!this.valid(run)) {
+        return;
+      }
+      if (!(cloudCents(next['version']) > version) || !text(objectRecord(next['overview']), 'summary')) {
+        throw new LedgerError('未能确认保存结果，请核对云端总览。');
+      }
+      this.assessment = next;
+      this.finishOverview();
+      this.message('已保存项目总览，原有预算和委托保持不变。');
+    } catch (error) {
+      if (!this.valid(run)) {
+        return;
+      }
+      this.message((error as Error).message, true);
+      if ((error as LedgerError).status === 409) {
+        try {
+          const read: DataRecord = { action: 'read', projectId: projectId };
+          const latest = await app.client.workspacePost(ASSESSMENT_API, read);
+          if (this.valid(run) && cloudCents(latest['version']) > cloudCents(this.assessment['version'])) {
+            this.conflict = latest;
+            this.message('总览有更新，已保留输入。请先核对当前版本。', true);
+          }
+        } catch (_) {
+          if (this.valid(run)) {
+            this.message('无法读取最新总览，已保留输入。请稍后重试。', true);
+          }
+        }
+      }
+    } finally {
+      if (this.valid(run)) {
+        this.busy = '';
+      }
+    }
+  }
+
+  private teamTask(): string {
+    const planner = objectRecord(objectRecord(this.assessment['result'])['planner']);
+    if (!planner['result'] || !planner['input']) {
+      return '';
+    }
+    return text(this.assessment, 'taskId');
+  }
+
+  private async viewTeam(): Promise<void> {
+    const taskId = this.teamTask();
+    const run = this.generation;
+    if (!taskId || !this.valid(run) || !this.visible || this.busy) {
+      return;
+    }
+    const params: DataRecord = { taskId: taskId, projectId: text(this.draft, 'projectId') };
+    try {
+      await this.getUIContext().getRouter().pushUrl({ url: 'pages/TeamPlanner', params: params });
+    } catch (_) {
+      if (this.valid(run)) {
+        this.message('未能打开组队建议，请刷新后再试。', true);
+      }
+    }
+  }
+
+  private async openBudget(project: DataRecord, quoteCents: number = 0): Promise<void> {
     this.draft = projectAmounts(project);
     const amounts = addonContractAmounts(app.snapshot.records, text(project, 'id'));
     if (amounts) this.draft = updateRecord(this.draft, 'revenue', String(amounts.totalCents / 100));
@@ -241,12 +452,19 @@ struct Partnerships {
     this.suggestion = {};
     this.version = -1;
     this.dirty = false;
+    this.assessment = {};
+    this.assessmentNote = '';
+    this.autoBudget = false;
     this.go('budget');
-    await this.budget('read');
-    if (promptAnalysis && this.version === 0 && this.screen === 'budget' &&
-        text(this.draft, 'projectId') === text(project, 'id') && app.client.session.isWorkspaceOwner) {
-      await this.budget('analyse');
+    const run = ++this.generation;
+    this.busy = '正在读取项目评估…';
+    await this.readAssessment(run);
+    if (!this.valid(run)) {
+      return;
     }
+    this.busy = '';
+    await this.budget('read');
+    this.scheduleRead();
   }
 
   private async budget(mode: string): Promise<void> {
@@ -277,18 +495,50 @@ struct Partnerships {
           const budget = String(cloudCents(response['budgetCents']) / 100);
           checkedAmount(revenue, true);
           checkedAmount(budget);
+          // During a background refresh a person may already be editing the old draft.
+          // Only an automatic draft may advance the base version without discarding input.
+          if (mode === 'read' && (this.dirty || this.suggestion['stages'])) {
+            if (response['auto'] === true && version > this.version) {
+              this.version = version;
+            }
+            this.assessmentNote = '评估已完成。已保留本页修改，保存后以人工预算为准。';
+            if (!this.suggestion['stages']) {
+              this.showBudgetAlternative();
+            }
+            return;
+          }
           this.stages = rows;
           this.draft = updateRecord(updateRecord(this.draft, 'revenue', revenue), 'budget', budget);
           this.summary = text(response, 'summary');
         }
+        this.autoBudget = response['auto'] === true;
         this.version = version;
         this.dirty = false;
+        if (mode === 'read' && version > 0 && !this.autoBudget) {
+          this.showBudgetAlternative();
+        }
         this.message(mode === 'save' ? '预算已存到工作台。已发出的合伙约定保持原值。' : '');
       }
     } catch (error) {
       if (this.valid(run)) this.message((error as Error).message, true);
     } finally {
-      if (this.valid(run)) this.busy = '';
+      if (this.valid(run)) {
+        this.busy = '';
+        this.scheduleRead();
+      }
+    }
+  }
+
+  private showBudgetAlternative(): void {
+    const proposal = objectRecord(objectRecord(this.assessment['result'])['budget']);
+    const amount = cloudCents(proposal['budgetCents']);
+    if (!(amount > 0)) {
+      return;
+    }
+    const rows = checkedStages(recordList(proposal['stages']));
+    if (Number(text(this.draft, 'budget')) !== amount / 100 || JSON.stringify(rows) !== JSON.stringify(this.stages) ||
+      text(proposal, 'summary') !== this.summary) {
+      this.suggestion = proposal;
     }
   }
 
@@ -528,10 +778,70 @@ struct Partnerships {
   }
 
   @Builder
+  overviewText(title: string, value: DataRecord) {
+    LedgerHeading({ title: title, subtitle: text(value, 'summary') })
+    if (stringList(value['steps']).length > 0) {
+      this.note('执行安排 · ' + stringList(value['steps']).join('。'))
+    }
+    if (stringList(value['roles']).length > 0) {
+      this.note('推荐分工 · ' + stringList(value['roles']).join('、'))
+    }
+    if (stringList(value['risks']).length > 0) {
+      Text('关注风险 · ' + stringList(value['risks']).join('。')).fontSize(14).lineHeight(22)
+        .width('100%').fontColor($r('app.color.warning_text'))
+    }
+  }
+
+  @Builder
+  overviewEditor() {
+    Column({ space: 8 }) {
+      LedgerHeading({ title: text(this.draft, 'title'), subtitle: '分工、安排和风险每行填写一项，每类最多 12 项。' })
+      FormNote({ label: '项目思路', value: text(this.overviewForm, 'summary'), maxLength: 1500, placeholder: '说明目标和执行方式',
+        onValueChange: (value: string) => { this.overviewForm = updateRecord(this.overviewForm, 'summary', value); } })
+      FormNote({ label: '推荐分工', value: text(this.overviewForm, 'roles'), placeholder: '填写岗位和职责',
+        onValueChange: (value: string) => { this.overviewForm = updateRecord(this.overviewForm, 'roles', value); } })
+      FormNote({ label: '执行安排', value: text(this.overviewForm, 'steps'), placeholder: '按执行顺序填写',
+        onValueChange: (value: string) => { this.overviewForm = updateRecord(this.overviewForm, 'steps', value); } })
+      FormNote({ label: '关注风险', value: text(this.overviewForm, 'risks'), placeholder: '填写风险和应对措施',
+        onValueChange: (value: string) => { this.overviewForm = updateRecord(this.overviewForm, 'risks', value); } })
+      if (this.conflict['version']) {
+        this.overviewText('云端当前版本', objectRecord(this.conflict['overview'] || objectRecord(this.conflict['result'])['overview']))
+      }
+    }.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)
+  }
+
+  @Builder
+  assessmentCard() {
+    Column({ space: 10 }) {
+      this.overviewText('项目总览', this.overview())
+      if (!this.pendingAssessment()) {
+        LedgerMenuRow({ title: '编辑总览', subtitle: '修改项目思路、分工、执行安排和风险',
+          onChoose: () => { this.beginOverview(this.overview()); } })
+        if (this.assessment['overview']) {
+          LedgerMenuRow({ title: '查看豆包建议', subtitle: '可在建议基础上调整，保存前保留原总览',
+            onChoose: () => { this.beginOverview(objectRecord(objectRecord(this.assessment['result'])['overview'])); } })
+        }
+      }
+      if (this.teamTask()) {
+        LedgerMenuRow({ title: '智能组队', subtitle: '按伙伴报价与档期试算，查看和调整委托草稿',
+          onChoose: () => { this.viewTeam(); } })
+      }
+    }.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)
+  }
+
+  @Builder
   budgetEditor() {
+    if (this.assessmentNote) {
+      this.note(this.assessmentNote)
+    }
+    if (text(this.overview(), 'summary')) {
+      this.assessmentCard()
+    }
     Column({ space: 12 }) {
       LedgerHeading({ title: text(this.draft, 'title'), subtitle: '项目预计利润 ' + profitPreview(this.draft, 10000) })
-      if (this.version === 0) {
+      if (this.autoBudget) {
+        this.note('豆包已填入预算建议，可直接调整。保存后保留人工预算，不会自动入账。')
+      } else if (this.version === 0) {
         this.note('初始值参考合同、已计入增项或本次赢单批准的报价。请核对暂估金额、预计回款与税费。')
       }
       FormField({ label: '预计收入（元）', value: text(this.draft, 'revenue'), inputType: InputType.NUMBER_DECIMAL,
@@ -541,7 +851,7 @@ struct Partnerships {
       FormNote({ label: '补充说明（仅供本次分析）', value: text(this.draft, 'brief'), maxLength: 2000,
         placeholder: '例如拍摄天数、场景或交付规格', onValueChange: (value: string) => { this.editDraft('brief', value); } })
       if (app.client.session.isWorkspaceOwner) {
-        this.actionButton('豆包分析项目与线索', () => { this.budget('analyse'); })
+        this.actionButton('按补充说明单独试算', () => { this.budget('analyse'); })
       }
     }.padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).width('100%')
     if (this.suggestion['stages']) {
@@ -788,6 +1098,12 @@ struct Partnerships {
   footer() {
     if (this.screen === 'list') {
       this.actionButton('编制预算与发起合伙', () => { this.go('select'); }, true)
+    } else if (this.screen === 'overview') {
+      if (this.conflict['version']) {
+        this.actionButton('保留修改并更新版本', () => { this.acceptVersion(); }, true)
+      } else {
+        this.actionButton('保存总览', () => { this.saveOverview(); }, true)
+      }
     } else if (this.screen === 'budget' && this.existingId()) {
       this.actionButton('查看已有合伙', () => { this.viewExisting(); }, true)
     } else if (this.screen === 'budget') {
@@ -827,6 +1143,8 @@ struct Partnerships {
               this.projectList()
             } else if (this.screen === 'budget') {
               this.budgetEditor()
+            } else if (this.screen === 'overview') {
+              this.overviewEditor()
             } else if (this.screen === 'invite') {
               this.invitation()
             } else if (this.screen === 'detail' && text(this.item(), 'id')) {

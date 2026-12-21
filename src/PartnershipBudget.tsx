@@ -1,4 +1,5 @@
-import {useContext, useEffect, useState, type ReactNode} from 'react';
+import {useContext, useEffect, useRef, useState, type ReactNode} from 'react';
+import {readAssessment} from './ProjectAssessment';
 import {CompanyAccess} from './CompanyServices';
 import {Plus, Sparkles, Trash2, ArrowRight, ChevronDown} from 'lucide-react';
 
@@ -59,30 +60,53 @@ export function Split({stages,total}:{stages:Stage[];total:number}){
 export function Amount({label,value,onChange,placeholder,readOnly=false}:{label:string;value:string;onChange:(s:string)=>void;placeholder?:string;readOnly?:boolean}){
  return <label>{label}<input inputMode="decimal" maxLength={13} value={value} readOnly={readOnly} onChange={e=>onChange(e.target.value)} placeholder={placeholder||'0.00'} aria-invalid={!!value&&!Number.isFinite(cents(value))}/></label>
 }
-type Consent={current:string};
-export function BudgetEditor({value:d,change,children,consent,onPending}:{onPending?:(busy:boolean)=>void;value:BudgetDraft;change:(d:BudgetDraft)=>void;children?:ReactNode;consent?:Consent}){
+type StoredBudget=Suggestion&{revenueCents:number;version:number;auto?:boolean};
+export function BudgetEditor({value:d,change,children,onPending}:{onPending?:(busy:boolean)=>void;value:BudgetDraft;change:(d:BudgetDraft)=>void;children?:ReactNode}){
  const allowAI=useContext(CompanyAccess)&&!!(window as any).BAICE_STANDALONE;
- const [auto]=useState(()=>!!consent&&consent.current===d.projectId);
  const [loaded,ready]=useState(false),[saving,writing]=useState(false),[notice,say]=useState('');
- // Parent keys each editor by project. Do not overwrite a draft carried over from project detail.
+ const [automatic,preview]=useState<StoredBudget>(),[auto,markAuto]=useState(false);
+ const dirty=useRef(d.version!==undefined),generation=useRef(0);
+ const replace=(next:BudgetDraft)=>{dirty.current=true;markAuto(false);change(next)};
+ const toDraft=(v:StoredBudget)=>({projectId:d.projectId,version:v.version,summary:v.summary,
+  budget:String(v.budgetCents/100),revenue:String(v.revenueCents/100),stages:v.stages});
  useEffect(()=>{
-  let stopped=false;
-  if(d.version!==undefined){ready(true);return}
-  void window.filmledger.opc('/budget',{action:'read',projectId:d.projectId}).then((v:Suggestion&{version:number;revenueCents:number})=>{
-   if(stopped)return;
-   if(!Number.isInteger(v?.version)||(v.version>0&&!validStages(v.stages)))throw Error('不兼容的预算版本。');
-   change(v.version?{projectId:d.projectId,version:v.version,summary:v.summary,budget:String(v.budgetCents/100),revenue:String(v.revenueCents/100),stages:v.stages}:{...d,version:0});
-   ready(true);
-  }).catch(()=>{if(!stopped){say('预算暂时无法读取，可先手动试算。');ready(true)}});
-  return ()=>{stopped=true};
- },[d.projectId]);
+  async function refresh(){
+   const token=++generation.current;
+   try{
+    const v:StoredBudget=await window.filmledger.opc('/budget',{action:'read',projectId:d.projectId});
+    if(token!==generation.current)return;
+    if(!Number.isInteger(v?.version)||(v.version>0&&!validStages(v.stages)))throw Error('不兼容的预算版本。');
+    // Never replace an unsaved adjustment, including a draft carried into partnership setup.
+    if(!dirty.current){
+     change(v.version?toDraft(v):{...d,version:0});
+     markAuto(!!v.auto);
+    }
+    if(allowAI&&v.version>0){
+     if(v.auto)preview(v);
+     else{
+      const assessment=await readAssessment(d.projectId).catch(()=>null);
+      if(token!==generation.current)return;
+      const budget=assessment?.result?.budget;
+      preview(budget&&validStages(budget.stages)?{...budget,version:v.version}:undefined);
+     }
+    }
+   }catch{
+    if(token===generation.current)say('预算暂时无法读取，可先手动试算。');
+   }finally{if(token===generation.current)ready(true)}
+  }
+  if(d.version!==undefined)ready(true);
+  else void refresh();
+  const reload=()=>void refresh();
+  window.addEventListener('baice-assessments-change',reload);
+  return ()=>{generation.current++;window.removeEventListener('baice-assessments-change',reload)};
+ },[d.projectId,allowAI]);
  async function save(){
   if(saving||d.version===undefined||!validBudget(d))return;
-  writing(true);say('');
+  generation.current++;dirty.current=true;writing(true);say('');
   try{
    const v=await window.filmledger.opc('/budget',{action:'save',projectId:d.projectId,version:d.version,stages:d.stages.map(r=>({...r,name:r.name.trim()})),revenueCents:cents(d.revenue),budgetCents:cents(d.budget),summary:d.summary||''});
    if(!Number.isInteger(v?.version)||v.version<=d.version)throw Error('未能确认预算版本，请重新打开核实。');
-   change({...d,version:v.version});
+   dirty.current=false;markAuto(false);change({...d,version:v.version});
    say('已保存项目预算 V'+v.version+'，不会修改已发出的合伙约定。');
   }catch(e){say(e instanceof Error?e.message:'保存失败，请重新打开核实。')}finally{writing(false)}
  }
@@ -95,7 +119,7 @@ export function BudgetEditor({value:d,change,children,consent,onPending}:{onPend
  const key=JSON.stringify([brief,d.revenue,d.budget,d.projectId]);
  const suggestion=proposal?.key===key?proposal.draft:undefined;
  const amounts=distribute(cost,rows.map(r=>r.bps));
- const update=(stages:Stage[])=>change({...d,stages});
+ const update=(stages:Stage[])=>replace({...d,stages});
  const request=async()=>{
   if(busy)return;
   wait(true);warn('');offer(null);
@@ -105,32 +129,38 @@ export function BudgetEditor({value:d,change,children,consent,onPending}:{onPend
    offer({key,draft});
   }catch(e){warn(e instanceof Error?e.message:'本次分析未完成，可以继续手动分配。')}finally{wait(false)}
  };
- // An explicit win-dialog opt-in is consumed once even if React replays the effect.
- useEffect(()=>{
-  if(loaded&&allowAI&&consent?.current===d.projectId&&d.projectId){
-   consent.current='';
-   void request();
-  }
- },[loaded,d.projectId,consent,allowAI]);
+ const alternative=automatic&&(d.budget!==String(automatic.budgetCents/100)||automatic.auto&&automatic.version>(d.version??0)||d.revenue!==String(automatic.revenueCents/100)||
+  JSON.stringify(d.stages)!==JSON.stringify(automatic.stages)||d.summary!==automatic.summary)?automatic:undefined;
  if(!loaded)return <small role="status">正在读取项目预算…</small>;
  return <fieldset className="pt-stack" disabled={saving||busy}>
   <div className="pt-pair">
-   <Amount label="预计项目收入（元）" value={d.revenue} onChange={revenue=>change({...d,revenue})}/>
-   <Amount label="共担预算上限（元）" value={d.budget} onChange={budget=>change({...d,budget})} placeholder="留空让豆包估算"/>
+   <Amount label="预计项目收入（元）" value={d.revenue} onChange={revenue=>replace({...d,revenue})}/>
+   <Amount label="共担预算上限（元）" value={d.budget} onChange={budget=>replace({...d,budget})} placeholder="留空让豆包估算"/>
   </div>
   <small>预算含共同承担的采购与预计税费。已计入预算的委托无需再加一次。{children}</small>
   {Number.isFinite(cost)&&Number.isFinite(revenue)&&<div className="pt-row pt-total"><span>预计项目盈亏</span><strong data-loss={revenue<cost}>{money(revenue-cost)}</strong></div>}
-  {allowAI&&<details className="pt-ai" open={auto||undefined}>
-   <summary><Sparkles/>豆包分析项目预算<ChevronDown/></summary>
+  {auto&&d.summary&&<div><small>豆包已填入预算草稿，可直接修改。</small><p>{d.summary}</p></div>}
+  {alternative&&<details className="pt-ai">
+   <summary><Sparkles/>查看最新预算建议<ChevronDown/></summary>
+   <div className="pt-stack">
+    <p>{alternative.summary}</p>
+    <small>预计收入 {money(alternative.revenueCents)} · 建议预算 {money(alternative.budgetCents)}</small>
+    <Split total={alternative.budgetCents} stages={alternative.stages}/>
+    <button className="pt-btn" type="button" onClick={()=>replace({...toDraft(alternative),version:alternative.auto?Math.max(alternative.version,d.version??0):d.version})}>用建议替换当前草稿</button>
+    {alternative.auto&&alternative.version>(d.version??0)&&<button className="pt-btn pt-text" type="button" onClick={()=>replace({...d,version:alternative.version})}>保留我的修改并更新版本</button>}
+   </div>
+  </details>}
+  {allowAI&&<details className="pt-ai">
+   <summary><Sparkles/>补充说明，单独试算预算<ChevronDown/></summary>
    <div className="pt-stack">
     <label>补充情况（选填）<textarea value={brief} maxLength={2000} rows={2} onChange={e=>describe(e.target.value)} placeholder="例如，拍摄两天，含场租和三维制作"/></label>
-    <small>点击分析即同意把项目与关联线索摘要、金额和补充说明发给已配置的豆包。使用网络授权时会经柏应中台处理，可能消耗额度。</small>
-    <button className="pt-btn" type="button" onClick={()=>void request()} disabled={busy||!!d.revenue&&!Number.isFinite(revenue)||!!d.budget&&!Number.isFinite(cost)}>{busy?'正在分析…':'同意并分析预算'}</button>
+    <small>试算会把项目与关联线索摘要、金额和补充说明发给已配置的豆包。使用网络授权时会经柏应中台处理，可能消耗额度。</small>
+    <button className="pt-btn" type="button" onClick={()=>void request()} disabled={busy||!!d.revenue&&!Number.isFinite(revenue)||!!d.budget&&!Number.isFinite(cost)}>{busy?'正在分析…':'按说明试算'}</button>
     {error&&<span role="alert">{error}</span>}
     {suggestion&&<div className="pt-stack" role="status">
      <strong>豆包建议 · {money(suggestion.budgetCents)}</strong>
      <p>{suggestion.summary}</p><Split total={suggestion.budgetCents} stages={suggestion.stages}/>
-     <button className="pt-btn pt-primary" type="button" onClick={()=>{change({...d,budget:String(suggestion.budgetCents/100),stages:suggestion.stages,summary:suggestion.summary});offer(null)}}>采用建议并替换当前分项</button>
+     <button className="pt-btn pt-primary" type="button" onClick={()=>{replace({...d,budget:String(suggestion.budgetCents/100),stages:suggestion.stages,summary:suggestion.summary});offer(null)}}>采用建议并替换当前分项</button>
     </div>}
    </div>
   </details>}
@@ -146,20 +176,19 @@ export function BudgetEditor({value:d,change,children,consent,onPending}:{onPend
   </div>)}
   {!validStages(rows)&&<small role="alert">请填写不同的费用名称，最多 24 字。</small>}
   <small>拖动一项，其他分项按原比例调整。金额最多两位小数，试算不修改账套。</small>
-  {d.summary&&<details><summary>豆包原建议</summary><p>{d.summary}</p></details>}
+  {!auto&&d.summary&&<details><summary>豆包原建议</summary><p>{d.summary}</p></details>}
   <div className="pt-row"><small>{d.version?'参考预算 V'+d.version:'独立预算草稿'}</small><button className="pt-btn" type="button" disabled={d.version===undefined||!validBudget(d)} onClick={()=>void save()}>{saving?'正在保存…':'保存项目预算'}</button></div>
   {notice&&<small role="status">{notice}</small>}
  </fieldset>
 }
 
-export function ProjectBudget({projectId,contract,cost,onPartner,consent,fromQuote=false}:{projectId:string;contract:number;cost:number;onPartner?:(draft:BudgetDraft)=>void;consent?:Consent;fromQuote?:boolean}){
- const [auto]=useState(()=>!!consent&&consent.current===projectId);
+export function ProjectBudget({projectId,contract,cost,onPartner,fromQuote=false}:{projectId:string;contract:number;cost:number;onPartner?:(draft:BudgetDraft)=>void;fromQuote?:boolean}){
  const [draft,set]=useState(()=>initialBudget(projectId,contract,cost));
  const [locked,lock]=useState(true);
- return <details className="pt-root pt-project" open={auto||undefined}>
+ return <details className="pt-root pt-project">
   <summary data-biin-open="project-budget"><Sparkles/>项目预算与合伙<ChevronDown/></summary>
   <div className="pt-stack">
-   <BudgetEditor value={draft} change={set} consent={consent} onPending={lock}>{fromQuote?'首次按批准报价预填收入，未确认合同或入账。':'合同与增项为含税参考，请核对实际回款及可抵扣进项。'}</BudgetEditor>
+   <BudgetEditor value={draft} change={set} onPending={lock}>{fromQuote?'首次按批准报价预填收入，未确认合同或入账。':'合同与增项为含税参考，请核对实际回款及可抵扣进项。'}</BudgetEditor>
    {onPartner&&<button type="button" className="pt-btn pt-primary" disabled={locked} onClick={()=>onPartner(draft)}>带入项目合伙<ArrowRight/></button>}
   </div>
  </details>

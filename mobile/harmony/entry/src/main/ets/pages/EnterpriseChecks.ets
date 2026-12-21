@@ -97,6 +97,16 @@ struct EnterpriseChecks {
     return text(objectRecord(this.serviceInfo[provider]), 'source');
   }
 
+  private priceNote(): string {
+    const prices = objectRecord(objectRecord(this.serviceInfo['qcc'])['prices']);
+    const source = objectRecord(prices[this.source('qcc')]);
+    const value = source[this.scene === 'report' ? 'risk' : this.scene];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      return '按账号套餐计费';
+    }
+    return '参考价 ¥' + String(value) + (this.scene === 'fuzzy' ? ' / 页' : ' / 次') + '，以套餐账单为准';
+  }
+
   private own(provider: string): boolean {
     return objectRecord(this.serviceInfo[provider])['configured'] === true;
   }
@@ -202,7 +212,7 @@ struct EnterpriseChecks {
       const description = fuzzy ? '将向企查查发送「' + text(packet, 'keyword') + '」，查询第 ' + pageIndex +
         ' 页，最多 5 家。每次翻页都可能收费。' : '请确认「' + text(packet, 'keyword') + '」是营业执照上的企业全称。';
       if (await this.confirm(COMPANY_SCENES[this.scene] + '？', description + route + data +
-        '本次仅查所选接口，按账号套餐计费，不额外查询。可复用 24 小时内的有效结果。', fuzzy ? '确认查询本页' : '确认全称并查询')) {
+        this.priceNote() + '。仅查询选定用途，可复用 24 小时内的有效结果。', fuzzy ? '确认查询本页' : '确认全称并查询')) {
         if (text(packet, 'scene') !== this.scene || text(packet, 'keyword') !== this.keyword.trim() ||
           text(packet, 'expectedSource') !== this.source('qcc')) return;
         await this.request(packet);
@@ -324,7 +334,7 @@ struct EnterpriseChecks {
   @Builder
   results() {
     Column({ space: 12 }) {
-      LedgerHeading({ title: COMPANY_SCENES[this.scene], subtitle: text(this.report, 'source') + ' · ' + text(this.report, 'asOf') })
+      LedgerHeading({ title: COMPANY_SCENES[this.scene], subtitle: '企查查 · ' + text(this.report, 'asOf') })
       if (this.report['cached'] === true) {
         LedgerStatus({ label: '复用已查结果' })
       }
@@ -370,10 +380,10 @@ struct EnterpriseChecks {
           LedgerInfoRow({ label: '登记地址', value: text(row, 'address') })
         }
         if (this.scene === 'fuzzy') {
-          LedgerMenuRow({ title: '填入工商查询 · 410', subtitle: '只带入全称，不发起查询',
+          LedgerMenuRow({ title: '填入工商查询', subtitle: '只带入全称，不发起查询',
             onChoose: () => { this.selectCompany(row, 'search'); } })
           if (candidateCode(row)) {
-            LedgerMenuRow({ title: '填入核验草稿 · 2001', subtitle: '带入全称和统一社会信用代码',
+            LedgerMenuRow({ title: '填入核验草稿', subtitle: '带入全称和统一社会信用代码',
               onChoose: () => { this.selectCompany(row, 'verify'); } })
           }
         }
@@ -394,7 +404,7 @@ struct EnterpriseChecks {
         this.note('本地未匹配到往来方，可按需选择在线模糊搜索。')
       }
       if (this.lookupText.trim().length >= 2 && this.scene !== 'fuzzy') {
-        LedgerMenuRow({ title: '带入在线模糊搜索 · 886', subtitle: '先核对关键词和费用',
+        LedgerMenuRow({ title: '带入在线模糊搜索', subtitle: '先核对关键词和费用',
           onChoose: () => { this.chooseScene('fuzzy'); } })
       }
       ForEach(localCompanies(app.snapshot.records, this.lookupText), (row: DataRecord) => {
@@ -403,9 +413,9 @@ struct EnterpriseChecks {
       }, (row: DataRecord, index: number) => text(row, 'name') + ':' + index)
     }.padding(20).width('100%').borderRadius(20).backgroundColor($r('app.color.surface'))
     Column({ space: 14 }) {
-      this.note('企查查 · 按账号套餐计费')
       Select(this.sceneOptions()).value(COMPANY_SCENES[this.scene]).width('100%').height(48)
         .onSelect((index: number) => { this.chooseScene(Object.keys(COMPANY_SCENES)[index]); })
+      Text(this.priceNote()).fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
       this.note(SCENE_HINTS[this.scene])
       FormField({ label: this.scene === 'fuzzy' ? '在线搜索关键词' : '企业登记全称', value: this.keyword,
         placeholder: this.scene === 'fuzzy' ? '输入企业简称或品牌' : '按营业执照填写全称',

@@ -106,12 +106,12 @@ function Plan({ctx,items,projectId,seed,canInvite,act,close}:{ctx:Context;items:
    {invitees.map((code,i)=><div className="pt-invitee" key={code}>
     <div className="pt-row"><span>{i+1}. {name(ctx,code)} · {code}</span>
      <div className="pt-actions">
+      <CompanyLookup scene="risk" keyword={name(ctx,code)} label={'核查合作企业 '+name(ctx,code)} iconOnly/>
       <button className="pt-btn pt-icon" type="button" aria-label={'提前 '+name(ctx,code)} disabled={!i} onClick={()=>move(i,-1)}><ArrowUp/></button>
       <button className="pt-btn pt-icon" type="button" aria-label={'推后 '+name(ctx,code)} disabled={i===invitees.length-1} onClick={()=>move(i,1)}><ArrowDown/></button>
       <button className="pt-btn pt-icon" type="button" aria-label={'移除 '+name(ctx,code)} onClick={()=>{order(invitees.filter(c=>c!==code));accept(false)}}><X/></button>
      </div>
     </div>
-    <CompanyLookup scene="risk" keyword={name(ctx,code)} label="核查合作企业"/>
    </div>)}
    <div className="pt-risk"><ShieldAlert/>{risk}</div>
    <Agree value={agreed} set={accept}>我接受收益与风险，确认按此顺序发出邀请。柏应及受邀者可见项目简称、预计收入、预算分项与开放份额，合伙人还可见共同费用与票税状态。最终认领完成后份额锁定。</Agree>

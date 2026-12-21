@@ -103,7 +103,7 @@ test('ArkUI 原生页面注册、密钥隔离与 API 26 组件保留名', () => 
   assert.doesNotMatch(panel,/AppStorage|localStorage|JSON.stringify|https?:\/\//);
 });
 
-test('赢单预算先读取版本，首次授权才调用豆包，取消、刷新和已保存预算不自动调用', async () => {
+test('赢单由服务端评估，队列结果自动填入预算，轮询保护手改，单独试算才授权', async () => {
   // As in ui-controller.test.cjs, execute the real page logic without the ArkUI builder.
   const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js'));
   const source=text('ets/pages/Partnerships.ets').split('  @Builder')[0]
@@ -115,13 +115,26 @@ test('赢单预算先读取版本，首次授权才调用豆包，取消、刷�
   assert.deepEqual(compiled.diagnostics,[]);
   const project={kind:'project',id:'p',name:'合成项目',contract:0,budget:0};
   const calls=[];
-  let accepted=false,version=0;
+  let accepted=false,version=0,status='running',revision=1,auto=true;
+  const overview={summary:'先筹备',steps:['核对档期'],roles:['摄影'],risks:['预算']};
+  const planner={input:{projectId:'p'},result:{summary:'组队'}};
+  const budget={budgetCents:912300,summary:'另一份建议',stages:core.starterStages()};
+  const assessments=[];
   const app={scope:'test',snapshot:{records:[project]},client:{session:{isWorkspaceOwner:true},
     async workspacePost(route,payload){
+      if(route===core.ASSESSMENT_API){
+        assessments.push(payload);
+        if(status==='old')throw Object.assign(Error('旧版'),{status:404});
+        if(payload.action==='edit'){
+          if(payload.version!==revision)throw Object.assign(Error('冲突'),{status:409});
+          return {status:'done',taskId:'t',result:{overview,planner,budget},overview:payload.overview,version:++revision};
+        }
+        return status==='running'?{status,version:0}:{status,taskId:'t',result:{overview,planner,budget},version:revision};
+      }
       assert.equal(route,core.BUDGET_API);
       calls.push(payload);
       if(payload.action==='read' && !version) return {version};
-      return {version,revenueCents:3000000,budgetCents:1000000,summary:'合成建议',stages:core.starterStages()};
+      return {version,auto,revenueCents:3000000,budgetCents:1000000,summary:'合成建议',stages:core.starterStages()};
     }
   }};
   const inject=name=>{
@@ -137,25 +150,83 @@ test('赢单预算先读取版本，首次授权才调用豆包，取消、刷�
   page.scope=app.scope;
   page.locked=false;
   page.getUIContext=()=>({getPromptAction:()=>({showDialog:async()=>({index:accepted?1:0})})});
-  await page.openBudget(project,3000000,true);
-  assert.equal(calls.length,1);
-  assert.equal(page.draft.revenue,'30000');
-  accepted=true;
-  await page.openBudget(project,3000000,true);
-  assert.equal(calls.length,3);
-  assert.equal(calls.at(-1).confirmed,true);
-  assert.equal(calls.at(-1).revenueCents,3000000);
-  assert.equal(page.draft.budget,'0');
-  page.applyProposal();
-  assert.equal(page.draft.budget,'10000');
-  await page.openBudget(project);
-  version=1;
-  await page.openBudget(project,3000000,true);
-  assert.equal(calls.filter(q=>q.confirmed).length,1);
-  assert.equal(page.version,1);
+  try {
+    await page.openBudget(project,3000000);
+    assert.deepEqual(assessments,[{action:'read',projectId:'p'}]);
+    assert.equal(page.pendingAssessment(),true);
+    assert.equal(calls.length,1);
+    assert.equal(page.draft.revenue,'30000');
+    version=1;
+    status='done';
+    await page.pollAssessment();
+    assert.equal(page.overview().summary,overview.summary);
+    assert.equal(page.teamTask(),'t');
+    assert.equal(page.draft.budget,'10000');
+    assert.equal(page.autoBudget,true);
+    assert.equal(page.version,1);
+    status='running';
+    await page.openBudget(project);
+    page.editDraft('budget','9800');
+    status='done';
+    version++;
+    await page.pollAssessment();
+    assert.equal(page.version,version);
+    assert.equal(page.draft.budget,'9800');
+    assert.match(page.assessmentNote,/已保留/);
+    auto=false;
+    await page.openBudget(project);
+    assert.equal(page.draft.budget,'10000');
+    assert.equal(page.suggestion.budgetCents,912300);
+    page.applyProposal();
+    assert.equal(page.draft.budget,'9123');
+    status='old';
+    await page.openBudget(project);
+    assert.equal(page.draft.budget,'10000');
+    assert.equal(page.teamTask(),'');
+    assert.ok(calls.every(q=>q.action==='read'));
+    assert.ok(assessments.every(q=>q.action==='read'));
+    assert.doesNotMatch(text('ets/pages/CommerceWorkspace.ets'),/promptAnalysis|await this.openWonBudget/);
+    await page.budget('analyse');
+    assert.equal(calls.filter(q=>q.confirmed).length,0);
+    accepted=true;
+    await page.budget('analyse');
+    assert.equal(calls.filter(q=>q.confirmed).length,1);
+    assert.equal(calls.at(-1).revenueCents,3000000);
+    status='done';
+    await page.openBudget(project);
+    page.editDraft('budget','9800');
+    page.beginOverview(page.overview());
+    assert.equal(page.screen,'overview');
+    page.overviewForm.summary='新片创意';
+    page.overviewForm.roles='摄影\n  剪辑  ';
+    revision++;
+    await page.saveOverview();
+    assert.equal(page.conflict.version,revision);
+    assert.equal(page.overviewForm.summary,'新片创意');
+    assert.equal(page.overview().summary,overview.summary);
+    await page.saveOverview();
+    assert.equal(assessments.filter(q=>q.action==='edit').length,1);
+    page.acceptVersion();
+    await page.saveOverview();
+    assert.equal(page.screen,'budget');
+    assert.equal(page.overview().summary,'新片创意');
+    assert.deepEqual(page.overview().roles,['摄影','剪辑']);
+    assert.equal(page.assessment.result.overview.summary,overview.summary);
+    assert.equal(page.draft.budget,'9800');
+    assert.equal(page.dirty,true);
+    assert.equal(page.assessment.version,revision);
+    page.beginOverview(page.overview());
+    page.overviewForm.summary='未提交';
+    await page.back();
+    assert.equal(page.screen,'budget');
+    assert.equal(page.overview().summary,'新片创意');
+    await page.budget('analyse');
+    page.applyProposal();
+    assert.equal(page.draft.budget,'10000');
+  } finally { page.aboutToDisappear(); }
 });
 
-test('企查查五项套餐按编号选择，品牌默认只筛选本机往来方', () => {
+test('企查查按用途选择，页面隐藏产品编号，品牌默认只筛选本机往来方', () => {
   const contacts=[
     {kind:'contact',name:'示例内容有限公司',taxId:'100000000000000001',phone:'不外传'},
     {kind:'project',name:'示例项目'},
@@ -163,11 +234,13 @@ test('企查查五项套餐按编号选择，品牌默认只筛选本机往来�
   ];
   assert.deepEqual(company.localCompanies(contacts,' 示例 '),[{name:'示例内容有限公司',creditCode:'100000000000000001'}]);
   assert.deepEqual(company.localCompanies(contacts,''),[]);
-  for (const [scene,code] of Object.entries({search:410,verify:2001,identity:2003,risk:2006,report:2006})) {
-    assert.ok(company.COMPANY_SCENES[scene].endsWith(String(code)),scene);
-    assert.doesNotMatch(company.COMPANY_SCENES[scene],/模糊/);
+  assert.deepEqual(Object.keys(company.COMPANY_SCENES).sort(),['fuzzy','identity','report','risk','search','verify']);
+  for(const [scene,title] of Object.entries(company.COMPANY_SCENES)) {
+    assert.doesNotMatch(title,/\d{3}/);
+    if(scene==='fuzzy')assert.match(title,/模糊搜索/);
+    else assert.doesNotMatch(title,/模糊/);
   }
-  assert.match(company.COMPANY_SCENES.fuzzy,/模糊搜索.*886/);
+  assert.doesNotMatch(text('ets/pages/EnterpriseChecks.ets'),/886|410|2001|2003|2006/);
   const leads=text('ets/pages/Leads.ets');
   assert.match(leads,/lookupText: lead\.company/);
   assert.match(text('ets/pages/OpcNetwork.ets'),/lookupText: text\(this.partner/);
@@ -227,7 +300,7 @@ test('鸿蒙企业页面不自动外发简称，410 主动确认全称才调用�
   page.selectCompany({name:'示例内容有限公司',creditCode:'100000000000000001'});
   await page.queryCompany();
   assert.equal(calls.length,1);
-  assert.match(prompts.at(-1).title,/410/);
+  assert.match(prompts.at(-1).title,/工商基础查询/);
   assert.match(prompts.at(-1).message,/账号套餐/);
   confirm(true);
   await page.queryCompany();
@@ -248,7 +321,7 @@ test('886 独立付费确认，翻页不预取，改词重置，候选不会自�
   assert.equal(calls.length,1);
   await page.queryCompany();
   assert.equal(calls.length,1);
-  assert.match(prompts.at(-1).title,/886/);
+  assert.match(prompts.at(-1).title,/在线模糊搜索/);
   assert.match(prompts.at(-1).message,/第 1 页.*收费/);
   confirm(true);
   await page.queryCompany();
@@ -315,4 +388,87 @@ test('886 页码、结果和标识边界与服务端契约一致', async () => {
   assert.throws(()=>company.checkedCandidatePage({...valid,companies:Array(6).fill({})},1));
   const source=text('ets/pages/EnterpriseChecks.ets');
   for(const field of ['startDate','businessRegistrationNo','registrationNo','totalRecords']) assert.ok(source.includes(field));
+});
+
+test('企业参考价区分来源与用途，综合报告复用风险价，查询前不扣费', async () => {
+  const {page,calls,prompts}=await enterprisePage();
+  page.serviceInfo.qcc.prices={local:{fuzzy:0.035,risk:1.2},hub:{risk:0}};
+  page.chooseScene('fuzzy');
+  assert.match(page.priceNote(),/0.035 .*页/);
+  await page.queryCompany();
+  assert.ok(prompts.at(-1).message.includes(page.priceNote()));
+  page.chooseScene('report');
+  assert.match(page.priceNote(),/1.2 .*次/);
+  page.serviceInfo.qcc.source='hub';
+  assert.match(page.priceNote(),/¥0 .*次/);
+  page.chooseScene('identity');
+  assert.match(page.priceNote(),/套餐计费/);
+  assert.equal(calls.length,1);
+});
+
+test('评估关联真实组队草稿时复用发单锁和稳定编号，跨项目或缺损结果不可重放',async()=>{
+  const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js'));
+  const source=text('ets/pages/TeamPlanner.ets').split('  @Builder')[0]
+    .replace(/^[ \t]*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'')
+    .replace('struct TeamPlanner','export class TeamPlanner')+'\n}';
+  const compiled=ts.transpileModule(source,{reportDiagnostics:true,compilerOptions:{
+    target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS
+  }});
+  assert.deepEqual(compiled.diagnostics,[]);
+  const input={projectId:'p',origin:'https://hub.example.test',code:'100001',codes:['100002'],name:'合成项目',capCents:300000};
+  const plan={orders:[{code:'100002',title:'拍摄'}]};
+  const saved={requestId:'stable',code:'100002',lines:[],files:[],sent:true,start:'2026-12-01',end:'2026-12-02',pay:'2026-12-03'};
+  const task={id:'t',status:'done',kind:'assessment',input:{projectId:'p'},result:{planner:{input,result:plan}},
+    draft:{orders:[saved],createdId:'p',memo:'已核对',gaps:'原计划',frozen:true}};
+  const writes=[];
+  const app={scope:'test',client:{
+    async workspaceGet(route){assert.equal(route,'/ledger/api/assistant/tasks?id=t');return task;},
+    async workspacePost(route,data){writes.push({route,data});}
+  }};
+  const inject=name=>{
+    if(name==='@kit.ArkUI')return {};
+    if(name==='@kit.ArkTS')return {util:{generateRandomUUID:()=>assert.fail('不应重建草稿')}};
+    if(name==='../services/AppController')return {appController:app};
+    assert.ok(name.startsWith('../core/'),name);
+    return require(path.join(out,path.basename(name)+'.js'));
+  };
+  const api={};
+  const evaluate=require('node:vm').runInThisContext('(function(exports,require,Scroller,Edge,$r){'+compiled.outputText+'})');
+  evaluate(api,inject,class{scrollEdge(){}},{Top:0},name=>name);
+  const page=new api.TeamPlanner();
+  page.scope=app.scope;
+  page.locked=false;
+  page.taskId='t';
+  page.config={projectId:'other'};
+  page.state={connected:true,origin:input.origin,me:{code:input.code}};
+  await page.poll();
+  assert.match(page.error,/重新打开/);
+  assert.equal(page.mode,'setup');
+  page.config.projectId='p';
+  await page.poll();
+  assert.equal(page.mode,'draft');
+  assert.equal(page.dispatchLocked,true);
+  assert.equal(page.drafts[0].sent,true);
+  assert.equal(page.drafts[0].requestId,'stable');
+  assert.equal(page.drafts[0].payDue,saved.pay);
+  assert.equal(writes.length,0);
+  await page.persist();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].route,'/ledger/api/assistant/tasks');
+  assert.equal(writes[0].data.action,'draft');
+  assert.equal(writes[0].data.draft.memo,'已核对');
+  assert.equal(writes[0].data.draft.gaps,'原计划');
+  assert.throws(()=>page.adopt(plan,{frozen:true}),/不完整/);
+  page.adopt(plan,{orders:[]});
+  assert.deepEqual(page.drafts,[]);
+});
+
+test('总览修改只发送当前项目、版本和受限文本，不回传协作资料或预算',()=>{
+  const form={summary:' 新方案 ',steps:'\n签约\n 检查交付 \n',risks:'',roles:'制片',budgetCents:400,files:['a']};
+  assert.deepEqual(core.overviewRequest('p',4,form),{action:'edit',version:4,projectId:'p',
+    overview:{summary:'新方案',steps:['签约','检查交付'],roles:['制片'],risks:[]}});
+  for(const changes of [{summary:' '},{summary:'项'.repeat(1501)},{roles:'a\n'.repeat(13)},{risks:'a'.repeat(251)}]){
+    assert.throws(()=>core.overviewRequest('p',4,{...form,...changes}));
+  }
+  assert.throws(()=>core.overviewRequest('p',0,form));
 });

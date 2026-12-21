@@ -3,6 +3,7 @@ import {createDriveNaming} from './drive-naming.mjs';
 import {tagAnalysis,backfillAnalysisTags} from './analysis-tags.mjs';
 import {createWebsite} from './website.mjs';
 import {recognizeStatement,statementAIReady} from './statements.mjs';
+import {projectAssessments} from './assessment-queue.mjs';
 import {workspaceServices} from './workspace-services.mjs';
 import {createOpcNetwork} from './opc-network.mjs';
 import {businessCases,businessResponse,projectPosition} from '../lib/business-view.mjs';
@@ -32,7 +33,7 @@ import {createExternalReimbursements,externalBodyLimit,externalRecognitionBodyLi
 import {createReimbursementBank} from './reimbursement-bank.mjs';
 import {createExternalReceiptOCR} from './external-receipt-ocr.mjs';
 import {workspaceRequest,bindWorkspaceActor,dialogue} from './workspace-ai.mjs';
-import {initWorkspaceAI,workspaceAIStatus,manageWorkspaceAI,workspaceProjects,workspaceReceipts,workspaceContacts,workspaceContractAI} from './workspace-ai.mjs';
+import {askWorkspaceAI,workspaceConnectionId,initWorkspaceAI,workspaceAIStatus,manageWorkspaceAI,workspaceProjects,workspaceReceipts,workspaceContacts,workspaceContractAI} from './workspace-ai.mjs';
 import {AISettings} from '../desktop/doubao.mjs';
 import {createContractProvider,cloudContractAI} from './contract-provider.mjs';
 import {createReceiptProvider} from './receipt-provider.mjs';
@@ -62,7 +63,7 @@ const saveRecord=async record=>{const res=await dataRoute.POST(request('/api/dat
 const saveOps=async(ops,revision,reason='',reimbursementCommand='',externalAdoption)=>{const response=await dataRoute.POST(request('/api/data','POST',{revision,ops,reason}),reimbursementCommand,externalAdoption);const body=await response.json();if(!response.ok)throw fail(body.error,response.status);autoBackup();updateSharedPlan(ops);return body;};
 let extraReferences=()=>[];
 const drive=createDrive({store,root,extraReferences:()=>extraReferences()});
-const crm=createAgencyCRM({store,saveOps,drive});
+const crm=createAgencyCRM({store,saveOps,drive,onProjectWon:(actor,id)=>assessments?.afterSave(actor,id,'won')});
 const operations=createAgencyOperations({store});
 const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
@@ -210,20 +211,27 @@ const recognizeContact=createContactRecognition(ai);
 const billingBridge=createReceiptProvider(ai,{bridgeToken});
 const receiptProvider=standalone?workspaceReceipts():billingBridge;
 const receipts=createReceiptService({store,analyzed,bridge:receiptProvider});
-const assistantTasks=createAssistantTasks({root,safe:safeStorage,checkFile:(id,kind,usage)=>{
+function canAssess(actor){
+ const current=actor?.source==='local'&&accounts.currentActor(actor.id);
+ return !!(current?.isWorkspaceOwner&&studioAdmin(current)&&has(current,'project.read')&&has(current,'sales.read')&&has(current,'finance.write'));
+}
+const assistantTasks=createAssistantTasks({canAssess,root,safe:safeStorage,checkFile:(id,kind,usage)=>{
  if(kind==='receipt'){
   if(!store.sqlite.prepare('SELECT 1 FROM ledger_uploads WHERE owner=? AND id=?').get(OWNER,id))throw fail('附件已失效，请重新上传。',409);
  }else if(usage==='组队分析资料'){
   if(!store.sqlite.prepare('SELECT 1 FROM drive_files WHERE id=? AND trash=0').get(id)&&
      !store.sqlite.prepare('SELECT 1 FROM ledger_uploads WHERE owner=? AND id=?').get(OWNER,id))throw fail('项目资料已移除，请重新选择。',409);
  }else drive.describe(id)
-},run:(kind,input,actor,signal)=>workspaceRequest(async()=>{
+},saveAssessment:(job,result,actor)=>assessments.publish(job,result,actor),run:(kind,input,actor,signal,id)=>workspaceRequest(async()=>{
  bindWorkspaceActor(actor);
  if(!workspaceAIStatus().configured)throw fail('请在公司与设置核对本工作室的豆包连接。',409);
+ if(kind==='assessment')return assessments.run(input,actor,signal,id);
  if(kind==='receipt')return receipts.recognize(input,{headers:{},actor:actor.id});
  const {planProject}=await import('./project-planner.mjs');
  return planProject({body:input,actor,drive,store,opc,analyzed});
 },signal)});
+const assessments=standalone?projectAssessments({store,opc,tasks:assistantTasks,connection:workspaceConnectionId,ask:askWorkspaceAI,
+ allowed:canAssess}):null;
 extraReferences=()=>[...assistantTasks.fileReferences(),...opc.worksReferences()];
 const bank=createReimbursementBank(root);
 const reimbursements=createReimbursementService({store,saveOps,bank});
@@ -542,7 +550,7 @@ async function route(req,res){
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
  if(p===externalPath.slice(0,-1)||p.startsWith(externalPath))return handleExternal(req,res,p);
- if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
+ if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
  if(p.startsWith('/internal/')){
   if(req.method!=='GET'||!secureEqual((req.headers.authorization||'').replace(/^Bearer /,''),bridgeToken))throw fail('Unauthorized',401);
   const records=store.snapshot().records;
@@ -595,6 +603,11 @@ async function route(req,res){
    }
    const body=req.method==='GET'?{}:await bodyJSON(req,p.endsWith('/profile')?1048576:65536);
    try{
+    if(p==='/api/opc/assessment'){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      if(!assessments)throw fail('请在独立工作台使用项目评估。',403);
+      return send(res,assessments.handle(actor,body));
+    }
     if(['/api/opc/providers','/api/opc/company','/api/opc/budget'].includes(p)){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);
       if(p==='/api/opc/providers'){
@@ -605,6 +618,7 @@ async function route(req,res){
         if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号使用企业查询。',403);
         return send(res,await services.company(body));
       }
+      if(!has(actor,'project.read')||!has(actor,'sales.read'))throw fail('查看和修改项目预算需要项目及商务读取权限。',403);
       if(!['read','save'].includes(body?.action)&&(!standalone||!accounts.isWorkspaceOwner(actor.id)))throw fail('请使用独立工作台主账号分析预算。',403);
       return send(res,await services.budget(body));
     }
@@ -753,8 +767,19 @@ async function route(req,res){
      }
      inspectLedgerWrite(actor,body);
     }
+    const created=[];
+    if(assessments&&body?.importing!==true&&Array.isArray(body?.ops)&&body.ops.length<=100&&actor.isWorkspaceOwner){
+     for(const {action,record} of body.ops.filter(Boolean)){
+      if(action==='save'&&record?.kind==='project'&&typeof record.id==='string'&&
+        !store.sqlite.prepare('SELECT 1 FROM ledger_records WHERE owner=? AND id=?').get(OWNER,record.id))created.push(record.id);
+     }
+    }
     const response=await dataRoute[req.method](request(p+u.search,req.method,body));
-    if(response.ok&&req.method==='POST'){autoBackup();updateSharedPlan(body?.ops)}return sendResponse(res,response);
+    if(response.ok&&req.method==='POST'){
+     autoBackup();updateSharedPlan(body?.ops);
+     for(const id of created)assessments.afterSave(actor,id,'created');
+    }
+    return sendResponse(res,response);
    }
    if(p==='/api/files'&&req.method==='POST'){const f=await multipart(req);const response=await filesRoute.POST(new Request('http://filmledger.local/api/files',{method:'POST',headers:{'oai-authenticated-user-id':OWNER},body:f}));if(response.ok)autoBackup();return sendResponse(res,response)}
    if(p==='/api/rules'){

@@ -692,6 +692,11 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     });
   }
 
-  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner,
+  // Queue workers must observe suspension and permission changes after login.
+  function currentActor(id) {
+    const account = byId(id);
+    return account?.status === 'active' ? actorFor(account) : null;
+  }
+  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner, currentActor,
     issueSetup, exchangeSetup, setupSession, completeSetup };
 }

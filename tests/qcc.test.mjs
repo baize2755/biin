@@ -207,7 +207,7 @@ test('QCC 886 独立关键词查询，按页请求，允许候选名与关键词
   assert.equal(urls[0].origin,'https://api.qichacha.com');
   assert.equal(urls[0].pathname,'/FuzzySearch/GetList');
   assert.deepEqual(Object.fromEntries(urls[0].searchParams),{key:credentials.key,searchKey:keyword,pageIndex:'1'});
-  assert.equal(r.source,'企查查 · 886 企业模糊搜索');
+  assert.equal(r.source,'企查查 · 企业模糊搜索');
   assert.equal(r.companies[0].name,Name);
   assert.equal(r.companies[0].startDate,'2024-01-30');
   assert.equal(r.companies[0].registrationNo,'00102030');

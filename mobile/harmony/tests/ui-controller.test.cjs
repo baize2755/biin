@@ -385,3 +385,28 @@ test('delete preparation uses the selected original record and does not delete w
 test('a late discard confirmation cannot close a newly opened editor',async()=>{const h=harness();let finish;h.page.getUIContext=()=>({getPromptAction:()=>({showDialog:()=>new Promise(r=>finish=r)})});h.page.openEditor('contact');h.page.formName='旧内容';h.page.closeEditor();h.page.openEditor('project');finish({index:1});await new Promise(r=>setImmediate(r));assert.equal(h.page.editorVisible,true);assert.equal(h.page.editorKind,'project');});
 
 test('an old month picker cannot change a newly opened filter panel',()=>{const h=harness();h.page.openFlowFilters();h.page.selectDate('filterMonth');const d=h.dateDialogs[0];h.page.flowFiltersVisible=false;h.page.openFlowFilters();h.page.pendingFlowMonth='2026-08';d.onDateAccept(new Date(2026,11,1));assert.equal(h.page.pendingFlowMonth,'2026-08');});
+
+test('项目卡片单次重评，AI 任务直达对应项目，不进入票据识别或重复提交',async()=>{
+ const detail={id:'t',kind:'assessment',input:{projectId:'p1'},status:'done'};
+ const job={id:'t',kind:'assessment',projectId:'p1',status:'running'};
+ const h=harness({isWorkspaceOwner:true,permissions:[...accountPermissions,'sales.read'],
+   workspaceGet:async route=>route.endsWith('?id=t')?detail:{tasks:[job]}});
+ const actions=[];
+ h.app.client.workspacePost=async(route,body)=>{actions.push({route,body});return {status:'queued'};};
+ h.page.getUIContext=()=>({getRouter:()=>({pushUrl:async route=>{h.routes.push(route);}})});
+ await Promise.all([h.page.reassess('p1'),h.page.reassess('p1')]);
+ await h.page.reassess('p1');
+ assert.deepEqual(actions,[{route:'/ledger/api/opc/assessment',body:{action:'start',projectId:'p1'}}]);
+ assert.equal(h.page.assessmentPending('p1'),true);
+ await h.page.taskAction(job,'open');
+ assert.deepEqual(h.routes,[{url:'pages/Partnerships',params:{projectId:'p1'}}]);
+ assert.deepEqual(actions.at(-1),{route:'/ledger/api/assistant/tasks',body:{action:'seen',id:'t'}});
+ assert.equal(h.page.editorVisible,false);
+ h.page.permissions=accountPermissions;
+ await h.page.reassess('p2');
+ assert.equal(actions.length,2);
+ h.page.permissions=[...accountPermissions,'sales.read'];
+ h.app.client.workspacePost=async()=>{throw Object.assign(new Error('接口不可用'),{status:404});};
+ await h.page.reassess('p2');
+ assert.match(h.page.message,/工作台尚未升级/);
+});

@@ -61,6 +61,7 @@ struct TeamPlanner {
   @State personalPrompt: string = '';
   @State personalReply: string = '';
   @State fileMode: string = '';
+  private storedNotes: DataRecord = {};
   private personalKey: string = '';
   private newId: string = '';
   private scope: string = '';
@@ -94,6 +95,7 @@ struct TeamPlanner {
     this.config = {};
     this.form = {};
     this.plan = {};
+    this.storedNotes = {};
     this.drafts = [];
     this.selected = [];
     this.inputFiles = [];
@@ -320,14 +322,23 @@ struct TeamPlanner {
     try {
       const task = await app.client.workspaceGet(TASKS + '?id=' + encodeURIComponent(this.taskId));
       if (!this.valid(run)) return;
-      if (text(task, 'kind') !== 'planner' || text(task, 'id') !== this.taskId) throw new LedgerError('未找到指定的组队任务。');
-      const input = objectRecord(task['input']);
+      const kind = text(task, 'kind');
+      if ((kind !== 'planner' && kind !== 'assessment') || text(task, 'id') !== this.taskId) {
+        throw new LedgerError('未找到指定的组队任务。');
+      }
+      const proposal = kind === 'assessment' ? objectRecord(objectRecord(task['result'])['planner']) : task;
+      const input = objectRecord(proposal['input']);
+      if (kind === 'assessment' && (!proposal['result'] || !text(input, 'projectId') ||
+        text(input, 'projectId') !== text(objectRecord(task['input']), 'projectId') ||
+        text(input, 'projectId') !== text(this.config, 'projectId'))) {
+        throw new LedgerError('组队建议已变更，请从项目重新打开。');
+      }
       if (!this.state?.connected || text(input, 'origin') !== this.state.origin || text(input, 'code') !== text(this.state.me, 'code')) {
         throw new LedgerError('原工作室身份已变化，请重新选择项目与伙伴。');
       }
       this.taskState = text(task, 'status');
       if (this.isPending()) { this.armPoll(); return; }
-      if (task['result']) {
+      if (proposal['result']) {
         this.setConfig('projectId', text(input, 'projectId'));
         this.setConfig('name', text(input, 'name'));
         this.setConfig('categoryId', text(input, 'categoryId'));
@@ -336,7 +347,7 @@ struct TeamPlanner {
         this.setConfig('end', text(input, 'end'));
         this.setConfig('limit', Number(input['capCents']) ? (Number(input['capCents']) / 100).toFixed(2) : '');
         this.selected = stringList(input['codes']);
-        this.adopt(objectRecord(task['result']), objectRecord(task['draft']));
+        this.adopt(objectRecord(proposal['result']), objectRecord(task['draft']));
       } else {
         this.error = text(task, 'error') || '本次任务未生成可核对的方案。';
       }
@@ -354,8 +365,18 @@ struct TeamPlanner {
     this.publicBrief = text(saved, 'publicBrief');
     this.showName = saved['showName'] === true;
     const restored = recordList(saved['orders']);
-    const usable = restored.length && restored.every((row: DataRecord): boolean =>
-      !!text(row, 'requestId') && Array.isArray(row['lines']) && Array.isArray(row['files']));
+    const usable = Array.isArray(saved['orders']) && restored.length === (saved['orders'] as Object[]).length &&
+      restored.every((row: DataRecord): boolean =>
+        !!text(row, 'requestId') && Array.isArray(row['lines']) && Array.isArray(row['files']));
+    if (!usable && (this.dispatchLocked || saved['orders'] !== undefined)) {
+      throw new LedgerError('组队草稿不完整，请先核对已发委托。');
+    }
+    this.storedNotes = {};
+    for (const field of ['memo', 'gaps']) {
+      if (typeof saved[field] === 'string') {
+        this.storedNotes[field] = saved[field];
+      }
+    }
     this.drafts = usable ? restored.map((row: DataRecord): DataRecord => {
       const start = text(row, 'workStart') || text(row, 'start');
       const end = text(row, 'workEnd') || text(row, 'end');
@@ -376,8 +397,12 @@ struct TeamPlanner {
   private taskDraft(): DataRecord {
     const orders = this.drafts.map((row: DataRecord): DataRecord => updateRecord(updateRecord(updateRecord(row,
       'start', text(row, 'workStart')), 'end', text(row, 'workEnd')), 'pay', text(row, 'payDue')));
-    return { 'newId': this.newId, 'orders': orders, 'shared': this.sharedFiles, 'showName': this.showName,
+    const draft: DataRecord = { 'newId': this.newId, 'orders': orders, 'shared': this.sharedFiles, 'showName': this.showName,
       'publicBrief': this.publicBrief, 'frozen': this.dispatchLocked, 'createdId': this.createdId };
+    for (const field of Object.keys(this.storedNotes)) {
+      draft[field] = this.storedNotes[field];
+    }
+    return draft;
   }
 
   private async persist(): Promise<void> {

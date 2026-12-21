@@ -29,7 +29,6 @@ interface ProjectRoute {
 interface WonBudgetRoute {
   projectId: string;
   quoteCents: number;
-  promptAnalysis: boolean;
 }
 
 interface CommerceQuoteLine {
@@ -365,12 +364,6 @@ export struct CommerceWorkspace {
         this.mode = 'list';
       }
       this.notice = confirmation + (updated ? '' : '刷新未完成，请稍后核对。');
-      if (updated && text(action, 'action') === 'mark_won' && app.client.session.isWorkspaceOwner) {
-        const won = this.selected();
-        if (won && text(won, 'projectId') && text(won, 'projectId') === text(reply, 'projectId')) {
-          await this.openWonBudget(won);
-        }
-      }
     } catch (error) {
       if (!this.current(scope, epoch)) return;
       const reason = error as LedgerError;
@@ -529,8 +522,7 @@ export struct CommerceWorkspace {
       }
       const quote = this.quoteVersion(text(row, 'id')).find((item: DataRecord) =>
         text(item, 'status') === 'approved' && item['current'] === true);
-      const params: WonBudgetRoute = { projectId: projectId, quoteCents: quote ? Number(quote['amountCents']) : 0,
-        promptAnalysis: true };
+      const params: WonBudgetRoute = { projectId: projectId, quoteCents: quote ? Number(quote['amountCents']) : 0 };
       await this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships', params: params });
     } catch (_) {
       if (this.current(scope, epoch)) this.error = '项目已创建，预算暂未打开，请稍后重试。';
@@ -614,7 +606,7 @@ export struct CommerceWorkspace {
     if (this.projectReadable(text(row, 'projectId'))) {
       this.Action('打开关联项目', () => { this.openProject(text(row, 'projectId')); })
       if (app.client.session.isWorkspaceOwner) {
-        this.Action('分析项目预算', () => { this.openWonBudget(row); })
+        this.Action('查看项目评估与预算', () => { this.openWonBudget(row); })
       }
     }
     if (row['canEdit'] === true) {

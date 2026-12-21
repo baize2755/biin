@@ -1,4 +1,4 @@
-import {useEffect,useState,useRef,type ReactNode} from 'react';
+import {useContext,useEffect,useState,useRef,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {ArrowRight,ArrowLeft,Check,Plus,Search,X,Sparkles,FileText,AlertCircle,RefreshCw,ClipboardList,Users,BriefcaseBusiness,Send,ChevronRight,CalendarDays,Copy,Trash2} from 'lucide-react';
 import {categoryName} from '../lib/categories.mjs';
@@ -6,19 +6,21 @@ import {publicTimeline} from '../lib/project-share.mjs';
 import CategoryField from './CategoryField';
 import PlannerFiles,{unionFiles,type Attachment} from './PlannerFiles';
 import ProjectMaterials from './ProjectMaterials';
+import {CompanyAccess} from './CompanyServices';
+import {readAssessment} from './ProjectAssessment';
 import {startTask,waitTask,getTask,saveTaskDraft,removeTask,openTaskList,type AITask} from './aiTasks';
 
 type ProjectInput={id:string;name:string;budget:number;categoryId:string};
 type Props={records:any[];createProject:(input:ProjectInput)=>Promise<string>;onUpdated?:()=>void};
-type Seed={task?:AITask;taskId?:string;projectId?:string;name?:string;categoryId?:string;budget?:number;brief?:string;codes?:string[]};
+type Seed={assessment?:boolean;task?:AITask;taskId?:string;projectId?:string;name?:string;categoryId?:string;budget?:number;brief?:string;codes?:string[]};
 type Service={id:string;parentId?:string;tier?:string;name:string;priceCents:number;unit:string;group:string;scope:string};
 type Member={name:string;code:string;version:number;available?:boolean;city:string;headline:string;services:Service[];shareBusy?:boolean;busy?:{start:string;end:string}[]};
 type FileRef={size:number;private?:boolean;name:string;id:string;stage:string;ai:boolean;aiEligible:boolean};
 type Line={id:string;qty:number};
 type Proposal={code:string;title:string;scope:string;reason:string;lines:Line[];start?:string;end?:string};
 type Order=Proposal&{files:Attachment[];start:string;end:string;due:string;pay:string;allowCost:boolean;requestId:string;sent?:boolean;error?:string;failed?:boolean};
-type Plan={source:string;amountCents:number;summary:string;steps:string[];gaps:string[];warnings:string[];orders:Proposal[];partners:Member[]};
-type SavedPlan={newId:string;orders?:Order[];shared?:Attachment[];showName?:boolean;publicBrief?:string;memo?:string;gaps?:string;frozen?:boolean;createdId?:string};
+export type Plan={source:string;amountCents:number;summary:string;steps:string[];gaps:string[];warnings:string[];orders:Proposal[];partners:Member[]};
+export type SavedPlan={newId:string;orders?:Order[];shared?:Attachment[];showName?:boolean;publicBrief?:string;memo?:string;gaps?:string;frozen?:boolean;createdId?:string};
 type DraftJob={id?:string;value?:Plan;local?:Plan;error?:string;draft?:SavedPlan;projectId:string};
 const today=(d=0)=>new Date(Date.now()+28800000+d*86400000).toISOString().slice(0,10);
 const plus=(date:string,d:number)=>new Date(Date.parse(date)+d*86400000).toISOString().slice(0,10);
@@ -39,23 +41,44 @@ function Dialog({children,onClose,busy}:{children:ReactNode;onClose:()=>void;bus
  useEffect(()=>{const dialog=ref.current!;dialog.showModal();const old=document.body.style.overflow;document.body.style.overflow='hidden';return ()=>{dialog.close();document.body.style.overflow=old}},[]);
  return <dialog ref={ref} aria-label="项目总览" className="gv" onCancel={e=>{e.preventDefault();if(!busy)onClose()}}>{children}</dialog>
 }
+async function evaluatedSeed(detail:Seed):Promise<Seed>{
+ if(!detail.projectId||detail.codes||detail.brief||detail.task||detail.taskId)return detail;
+ const projectId=detail.projectId;
+ const data=await readAssessment(projectId).catch(()=>null);
+ if(!data?.result)return detail;
+ const {planner,budget}=data.result;
+ const overview=data.overview||data.result.overview;
+ const brief=[...overview.roles,overview.summary,...overview.steps].join('\n').slice(0,4000);
+ if(!planner||planner.input.projectId!==projectId)return {...detail,brief,budget:budget.budgetCents/100};
+ // Use the assessed snapshot, never queue a second analysis on open. Expired task
+ // storage still allows reviewing the saved proposal without inventing a job ID.
+ const task:AITask={kind:'planner',status:'done',id:data.taskId||'',title:planner.input.name,createdAt:0,updatedAt:0,
+  input:{...planner.input,brief},result:{...planner.result,summary:overview.summary,steps:overview.steps},draft:data.draft};
+ return {assessment:true,task,taskId:data.taskId,projectId,codes:task.input.codes};
+}
 export default function ProjectPlanner(props:Props){
+ const owner=useContext(CompanyAccess)&&!!(window as any).BAICE_STANDALONE;
  const [seed,open]=useState<Seed|null>(null);
  useEffect(()=>{
+  let live=true;
   const start=async(e:Event)=>{
    const detail:Seed=(e as CustomEvent).detail||{};
-   if(!detail.taskId){open(before=>before??detail);return}
+   if(!detail.taskId){
+    const next=owner?await evaluatedSeed(detail):detail;
+    if(live)open(before=>before??next);
+    return;
+   }
    try{
     const task=detail.task||await getTask(detail.taskId);
     if(task.kind!=='planner'||task.id!==detail.taskId||!Array.isArray(task.input?.codes)||!Array.isArray(task.input?.files))throw Error('未找到协作方案。');
-    open(before=>before??{task,taskId:task.id,projectId:task.input.projectId,codes:task.input.codes});
+    if(live)open(before=>before??{assessment:detail.assessment,task,taskId:task.id,projectId:task.input.projectId,codes:task.input.codes});
    }catch(e){alert(message(e))}
   };
-  window.addEventListener('open-project-planner',start);return()=>window.removeEventListener('open-project-planner',start);
- },[]);
- return seed?createPortal(<Workspace {...props} seed={seed} close={()=>open(null)}/>,document.body):null;
+  window.addEventListener('open-project-planner',start);return()=>{live=false;window.removeEventListener('open-project-planner',start)};
+ },[owner]);
+ return seed?createPortal(<Workspace {...props} key={seed.projectId||''} seed={seed} restore={owner?open:undefined} close={()=>open(null)}/>,document.body):null;
 }
-function Workspace({records,createProject,onUpdated,seed,close}:Props&{seed:Seed;close:()=>void}){
+function Workspace({records,createProject,onUpdated,seed,close,restore}:Props&{seed:Seed;close:()=>void;restore?:(seed:Seed)=>void}){
  const projects=records.filter(active),init=projects.find(r=>r.id===seed.projectId);
  const task=seed.task,prior=task?.input;
  const restoring=useRef(!!task);
@@ -103,6 +126,7 @@ function Workspace({records,createProject,onUpdated,seed,close}:Props&{seed:Seed
   // Flush a settled, valid edit even when the user closes faster than the
   // automatic debounce. A restored task must never be enqueued a second time.
   if(canPreview&&!restoring.current&&!resume&&!drafts.current.has(selection))prepare();
+  if(seed.assessment)window.dispatchEvent(new Event('baice-assessments-change'));
   close();if(list)openTaskList();
  };
  function setDateFrom(pid:string){
@@ -110,7 +134,15 @@ function Workspace({records,createProject,onUpdated,seed,close}:Props&{seed:Seed
   const a=milestones?.shootStart>=today()?milestones.shootStart:today(1);
   setStart(a);setEnd(milestones?.plannedDelivery>=a?milestones.plannedDelivery:plus(a,6))
  }
- function pick(pid:string){
+ async function pick(pid:string){
+  // Selecting an existing project in the blank planner is another entry point.
+  // Never swap out a draft the user is already editing.
+  if(restore&&!id&&!seed.task&&!brief&&!limit&&!selected.length&&!orders.length&&!inFlight.current&&pid){
+   working('正在读取项目方案…');
+   const next=await evaluatedSeed({projectId:pid});
+   working('');
+   if(next.task||next.brief){restore(next);return}
+  }
   const r=projects.find(r=>r.id===pid);
   restoring.current=false;seenRefs.current.clear();setReading(!!pid);selectId(pid);setName(r?.name||'');setCategory(r?.categoryId||'');setLimit('');setBrief('');setDateFrom(pid);check([]);warn('');setFiles([]);markRevision('')
  }
@@ -349,7 +381,13 @@ function Workspace({records,createProject,onUpdated,seed,close}:Props&{seed:Seed
    if(editorTask){
     if(committed.every(o=>o.sent)){
      bindEditor('');clearTimeout(draftTimer.current);
-     try{await removeTask(editorTask)}
+     try{
+      if(seed.assessment&&editorTask===seed.taskId){
+       // Keep the original request IDs and final state on reopening this
+       // assessment. Sending an order never resets it to an unsent proposal.
+       await saveTaskDraft(editorTask,{...snapshot(),orders:committed,frozen:true,createdId:created.current});
+      }else await removeTask(editorTask);
+     }
      catch{await persist({orders:committed,frozen:true,createdId:created.current});warn('委托已发送，任务记录暂未移除，请勿重复发单。')}
     }else await persist({orders:committed,frozen:true,createdId:created.current});
    }

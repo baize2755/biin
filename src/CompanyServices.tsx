@@ -1,17 +1,26 @@
-import {createContext,useContext,useEffect,useRef,useState,type FormEvent} from 'react';
+import {cloneElement,createContext,useContext,useEffect,useId,useRef,useState,type FormEvent,type ReactElement,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
-import {Building2,ChevronRight,Search,ShieldCheck,X} from 'lucide-react';
+import {SearchCheck,ChevronRight,Search,ShieldCheck,X} from 'lucide-react';
 export const CompanyAccess=createContext(false);
 
 const scenarios={
- search:['工商基础查询','日常登记用 410 查看企业工商信息。只有简称或品牌时，先在本工作台免费查找。','410'],
- fuzzy:['企业模糊搜索','本地找不到时，可用简称、品牌等关键词查找候选企业。每页最多 5 家，翻页也可能收费。','886'],
- verify:['企业信息核验','签约、开票前使用 2001。由所选服务端核对企业全称和统一社会信用代码。','2001'],
- identity:['客户身份识别','仅在需要深入尽调时使用 2003 客户身份识别（KYC）。日常建档用 410 即可。','2003'],
- risk:['合作风险排查','选定合伙人、供应商或垫资前，使用 2006 排查企业经营和税务风险。','2006'],
- report:['综合调查报告','用 2006 的一次风险排查生成报告。与合作风险排查共用有效结果，缺项不另查。','2006']
+ search:['工商基础查询','用企业全称查登记状态、法定代表人和注册地址。'],
+ fuzzy:['企业模糊搜索','只有简称或品牌时，可查找候选企业。每页最多 5 家。'],
+ verify:['企业信息核验','签约或开票前，核对企业全称和统一社会信用代码。'],
+ identity:['客户身份识别','深入了解重要客户的登记信息、股东和实际控制人。'],
+ risk:['合作风险排查','选择伙伴、供应商或垫资前，了解经营和税务风险。'],
+ report:['综合调查报告','汇总风险、参保和税务信息。与风险排查共用查询结果。']
 } as const;
 type Scene=keyof typeof scenarios;
+const billedScenes=['search','fuzzy','verify','identity','risk'] as const;
+type Prices=Partial<Record<Source,Partial<Record<typeof billedScenes[number],number>>>>;
+function priceText(status:Service,scene:Scene){
+ const price=status.prices?.[status.source]?.[scene==='report'?'risk':scene];
+ const unit=scene==='fuzzy'?'页':'次';
+ return typeof price==='number'&&Number.isFinite(price)&&price>=0?
+  '参考价 ¥'+price.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:4})+' / '+unit+' · 以实际套餐为准':
+  '按'+unit+'计费 · 暂未填写参考价，以企查查套餐为准';
+}
 // Keep partial names out of exact queries. Sending a keyword requires a separate 886 opt-in.
 function fullNameHint(value:string){
  const name=value.trim();
@@ -28,7 +37,7 @@ type Report={
 };
 type Source='hub'|'local';
 type Provider='qcc'|'doubao';
-type Service={configured:boolean;source:Source};
+type Service={configured:boolean;source:Source;prices?:Prices};
 type Status={
  qcc:Service;doubao:Service;
  grants?:{qcc:number;doubao:number;usedQcc:number;usedDoubao:number;scenes:Scene[]};
@@ -69,14 +78,31 @@ type LookupProps={
  localBrands?:{brand:string;company:string}[];
 };
 
+// Keep the trigger outside the input label so it cannot activate a form control.
+export function CompanyField({caption,className='field',children,hint,lookup}:{
+ caption:ReactNode;className?:string;children:ReactElement<{id?:string}>;hint?:ReactNode;lookup?:LookupProps;
+}){
+ const id=useId();
+ return <div className={className}>
+  <span><label htmlFor={id}>{caption}</label></span>
+  <div className="qcc-control">
+   {cloneElement(children,{id})}
+   {lookup&&<CompanyLookup {...lookup} iconOnly/>}
+  </div>
+  {hint&&<small className="field-tip">{hint}</small>}
+ </div>;
+}
+
 // Approval is scoped to a single query. A selection only fills the draft.
-export function CompanyLookup(props:LookupProps){
+export function CompanyLookup({iconOnly=false,...props}:LookupProps&{iconOnly?:boolean}){
  const allowed=useContext(CompanyAccess);
  const [open,setOpen]=useState(false);
  if(!allowed||!window.filmledger?.opc)return null;
+ const label=props.label||'核查企业';
  return <>
-  <button type="button" className="qcc-trigger" data-biin-open="company-query" onClick={()=>setOpen(true)}>
-   <Building2 size={15}/>{props.label||scenarios[props.scene][0]}
+  <button type="button" className="qcc-trigger" aria-label={label} title={label} aria-haspopup="dialog"
+   data-biin-open="company-query" onClick={()=>setOpen(true)}>
+   <SearchCheck size={iconOnly?18:16} aria-hidden="true"/>{!iconOnly&&label}
   </button>
   {open&&createPortal(<CompanyDialog {...props} close={()=>setOpen(false)}/>,document.body)}
  </>;
@@ -124,12 +150,22 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
   ...localNames.filter(n=>n?.toLowerCase().includes(match)),
   ...localBrands.filter(b=>b.brand.toLowerCase().includes(match)).map(b=>b.company)
  ])).filter(Boolean).slice(0,5):[];
- const apiCode=scenarios[scene][2];
  const configured=status?.source==='hub'||status?.configured;
  const page=result?.pageIndex??1;
  const via=status?.source==='hub'?'通过柏应中台':'使用工作台自有凭据';
  return <dialog ref={dialog} className="qcc-dialog" data-biin-panel="company-query" aria-label="企业查询" onCancel={e=>{e.stopPropagation();e.preventDefault();if(!lock.current)close()}}>
   <header><h2>企业查询</h2><button type="button" disabled={pending} onClick={close} aria-label="关闭企业查询"><X size={20}/></button></header>
+  <div className="qcc-purpose">
+   <label>查询用途<select value={scene} disabled={pending} onChange={e=>{
+    invalidate();
+    if(e.target.value==='fuzzy'&&!filter)setFilter(name);
+    setScene(e.target.value as Scene);
+   }}>
+    {Object.entries(scenarios).map(([id,[title]])=><option key={id} value={id}>{title}</option>)}
+   </select></label>
+   <p>{scenarios[scene][1]}</p>
+   <small aria-live="polite" className="qcc-price">{status&&priceText(status,scene)}</small>
+  </div>
   {(scene==='search'||fuzzy)&&<section className="qcc-local">
    <label>{fuzzy?'企业搜索词':'本地查找 · 免费'}<input type="search" maxLength={160} autoComplete="off" placeholder="输入简称、品牌或企业名称" value={filter} disabled={pending}
     onChange={e=>{invalidate();setFilter(e.target.value);setName('');setCode('')}}/></label>
@@ -137,30 +173,26 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
     if(onPick){onPick({name:n});close()}else{invalidate();setName(n);setFilter('');setCode('');setScene('search')}
    }}>{n}</button>)}
    <small>{local.length?onPick?'选择已有企业可直接带入草稿，无须外查。':'选择本地记录可填入企业全称，不发起外查。':match?'本地未匹配。':'输入时免费匹配本地资料，确认查询后才会发送给企查查。'}</small>
-   {!fuzzy&&match.length>=2&&<button type="button" disabled={pending} onClick={()=>{invalidate();setScene('fuzzy')}}>改用企业模糊搜索 · 886</button>}
+   {!fuzzy&&match.length>=2&&<button type="button" disabled={pending} onClick={()=>{invalidate();setScene('fuzzy')}}>改用企业模糊搜索</button>}
   </section>}
   <form onSubmit={run} autoComplete="off">
    <fieldset disabled={pending}>
-    <label>查询用途<select value={scene} onChange={e=>{invalidate();setScene(e.target.value as Scene)}}>
-     {Object.entries(scenarios).map(([id,[title,,number]])=><option key={id} value={id}>{number} · {title}</option>)}
-    </select></label>
-    <p>{scenarios[scene][1]}</p>
     {!fuzzy&&<label>企业全称<input value={name} required maxLength={160} minLength={2} onChange={e=>{invalidate();setName(e.target.value);setFilter('');if(scene!=='verify')setCode('')}} placeholder="按营业执照填写，请勿输入品牌或简称"/></label>}
     {scene==='verify'&&<label>统一社会信用代码<input required maxLength={18} pattern="[0-9A-HJ-NPQRTUWXY]{18}" value={code} placeholder="18 位字母和数字" onChange={e=>{invalidate();setCode(e.target.value.trim().toUpperCase())}}/></label>}
     {status&&configured?<div className="qcc-confirm">
      <label><input type="checkbox" checked={confirmed} onChange={e=>confirmQuery(e.target.checked)}/>
-      <span>{fuzzy?'同意'+via+'向企查查 886 提交搜索词，查询第 1 页':'已核对企业全称，同意'+via+'调用企查查 '+apiCode}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，本次查询可能收费。</span>
+      <span>{fuzzy?'同意'+via+'向企查查提交搜索词，查询第 1 页':'已核对企业全称，同意'+via+'调用企查查'}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，本次查询可能收费。</span>
      </label>
-     <small>优先复用 24 小时内的有效结果，最多调用一次。价格以当前账号的企查查套餐为准。</small>
+     <small>优先复用 24 小时内的有效结果，最多调用一次。</small>
     </div>:status?<p>请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。</p>:!error&&<p>正在读取服务来源…</p>}
-    <button type="submit" className="qcc-query" disabled={!confirmed||!configured||query.length<2||query.length>160}><Search size={16}/>{pending?'正在查询…':'查询企查查 · '+apiCode}</button>
+    <button type="submit" className="qcc-query" disabled={!confirmed||!configured||query.length<2||query.length>160}><Search size={16}/>{pending?'正在查询…':'确认查询'}</button>
    </fieldset>
   </form>
   {error&&<p role="alert">{error}</p>}
   {result&&<QueryResult result={result} onPick={onPick?c=>{onPick(c);close()}:undefined} select={select}/>}
   {fuzzy&&result&&(page>1||result.hasNext)&&<nav className="qcc-pages" aria-label="企业搜索翻页">
    {requestedPage?<div className="qcc-confirm">
-    <p>{via}查询「{query}」第 {requestedPage} 页，企查查 886 可能另行收费。价格以当前套餐为准。</p>
+    <p>{via}查询「{query}」第 {requestedPage} 页，可能另行收费。</p><small>{status&&priceText(status,scene)}</small>
     <button type="button" className="qcc-query" onClick={()=>void queryPage(requestedPage)}>确认查询第 {requestedPage} 页</button>
     <button type="button" onClick={()=>requestPage(undefined)}>取消翻页</button>
    </div>:<>
@@ -177,8 +209,8 @@ function QueryResult({result:r,onPick,select}:{result:Report;onPick?:LookupProps
  const when=Number.isFinite(Date.parse(r.asOf))?new Date(r.asOf).toLocaleString('zh-CN'):'时间未提供';
  const report=r.scene==='risk'||r.scene==='report';
  return <section className="qcc-result" aria-live="polite">
-  <h3 ref={heading} tabIndex={-1}>{scenarios[r.scene][2]} · {scenarios[r.scene][0]}{r.scene==='report'?'':'结果'}</h3>
-  <small>{r.source||'企查查'} · {when} · {r.cached?'复用已有结果':'本次查询'}</small>
+  <h3 ref={heading} tabIndex={-1}>{scenarios[r.scene][0]}{r.scene==='report'?'':'结果'}</h3>
+  <small>{r.source.replace(/(?:410|886|2001|2003|2006) (?=[\u4e00-\u9fff])/g,'')||'企查查'} · {when} · {r.cached?'复用已有结果':'本次查询'}</small>
   {r.scene==='fuzzy'&&<strong>第 {r.pageIndex} 页 · {r.totalRecords===null?'总数未提供':'共 '+r.totalRecords+' 家'}</strong>}
   {r.totalRecords===null&&r.hasNext&&<small>可以尝试查询下一页，可能没有更多结果。</small>}
   {r.summary&&<p>{r.summary}</p>}
@@ -192,7 +224,7 @@ function QueryResult({result:r,onPick,select}:{result:Report;onPick?:LookupProps
    {c.address&&<p>{c.address}</p>}
    <div className="qcc-actions">
     {onPick&&c.name&&['search','fuzzy','identity'].includes(r.scene)&&<button type="button" onClick={()=>onPick(candidate(c))}>带入草稿</button>}
-    {['search','fuzzy'].includes(r.scene)&&<button type="button" onClick={()=>select(candidate(c))}>填写核验资料 · 2001</button>}
+    {['search','fuzzy'].includes(r.scene)&&<button type="button" onClick={()=>select(candidate(c))}>填写核验资料</button>}
    </div>
   </article>)}
   {!['search','fuzzy'].includes(r.scene)&&<dl>
@@ -212,6 +244,41 @@ export default function CompanyServices({localNames=[]}:{localNames?:string[]}){
  return <details className="w31-entry company-services" id="company-services" onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary><span><ShieldCheck size={17}/>企业核验与服务来源</span><small>企查查 · 豆包 · 中台授权</small><ChevronRight size={16}/></summary>
   {open&&<ServiceEditor localNames={localNames}/>}
+ </details>;
+}
+
+function PriceEditor({prices,busy,save}:{prices:Prices;busy:boolean;save:(value:Prices)=>void}){
+ function submit(event:FormEvent<HTMLFormElement>){
+  event.preventDefault();
+  const values=new FormData(event.currentTarget);
+  const next:Prices={local:{},hub:{}};
+  for(const source of ['local','hub'] as const){
+   for(const scene of billedScenes){
+    const value=values.get(source+'-'+scene);
+    if(typeof value==='string'&&value!=='')next[source]![scene]=Number(value);
+   }
+  }
+  save(next);
+ }
+ return <details className="qcc-price-editor">
+  <summary>设置查询参考价</summary>
+  <p>按自己的套餐填写人民币单价。留空表示未知，填 0 表示免费。仅供查询前参考，不改变服务商计费。</p>
+  <form onSubmit={submit}>
+   <fieldset disabled={busy}>
+    <span>查询用途</span><span>工作台自有</span><span>柏应中台</span>
+    {billedScenes.map(scene=>{
+     const name=scene==='risk'?'风险排查与报告':scenarios[scene][0];
+     const unit=scene==='fuzzy'?'元/页':'元/次';
+     return <div className="qcc-price-row" key={scene}>
+      <span>{name}<small>{unit}</small></span>
+      {(['local','hub'] as const).map(source=><input key={source} type="number" inputMode="decimal" min={0}
+       max={999999} step="0.0001" placeholder="—" aria-label={sourceNames[source]+' '+name+'（'+unit+'）'}
+       name={source+'-'+scene} defaultValue={prices[source]?.[scene]??''}/>)}
+     </div>;
+    })}
+   </fieldset>
+   <button type="submit" className="button" disabled={busy}>保存参考价</button>
+  </form>
  </details>;
 }
 
@@ -268,14 +335,14 @@ function ServiceEditor({localNames}:{localNames:string[]}){
     {pendingSource?.provider===id&&<div className="qcc-change">
      <label className="qcc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
       <span>{pendingSource.source==='hub'?
-       id==='doubao'?'我有权共享这些资料，同意豆包助手和项目预算经柏应中台调用。后台自动识别可能不会逐次询问，材料中的文字、图片、合同、票据等也会经过中台发送给豆包。':
+       id==='doubao'?'我有权共享这些资料，同意豆包助手和项目自动评估经柏应中台调用。后台自动识别可能不会逐次询问，材料中的文字、图片、合同、票据等也会经过中台发送给豆包。':
         '我有权查询相关企业，同意已确认的搜索词、企业名称及核验所需的信用代码由柏应中台处理。':
        '确认切换到本工作台的自有凭据。若尚未配置，请在切换后补充。'}调用失败时不会自动切换来源。</span>
      </label>
      <div className="wa33-actions"><button type="button" className="button primary" disabled={!consent||busy} onClick={()=>change({action:'source',...pendingSource,confirmed:true},services[id]+'已切换到'+sourceNames[pendingSource.source]+'。')}>确认切换{services[id]}</button>
       <button type="button" className="button" disabled={busy} onClick={()=>setPendingSource(undefined)}>取消</button></div>
     </div>}
-    {grants&&<p>{limit?'中台今日已用 '+used+' / '+limit+' 次':'中台未授权'}{id==='qcc'&&!!limit&&' · '+grants.scenes.map(v=>scenarios[v][2]+' '+scenarios[v][0]).join('、')}</p>}
+    {grants&&<p>{limit?'中台今日已用 '+used+' / '+limit+' 次':'中台未授权'}{id==='qcc'&&!!limit&&' · '+grants.scenes.map(v=>scenarios[v][0]).join('、')}</p>}
     {id==='qcc'?<>
      {!edit?<div className="wa33-actions">
       <button type="button" className="button" disabled={busy||!!pendingSource} onClick={()=>setEdit(true)}>{s.configured?'更换':'配置'}自有企查查</button>
@@ -284,8 +351,10 @@ function ServiceEditor({localNames}:{localNames:string[]}){
       {['key','secret'].map(k=><label key={k}>{k==='key'?'企查查 API Key':'企查查 Secret'}<input name={k} type="password" autoComplete="new-password" spellCheck={false} required maxLength={512} disabled={busy}/></label>)}
       <div className="wa33-actions"><button className="button primary" disabled={busy} type="submit">保存凭据</button><button className="button" type="button" disabled={busy} onClick={()=>setEdit(false)}>取消</button></div>
      </form>}
-     <small>先免费查找本地资料。只有简称或品牌时可选 886 模糊搜索，按页确认。日常建档优先 410，签约核验用 2001，深入尽调用 2003，风险排查与报告共用 2006。单价以自己的企查查套餐为准。</small>
-    </>:<small>自有密钥在上方「豆包助手」配置。工作台自动识别和项目预算共用这里的来源。</small>}
+     <small>本地查找免费。品牌和简称可用模糊搜索，按页确认。签约前核验企业信息，风险排查和报告共用有效结果。</small>
+     {s.prices&&<PriceEditor key={JSON.stringify(s.prices)} prices={s.prices} busy={busy||edit||!!pendingSource}
+      save={prices=>void change({action:'prices',prices},'已更新查询参考价。')}/>}
+    </>:<small>自有密钥在上方「豆包助手」配置。工作台自动识别和项目自动评估共用这里的来源。</small>}
    </section>;
   })}
   {busy&&<small>处理中…</small>}

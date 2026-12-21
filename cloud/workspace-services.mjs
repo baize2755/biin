@@ -6,6 +6,21 @@ import {companyInput,providerCredentials,companyQueries} from '../lib/company-qu
 import {projectBudgets} from './project-budget.mjs';
 import {localAIConfigured} from './workspace-ai.mjs';
 
+// Prices are a studio's display-only estimates, never provider credentials or billing instructions.
+function priceList(raw){
+  const next={local:{},hub:{}};
+  for(const [source,rates] of Object.entries(obj(raw))){
+    if(!Object.hasOwn(next,source))fail('请核对计费来源。');
+    for(const [key,value] of Object.entries(obj(rates))){
+      if(!['search','fuzzy','identity','verify','risk'].includes(key)||typeof value!=='number'||
+        !Number.isFinite(value)||value<0||value>999999||Number(value.toFixed(4))!==value)
+        fail('请核对用途和参考单价，金额最多四位小数。');
+      next[source][key]=value;
+    }
+  }
+  return next;
+}
+
 export function workspaceServices({store,root,safe,opc,query}){
   const file=path.join(root,'workspace-providers.bin');
   const lookup=companyQueries(query),budget=projectBudgets(store);
@@ -33,13 +48,14 @@ export function workspaceServices({store,root,safe,opc,query}){
     return result;
   }
   function status(data,grants){
-    return {qcc:{configured:!!data.credentials,source:selected(data,'qcc')},
+    return {qcc:{configured:!!data.credentials,source:selected(data,'qcc'),prices:data.prices??{local:{},hub:{}}},
       doubao:{configured:localAIConfigured(),source:selected(data,'doubao')},...(grants?{grants}:{})};
   }
   async function manage(raw){
     const body=obj(raw),data=load();
     if(body.action==='status')return status(data);
-    if(body.action==='save')data.credentials=providerCredentials(body,'qcc');
+    if(body.action==='prices')data.prices=priceList(body.prices);
+    else if(body.action==='save')data.credentials=providerCredentials(body,'qcc');
     else if(body.action==='clear')delete data.credentials;
     else if(body.action==='grants'){
       const {grants}=await opc.callProvider({action:'grants'},opc.providerIdentity());

@@ -4,12 +4,12 @@ export const COMPANY_API = '/ledger/api/opc/company';
 export const SERVICES_API = '/ledger/api/opc/providers';
 
 export const COMPANY_SCENES: Record<string, string> = {
-  'search': '工商基础查询 · 410',
-  'fuzzy': '在线模糊搜索 · 886',
-  'verify': '企业信息核验 · 2001',
-  'identity': '深入尽调 KYC · 2003',
-  'risk': '合作风险排查 · 2006',
-  'report': '综合调查报告 · 2006'
+  'search': '工商基础查询',
+  'fuzzy': '在线模糊搜索',
+  'verify': '企业信息核验',
+  'identity': '深入尽调 KYC',
+  'risk': '合作风险排查',
+  'report': '综合调查报告'
 };
 
 export const SCENE_HINTS: Record<string, string> = {

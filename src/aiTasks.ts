@@ -1,6 +1,6 @@
 export type TaskStatus='queued'|'running'|'done'|'failed'|'cancelled';
 type Spec={kind:'planner'|'receipt';title:string;input:any;draft?:any};
-export type AITask=Omit<Spec,'kind'>&{kind:Spec['kind']|'naming';progress?:string;id:string;status:TaskStatus;result?:any;error?:string;createdAt:number;updatedAt:number;startedAt?:number;seen?:boolean;position?:number;source?:string};
+export type AITask=Omit<Spec,'kind'>&{kind:Spec['kind']|'naming'|'assessment';projectId?:string;progress?:string;id:string;status:TaskStatus;result?:any;error?:string;createdAt:number;updatedAt:number;startedAt?:number;seen?:boolean;position?:number;source?:string};
 const route='/ledger/api/assistant/tasks',active=new Map<string,Promise<any>>(),entries=new Map<string,string>(),watching=new Map<string,Promise<any>>();
 const event=()=>window.dispatchEvent(new Event('baice-tasks-change'));
 export const openTaskList=()=>{window.dispatchEvent(new Event('baice-open-tasks'))};

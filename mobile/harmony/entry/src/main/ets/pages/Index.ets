@@ -1,3 +1,5 @@
+import { ASSESSMENT_API } from '../core/Partnership';
+import { objectRecord } from '../core/Collaboration';
 import { ProjectAddons } from '../components/ProjectAddons';
 import { DrivePicker } from '../components/DrivePicker';
 import { WorkspaceCalendar } from '../components/WorkspaceCalendar';
@@ -69,6 +71,7 @@ struct Index {
   @State private homeLoading: boolean = false;
   @State private homeFilter: string = '全部';
   @State private showAllTodos: boolean = false;
+  @State private startingAssessment: string = '';
   @State private taskRows: DataRecord[] = [];
   @State private taskSheetVisible: boolean = false;
   @State private taskMessage: string = '';
@@ -231,6 +234,7 @@ struct Index {
     if (!this.visible) {
       this.nativeRequests++;
       this.taskGeneration++;
+      this.startingAssessment = '';
       this.homeLoading = false;
       this.loadedHomeAt = 0;
       this.taskRequestActive = false;
@@ -278,6 +282,7 @@ struct Index {
     if (this.locked) {
       this.nativeRequests++;
       this.taskGeneration++;
+      this.startingAssessment = '';
       this.resetHome();
       this.homeFilter = '全部'; this.showAllTodos = false;
       this.taskRows = []; this.taskRequestActive = false; this.taskSheetVisible = false; this.activeTaskId = ''; this.taskMessage = '';
@@ -621,10 +626,54 @@ struct Index {
       if (scope === app.scope && generation === this.taskGeneration && this.taskSheetVisible) this.taskMessage = (error as Error).message;
     } finally { if (generation === this.taskGeneration) this.taskRequestActive = false; }
   }
+  private assessmentPending(projectId: string): boolean {
+    return this.startingAssessment === projectId || this.taskRows.some((row: DataRecord) =>
+      text(row, 'kind') === 'assessment' && text(row, 'projectId') === projectId &&
+      ['queued', 'running'].includes(text(row, 'status')));
+  }
+
+  private async reassess(projectId: string): Promise<void> {
+    if (!projectId || !this.visible || this.locked || !app.scope || !this.canUseAiTasks() || !this.permissions.includes('sales.read') || this.busy ||
+      this.startingAssessment || this.assessmentPending(projectId) || this.isPending(projectId)) {
+      return;
+    }
+    const scope = app.scope;
+    const generation = this.taskGeneration;
+    this.startingAssessment = projectId;
+    try {
+      const packet: DataRecord = { action: 'start', projectId: projectId };
+      const reply = await app.client.workspacePost(ASSESSMENT_API, packet);
+      if (scope !== app.scope || generation !== this.taskGeneration) {
+        return;
+      }
+      const status = text(reply, 'status');
+      if (status === 'unconfigured') {
+        this.message = '请先在工作台设置连接豆包。';
+      } else if (status === 'queued' || status === 'running' || status === 'done') {
+        this.message = status === 'done' ? '项目评估已更新。' : '评估已加入 AI 任务，可继续其他工作。';
+        await this.refreshTasks();
+      } else {
+        this.message = text(reply, 'error') || '未能确认项目评估状态，请在 AI 任务核对。';
+      }
+    } catch (error) {
+      if (scope === app.scope && generation === this.taskGeneration) {
+        this.message = (error as LedgerError).status === 404 ? '该项目不可用或工作台尚未升级，原有预算仍可查看。' :
+          (error as Error).message;
+      }
+    } finally {
+      if (generation === this.taskGeneration) {
+        this.startingAssessment = '';
+      }
+    }
+  }
+
   private taskBadge(): number {
     return this.taskRows.filter((row: DataRecord) => ['queued', 'running'].includes(text(row, 'status')) || row['seen'] !== true).length;
   }
   private taskState(row: DataRecord): string {
+    if (text(row, 'kind') === 'assessment' && text(row, 'status') === 'running') {
+      return '评估中';
+    }
     const choices: Record<string, string> = { 'queued': '排队中', 'running': '识别中', 'done': '已完成', 'failed': '待处理', 'cancelled': '已停止' };
     return choices[text(row, 'status')] || '待核对';
   }
@@ -649,13 +698,32 @@ struct Index {
       const detail = await app.client.workspaceGet('/ledger/api/assistant/tasks?id=' + encodeURIComponent(id));
       if (scope !== app.scope || generation !== this.taskGeneration || this.locked) return;
       const kind = text(detail, 'kind');
-      if (kind === 'planner') {
+      if (kind === 'assessment') {
+        const projectId = text(objectRecord(detail['input']), 'projectId');
+        if (!projectId || !this.canUseAiTasks()) {
+          throw new LedgerError('缺少关联项目或访问权限。');
+        }
+        if (!app.snapshot.records.some((item: DataRecord) => text(item, 'kind') === 'project' && text(item, 'id') === projectId)) {
+          await app.refresh();
+        }
+        if (scope !== app.scope || generation !== this.taskGeneration || this.locked) {
+          return;
+        }
+        if (!app.snapshot.records.some((item: DataRecord) => text(item, 'kind') === 'project' &&
+          text(item, 'id') === projectId && text(item, 'status') !== '已归档')) {
+          throw new LedgerError('项目已归档或不可见，请先同步项目列表。');
+        }
+        const params: DataRecord = { projectId: projectId };
+        await this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships', params: params });
+      } else if (kind === 'planner') {
         const params: TeamNavParams = { taskId: id, projectId: '' };
         await router.pushUrl({ url: 'pages/TeamPlanner', params: params });
       } else if (kind === 'naming') {
         await router.pushUrl({ url: 'pages/Drive', params: { naming: true, namingId: id } });
-      } else {
+      } else if (kind === 'receipt') {
         this.resumeReceiptTask(detail);
+      } else {
+        throw new LedgerError('暂不支持这类任务，请更新应用。');
       }
       this.taskSheetVisible = false;
       await app.client.workspacePost('/ledger/api/assistant/tasks', { action: 'seen', id: id });
@@ -1358,7 +1426,39 @@ struct Index {
   }
   @Builder
   projectCard(record: DataRecord) {
-    Button(){Column({space:14}){Row({space:10}){Text(text(record,'name')).fontSize(18).lineHeight(27).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(2).layoutWeight(1).textAlign(TextAlign.Start);Text(this.isPending(text(record,'id')) ? '待同步' : projectBucket(record) === '进行中' ? projectStage(text(record,'id'),this.records) : projectBucket(record)).fontSize(12).fontColor($r('app.color.accent')).padding({left:9,right:9,top:5,bottom:5}).borderRadius(9).backgroundColor($r('app.color.accent_container'))}.width('100%').alignItems(VerticalAlign.Top);Text((text(record,'code') || '编号待分配')+' · '+this.label(text(record,'contactId'))).fontSize(13).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%').maxLines(2).textAlign(TextAlign.Start);Row({space:12}){this.ProjectContractSummary(addonContractAmounts(this.records, text(record,'id')));Image($r('app.media.contract_forward')).width(18).height(18)}.width('100%');Text('制作预算 '+this.projectBudgetValue(record)).fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)}.width('100%')}.type(ButtonType.Normal).width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:14}).enabled(!this.busy).onClick(()=>{this.openRecord(record);}).accessibilityText(text(record,'name')+'，查看项目详情')
+    Column() {
+      Button() {
+        Column({ space: 14 }) {
+          Row({ space: 10 }) {
+            Text(text(record, 'name')).fontSize(18).lineHeight(27).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary')).maxLines(2).layoutWeight(1).textAlign(TextAlign.Start)
+            Text(this.isPending(text(record, 'id')) ? '待同步' : projectBucket(record) === '进行中' ?
+              projectStage(text(record, 'id'), this.records) : projectBucket(record))
+              .fontSize(12).fontColor($r('app.color.accent')).padding({ left: 9, right: 9, top: 5, bottom: 5 })
+              .borderRadius(9).backgroundColor($r('app.color.accent_container'))
+          }.width('100%').alignItems(VerticalAlign.Top)
+          Text((text(record, 'code') || '编号待分配') + ' · ' + this.label(text(record, 'contactId')))
+            .fontSize(13).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%').maxLines(2).textAlign(TextAlign.Start)
+          Row({ space: 12 }) {
+            this.ProjectContractSummary(addonContractAmounts(this.records, text(record, 'id')))
+            Image($r('app.media.contract_forward')).width(18).height(18)
+          }.width('100%')
+          Text('制作预算 ' + this.projectBudgetValue(record)).fontSize(12).lineHeight(20)
+            .fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)
+        }.width('100%')
+      }.type(ButtonType.Normal).width('100%').padding(20).backgroundColor(Color.Transparent).borderRadius(20)
+        .enabled(!this.busy).onClick(() => { this.openRecord(record); })
+        .accessibilityText(text(record, 'name') + '，查看项目详情')
+      if (this.canUseAiTasks() && this.permissions.includes('sales.read') &&
+        !this.isPending(text(record, 'id')) && projectBucket(record) !== '已归档') {
+        Divider().color($r('app.color.contract_line'))
+        Button(this.assessmentPending(text(record, 'id')) ? '正在评估…' : '重新评估该项目')
+          .width('100%').constraintSize({ minHeight: 44 }).fontSize(14).backgroundColor(Color.Transparent)
+          .fontColor($r('app.color.accent')).enabled(!this.busy && !this.startingAssessment &&
+            !this.assessmentPending(text(record, 'id')))
+          .onClick(() => { this.reassess(text(record, 'id')); })
+      }
+    }.width('100%').backgroundColor($r('app.color.surface')).borderRadius(20).margin({ bottom: 14 })
   }
   recentEntries(): DataRecord[] {
     return this.list('entry').slice().sort((a: DataRecord, b: DataRecord) => text(b, 'date').localeCompare(text(a, 'date'))).slice(0, 4);
@@ -1687,7 +1787,7 @@ struct Index {
     if(this.detailKind==='project'){
       ProjectPosition({projectId:this.detailId,onSource:(row:DataRecord)=>{this.openFinancialSource(row);}})
       if (this.canUseCollaboration() && text(this.currentRecord(), 'status') !== '已归档') {
-        LedgerMenuRow({ title: '项目预算与合伙', subtitle: '分析费用构成、调整预算和邀请伙伴',
+        LedgerMenuRow({ title: '项目预算与合伙', subtitle: '查看项目评估、调整预算和邀请伙伴',
           onChoose: () => { this.openPartnership(this.detailId); } })
       }
       Column(){
@@ -1948,7 +2048,7 @@ struct Index {
         }
         ForEach(this.taskRows, (row: DataRecord) => {
           Column({ space: 8 }) {
-            Text(text(row, 'title') || (text(row, 'kind') === 'planner' ? 'AI 组队' : text(row, 'kind') === 'naming' ? '云盘整理' : '票据识别'))
+            Text(text(row, 'title') || (text(row, 'kind') === 'assessment' ? '项目评估' : text(row, 'kind') === 'planner' ? 'AI 组队' : text(row, 'kind') === 'naming' ? '云盘整理' : '票据识别'))
               .fontSize(16).lineHeight(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
             Text(this.taskState(row) + (text(row, 'progress') ? ' · ' + text(row, 'progress') : ''))
               .fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
@@ -1964,7 +2064,7 @@ struct Index {
               }
             }.width('100%')
           }.width('100%').padding(16).backgroundColor($r('app.color.surface')).borderRadius(16)
-        }, (row: DataRecord) => text(row, 'id'))
+        }, (row: DataRecord) => text(row, 'id') + ':' + text(row, 'status'))
         if (!this.taskRows.length) { LedgerEmpty({ title: '当前没有任务' }) }
       }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 28 })
     }.width('100%')

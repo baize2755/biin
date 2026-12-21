@@ -12,7 +12,7 @@ const shots=process.env.PLANNER_SCREENSHOTS==='1';
 if(shots)console.log('测试截图和临时账套',here);
 const require=createRequire(new URL('../package.json',import.meta.url));
 const { chromium }=require('playwright');
-const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
+const browser=process.env.BROWSER_EXECUTABLE?await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true}):await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
 const processes=[],pages=[],errors=[];
 const hub=openHub(path.join(scratch,'hub'),{origin:'http://127.0.0.1:18670'});
 const server=hubServer(hub);server.listen(18670,'127.0.0.1');await once(server,'listening');

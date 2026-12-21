@@ -312,13 +312,34 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
    const c=read();
    return c?.code&&!c.revoked?digest(JSON.stringify([c.origin,c.code,c.inviteHash||'',c.key])):'';
  }
- async function callProvider(data,identity){
-   const c=read();
-   if(!identity||identity!==providerIdentity())fail('请在协作网络确认接入并重新选择中台服务。',403);
+ function memberPacket(c,verb,data){
    const key=crypto.createPrivateKey(c.key);
    const envelope={publicKey:crypto.createPublicKey(key).export({type:'spki',format:'der'}).toString('base64url'),
      time:Date.now(),nonce:crypto.randomBytes(20).toString('base64url'),data};
-   envelope.signature=crypto.sign(null,signedBytes(c.origin,'providers',envelope),key).toString('base64url');
+   envelope.signature=crypto.sign(null,signedBytes(c.origin,verb,envelope),key).toString('base64url');
+   return envelope;
+ }
+ // A normal state refresh can adopt incoming orders, publish schedules and
+ // update the calendar. Auto-planning only reads prices using an empty request.
+ async function planningState(actor,projectId){
+   if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅限工作台管理员。',403);
+   const c=read();
+   if(!c?.code||c.revoked)return null;
+   const identity=providerIdentity();
+   const result=await remote(c.origin,'state',memberPacket(c,'state',{}));
+   if(!result?.connected||identity!==providerIdentity()||c.origin!==result.origin||c.code!==result.me?.code||
+      result.capabilities?.order!==true||!Array.isArray(result.members)||!Array.isArray(result.orders))return null;
+   const active=result.orders.filter(o=>o.from===c.code&&c.links?.[o.id]===projectId&&!['cancelled','declined'].includes(o.status));
+   const booked=new Set(active.map(o=>o.to));
+   const pendingCents=active.filter(o=>o.status==='invited').reduce((sum,o)=>sum+o.amountCents,0);
+   const budget=budgetSnapshot(active.map(o=>({...o,projectId})),c.code)[projectId]||{committed:0,extras:0};
+   return {connected:true,origin:c.origin,me:{code:c.code},capabilities:{order:true},pendingCents,budget,
+     members:result.members.filter(m=>m.code!==c.code&&m.available&&!booked.has(m.code)&&m.services?.length)};
+ }
+ async function callProvider(data,identity){
+   const c=read();
+   if(!identity||identity!==providerIdentity())fail('请在协作网络确认接入并重新选择中台服务。',403);
+   const envelope=memberPacket(c,'providers',data);
    if(Buffer.byteLength(JSON.stringify(envelope))>12*1024*1024)fail('中台单次传输上限为 12 MB，请分批选择。',413);
    try{
      const result=await remote(c.origin,'providers',envelope);
@@ -332,7 +353,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
  let serial=Promise.resolve();
  const enqueue=(opts,background=false)=>{const task=serial.then(()=>handle(opts,background));serial=task.catch(()=>{});return task};
  return {
-   cachedBudget,worksReferences,providerIdentity,callProvider,
+   cachedBudget,worksReferences,providerIdentity,callProvider,planningState,
    handle:opts=>opts.path==='/opc/costPreview'?handle(opts):enqueue(opts),
    syncProjects:()=>enqueue({method:'GET',path:'/opc/state',actor:{source:'local',roles:['admin']}},true)
  };
