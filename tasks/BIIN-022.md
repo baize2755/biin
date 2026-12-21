@@ -1,8 +1,33 @@
 # BIIN-022 项目合伙、预算与企业查询
 
-## 总控记录
+## 当前交付 · 886 企业模糊搜索
 
-最终交付提交为 [0391c817887601ffcf59b990141ca8e4b9eee9ce](https://github.com/baize2755/biin/tree/0391c817887601ffcf59b990141ca8e4b9eee9ce)，其中 91f3e48 之后仅补充说明与任务状态。以下验证在对应的代码版本完成。此交接分支仅存回执。代码、构建脚本和测试位于研发分支。请勿直接以交接分支为部署来源。
+[交付提交 2213e3e](https://github.com/baize2755/biin/tree/2213e3e4301f74afe96c7054bdaa05c15058c096) · [研发分支](https://github.com/baize2755/biin/tree/feat/BIIN-022-project-partnership) · [本次工单](https://github.com/baize2755/biin/blob/2213e3e4301f74afe96c7054bdaa05c15058c096/tasks/BIIN-022.md)
+
+基于候选 0391c81。沿用工作室和中台的企查查连接，在已有企业查询中增加独立授权的 fuzzy 场景。仅在主动确认时按页查询 886。保留本地免费筛选，既有 search 授权仍只对应 410。每页最多 5 个候选，授权、页码和关键词隔离缓存。选中候选仅回填草稿，核验或深入查询须再次确认。验收覆盖文档示例、分页、缺字段、无结果、额度、撤权、来源隔离和多端操作。禁止真实扣费与线上变更。
+
+**补充验收完成**　[代码提交 1b5f03c](https://github.com/baize2755/biin/commit/1b5f03c34cd1fe74286579d1185fd4497fca4e51)。服务及本地包保持 3.6.0 研发候选，以本次提交与 SHA-256 为准。鸿蒙更新至 0.4.1（401），Android 和 iOS 0.2.0 继续使用原来的内嵌工作台。沿用现有 API、签名网关、凭据与授权表，无新增数据库迁移。升级及回退见[使用与验收](https://github.com/baize2755/biin/blob/2213e3e4301f74afe96c7054bdaa05c15058c096/docs/BIIN-022-使用与验收.md)，接口和费用见[企查查核对表](https://github.com/baize2755/biin/blob/2213e3e4301f74afe96c7054bdaa05c15058c096/docs/BIIN-022-QCC.md)。
+
+- Node 24.22.3 的工作台构建、类型检查、413 项全量回归（相对前次增加 5 项）和 6 个原浏览器流程通过。企查查与工作室服务专项 18 项包含在全量中。
+- 5 个产品的文档 JSON 示例已逐项离线解析。独立 Chromium 企业服务回归通过。模拟 6 家企业分两页，检查 360 像素宽度、缓存、取消、换词、核验草稿、商业登记号码和 410、886 双向隔离。没有向真实服务商提交任何请求。
+- 13 项移动工作台浏览器、350 项鸿蒙可移植和 22 项鸿蒙 HTTPS 与契约测试通过。鸿蒙私有 ZIP 内 195 个仓库文件逐字节与 Git 核对，另附原 LPAPI 2.2.0 和说明。Windows x64 便携版和 macOS Universal 本地版重新打包，完成解包、内容比对及隔离 Node 与 Chromium 启动和开通检查。
+- 文档列出补充产品不代表账号已开通。真实计费与境外服务器调用许可、DevEco 构建、签名和实体设备验收待核对。未合并、发布、更新 Gitee 或变更现有服务器。
+
+### 886 修订交付校验值
+
+```text
+51e34ad6538df044da55a230b450f70da9967adead94cbf5a076d13076561f7b  BIIN-022-QCC.md
+d3f9e16220a763e07b60eacdc1040b3cf557aecda0a9b77e4b5a8b12b29b9087  BIIN-022-使用与验收.md
+70bf2101f7c36c62baa3c8f6b026c6b5a3a07bba52b1ca91b6efc9f33ea264af  BIIN-3.6.0-886-Source.zip
+ed6d0bb3617633466271fd69640ecd8e0e2a255770422279e94f183e2b6ec268  BIIN-886-Preview.png
+d89bbed70603e9cc89488fd9721072fc99963977858da54a9aba4111daabfb79  BIIN-HarmonyOS-0.4.1-API26-DevEco-Source.zip
+4925589d242e41e9a6a146b8f4f247b2ae73a5c2baf42e648e15aec8e0dc32d9  desktop/独立工作台本地版-3.6.0-Windows-x64-Portable.zip
+5f55192f35c8dafabb65d014057e34a2baea5f9b2e00a4225485bbc37c69a1b9  desktop/独立工作台本地版-3.6.0-macOS-universal-unsigned.pkg
+```
+
+## 首批候选归档 · 0391c81
+
+首批交付提交为 [0391c817887601ffcf59b990141ca8e4b9eee9ce](https://github.com/baize2755/biin/tree/0391c817887601ffcf59b990141ca8e4b9eee9ce)，其中 91f3e48 之后仅补充说明与任务状态。以下验证在对应的代码版本完成。此交接分支仅存回执。代码、构建脚本和测试位于研发分支。请勿直接以交接分支为部署来源。
 
 ## 候选与验收结论
 
@@ -37,7 +62,7 @@
 - 发布前需完成多端签名及真机测试，在隔离副本演练兼容升级、回退和数据核对。任何线上变更另行授权。
 
 
-## 私有交付 SHA-256
+## 首批私有交付 SHA-256
 
 以下为本轮实际交付包，源码压缩文件均已逐项回读。GitHub 仓库不包含打印厂商库、真实查询资料或二进制安装包。桌面归档分别含云端连接、本地工作台和管理端。
 
