@@ -1,8 +1,11 @@
-# BIIN 项目状态｜2026-12-21
+# BIIN 项目状态｜2026-12-22
 
 本文件用于新对话恢复工作上下文。以实际 Git 提交、版本清单、测试回执和线上健康检查为证据。状态变化由总控更新，不写入真实服务器地址、凭据、成员隐私、生产数据。
 
 ## 当前交接与多端协作
+
+- [BIIN-023](../tasks/BIIN-023.md) 最新研发候选 [`e8ed362`](https://github.com/baize2755/biin/tree/e8ed362ff6619856df2dfd3d63775656d9a7d116)，分支 `feat/BIIN-023-project-autoplan`。独立主账号连接豆包后立项自动入队，卡片重评更新总览、预算及组队建议，保留人工修改。企业名右侧按用途核查，展示可配置的参考单价。工作台仍为 3.6.0 研发候选。422 项全量、6 个原浏览器流程、13 项移动浏览器回归及专项通过。真实供应商计费、鸿蒙原生构建与真机待验。
+- [东京测试站最新升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 已锁定提交和 Git tree。已在隔离环境复取归档并核对清单，待 ChatGPT Work 实机执行和回执。未合并 main、未远程部署。
 
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 从候选提交 `b972736816` 派生。当前 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的头分支为 `chore/biin-dev-foundation`，头提交为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
@@ -23,8 +26,8 @@
 - [BIIN-019](../tasks/BIIN-019.md) 汇总回执、合并顺序、Windows/macOS 验收和续期。新服务器采用 [标准部署流程](https://github.com/baize2755/biin/blob/3ef7e83b25cf4740be838f7b196699bca444331e/deploy/cloud/STANDARD.md)。
 - [BIIN-020](../tasks/BIIN-020.md) 已交付东京两套证书的 [ChatGPT Work 执行稿](https://github.com/baize2755/biin/blob/fc66d57bbc2ea71734f1dac0d47ad3e7a41342f1/deploy/cloud/ChatGPT-Work-Tokyo-TLS.md)。续期、网关与回退回归 10 项通过，源站证书当前到期日、两套 staging 及定时器启用状态待运维回执。
 - [BIIN-021](../tasks/BIIN-021.md) 已交付普通 OPC 伙伴的 [ChatGPT Work 部署稿](https://github.com/baize2755/biin/blob/b8767dbfba9c855477a6f1dc7112397974e29767/deploy/cloud/ChatGPT-Work-OPC-Partner.md) 和可选固定源码 ZIP，涵盖云端首装及私密开通。待各伙伴实际部署回执。
-- [BIIN-022](../tasks/BIIN-022.md) [当前多端候选 2213e3e](https://github.com/baize2755/biin/tree/2213e3e4301f74afe96c7054bdaa05c15058c096) 包含项目合伙、豆包预算、共同支出与票税清分、中台授权和企查查 410、886、2001、2003、2006。新增 886 模糊搜索独立授权与逐页确认。服务与桌面 3.6.0（886 修订），鸿蒙 0.4.1（401），Android 和 iOS 0.2.0。413 项全量、6 个原浏览器流程、企业专项和 13 项移动浏览器回归通过。待真实授权与计费、DevEco 及真机。未合并或部署。
-- 886 修订的东京测试站原地升级执行稿已交付，待 ChatGPT Work 回执。目标提交 `2213e3e`，两套 BIIN 服务停写备份、逐套切换与程序回退，复核原账号、数据及 443 Xray。[执行稿](../deploy/cloud/ChatGPT-Work-BIIN-022-Tokyo-Upgrade.md)
+- [BIIN-022](../tasks/BIIN-022.md) [上一轮多端候选 2213e3e](https://github.com/baize2755/biin/tree/2213e3e4301f74afe96c7054bdaa05c15058c096) 包含项目合伙、豆包预算、共同支出与票税清分、中台授权和企查查 410、886、2001、2003、2006。新增 886 模糊搜索独立授权与逐页确认。服务与桌面 3.6.0（886 修订），鸿蒙 0.4.1（401），Android 和 iOS 0.2.0。413 项全量、6 个原浏览器流程、企业专项和 13 项移动浏览器回归通过。待真实授权与计费、DevEco 及真机。未合并或部署。
+- 886 修订的东京测试站原地升级执行稿已由 BIIN-023 取代。目标提交 `2213e3e`，两套 BIIN 服务停写备份、逐套切换与程序回退，复核原账号、数据及 443 Xray。[执行稿](../deploy/cloud/ChatGPT-Work-BIIN-022-Tokyo-Upgrade.md)
 - Linear 对应工单为 `BII-2`。旧版 Linear 自动派发入口已停用，当前可由总控在同一 Codex 会话并行调度子任务，并以独立 Git 工作树隔离写入。云端任务按编号从核准的提交开始，保留测试证据、未覆盖范围和下一步。真实安装与签名由平台环境单独验证。
 
 | 需求举例 | 先核对的部分 | 通过条件 |
