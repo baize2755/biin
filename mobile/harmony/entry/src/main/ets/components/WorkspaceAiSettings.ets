@@ -62,7 +62,7 @@ export struct WorkspaceAiSettings {
         this.busy ? '正在读取连接…' : '尚未连接').fontSize(15).fontColor($r('app.color.text_primary')).width('100%')
       if (this.editing) {
         Text('Agent Plan API Key').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-        TextInput({ text: this.secret, placeholder: '粘贴专属 API Key' }).type(InputType.Password)
+        TextInput({ text: this.secret, placeholder: '粘贴专属 API Key' }).type(InputType.Password).enableAutoFill(false)
           .maxLength(512).height(52).backgroundColor($r('app.color.input_surface')).onChange((value: string) => { this.secret = value; })
         Row({ space: 10 }) {
           Button('取消').height(44).layoutWeight(1).fontColor($r('app.color.text_secondary')).backgroundColor($r('app.color.input_surface'))

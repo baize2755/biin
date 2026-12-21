@@ -1,7 +1,7 @@
 import { ProjectAddons } from '../components/ProjectAddons';
 import { DrivePicker } from '../components/DrivePicker';
 import { WorkspaceCalendar } from '../components/WorkspaceCalendar';
-import { WorkspaceAiSettings } from '../components/WorkspaceAiSettings';
+import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { HomeLoadState, HomeSource, HomeTodo, homeCanRetry, homeFailureState, homeResultState, homeStatusNote, workspaceTodos } from '../core/WorkspaceHome';
 import { addonContractAmounts, addonForEntry, addonsForProject, ProjectContractAmounts } from '../core/ProjectAddons';
 import { BusinessWorkspace } from '../components/BusinessWorkspace';
@@ -858,6 +858,13 @@ struct Index {
       this.message = '协作网络暂未打开，请稍后重试。';
     });
   }
+  private openPartnership(projectId: string = '', agreementId: string = ''): void {
+    if (this.locked || !this.canUseCollaboration()) return;
+    const params: DataRecord = { projectId: projectId, agreementId: agreementId };
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships', params: params }).catch(() => {
+      this.message = '项目合伙暂未打开，请稍后重试。';
+    });
+  }
   showCalendar(day: string): void {
     this.calendarDay = day; this.calendarEpoch++; this.tab = 2;
   }
@@ -1007,6 +1014,7 @@ struct Index {
   }
   private openTodo(row: HomeTodo): void {
     if (row.destination === 'order') this.openNetwork(row.target);
+    else if (row.destination === 'partnership') this.openPartnership('', row.target);
     else if (row.destination === 'lead') this.openCommerce('leads', false, row.target);
     else if (row.destination === 'opportunity') this.openCommerce('opportunities', false, row.target);
     else if (row.destination === 'project' || row.destination === 'receivable') this.openProjectLifecycle(row.target);
@@ -1625,7 +1633,7 @@ struct Index {
   @Builder
   workspaceSettings() {
     if (this.canUseCollaboration() && app.client.session.isWorkspaceOwner) {
-      WorkspaceAiSettings()
+      EnterpriseEntry({ scene: 'settings' })
     }
     Column() {
       if (this.canUseWorkspaceSettings()) { this.WorkbenchModule('settings', '公司资料', '品牌与账套偏好') }
@@ -1637,6 +1645,9 @@ struct Index {
   @Builder
   financeSettings() {
     Column() {
+      if (this.canUseCollaboration()) {
+        LedgerMenuRow({ title: '合伙对账', subtitle: '付款、票据、税额与清分', onChoose: () => { this.openPartnership(); } })
+      }
       LedgerMenuRow({ title: '合同管理', subtitle: '模板、履约、收付与原件', onChoose: () => { this.openContracts(); } })
       this.WorkbenchModule('invoices', '发票与凭证', '整理票据及原件')
       this.WorkbenchModule('people', '工资与劳务', '工资与劳务记录')
@@ -1651,6 +1662,7 @@ struct Index {
   }
   @Builder
   contactsView() {
+    EnterpriseEntry({ scene: 'search', keyword: this.contactsQuery })
     Text(this.references('contact').length + ' 位合作伙伴').fontSize(13).lineHeight(21)
       .fontColor($r('app.color.text_secondary')).width('100%').margin({ bottom: 12 })
     Search({value:this.contactsQuery,placeholder:'搜索名称、税号、联系人或邮箱'}).height(48).textFont({size:15}).backgroundColor($r('app.color.input_surface')).borderRadius(14).onChange((value:string)=>{this.contactsQuery=value;this.contactLimit=60;}).margin({bottom:12})
@@ -1674,6 +1686,10 @@ struct Index {
   recordOverview() {
     if(this.detailKind==='project'){
       ProjectPosition({projectId:this.detailId,onSource:(row:DataRecord)=>{this.openFinancialSource(row);}})
+      if (this.canUseCollaboration() && text(this.currentRecord(), 'status') !== '已归档') {
+        LedgerMenuRow({ title: '项目预算与合伙', subtitle: '分析费用构成、调整预算和邀请伙伴',
+          onChoose: () => { this.openPartnership(this.detailId); } })
+      }
       Column(){
         LedgerMenuRow({title:this.projectInfoOpen?'收起项目资料':'项目资料',subtitle:this.label(text(this.currentRecord(),'contactId')),
           onChoose:()=>{this.projectInfoOpen=!this.projectInfoOpen;}})
@@ -1690,10 +1706,17 @@ struct Index {
     }else{
     Column(){if(this.detailKind === 'entry'){LedgerInfoRow({label:'往来方',value:this.label(text(this.currentRecord(),'contactId'))});LedgerInfoRow({label:'关联项目',value:this.label(text(this.currentRecord(),'projectId'))});if(text(this.currentRecord(),'contractId')){LedgerInfoRow({label:'关联合同',value:this.label(text(this.currentRecord(),'contractId'))})}LedgerInfoRow({label:'内部单据号',value:text(this.currentRecord(),'doc')});LedgerInfoRow({label:'业务备注',value:text(this.currentRecord(),'memo')})}else{LedgerInfoRow({label:'税号 / 社会信用代码',value:text(this.currentRecord(),'taxId')});LedgerInfoRow({label:'注册地址',value:text(this.currentRecord(),'address')});LedgerInfoRow({label:'开票电话',value:text(this.currentRecord(),'phone')});LedgerInfoRow({label:'开户银行',value:text(this.currentRecord(),'bank')});LedgerInfoRow({label:'银行账号',value:text(this.currentRecord(),'bankAccount')});LedgerInfoRow({label:'签约代表',value:text(this.currentRecord(),'representative')})}}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:16})
     }
+    if (this.detailKind === 'contact') {
+      EnterpriseEntry({ scene: 'report', keyword: text(this.currentRecord(), 'name'), creditCode: text(this.currentRecord(), 'taxId') })
+    }
     if(this.detailKind === 'contact'){LedgerHeading({title:'联系与邮寄'});Column(){LedgerInfoRow({label:'联系人 / 收件人',value:text(this.currentRecord(),'contactName')});LedgerInfoRow({label:'联系手机',value:text(this.currentRecord(),'contactPhone')});LedgerInfoRow({label:'邮箱',value:text(this.currentRecord(),'email')});LedgerInfoRow({label:'邮寄地址',value:text(this.currentRecord(),'mailAddress')});LedgerInfoRow({label:'邮编',value:text(this.currentRecord(),'postcode')});LedgerInfoRow({label:'合作备注',value:text(this.currentRecord(),'note')})}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}
   }
   @Builder
   recordDocuments() {
+    if (this.detailKind === 'entry' && text(this.currentRecord(), 'contactId')) {
+      EnterpriseEntry({ scene: 'verify', keyword: this.label(text(this.currentRecord(), 'contactId')),
+        creditCode: text(this.records.find((row: DataRecord) => text(row, 'id') === text(this.currentRecord(), 'contactId')) || {}, 'taxId') })
+    }
     if(this.detailKind === 'entry'){Column(){LedgerInfoRow({label:'发票号码',value:text(this.currentRecord(),'invoice')});LedgerInfoRow({label:'凭证状态',value:text(this.currentRecord(),'evidence')});if(text(this.currentRecord(),'rate')){LedgerInfoRow({label:'适用税率',value:text(this.currentRecord(),'rate')+'%'})}if(text(this.currentRecord(),'vat')){LedgerInfoRow({label:'税额',value:'¥ '+this.recordMoney(this.currentRecord(),'vat')})}}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:16});LedgerHeading({title:'原始附件'});ForEach(recordArray(this.currentRecord(),'attachments'),(file:DataRecord)=>{Column(){LedgerMenuRow({title:text(file,'name'),subtitle:'点开预览或保存原件',onChoose:()=>{this.previewRecordFile(file);}})}.width('100%').borderRadius(16).clip(true).margin({bottom:10})},(file:DataRecord)=>text(file,'id'));if(!recordArray(this.currentRecord(),'attachments').length){LedgerEmpty({title:'还没有附件',subtitle:'可在编辑流水时上传发票、凭证或其他原件。'})}}
     else{ForEach(this.detailContracts(),(row:DataRecord)=>{Column(){LedgerMenuRow({title:text(row,'name'),subtitle:(text(row,'addonId')?'增补合同 · ':'')+text(row,'status')+' · ¥'+this.recordMoney(row,'amount'),onChoose:()=>{this.openContracts(text(row,'projectId'),text(row,'addonId'),text(row,'id'));}})}.width('100%').borderRadius(18).clip(true).margin({bottom:12})},(row:DataRecord)=>text(row,'id')+':'+JSON.stringify(row));if(!this.detailContracts().length){LedgerEmpty({title:'还没有关联合同',subtitle:'合同管理中的记录会在这里按关联显示。'})}}
   }

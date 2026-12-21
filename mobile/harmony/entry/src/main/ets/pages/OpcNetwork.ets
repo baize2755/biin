@@ -1,3 +1,4 @@
+import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
@@ -851,6 +852,12 @@ struct OpcNetwork {
 
   @Builder
   orders() {
+    LedgerMenuRow({ title: '项目合伙', subtitle: '按序认领、共担开支和利润清分',
+      onChoose: () => {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships' }).catch(() => {
+          this.error = '项目合伙暂未打开，请稍后重试。';
+        });
+      } })
     Search({ value: this.query, placeholder: '搜委托、项目或合作方' }).height(48)
       .backgroundColor($r('app.color.input_surface')).onChange((value: string) => { this.query = value; })
     if (this.projectId) {
@@ -1278,6 +1285,7 @@ struct OpcNetwork {
             if (this.screen === 'dashboard') { this.dashboard() }
             if (this.screen === 'partner') {
               this.profileFields(this.partner())
+              EnterpriseEntry({ scene: 'risk', keyword: text(this.partner(), 'name') })
               if (this.canOrder()) { this.primary('选择服务并发委托', true, () => { this.startOrder(); }) }
             }
             if (this.screen === 'order') { this.orderDetail() }

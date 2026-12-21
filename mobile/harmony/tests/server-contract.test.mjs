@@ -47,6 +47,8 @@ function loadNativeModules(http) {
   return {
     CloudClient: load(path.join(nativeSource, 'services/CloudClient.ets')).CloudClient,
     addonForms: load(path.join(nativeSource, 'core/ProjectAddons.ts')),
+    partnerships: load(path.join(nativeSource, 'core/Partnership.ts')),
+    enterprise: load(path.join(nativeSource, 'core/EnterpriseChecks.ts')),
     collaboration: load(path.join(nativeSource, 'core/Collaboration.ts')),
     workspaceHome: load(path.join(nativeSource, 'core/WorkspaceHome.ts')),
     scheduleForms: load(path.join(nativeSource, 'core/ProjectWorkspace.ts'))
@@ -225,7 +227,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.ok(loginCookie, '首次开通完成后应签发管理员登录 Cookie');
   const ownerCookie = loginCookie.split(';')[0];
 
-  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome } = loadNativeModules(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, enterprise } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
@@ -714,6 +716,81 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     await assert.rejects(api.save(bookedRevision, { ...payable, id: payable.id + '-duplicate', doc: 'OPC-FIXTURE-2' }), { status: 400 });
     const checked = await json('/ledger/api/data', { cookie: ownerCookie });
     assert.equal(checked.records.filter(record => record.opcOrderId === invitation.id).length, 1);
+
+    await subtest.test('鸿蒙原生预算、企业授权与项目合伙经 HTTPS 工作台和签名中台完成 84/11/5 结算', async () => {
+      const config = await api.workspacePost(enterprise.SERVICES_API, {action:'status'});
+      assert.equal(config.qcc.configured, false);
+      assert.equal(config.qcc.source, 'local');
+      assert.equal(Object.hasOwn(config.qcc,'key'), false);
+      await assert.rejects(api.workspacePost(enterprise.COMPANY_API,
+        enterprise.companyRequest('search','合成企业','')), {status:409});
+      await assert.rejects(api.workspacePost(enterprise.SERVICES_API,
+        enterprise.sourceRequest('qcc','hub')), {status:403});
+      const draft = {...partnerships.projectAmounts(project), title:'合成共享项目',
+        revenue:'30000', budget:'10000', brief:'仅用于分析，不能发给伙伴'};
+      const stages = partnerships.changeStage(partnerships.starterStages(), 0, 3000);
+      const save = partnerships.saveBudgetRequest(draft, 0, stages, '合成预算');
+      const saved = await api.workspacePost(partnerships.BUDGET_API, save);
+      assert.equal(saved.version, 1);
+      assert.deepEqual((await api.workspacePost(partnerships.BUDGET_API,
+        {action:'read', projectId:project.id})).stages, stages);
+      await assert.rejects(api.workspacePost(partnerships.BUDGET_API, save), {status:409});
+      const keys = generateKeyPairSync('ed25519');
+      function peerB(operation, data) {
+        const envelope={publicKey:keys.publicKey.export({type:'spki',format:'der'}).toString('base64url'),
+          time:Date.now(), nonce:randomBytes(20).toString('base64url'), data};
+        envelope.signature=sign(null,signedBytes(hubOrigin,operation,envelope),keys.privateKey).toString('base64url');
+        return hub.process(operation,envelope);
+      }
+      const other = peerB('join', {ticket:readInvite(hub.invite()).ticket, name:'合成后期伙伴', city:'上海'}).me;
+      const route = partnerships.AGREEMENTS_API;
+      const initial = partnerships.invitationRequest(draft, stages, [partner.code, other.code], join.me.code);
+      const packet = {...initial,requestId:randomUUID()};
+      const entry = partnerships.checkedAgreements(await api.workspacePost(route,packet), join.me.code)[0];
+      assert.equal(entry.projectId,project.id);
+      assert.equal(entry.current,partner.code);
+      assert.equal((await api.workspacePost(route,packet)).items.length,1);
+      assert.equal(peerB('partnerships',{action:'list'}).items.length,0);
+      const first = peer('partnerships',{action:'list'}).items[0];
+      assert.equal(first.projectId,'');
+      assert.ok(!JSON.stringify(first).includes(draft.brief));
+      const act = (row, command) => ({id:row.id,version:row.version,requestId:randomUUID(), ...command});
+      peer('partnerships',act(first,partnerships.claimRequest(first,partner.code,1100)));
+      const next = peerB('partnerships',{action:'list'}).items[0];
+      assert.equal(next.remainingBps,900);
+      assert.throws(() => partnerships.claimRequest(next,other.code,901));
+      peerB('partnerships',act(next,partnerships.claimRequest(next,other.code,500)));
+      const current = async () => partnerships.checkedAgreements(await api.workspacePost(route,{action:'list'}),join.me.code)[0];
+      const own = await current();
+      assert.equal(own.my.bps,8400);
+      assert.equal(own.my.expectedProfitCents,1680000);
+      const cost=partnerships.costRequest({title:'合成支出',amount:'10000',invoice:'pending',tax:'600',ref:'SYNTHETIC-1'},own.budgetCents);
+      const funded=(await api.workspacePost(route,act(own,cost))).items[0];
+      const reminder=workspaceHome.workspaceTodos([],{},await dashboard(),{}).find(row=>row.destination==='partnership');
+      assert.equal(reminder.target,own.id);
+      assert.match(reminder.detail,/待支付.*8400/);
+      const expenseId=funded.expenses[0].id;
+      assert.deepEqual(funded.expenses[0].parts.map(p=>p.amountCents),[840000,110000,50000]);
+      for (const participant of [peer,peerB]) {
+        const row=participant('partnerships',{action:'list'}).items[0];
+        assert.equal(row.expenses[0].parts.length,1);
+        assert.equal(row.expenses[0].ref,'');
+        participant('partnerships',act(row,{action:'pay',expenseId}));
+      }
+      for(const code of [join.me.code,partner.code,other.code]){
+        await api.workspacePost(route,act(await current(),{action:'verify',expenseId,code}));
+      }
+      await assert.rejects(api.workspacePost(route,act(await current(),{action:'settle',actualRevenueCents:3000000})),{status:409});
+      await api.workspacePost(route,act(await current(),partnerships.costRequest({expenseId,amount:'10000',invoice:'received',tax:'600'},0)));
+      const settled=(await api.workspacePost(route,act(await current(),{action:'settle',actualRevenueCents:3000000}))).items[0];
+      assert.equal(settled.status,'settled');
+      assert.equal(partnerships.checkedAgreements({items:[settled]},join.me.code).length,1);
+      assert.throws(()=>partnerships.checkedAgreements({items:[settled]},partner.code));
+      assert.throws(()=>partnerships.checkedAgreements({items:[{...settled,expenseCents:0}]},join.me.code));
+      assert.deepEqual(settled.shares.map(row=>row.profitCents),[1680000,220000,100000]);
+      assert.deepEqual(settled.shares.map(row=>row.payoutCents),[2520000,330000,150000]);
+      assert.equal((await api.page('')).revision,bookedRevision);
+    });
   });
 
   const nativeCookie = nativeSession.cookie;

@@ -97,6 +97,13 @@ function collaborationTodos(state: DataRecord, records: DataRecord[]): HomeTodo[
     if (id && (!previous || Number(text(order, 'version') || '0') >= Number(text(previous, 'version') || '0'))) latest.set(id, order);
   }
   const result: HomeTodo[] = [];
+  for (const task of recordArray(state, 'partnershipTasks')) {
+    const taskId = text(task, 'id');
+    if (taskId && text(task, 'label')) {
+      result.push(new HomeTodo('partnership-' + taskId, '协作', text(task, 'title') || '项目合伙',
+        text(task, 'label'), '', 'partnership', taskId));
+    }
+  }
   for (const order of latest.values()) {
     const action = collaborationReminder(order, code);
     if (!action) continue;

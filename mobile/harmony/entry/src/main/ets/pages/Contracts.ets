@@ -1,3 +1,4 @@
+import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { LedgerBackButton } from '../components/LedgerUI';
 import { addonsForProject } from '../core/ProjectAddons';
 import {LifeMilestonePreset} from '../components/ProjectMilestonePreset';
@@ -808,6 +809,10 @@ struct Contracts {
       }.width('100%')
       Text(text(this.selected(),'name')).fontSize(25).lineHeight(35).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
       Text(this.label(text(this.selected(),'contactId')) + ' · 我方' + text(this.selected(),'role')).fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%')
+      if (text(this.selected(), 'contactId')) {
+        EnterpriseEntry({ scene: 'verify', keyword: this.label(text(this.selected(), 'contactId')),
+          creditCode: text(this.records.find((row: DataRecord) => text(row, 'id') === text(this.selected(), 'contactId')) || {}, 'taxId') })
+      }
       Divider().color($r('app.color.contract_line')).margin({top:4,bottom:4})
       ContractInfo({label:'合同含税总额',value:'¥ ' + this.money('amount'),prominent:true})
       Row({space:20}) {

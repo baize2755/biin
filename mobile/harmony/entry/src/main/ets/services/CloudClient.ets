@@ -72,7 +72,7 @@ function requestReadTimeout(path: string, upload: boolean): number {
   // Allow for the workspace AI's 180-second deadline and document preparation.
   if (path.endsWith('/recognize') || path === '/ledger/api/contracts/analyze' ||
       path === '/ledger/api/project-planner' || path === '/ledger/api/assistant/config' ||
-      path === '/ledger/api/opc/costPreview') return 210000;
+      path === '/ledger/api/opc/budget' || path === '/ledger/api/opc/costPreview') return 210000;
   if (path === '/ledger/api/reimbursements/command') return 110000;
   if (path.includes('/pages/')) return 100000;
   if (path.includes('/contracts/')) return 60000;

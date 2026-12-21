@@ -11,6 +11,8 @@
     "pages/ExternalIntake",
     "pages/Drive",
     "pages/OpcNetwork",
+    "pages/Partnerships",
+    "pages/EnterpriseChecks",
     "pages/TeamPlanner",
     "pages/Updates"
   ]

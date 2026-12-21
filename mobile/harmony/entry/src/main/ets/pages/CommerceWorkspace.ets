@@ -1,3 +1,4 @@
+import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
@@ -23,6 +24,12 @@ const BRIEF_LABELS: Record<string, string> = {
 
 interface ProjectRoute {
   projectId: string;
+}
+
+interface WonBudgetRoute {
+  projectId: string;
+  quoteCents: number;
+  promptAnalysis: boolean;
 }
 
 interface CommerceQuoteLine {
@@ -358,6 +365,12 @@ export struct CommerceWorkspace {
         this.mode = 'list';
       }
       this.notice = confirmation + (updated ? '' : '刷新未完成，请稍后核对。');
+      if (updated && text(action, 'action') === 'mark_won' && app.client.session.isWorkspaceOwner) {
+        const won = this.selected();
+        if (won && text(won, 'projectId') && text(won, 'projectId') === text(reply, 'projectId')) {
+          await this.openWonBudget(won);
+        }
+      }
     } catch (error) {
       if (!this.current(scope, epoch)) return;
       const reason = error as LedgerError;
@@ -500,6 +513,30 @@ export struct CommerceWorkspace {
     return !!id && this.projects.some((row: DataRecord) => text(row, 'id') === id);
   }
 
+  private async openWonBudget(row: DataRecord): Promise<void> {
+    const scope = this.scope;
+    const epoch = this.epoch;
+    const projectId = text(row, 'projectId');
+    if (!this.current(scope, epoch) || !projectId || !app.client.session.isWorkspaceOwner) return;
+    try {
+      if (!app.snapshot.records.some((record: DataRecord) => text(record, 'kind') === 'project' && text(record, 'id') === projectId)) {
+        await app.refresh();
+      }
+      if (!this.current(scope, epoch) || this.recordId !== text(row, 'id')) return;
+      if (!app.snapshot.records.some((record: DataRecord) => text(record, 'kind') === 'project' && text(record, 'id') === projectId)) {
+        this.error = '项目已创建，工作台仍在同步。请稍后再打开预算。';
+        return;
+      }
+      const quote = this.quoteVersion(text(row, 'id')).find((item: DataRecord) =>
+        text(item, 'status') === 'approved' && item['current'] === true);
+      const params: WonBudgetRoute = { projectId: projectId, quoteCents: quote ? Number(quote['amountCents']) : 0,
+        promptAnalysis: true };
+      await this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships', params: params });
+    } catch (_) {
+      if (this.current(scope, epoch)) this.error = '项目已创建，预算暂未打开，请稍后重试。';
+    }
+  }
+
   private openProject(id: string): void {
     if (!this.projectReadable(id)) return;
     const params: ProjectRoute = { projectId: id };
@@ -576,6 +613,9 @@ export struct CommerceWorkspace {
     }
     if (this.projectReadable(text(row, 'projectId'))) {
       this.Action('打开关联项目', () => { this.openProject(text(row, 'projectId')); })
+      if (app.client.session.isWorkspaceOwner) {
+        this.Action('分析项目预算', () => { this.openWonBudget(row); })
+      }
     }
     if (row['canEdit'] === true) {
       Row({ space: 10 }) {
@@ -700,6 +740,7 @@ export struct CommerceWorkspace {
     }
     if (this.section === 'procurement') {
       LedgerInfoRow({ label: '供应商', value: this.contactName(text(row, 'supplierId')) })
+      EnterpriseEntry({ scene: 'risk', keyword: this.contactName(text(row, 'supplierId')) })
       LedgerInfoRow({ label: '金额', value: this.currency(row) })
       if (text(row, 'due')) { LedgerInfoRow({ label: '约定日期', value: text(row, 'due') }) }
       if (text(row, 'notes')) { LedgerInfoRow({ label: '采购说明', value: text(row, 'notes') }) }
@@ -732,6 +773,7 @@ export struct CommerceWorkspace {
         this.Opportunity(row)
       } else if (this.section === 'clients') {
         this.Customer(row)
+        EnterpriseEntry({ scene: 'identity', keyword: text(row, 'name') })
       } else {
         this.Operations(row)
       }

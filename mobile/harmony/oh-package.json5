@@ -1,7 +1,7 @@
 {
   "modelVersion": "26.0.0",
   "name": "biin-workspace",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "description": "柏应工作台 HarmonyOS 客户端",
   "dependencies": {},
   "devDependencies": {}
