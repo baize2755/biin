@@ -311,8 +311,14 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       await open(page, 'company-query');
       const dialog = page.getByRole('dialog', { name: '企业查询' });
       const scenario = dialog.getByLabel('查询用途');
-      for (const option of ['search', 'identity', 'verify', 'risk', 'report']) {
+      for (const option of ['search', 'fuzzy', 'identity', 'verify', 'risk', 'report']) {
         await scenario.selectOption(option);
+        if (option === 'fuzzy') {
+          await dialog.getByLabel('企业搜索词').fill('示例品牌');
+          await dialog.getByLabel('企业搜索词').press('Enter');
+          assert.match(await dialog.locator('button[type="submit"]').innerText(), /886/);
+          await noOverflow(page);
+        }
         assert.equal(await dialog.locator('button[type="submit"]').isDisabled(), true);
       }
       assert.equal(await page.evaluate(() => window.BiinMobile.open('projects')), 0);

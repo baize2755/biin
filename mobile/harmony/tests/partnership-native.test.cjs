@@ -155,7 +155,7 @@ test('赢单预算先读取版本，首次授权才调用豆包，取消、刷�
   assert.equal(page.version,1);
 });
 
-test('企查查四项套餐按编号选择，品牌模糊匹配仅依赖本机往来方', () => {
+test('企查查五项套餐按编号选择，品牌默认只筛选本机往来方', () => {
   const contacts=[
     {kind:'contact',name:'示例内容有限公司',taxId:'100000000000000001',phone:'不外传'},
     {kind:'project',name:'示例项目'},
@@ -167,13 +167,14 @@ test('企查查四项套餐按编号选择，品牌模糊匹配仅依赖本机�
     assert.ok(company.COMPANY_SCENES[scene].endsWith(String(code)),scene);
     assert.doesNotMatch(company.COMPANY_SCENES[scene],/模糊/);
   }
+  assert.match(company.COMPANY_SCENES.fuzzy,/模糊搜索.*886/);
   const leads=text('ets/pages/Leads.ets');
   assert.match(leads,/lookupText: lead\.company/);
   assert.match(text('ets/pages/OpcNetwork.ets'),/lookupText: text\(this.partner/);
   assert.match(text('ets/pages/CommerceWorkspace.ets'),/EnterpriseEntry\(\{ scene: 'search', keyword: text\(row, 'name'\)/);
 });
 
-test('鸿蒙企业页面不外发简称、主动确认登记全称才单次调用，2001 核验才带代码', async () => {
+async function enterprisePage() {
   const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js'));
   const source=text('ets/pages/EnterpriseChecks.ets').split('  @Builder')[0]
     .replace(/^[ \t]*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'')
@@ -189,6 +190,12 @@ test('鸿蒙企业页面不外发简称、主动确认登记全称才单次调�
       calls.push({route,payload});
       if(route===company.SERVICES_API)return {qcc:{configured:true,source:'local'}};
       assert.equal(route,company.COMPANY_API);
+      if(payload.scene==='fuzzy') {
+        const first=payload.pageIndex===1;
+        return {scene:'fuzzy',summary:'合成候选',pageIndex:payload.pageIndex,pageSize:5,totalRecords:first?null:6,
+          hasNext:first,companies:first ? Array.from({length:5},(_,i)=>({name:'合成企业'+i,creditCode:'100000000000000001'}))
+                                  : [{name:'合成香港有限公司',businessRegistrationNo:'10245678',registrationNo:'HK-01',startDate:'2010-10-08'}]};
+      }
       return {scene:payload.scene,summary:'合成结果',insured:'12 人',taxRisk:'未提供'};
     }
   }};
@@ -208,6 +215,11 @@ test('鸿蒙企业页面不外发简称、主动确认登记全称才单次调�
   });
   page.aboutToAppear();
   await new Promise(resolve=>setImmediate(resolve));
+  return {page,calls,prompts,confirm:value=>{accepted=value;}};
+}
+
+test('鸿蒙企业页面不自动外发简称，410 主动确认全称才调用，2001 才带代码', async () => {
+  const {page,calls,prompts,confirm}=await enterprisePage();
   assert.deepEqual(calls,[{route:company.SERVICES_API,payload:{action:'status'}}]);
   assert.equal(page.keyword,'');
   await page.queryCompany();
@@ -217,7 +229,7 @@ test('鸿蒙企业页面不外发简称、主动确认登记全称才单次调�
   assert.equal(calls.length,1);
   assert.match(prompts.at(-1).title,/410/);
   assert.match(prompts.at(-1).message,/账号套餐/);
-  accepted=true;
+  confirm(true);
   await page.queryCompany();
   assert.equal(calls.length,2);
   assert.deepEqual(calls[1].payload,{scene:'search',keyword:'示例内容有限公司',expectedSource:'local',confirmed:true});
@@ -227,4 +239,80 @@ test('鸿蒙企业页面不外发简称、主动确认登记全称才单次调�
   assert.equal(calls[2].payload.creditCode,'100000000000000001');
   assert.equal(calls[2].payload.scene,'verify');
   assert.doesNotMatch(JSON.stringify(calls),/品牌简称/);
+});
+
+test('886 独立付费确认，翻页不预取，改词重置，候选不会自动触发核验', async () => {
+  const {page,calls,prompts,confirm}=await enterprisePage();
+  page.chooseScene('fuzzy');
+  assert.equal(page.keyword,'品牌简称');
+  assert.equal(calls.length,1);
+  await page.queryCompany();
+  assert.equal(calls.length,1);
+  assert.match(prompts.at(-1).title,/886/);
+  assert.match(prompts.at(-1).message,/第 1 页.*收费/);
+  confirm(true);
+  await page.queryCompany();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls.at(-1).payload,{scene:'fuzzy',keyword:'品牌简称',expectedSource:'local',confirmed:true,pageIndex:1});
+  assert.equal(page.report.totalRecords,null);
+  assert.equal(page.report.companies.length,5);
+  await page.changePage(false);
+  assert.equal(calls.length,2);
+  confirm(false);
+  await page.changePage(true);
+  assert.match(prompts.at(-1).message,/第 2 页.*收费/);
+  assert.equal(calls.length,2);
+  assert.equal(page.report.pageIndex,1);
+  confirm(true);
+  await page.changePage(true);
+  assert.equal(calls.length,3);
+  assert.equal(calls.at(-1).payload.pageIndex,2);
+  assert.equal(page.report.totalRecords,6);
+  assert.equal(page.canContinue(),false);
+  const hk=page.report.companies[0];
+  await page.changePage(true);
+  assert.equal(calls.length,3);
+  await page.changePage(false);
+  assert.equal(calls.length,4);
+  assert.equal(calls.at(-1).payload.pageIndex,1);
+  await page.changePage(true);
+  page.editKeyword('新品牌');
+  assert.deepEqual(page.report,{});
+  await page.queryCompany();
+  assert.equal(calls.at(-1).payload.pageIndex,1);
+  assert.equal(calls.at(-1).payload.keyword,'新品牌');
+  const count=calls.length;
+  page.selectCompany(page.report.companies[0],'verify');
+  assert.equal(page.scene,'verify');
+  assert.equal(page.keyword,'合成企业0');
+  assert.equal(page.creditCode,'100000000000000001');
+  assert.equal(calls.length,count);
+  page.selectCompany(hk,'verify');
+  assert.equal(page.scene,'search');
+  assert.equal(page.creditCode,'');
+  assert.equal(page.keyword,'合成香港有限公司');
+  assert.equal(calls.length,count);
+  page.chooseScene('fuzzy');
+  page.chooseScene('search');
+  assert.equal(page.keyword,'');
+});
+
+test('886 页码、结果和标识边界与服务端契约一致', async () => {
+  const {companyInput}=await import('../../../lib/company-queries.mjs');
+  for(const index of [1,2,2147483647]){
+    const input=company.companyRequest('fuzzy',' 品牌简称 ','100000000000000001',index);
+    assert.deepEqual(input,{scene:'fuzzy',confirmed:true,keyword:'品牌简称',pageIndex:index});
+    assert.deepEqual(companyInput(input),input);
+  }
+  assert.equal(company.companyRequest('fuzzy','合成','').pageIndex,1);
+  for(const pageIndex of [0,-1,1.5,2147483648]) assert.throws(()=>company.companyRequest('fuzzy','合成','',pageIndex));
+  assert.throws(()=>company.companyRequest('fuzzy','单',''));
+  assert.equal(company.candidateCode({creditCode:'12345678'}),'');
+  assert.equal(company.candidateCode({creditCode:'100000000000000001',businessRegistrationNo:'12345678'}),'');
+  const valid={pageIndex:1,pageSize:5,totalRecords:null,hasNext:false,companies:[]};
+  company.checkedCandidatePage(valid,1);
+  assert.throws(()=>company.checkedCandidatePage(valid,2));
+  assert.throws(()=>company.checkedCandidatePage({...valid,companies:Array(6).fill({})},1));
+  const source=text('ets/pages/EnterpriseChecks.ets');
+  for(const field of ['startDate','businessRegistrationNo','registrationNo','totalRecords']) assert.ok(source.includes(field));
 });

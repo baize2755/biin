@@ -162,3 +162,35 @@ test('中台撤回后不再向工作室转交进行中的查询结果',async t=>
   release();
   await assert.rejects(task,{status:403});
 });
+
+test('886 中台代理须单独授权，按页限额，撤权立即阻止读取已查过的候选',async t=>{
+  const calls=[];
+  const {studio,admin,hub}=await fixture(t,{query:async input=>{
+    calls.push(input);
+    return {companies:[{name:'合成候选'+input.pageIndex}],pageIndex:input.pageIndex};
+  }});
+  const {code,services}=await studio('合成企业查询工作室');
+  const request={scene:'fuzzy',keyword:'合成搜索词',expectedSource:'hub',confirmed:true};
+  const limits={action:'grant',code,qcc:2,doubao:0,scenes:['search'],revision:0};
+  admin({action:'save',provider:'qcc',key:key(),secret:key()});
+  admin(limits);
+  await services.manage(source('qcc'));
+  await assert.rejects(services.company(request),{status:403});
+  assert.equal(calls.length,0);
+  admin({...limits,revision:1,scenes:['fuzzy']});
+  await assert.rejects(services.company(subject),{status:403});
+  await assert.rejects(services.company({...request,pageIndex:0}),{status:400});
+  await assert.rejects(services.company({...request,confirmed:false}),{status:400});
+  assert.equal((await services.manage({action:'grants'})).grants.usedQcc,0);
+  const a=await services.company({...request,notes:'private',companyName:'private'});
+  assert.equal(a.pageIndex,1);
+  assert.equal((await services.company({...request,pageIndex:2})).pageIndex,2);
+  assert.equal((await services.company(request)).cached,true);
+  await assert.rejects(services.company({...request,pageIndex:3}),{status:429});
+  assert.equal((await services.manage({action:'grants'})).grants.usedQcc,2);
+  admin({...limits,revision:2});
+  await assert.rejects(services.company(request),{status:403});
+  assert.deepEqual(calls.map(c=>c.pageIndex),[1,2]);
+  assert.ok(!JSON.stringify(calls).includes('private'));
+  assert.ok(!JSON.stringify(hub.db.prepare('SELECT * FROM events').all()).includes(request.keyword));
+});

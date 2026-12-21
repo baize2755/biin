@@ -21,7 +21,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  const app=await firstOwnerFixture(t);
  if(!app)return;
  const directory=mkdtempSync(join(tmpdir(),'biin-company-browser-'));
- const queries=[],subjects=[],errors=[],credentials=Array.from({length:5},secret);
+ const queries=[],subjects=[],pages=[],errors=[],credentials=Array.from({length:5},secret);
  let hub;
  const server=hubServer(new Proxy({}, {get:(_,key)=>hub[key]}));
  server.listen(0,'127.0.0.1');
@@ -38,6 +38,17 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
   return queryQcc(input,async url=>{
    const info={Name:company.name,CreditCode:company.creditCode,OperName:company.legalPerson,Status:company.status};
    const route=new URL(url).pathname;
+   if(route==='/FuzzySearch/GetList'){
+    const params=new URL(url).searchParams;
+    const keyword=params.get('searchKey'),page=Number(params.get('pageIndex'));
+    pages.push([keyword,page]);
+    const standard=keyword==='示例映像';
+    const rows=page===1?[
+     info,{...info,Name:'示例映像香港有限公司',CreditCode:'33445566',No:'HK01234',StartDate:'2023-06-12',Address:'香港示例地址'},
+     ...[1,2,3].map(i=>({Name:keyword+i+'有限公司'}))
+    ]:[{Name:'示例映像第六家有限公司'}];
+    return Response.json({Status:'200',Paging:{PageSize:5,PageIndex:page,...(standard?{TotalRecords:6}:{})},Result:rows});
+   }
    if(route==='/ECIV4/GetBasicDetailsByName')return Response.json({Status:'200',Result:info});
    let data={...info};
    if(route==='/RiskControl/Scan'){
@@ -89,11 +100,12 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await form.locator('[name=terms]').check();
  await click(form,'保存授权');
  await wait(form,'开通企查查时，请至少勾选一项允许的查询。');
- for(const [id,number] of Object.entries({search:410,verify:2001,identity:2003,risk:2006,report:2006})){
+ for(const [id,number] of Object.entries({search:410,fuzzy:886,verify:2001,identity:2003,risk:2006,report:2006})){
   const label=await form.locator('[name='+id+']').evaluate(e=>e.closest('label').textContent);
   assert.ok(label.includes(String(number)));
  }
  for(const key of ['search','identity','risk','report'])await form.locator('[name='+key+']').check();
+ assert.equal(await form.locator('[name=fuzzy]').isChecked(),false);
  await click(form,'保存授权');
  await form.waitFor({state:'hidden'});
  await wait(admin,'0 / 3 次');
@@ -133,6 +145,14 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  assert.equal(await dialog.getByLabel('企业全称',{exact:true}).inputValue(),'');
  assert.equal(await dialog.getByRole('button',{name:'查询企查查 · 410'}).isDisabled(),true);
  assert.deepEqual(queries,[]);
+ // A 410 grant does not let a member submit a local keyword to 886.
+ await click(dialog,'改用企业模糊搜索 · 886');
+ assert.equal(await dialog.getByLabel('企业搜索词').inputValue(),'示例映像');
+ assert.equal(await dialog.getByRole('button',{name:'查询企查查 · 886'}).isDisabled(),true);
+ await ask();
+ await dialog.getByText(/未授权|授权已变更/).waitFor();
+ assert.deepEqual(queries,[]);
+ await dialog.getByLabel('查询用途').selectOption('search');
  await dialog.getByLabel('企业全称',{exact:true}).fill(company.name);
  await ask();
  await wait(dialog,company.name);
@@ -205,6 +225,93 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await dialog.getByText(/查询来源已变更/).waitFor();
  assert.deepEqual(queries,['search','identity','risk','verify']);
  await click(dialog,'关闭企业查询');
+ // Enable only 886. Inspect the candidate list without spending an extra query on the selected company.
+ await click(admin,'管理授权');
+ await form.locator('[name=qcc]').fill('7');
+ await form.locator('[name=fuzzy]').check();
+ assert.equal(await form.locator('[name=search]').isChecked(),false);
+ await form.locator('[name=terms]').check();
+ await click(form,'保存授权');
+ await form.waitFor({state:'hidden'});
+ await opc.evaluate(()=>window.filmledger.opc('/providers',{action:'source',provider:'qcc',source:'hub',confirmed:true}));
+ await click(settings,'查看中台授权');
+ await wait(settings,'中台今日已用 4 / 7 次 · 886 企业模糊搜索');
+ await click(opc,'商务与客户');
+ await click(opc,'记线索');
+ await lead.getByLabel('客户或品牌').fill('示例映像');
+ await click(lead,'工商基础查询');
+ await dialog.getByLabel('企业全称',{exact:true}).fill(company.name);
+ await ask();
+ await dialog.getByText(/未授权|授权已变更/).waitFor();
+ await opc.setViewportSize({width:360,height:780});
+ await dialog.getByLabel('本地查找').fill('示例映像');
+ await click(dialog,'改用企业模糊搜索 · 886');
+ const keyword=dialog.getByLabel('企业搜索词'),cards=dialog.locator('.qcc-result article');
+ await keyword.press('Enter');
+ assert.deepEqual(pages,[]);
+ await ask();
+ await wait(dialog,'第 1 页 · 共 6 家');
+ assert.equal(await cards.count(),5);
+ await wait(dialog,'商业登记号 33445566（仅供参考）');
+ await wait(dialog,'注册号 HK01234');
+ await dialog.getByText(/成立于 2023-06-12/).waitFor();
+ await wait(dialog,'香港示例地址');
+ assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ await click(dialog,'下一页');
+ await click(dialog,'取消翻页');
+ await click(dialog,'下一页');
+ assert.deepEqual(pages,[['示例映像',1]]);
+ await click(dialog,'确认查询第 2 页');
+ await wait(dialog,'第 2 页 · 共 6 家');
+ await wait(dialog,'示例映像第六家有限公司');
+ assert.equal(await cards.count(),1);
+ assert.equal(await dialog.getByRole('button',{name:'下一页'}).count(),0);
+ await click(dialog,'上一页');
+ assert.deepEqual(pages,[['示例映像',1],['示例映像',2]]);
+ await click(dialog,'确认查询第 1 页');
+ await dialog.getByText(/复用已有结果/).waitFor();
+ await click(cards.nth(1),'填写核验资料 · 2001');
+ assert.equal(await dialog.getByLabel('企业全称',{exact:true}).inputValue(),'示例映像香港有限公司');
+ assert.equal(await dialog.getByLabel('统一社会信用代码').inputValue(),'');
+ assert.equal(await dialog.getByRole('checkbox').isChecked(),false);
+ await dialog.getByLabel('查询用途').selectOption('fuzzy');
+ await ask();
+ await dialog.getByText(/复用已有结果/).waitFor();
+ await click(cards.first(),'填写核验资料 · 2001');
+ assert.equal(await dialog.getByLabel('统一社会信用代码').inputValue(),company.creditCode);
+ await dialog.getByLabel('查询用途').selectOption('fuzzy');
+ await ask();
+ await click(dialog,'下一页');
+ await click(dialog,'确认查询第 2 页');
+ await wait(dialog,'第 2 页 · 共 6 家');
+ await click(dialog,'上一页');
+ await keyword.fill('另一家');
+ assert.equal(await dialog.getByRole('button',{name:'确认查询第 1 页'}).count(),0);
+ assert.equal(await cards.count(),0);
+ assert.equal(await dialog.getByRole('checkbox').isChecked(),false);
+ assert.deepEqual(pages,[['示例映像',1],['示例映像',2]]);
+ await ask();
+ await wait(dialog,'第 1 页 · 总数未提供');
+ await wait(dialog,'可以尝试查询下一页，可能没有更多结果。');
+ await click(cards.nth(2),'带入草稿');
+ await opc.setViewportSize({width:1220,height:880});
+ assert.equal(await lead.getByLabel('客户或品牌').inputValue(),'另一家1有限公司');
+ assert.equal(await opc.evaluate(async()=>(await window.filmledger.agency.overview()).leads.length),0);
+ // Even a cached page must be denied after the administrator revokes the grant.
+ await click(lead,'工商基础查询');
+ await dialog.getByLabel('本地查找').fill('另一家');
+ await click(dialog,'改用企业模糊搜索 · 886');
+ await click(admin,'管理授权');
+ await form.locator('[name=qcc]').fill('0');
+ await click(form,'保存授权');
+ await form.waitFor({state:'hidden'});
+ await ask();
+ await dialog.getByText(/未授权|授权已变更/).waitFor();
+ assert.equal(await cards.count(),0);
+ await click(dialog,'关闭企业查询');
+ await click(lead,'取消');
+ assert.deepEqual(pages,[['示例映像',1],['示例映像',2],['另一家',1]]);
+ assert.deepEqual(queries,['search','identity','risk','verify','fuzzy','fuzzy','fuzzy']);
  for(const key of credentials)assert.ok(!(await opc.content()).includes(key)&&!app.logs().includes(key));
  assert.deepEqual(errors,[]);
 });

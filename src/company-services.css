@@ -40,3 +40,8 @@
 .qcc-dialog .qcc-result dl{grid-template-columns:auto minmax(0,1fr)}
 .qcc-dialog .qcc-result dd{overflow-wrap:anywhere}
 .qcc-dialog .qcc-local label,.qcc-dialog fieldset label{min-width:0;grid-template-columns:minmax(0,1fr)}
+.qcc-dialog .qcc-pages,.qcc-dialog .qcc-actions{display:flex;flex-wrap:wrap;gap:8px}
+.qcc-dialog .qcc-actions:empty{display:none}
+.qcc-dialog .qcc-pages{justify-content:center;margin-top:12px}
+.qcc-dialog .qcc-pages .qcc-confirm{width:100%}
+.qcc-dialog .qcc-pages button{flex:1}

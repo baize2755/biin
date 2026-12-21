@@ -31,7 +31,7 @@ export struct EnterpriseEntry {
     if (app.client.session.isWorkspaceOwner) {
       Column() {
         LedgerMenuRow({ title: COMPANY_SCENES[this.scene] || '企业服务与授权',
-          subtitle: this.scene === 'settings' ? '豆包、企查查与网络额度' : '本地搜索免费，外查须确认企业全称',
+          subtitle: this.scene === 'settings' ? '豆包、企查查与网络额度' : '本地搜索免费，在线查询前确认费用',
           onChoose: () => { this.enter(); } })
         if (this.error) {
           Text(this.error).fontSize(14).fontColor($r('app.color.contract_danger')).width('100%')

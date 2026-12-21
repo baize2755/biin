@@ -254,7 +254,7 @@ function updateList(){
  byId('by-rows').innerHTML=(m?members:o?orderTable:activity)(shown)+'<div class="by-pages"><small>'+rows.length+' 条记录</small>'+(offset?btn('上一页','prev'):'')+(offset+30<rows.length?btn('下一页','next'):'')+'</div>';
 }
 const providerNames={doubao:'豆包',qcc:'企查查'};
-const sceneNames={search:'410 工商基础查询',verify:'2001 企业信息核验',identity:'2003 客户身份识别（KYC）',risk:'2006 合作风险排查',report:'2006 综合调查报告'};
+const sceneNames={search:'410 工商基础查询',fuzzy:'886 企业模糊搜索',verify:'2001 企业信息核验',identity:'2003 客户身份识别（KYC）',risk:'2006 合作风险排查',report:'2006 综合调查报告'};
 const serviceLogs={
  'provider-grant':'调整服务授权','provider-use-doubao':'使用中台豆包','provider-use-qcc':'使用中台企查查',
  'provider-qcc-save':'配置企查查','provider-qcc-clear':'停用企查查','provider-doubao-save':'配置豆包','provider-doubao-clear':'停用豆包'
@@ -286,7 +286,7 @@ async function serviceSettings(el){
   panel.innerHTML='<div class="by-sub"><h2>中台服务凭据</h2>'+badge('仅主管理员')+'</div>'+
    '<p>请先确认服务商允许跨工作室代理调用。成员需在工作台手动选择中台来源。请求经中台发送给服务商，成员看不到密钥。</p>'+
    '<div class="by-service-pair">'+Object.entries(providerNames).map(([id,name])=>'<section><div class="by-sub"><h2>'+name+'</h2>'+
-    (state[id]?badge('已保存'):badge('未配置','quiet'))+'</div><p>'+(id==='qcc'?'本地查找免费。日常建档建议开通 410，签约核验用 2001，深入尽调用 2003。风险排查和报告共用 2006，无须额外查询。单价以中台套餐为准。':'仅使用方舟 Agent Plan。图片、合同和票据等识别材料也会经过中台。')+'</p>'+
+    (state[id]?badge('已保存'):badge('未配置','quiet'))+'</div><p>'+(id==='qcc'?'本地查找免费。日常建档建议开通 410，简称和品牌模糊搜索可单独开通 886。签约核验用 2001，深入尽调用 2003。风险排查和报告共用 2006，无须额外查询。单价以中台套餐为准。':'仅使用方舟 Agent Plan。图片、合同和票据等识别材料也会经过中台。')+'</p>'+
     '<div class="by-actions"><button class="by-btn" type="button" data-key="'+id+'">'+(state[id]?'更换':'配置')+name+'</button>'+
     (state[id]?'<button class="by-btn danger" type="button" data-clear="'+id+'">停用并清除</button>':'')+'</div></section>').join('')+'</div>'+
    '<div class="by-sub"><h2>工作室用量与权限</h2><input type="search" id="by-service-find" aria-label="筛选工作室" placeholder="工作室名称或柏应号" value="'+html(query)+'"></div>'+
@@ -330,7 +330,7 @@ async function serviceSettings(el){
   const g=lookup(code);
   const limit=id=>'<label>'+providerNames[id]+'每日上限（次）<input type="number" inputmode="numeric" name="'+id+'" step="1" min="0" max="1000" value="'+html(g[id])+'" required '+(!state[id]||m.revoked?'disabled':'')+'></label>';
   modal('管理服务授权','<p>'+html(m.name)+' · '+html(code)+'。每天每项最多 1000 次，填 0 关闭。已用次数当天保留。'+(m.revoked?'工作室已解除，仅可关闭授权。':'')+'</p><form>'+limit('doubao')+limit('qcc')+
-   '<fieldset id="by-scopes"><legend>企查查允许的查询</legend><p>工商基础查询仅按企业全称发起。2006 的两个用途单独授权，同一企业可复用有效结果。</p>'+Object.entries(sceneNames).map(([key,label])=>checkbox(key,label,g.scenes.includes(key))).join('')+'</fieldset>'+
+   '<fieldset id="by-scopes"><legend>企查查允许的查询</legend><p>410 仅按企业全称查询。886 需单独勾选，每页最多 5 家，翻页可能另行收费。2006 的两个用途单独授权，同一企业可复用有效结果。</p>'+Object.entries(sceneNames).map(([key,label])=>checkbox(key,label,g.scenes.includes(key))).join('')+'</fieldset>'+
    '<label class="by-check"><input type="checkbox" name="terms">已确认服务商允许向此工作室提供代理调用，知悉可能产生费用。</label>'+
    '<button class="by-btn main" type="submit">保存授权</button></form>');
   const form=dlg.querySelector('form'),scopes=byId('by-scopes');
