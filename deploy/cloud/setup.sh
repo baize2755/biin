@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 3.5.0 • One independent studio OR a separately provisioned operations hub.
+# 3.6.0 • One independent studio OR a separately provisioned operations hub.
 set -Eeuo pipefail
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin
@@ -80,11 +80,11 @@ parts=(start.mjs tools cloud desktop network lib)
 verify_source(){
  local bad f
  [[ ! -e "$source_root/.env" ]] || die '请使用独立的干净发布目录。'
- for f in start.mjs tools/workspace-manager.mjs tools/setup-entry.mjs cloud/public/index.html cloud/public/app.js cloud/public/style.css cloud/public/bridge.js cloud/public/access.html cloud/server.mjs lib/ledger.mjs network/operate.mjs network/control.html desktop/schema.sql desktop/vendor/openai-sdk.mjs deploy/cloud/preflight.mjs deploy/cloud/front.mjs; do
+ for f in start.mjs tools/workspace-manager.mjs tools/setup-entry.mjs cloud/public/index.html cloud/public/app.js cloud/public/style.css cloud/public/bridge.js cloud/public/access.html cloud/server.mjs lib/ledger.mjs network/operate.mjs network/control.html network/partnerships.mjs network/providers.mjs lib/qcc.mjs lib/partnership-money.mjs lib/partnership-reconcile.mjs lib/company-queries.mjs cloud/workspace-services.mjs cloud/project-budget.mjs desktop/schema.sql desktop/vendor/openai-sdk.mjs deploy/cloud/preflight.mjs deploy/cloud/front.mjs; do
   [[ -s "$source_root/$f" && ! -L "$source_root/$f" ]] || die "缺少预构建文件 $f"
  done
- grep -Eq "export const VERSION *= *['\"]3\.5\.0['\"]" "$source_root/lib/ledger.mjs" || die '本工具仅适用于完整 3.5.0 构建。'
- bad=$(cd -- "$source_root" && find "${parts[@]}" \( ! -type f ! -type d -o -name '.env*' -o -name '*.secret' -o -name '*.key' -o -name '*.sqlite*' -o -name '*.pem' -o -name '*.flbackup' -o -name '*.log' -o -name node_modules -o -name workspace-plan.json -o -name opc-connection.bin \) -print -quit)
+ grep -Eq "export const VERSION *= *['\"]3\.6\.0['\"]" "$source_root/lib/ledger.mjs" || die '本工具仅适用于完整 3.6.0 构建。'
+ bad=$(cd -- "$source_root" && find "${parts[@]}" \( ! -type f ! -type d -o -name '.env*' -o -name '*.secret' -o -name '*.key' -o -name '*.sqlite*' -o -name '*.pem' -o -name '*.flbackup' -o -name '*.log' -o -name node_modules -o -name workspace-plan.json -o -name 'workspace-providers.bin*' -o -name opc-connection.bin \) -print -quit)
  [[ -z $bad ]] || die '程序目录带有私有配置、链接或数据文件。'
 }
 fresh(){

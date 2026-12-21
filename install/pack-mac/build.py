@@ -139,7 +139,7 @@ def main():
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--llvm',type=Path)
     p.add_argument('--apple-release',action='store_true')
-    p.add_argument('--version',default='3.5.2')
+    p.add_argument('--version',default='3.6.0')
     args=p.parse_args()
     title=APPS[args.kind][0]
     identifier='work.biin.desktop.'+args.kind

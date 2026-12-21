@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Payload,
     [Parameter(Mandatory=$true)][string]$Output,
     [string]$IconPath='',
-    [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')][string]$Version='3.5.2'
+    [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')][string]$Version='3.6.0'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'

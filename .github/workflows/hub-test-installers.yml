@@ -1,7 +1,7 @@
 name: Build BIIN Hub test installers
 on:
   push:
-    branches: [feat/BIIN-018-hub-onboarding]
+    branches: [feat/BIIN-018-hub-onboarding, feat/BIIN-022-project-partnership]
     paths:
       - 'install/**'
       - 'tests/hub-installed-client.py'
@@ -31,7 +31,7 @@ jobs:
           "$py" -B tests/hub-installed-client.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: BIIN-Hub-3.5.3-unsigned-${{ runner.os }}
+          name: BIIN-Hub-3.6.0-unsigned-${{ runner.os }}
           path: ${{ runner.temp }}/hub-candidate/*
           if-no-files-found: error
           compression-level: 0

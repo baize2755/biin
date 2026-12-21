@@ -30,3 +30,5 @@ playwright-report/
 **/opc-connection.bin
 **/workspace-plan.json
 **/练习数据/
+
+**/workspace-providers.bin*

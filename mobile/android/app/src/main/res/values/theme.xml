@@ -1,0 +1,19 @@
+<resources>
+    <color name="canvas">#F3F5FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text_primary">#17243C</color>
+    <color name="text_secondary">#50627E</color>
+    <color name="accent">#354797</color>
+    <color name="accent_container">#E4EAFC</color>
+    <color name="action">#344794</color>
+    <color name="on_action">#FFFFFF</color>
+    <color name="error_text">#9A2D39</color>
+    <bool name="light_bars">true</bool>
+    <style name="ShellTheme" parent="android:style/Theme.Material.Light.NoActionBar" />
+    <style name="AppTheme" parent="ShellTheme">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowBackground">@color/canvas</item>
+    </style>
+</resources>

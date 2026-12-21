@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-VERSION = "3.5.3"
+VERSION = "3.6.0"
 
 
 def run(*args):

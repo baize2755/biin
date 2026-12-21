@@ -1,3 +1,4 @@
+import {CompanyLookup} from './CompanyServices';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, ClipboardCheck, FolderOpen, Layers, LoaderCircle, PackageCheck, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react';
 
@@ -177,6 +178,7 @@ function Editor({ edit, project, suppliers, vendor, busy, error, close, submit, 
     <Field label="范围与报价说明"><textarea name="notes" rows={3} maxLength={2000} defaultValue={edit.bid?.notes} placeholder="记录服务范围、交期、税费或不含项目"/></Field>
   </Modal>;
   if (edit.kind === 'order') return <Modal title="选用报价并建立计划订单" sub={`${vendor(edit.bid.supplierId)} · ${amount(edit.bid.amount)}`} busy={busy} error={error} close={close} submit={save} confirm="选用并建立订单">
+    <CompanyLookup scene="risk" keyword={vendor(edit.bid.supplierId)} label="供应商风险排查"/>
     <Field label="采购单名称" required><input name="title" defaultValue={edit.bid.title} maxLength={160} required/></Field>
     <Field label="约定交付日"><input name="due" type="date"/></Field>
     <Field label="采购说明"><textarea name="notes" rows={3} maxLength={2000} defaultValue={edit.bid.notes} placeholder="填写选用理由、范围或履约要求"/></Field>

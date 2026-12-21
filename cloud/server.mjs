@@ -3,6 +3,7 @@ import {createDriveNaming} from './drive-naming.mjs';
 import {tagAnalysis,backfillAnalysisTags} from './analysis-tags.mjs';
 import {createWebsite} from './website.mjs';
 import {recognizeStatement,statementAIReady} from './statements.mjs';
+import {workspaceServices} from './workspace-services.mjs';
 import {createOpcNetwork} from './opc-network.mjs';
 import {businessCases,businessResponse,projectPosition} from '../lib/business-view.mjs';
 import {projectContractAmounts} from '../lib/project-addons.mjs';
@@ -196,10 +197,11 @@ function writeFirstOwnerSettings({brand,month}){
 }
 const agencyPortal=createAgencySupplierPortal({store,operations});
 const safeStorage=cloudSecretStorage(bridgeToken);
+const services=workspaceServices({store,root,safe:safeStorage,opc});
 if(standalone)initWorkspaceAI(root,safeStorage,id=>{
  const row=store.sqlite.prepare("SELECT roles FROM agency_accounts WHERE id=? AND status='active'").get(id);
  return !!row&&accounts.isWorkspaceOwner(id)&&JSON.parse(row.roles).includes('admin');
-});
+},services);
 const driveNaming=standalone?createDriveNaming({drive,store,safe:safeStorage}):null;
 const analyzed=(actor,input)=>driveNaming?.onAnalyzed(actor,input);
 const projectProvider=createProjectProvider(ai,{bridgeToken});
@@ -592,7 +594,22 @@ async function route(req,res){
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);
    }
    const body=req.method==='GET'?{}:await bodyJSON(req,p.endsWith('/profile')?1048576:65536);
-   try{return send(res,await opc.handle({method:req.method,path:p.slice(4),body,actor}))}
+   try{
+    if(['/api/opc/providers','/api/opc/company','/api/opc/budget'].includes(p)){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      if(p==='/api/opc/providers'){
+        if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号管理服务连接。',403);
+        return send(res,await services.manage(body));
+      }
+      if(p==='/api/opc/company'){
+        if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号使用企业查询。',403);
+        return send(res,await services.company(body));
+      }
+      if(!['read','save'].includes(body?.action)&&(!standalone||!accounts.isWorkspaceOwner(actor.id)))throw fail('请使用独立工作台主账号分析预算。',403);
+      return send(res,await services.budget(body));
+    }
+    return send(res,await opc.handle({method:req.method,path:p.slice(4),body,actor}));
+   }
    catch(e){const status=e.status>=400&&e.status<=599?e.status:503;return send(res,{error:status<500?e.message:'暂时无法连接协作网络，工作台其他功能可以正常使用。'},status)}
   }
   if(localActor(actor)){

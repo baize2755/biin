@@ -13,7 +13,7 @@ function clean(raw){
  const other=(raw.connection||'').split(',').map(x=>x.trim().toLowerCase());
  return Object.fromEntries(Object.entries(raw).filter(([k])=>!hop.has(k)&&!other.includes(k)&&!k.startsWith('x-forwarded-')&&!k.startsWith('x-internal-')));
 }
-const signedAPI=/^\/v1\/(?:join|state|profile|order|action|cost|costFile|disconnect|invite|releases\/(?:list|file))$/;
+const signedAPI=/^\/v1\/(?:join|state|profile|order|action|cost|costFile|disconnect|invite|partnerships|providers|releases\/(?:list|file))$/;
 function permittedAdmin(req,domain){
  const pathname=req.url.split('?')[0];
  const redirect=pathname==='/'||pathname==='/admin';

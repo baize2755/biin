@@ -1,0 +1,687 @@
+// Real OPC HTTPS with a loopback edge, disposable studio and synthetic records.
+// Run with Node 24, OpenSSL and Playwright Chromium, or BIIN_TEST_CHROMIUM_PATH.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { chromium } from 'playwright';
+import { hubServer, openHub } from '../../network/hub.mjs';
+
+const root = path.resolve(import.meta.dirname, '../..');
+const hostname = 'biin-mobile-fixture.example.test';
+const address = '127.0.0.1';
+const routes = {
+  overview: 'overview', projects: 'projects', entries: 'entries', reimbursements: 'entries', 'quick-entry': 'overview', leads: 'crm',
+  'opc-network': 'network', crm: 'crm', contracts: 'contracts', drive: 'drive',
+  calendar: 'calendar', website: 'website', accounts: 'accounts', contacts: 'contacts',
+  invoices: 'invoices', people: 'people', assets: 'assets', reports: 'reports',
+  tax: 'tax', settings: 'settings', guide: 'guide', updates: 'settings',
+  'ai-settings': 'settings', 'ai-tasks': 'overview', planner: 'projects',
+  partnerships: 'network', 'company-settings': 'settings', 'company-query': 'settings'
+};
+
+async function closed(server) {
+  if (!server?.listening) return;
+  server.closeAllConnections();
+  await new Promise(resolve => server.close(resolve));
+}
+
+async function freePort() {
+  const socket = http.createServer();
+  socket.listen(0, address);
+  await once(socket, 'listening');
+  const port = socket.address().port;
+  await closed(socket);
+  return port;
+}
+
+async function startStudio(t, network) {
+  const temporary = mkdtempSync(path.join(os.tmpdir(), 'biin-mobile-browser-'));
+  let child, browser, hub, hubHttp;
+  t.after(async () => {
+    await browser?.close();
+    await closed(hubHttp);
+    hub?.close();
+    if (child && child.exitCode === null && child.signalCode === null) {
+      const exit = once(child, 'exit');
+      child.kill();
+      await exit;
+    }
+    rmSync(temporary, { recursive: true, force: true });
+  });
+  const certificate = spawnSync('openssl', [
+    'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+    '-nodes', '-days', '1', '-subj', '/CN=' + hostname, '-addext', 'subjectAltName=DNS:' + hostname,
+    '-addext', 'extendedKeyUsage=serverAuth', '-keyout', 'tls.key', '-out', 'tls.crt'
+  ], { cwd: temporary, encoding: 'utf8' });
+  assert.equal(certificate.status, 0, certificate.stderr);
+  const ca = readFileSync(path.join(temporary, 'tls.crt'));
+  const publicKey = new X509Certificate(ca).publicKey.export({ type: 'spki', format: 'der' });
+  const spki = createHash('sha256').update(publicKey).digest('base64');
+  const port = await freePort();
+  const origin = 'https://' + hostname + ':' + port;
+  child = spawn(process.execPath, ['--input-type=module', '--eval', [
+    "import { once } from 'node:events';",
+    "const { createEdge } = await import('./deploy/cloud/front.mjs');",
+    "const { server } = await import('./cloud/server.mjs');",
+    "if (!server.listening) await once(server, 'listening');",
+    "process.chdir(process.env.BIIN_TEST_FIXTURE_DIR);",
+    "const { server: edge } = createEdge({ BAICE_PUBLIC_ORIGIN: process.env.BAICE_PUBLIC_ORIGIN, BIIN_UPSTREAM_PORT: server.address().port });",
+    "edge.listen(Number(process.env.BIIN_TEST_EDGE_PORT), '127.0.0.1');",
+    "await once(edge, 'listening');",
+    "const issue = await fetch('http://127.0.0.1:' + server.address().port + '/ledger/internal/setup/reissue',",
+    "{ method: 'POST', headers: { Authorization: 'Bearer ' + process.env.LEDGER_BRIDGE_TOKEN }, body: '{}' });",
+    "if (issue.status !== 201) throw Error('Local setup issuance failed');",
+    "process.send({ token: (await issue.json()).token });"
+  ].join(' ')], {
+    cwd: root,
+    env: {
+      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|SystemRoot|WINDIR|TEMP|TMP|TMPDIR)$/i.test(key))),
+      BAICE_STANDALONE: '1', BAICE_PUBLIC_ORIGIN: origin, LEDGER_HOST: address, LEDGER_PORT: '0',
+      LEDGER_DATA_DIR: path.join(temporary, 'workspace'), LEDGER_BRIDGE_TOKEN: randomBytes(32).toString('hex'),
+      BIIN_TEST_FIXTURE_DIR: temporary, BIIN_TEST_EDGE_PORT: String(port)
+    },
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc']
+  });
+  const [{ token }] = await Promise.race([
+    once(child, 'message', { signal: AbortSignal.timeout(12000) }),
+    once(child, 'exit').then(([code]) => { throw new Error('OPC fixture startup failed: ' + code); })
+  ]);
+
+  if (!network) {
+    const hubPort = await freePort();
+    const hubOrigin = 'http://' + address + ':' + hubPort;
+    hub = openHub(path.join(temporary, 'network'), { origin: hubOrigin });
+    hubHttp = hubServer(hub).listen(hubPort, address);
+    await once(hubHttp, 'listening');
+  }
+
+  const executablePath = process.env.BIIN_TEST_CHROMIUM_PATH || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
+  browser = await chromium.launch({ executablePath, headless: true, args: [
+    '--no-proxy-server', '--host-resolver-rules=MAP ' + hostname + ' ' + address,
+    '--ignore-certificate-errors-spki-list=' + spki
+  ] });
+  const bridgeScript = readFileSync(path.join(root, 'mobile/shared/workspace.js'), 'utf8');
+  async function newPage(viewport) {
+    const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, serviceWorkers: 'block', acceptDownloads: true });
+    await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    return { page, context, errors };
+  }
+
+  async function request(route, { cookie, body, contentType = 'application/json' } = {}) {
+    const headers = { Host: hostname + ':' + port, Accept: 'application/json' };
+    if (cookie) headers.Cookie = cookie;
+    if (body !== undefined) {
+      headers.Origin = origin;
+      headers['Content-Type'] = contentType;
+    }
+    const bytes = body === undefined ? undefined : contentType === 'application/json' ? JSON.stringify(body) : body;
+    return await new Promise((resolve, reject) => {
+      const req = https.request({
+        hostname: address, servername: hostname, port, path: route, ca, rejectUnauthorized: true,
+        method: body === undefined ? 'GET' : 'POST', headers, agent: false, signal: AbortSignal.timeout(8000)
+      }, async res => {
+        try {
+          const chunks = [];
+          for await (const chunk of res) chunks.push(chunk);
+          resolve({ status: res.statusCode, headers: res.headers, bytes: Buffer.concat(chunks) });
+        } catch (error) { reject(error); }
+      });
+      req.once('error', reject);
+      req.end(bytes);
+    });
+  }
+
+  async function json(route, options, status = 200) {
+    const response = await request(route, options);
+    assert.equal(response.status, status, route);
+    return JSON.parse(response.bytes.toString('utf8'));
+  }
+
+  return { origin, token, bridgeScript, request, json, newPage, invite: network?.invite ?? (() => hub.invite()) };
+}
+
+function authCookie(response) {
+  assert.equal(response.status, 200);
+  const line = response.headers['set-cookie'][0];
+  assert.match(line, /^baice_[a-f0-9]{14}=[A-Za-z0-9_-]{43}; Path=\/ledger; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/);
+  return line.split(';')[0];
+}
+
+function credentials(username) {
+  return { username, password: 'Fixture83' + randomBytes(16).toString('hex') };
+}
+
+async function setupOwner(studio, owner, brand) {
+  const exchange = await studio.request('/ledger/auth/setup', { body: { token: studio.token } });
+  assert.equal(exchange.status, 200);
+  const setupCookie = exchange.headers['set-cookie'][0].split(';')[0];
+  assert.ok(setupCookie.startsWith('baice_setup_'));
+  return authCookie(await studio.request('/ledger/auth/setup/complete', {
+    cookie: setupCookie, body: { ...owner, brand, month: '2026-10' }
+  }));
+}
+
+async function signedIn(studio, viewport, account) {
+  const fixture = await studio.newPage(viewport);
+  const { page } = fixture;
+  await page.goto(studio.origin + '/ledger/');
+  await page.locator('input[name="username"]').fill(account.username);
+  await page.locator('input[name="password"]').fill(account.password);
+  await page.locator('#go').click();
+  await page.locator('.app-shell.baice-native').waitFor();
+  await page.evaluate(studio.bridgeScript);
+  return fixture;
+}
+
+async function open(page, id) {
+  assert.equal(await page.evaluate(id => window.BiinMobile.open(id), id), 1, id);
+  await page.waitForFunction(id => window.BiinMobile.ready(id) === 1, id);
+  assert.equal(new URL(page.url()).hash, '#' + routes[id], id);
+}
+
+async function noOverflow(page) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+}
+
+test('shared mobile workbench on Chromium with the real isolated OPC HTTPS service', { timeout: 150000 }, async t => {
+  const studio = await startStudio(t);
+  const phone = { width: 360, height: 740 };
+  const tablet = { width: 760, height: 920 };
+  const owner = credentials('fixture-owner');
+  const brand = '合成运营工作室';
+  const ownerCookie = await setupOwner(studio, owner, brand);
+  const restricted = credentials('fixture-sales');
+  const invited = await studio.json('/ledger/api/accounts', {
+    cookie: ownerCookie,
+    body: { action: 'invite', username: restricted.username, displayName: '合成销售', roles: ['sales'], clientIds: [], supplierIds: [], overrides: {} }
+  });
+  const salesCookie = authCookie(await studio.request('/ledger/auth/activate', {
+    body: { token: invited.activationToken, password: restricted.password }
+  }));
+  const downstream = options => ({ cookie: ownerCookie, ...options });
+  const data = () => studio.json('/ledger/api/data', downstream());
+  const project = { id: 'fixture-project', kind: 'project', name: '合成拍摄项目', code: 'P001', status: '制作中',
+    contactId: 'fixture-customer', rate: 6, budget: 420, contract: 1000 };
+  const addon = { id: 'fixture-addon', kind: 'projectAddon', projectId: project.id, name: '合成增项', status: '进行中',
+    requestedOn: '2026-12-01', quotedAmount: '876.35', note: '隔离测试' };
+  const agreement = { id: 'fixture-contract', kind: 'contract', projectId: project.id, name: '合成增补合同', code: 'HT-FIXTURE',
+    status: '已签署', signDate: '2026-12-02', contactId: project.contactId, role: '乙方', amount: 650.15, rate: 6, milestones: [] };
+  await studio.json('/ledger/api/data', downstream({ body: { revision: (await data()).revision, ops: [
+    { id: project.contactId, kind: 'contact', name: '合成客户', role: '客户' },
+    { id: 'fixture-staff', kind: 'contact', name: '合成垫付人', role: '制片 / 员工' },
+    project, addon, agreement
+  ].map(record => ({ action: 'save', record })) } }));
+  const reimbursement = await studio.json('/ledger/api/reimbursements/command', downstream({ body: {
+    id: 'fixture-reimbursement', action: 'save', expectedVersion: 0, projectId: project.id, addonId: addon.id,
+    contactId: 'fixture-staff', lines: [{ id: 'fixture-cost', date: '2026-12-03', category: '停车', amount: '30.50',
+      purpose: '合成停车费', merchant: '合成停车场', receiptStatus: '待补票', attachments: [] }]
+  } }));
+
+  await t.test('anonymous workbench cannot be opened, and normal user login uses the secure existing session', async () => {
+    const { page, context, errors } = await studio.newPage(phone);
+    try {
+      await page.goto(studio.origin + '/ledger/');
+      await page.locator('input[name="username"]').waitFor();
+      assert.equal(new URL(page.url()).pathname, '/ledger/access/');
+      await page.evaluate(studio.bridgeScript);
+      assert.equal(await page.evaluate(() => window.BiinMobile), undefined);
+      assert.equal((await studio.request('/ledger/api/data')).status, 401);
+      await page.locator('input[name="username"]').fill(owner.username);
+      await page.locator('input[name="password"]').fill(owner.password);
+      await page.locator('#go').click();
+      await page.locator('.bw-home').waitFor();
+      const cookie = (await context.cookies(studio.origin + '/ledger/')).find(item => /^baice_[a-f0-9]{14}$/.test(item.name));
+      assert.equal(cookie?.httpOnly && cookie?.secure, true);
+      assert.equal(cookie.path, '/ledger');
+      await noOverflow(page);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('all built-in destinations render on phone and tablet, with no mutation from shortcuts', async () => {
+    for (const viewport of [phone, tablet]) {
+      const { context, errors } = await signedIn(studio, viewport, owner);
+      try {
+        for (const id of Object.keys(routes)) {
+          const page = await context.newPage();
+          page.setDefaultTimeout(10000);
+          page.on('pageerror', error => errors.push(error.message));
+          const writes = [];
+          try {
+            await page.goto(studio.origin + '/ledger/');
+            await page.locator('.app-shell.baice-native').waitFor();
+            await page.evaluate(studio.bridgeScript);
+            page.on('request', request => {
+              const url = new URL(request.url());
+              if (url.origin !== studio.origin || request.method() === 'GET') return;
+              // The only allowed POST reads are routed through the authenticated OPC bridge.
+              const action = request.postDataJSON()?.action;
+              const read = {
+                '/ledger/api/opc/providers': 'status',
+                '/ledger/api/opc/budget': 'read',
+                '/ledger/api/opc/partnerships': 'list'
+              }[url.pathname];
+              if (!read || action !== read || request.method() !== 'POST') writes.push(url.pathname);
+            });
+            await open(page, id);
+            if (id === 'drive') {
+              await page.evaluate(() => history.replaceState(null, '', '#contracts'));
+              assert.equal(await page.evaluate(() => window.BiinMobile.ready('contracts')), 0);
+            }
+            await noOverflow(page);
+            assert.deepEqual(writes, [], id);
+          } finally { await page.close(); }
+        }
+      } finally { await context.close(); }
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  await t.test('company query, credentials and service sources remain explicit, with no automatic charge', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      const calls = [];
+      page.on('request', req => {
+        if (req.method() === 'POST') calls.push([new URL(req.url()).pathname, req.postDataJSON()?.action]);
+      });
+      await open(page, 'company-settings');
+      const service = page.locator('details#company-services[open]');
+      for (const provider of ['企查查', '豆包']) {
+        assert.equal(await service.getByLabel(provider + '使用来源').inputValue(), 'local');
+      }
+      await service.getByRole('button', { name: '配置自有企查查' }).click();
+      const key = service.locator('input[type="password"][name="key"]');
+      const secret = service.locator('input[type="password"][name="secret"]');
+      await key.fill('fixture-key-' + randomBytes(8).toString('hex'));
+      await secret.fill('fixture-secret-' + randomBytes(8).toString('hex'));
+      await secret.blur();
+      assert.equal(await page.evaluate(() => window.BiinMobile.open('partnerships')), 0);
+      await service.getByRole('button', { name: '取消', exact: true }).click();
+      await open(page, 'company-query');
+      const dialog = page.getByRole('dialog', { name: '企业查询' });
+      const scenario = dialog.getByLabel('查询用途');
+      for (const option of ['search', 'identity', 'verify', 'risk', 'report']) {
+        await scenario.selectOption(option);
+        assert.equal(await dialog.locator('button[type="submit"]').isDisabled(), true);
+      }
+      assert.equal(await page.evaluate(() => window.BiinMobile.open('projects')), 0);
+      await noOverflow(page);
+      await dialog.getByRole('button', { name: '关闭企业查询' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.ok(calls.length > 0 && calls.every(([path, action]) =>
+        path === '/ledger/api/opc/providers' && action === 'status'));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('lead form keeps unsaved values on blocked bridge navigation and then persists through the actual CRM', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      await open(page, 'leads');
+      await page.getByRole('heading', { name: '线索池', exact: true }).waitFor();
+      await page.getByRole('button', { name: '记线索', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: '记一条线索', exact: true });
+      const title = editor.locator('input[name="title"]');
+      const name = '合成移动线索';
+      await title.fill(name);
+      assert.equal(await page.evaluate(() => window.BiinMobile.canLeave()), false);
+      assert.equal(await page.evaluate(() => window.BiinMobile.open('projects')), 0);
+      assert.equal(new URL(page.url()).hash, '#crm');
+      assert.equal(await title.inputValue(), name);
+      assert.equal((await studio.json('/ledger/api/crm', downstream())).leads.length, 0);
+      await editor.getByRole('button', { name: '保存', exact: true }).click();
+      await editor.waitFor({ state: 'hidden' });
+      assert.ok((await studio.json('/ledger/api/crm', downstream())).leads.some(lead => lead.title === name));
+      assert.equal(await page.evaluate(() => window.BiinMobile.canLeave()), true);
+      await open(page, 'projects');
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('project add-on uses the underlying contract amount and updates the same authorized ledger', async () => {
+    const { page, context, errors } = await signedIn(studio, tablet, owner);
+    try {
+      await open(page, 'projects');
+      const card = page.locator('button.project-card').filter({ hasText: project.name });
+      await card.waitFor();
+      assert.match(await card.locator('.project-contract-value b').innerText(), /1,876\.35/);
+      await card.click();
+      const detail = page.getByRole('dialog', { name: project.name });
+      await detail.getByText(addon.name, { exact: true }).waitFor();
+      await detail.getByRole('button', { name: '关联已有合同', exact: true }).click();
+      await detail.locator('.addon33-picker select').first().selectOption(agreement.id);
+      await detail.getByRole('button', { name: '确认关联', exact: true }).click();
+      await detail.locator('.addon-contract').filter({ hasText: agreement.name }).waitFor();
+      assert.match(await detail.locator('.addon-amount-breakdown b').innerText(), /1,650\.15/);
+      const records = (await data()).records;
+      assert.equal(records.find(row => row.id === project.id).contract, project.contract);
+      assert.equal(records.find(row => row.id === agreement.id).addonId, addon.id);
+      assert.equal(records.some(row => row.kind === 'entry'), false);
+      await detail.getByRole('button', { name: '关闭项目详情' }).click();
+      await open(page, 'contracts');
+      await page.locator('.contract-center').getByText(agreement.name, { exact: true }).waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('reimbursement opens the real seeded document, exposes original lines and guards modal navigation', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      await open(page, 'reimbursements');
+      const list = page.getByRole('dialog', { name: '项目报销单', exact: true });
+      await list.locator('.reimburse-row').filter({ hasText: reimbursement.bill.code }).click();
+      const detail = page.getByRole('dialog', { name: '报销单详情', exact: true });
+      await detail.getByText(/合成停车费/).waitFor();
+      await detail.getByText(/30\.50/).first().waitFor();
+      assert.equal(await page.evaluate(() => window.BiinMobile.open('drive')), 0);
+      assert.equal(new URL(page.url()).hash, '#entries');
+      await detail.getByRole('button', { name: '返回', exact: true }).click();
+      await list.getByRole('button', { name: '关闭项目报销单', exact: true }).click();
+      await open(page, 'drive');
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('receipt quick entry keeps its original in the live workspace without posting an entry automatically', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      await open(page, 'quick-entry');
+      const editor = page.getByRole('dialog', { name: '记一笔业务', exact: true });
+      await editor.getByLabel('业务场景', { exact: true }).selectOption('vendor_ap');
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
+      const name = '合成票据.png';
+      const uploaded = page.waitForResponse(response => new URL(response.url()).pathname === '/ledger/api/files' && response.request().method() === 'POST');
+      await editor.locator('input[type=file][accept^="application/pdf"]').setInputFiles({ name, mimeType: 'image/png', buffer: png });
+      const response = await uploaded;
+      assert.equal(response.status(), 200);
+      const { id } = await response.json();
+      await editor.getByRole('link', { name, exact: true }).waitFor();
+      const original = await studio.request('/ledger/api/files/' + id, downstream());
+      assert.equal(original.status, 200);
+      assert.deepEqual(original.bytes, png);
+      assert.equal(await page.evaluate(() => window.BiinMobile.canLeave()), false);
+      assert.equal((await data()).records.some(row => row.kind === 'entry'), false);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('drive uploads through the live UI, previews text and downloads the exact original', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      await open(page, 'drive');
+      const drive = page.locator('.drv:not(.drv-mini)');
+      const name = '合成分镜.txt';
+      const content = Buffer.from('合成可验证云盘资料');
+      await drive.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: content });
+      const inspector = drive.locator('.drv-side');
+      await inspector.locator('.drv-preview pre').filter({ hasText: content.toString() }).waitFor();
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        inspector.getByRole('link', { name: '下载原件', exact: true }).click()
+      ]);
+      assert.equal(download.suggestedFilename(), name);
+      assert.deepEqual(readFileSync(await download.path()), content);
+      assert.ok((await studio.json('/ledger/api/drive/state', downstream())).files.some(file => file.name === name));
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('AI queue opens without running AI; confirmed invite reaches the independent synthetic network', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      const writes = [];
+      page.on('request', request => { if (request.method() === 'POST') writes.push(new URL(request.url()).pathname); });
+      await open(page, 'ai-tasks');
+      const queue = page.getByRole('dialog', { name: 'AI 任务队列', exact: true });
+      await queue.waitFor();
+      assert.equal(await page.evaluate(() => window.BiinMobile.canLeave()), false);
+      assert.deepEqual(writes, []);
+      await queue.getByRole('button', { name: '关闭任务队列', exact: true }).click();
+      await queue.waitFor({ state: 'hidden' });
+      assert.equal(await page.evaluate(() => window.BiinMobile.canLeave()), true);
+      await open(page, 'opc-network');
+      await page.getByLabel('邀请链接', { exact: true }).fill(studio.invite());
+      await page.getByRole('button', { name: '确认加入', exact: true }).click();
+      await page.getByRole('navigation', { name: '协作工具' }).waitFor();
+      const state = await studio.json('/ledger/api/opc/state', downstream());
+      assert.equal(state.connected, true);
+      assert.match(String(state.me.code), /^[1-9]\d{5}$/);
+      assert.equal(state.me.name, brand);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('the signed member can open project partnerships without creating an agreement or calling AI', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      const calls = [];
+      page.on('request', req => {
+        if (req.method() === 'POST') calls.push([new URL(req.url()).pathname, req.postDataJSON()?.action]);
+      });
+      const [list] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/ledger/api/opc/partnerships'),
+        open(page, 'partnerships')
+      ]);
+      await page.locator('[data-biin-panel="partnerships"]').waitFor();
+      assert.equal(list.status(), 200);
+      assert.deepEqual((await list.json()).items, []);
+      assert.ok(calls.every(([path, action]) => (path === '/ledger/api/opc/partnerships' && action === 'list')
+        || (path === '/ledger/api/opc/budget' && action === 'read')));
+      await noOverflow(page);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('sales can open authorized CRM, while financial and collaboration services refuse restricted direct access', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, restricted);
+    try {
+      await open(page, 'leads');
+      assert.equal(await page.getByText('合成移动线索', { exact: true }).count(), 0);
+      assert.equal(await page.evaluate(() => window.BiinMobile.open('https://outside.example.test')), 0);
+      for (const [path, action] of [['partnerships', 'list'], ['providers', 'status'], ['budget', 'read']]) {
+        assert.equal((await studio.request('/ledger/api/opc/' + path, {
+          cookie: salesCookie, body: { action, projectId: project.id }
+        })).status, 403);
+      }
+      assert.equal(await page.evaluate(() => window.BiinMobile.open('drive')), 0);
+      assert.equal(new URL(page.url()).hash, '#crm');
+      assert.equal(await page.evaluate(() => window.BiinMobile.ready('drive')), 0);
+      for (const route of ['/ledger/api/drive/state', '/ledger/api/opc/state', '/ledger/api/reimbursements']) {
+        assert.equal((await studio.request(route, { cookie: salesCookie })).status, 403, route);
+      }
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+});
+
+test('mobile partnership across three independent OPC workspaces', { timeout: 120000 }, async t => {
+  const phone = { width: 360, height: 740 };
+  const tablet = { width: 768, height: 1024 };
+  async function provision(name, network) {
+    const studio = await startStudio(t, network);
+    const user = credentials('owner-mobile');
+    const cookie = await setupOwner(studio, user, name);
+    const json = (path, body) => studio.json('/ledger/api/' + path, { body, cookie });
+    const join = async () => (await json('opc/join', { name, invitation: studio.invite() })).me.code;
+    const list = async () => (await json('opc/partnerships', { action: 'list' })).items;
+    const tasks = async () => (await json('opc/partners')).partnershipTasks;
+    return { studio, json, list, join, user, tasks };
+  }
+  const creator = await provision('合成制片工作室');
+  const project = { id: 'local-project', kind: 'project', name: '本地项目全称', code: 'P001',
+    contract: 30000, budget: 10000, rate: 6, status: '制作中' };
+  await creator.json('data', { revision: (await creator.json('data')).revision,
+    ops: [{ action: 'save', record: project }] });
+  const owner = await signedIn(creator.studio, phone, creator.user);
+  const panel = page => page.locator('[data-biin-panel="partnerships"]');
+  const button = (page, name) => panel(page).getByRole('button', { name, exact: true });
+  const row = (page, name) => ['工作台项目', '按顺序添加伙伴', '发票状态'].includes(name)
+    ? panel(page).getByRole('combobox', { name, exact: true }) : panel(page).getByLabel(name, { exact: true });
+  const calls = [];
+  owner.page.on('request', request => {
+    if (request.method() === 'POST') calls.push([new URL(request.url()).pathname, request.postDataJSON()?.action]);
+  });
+  await open(owner.page, 'partnerships');
+  await row(owner.page, '工作台项目').selectOption(project.id);
+  await row(owner.page, '预计项目收入（元）').fill('30000');
+  await row(owner.page, '共担预算上限（元）').fill('10000');
+  const first = row(owner.page, '前期筹备预算占比');
+  await first.fill('2500');
+  assert.equal(await first.inputValue(), '2500');
+  await button(owner.page, '增加分项').click();
+  await row(owner.page, '费用分项 4').fill('实景搭建');
+  const sliders = panel(owner.page).getByRole('slider');
+  assert.equal(await sliders.count(), 4);
+  assert.equal(await sliders.evaluateAll(rows => rows.reduce((sum, row) => sum + Number(row.value), 0)), 10000);
+  await noOverflow(owner.page);
+  assert.deepEqual(calls, [['/ledger/api/opc/budget', 'read']]);
+  await button(owner.page, '保存项目预算').click();
+  await panel(owner.page).getByText(/已保存项目预算 V1/).waitFor();
+  const saved = await creator.json('opc/budget', { action: 'read', projectId: project.id });
+  assert.equal(saved.stages.at(-1).name, '实景搭建');
+  assert.equal(saved.budgetCents, 1000000);
+  assert.equal(saved.revenueCents, 3000000);
+  assert.deepEqual(owner.errors, []);
+  await owner.context.close();
+
+  const b = await provision('合成北双', creator.studio);
+  const c = await provision('合成大清', creator.studio);
+  await creator.join();
+  const bCode = await b.join(), cCode = await c.join();
+  const aPage = await signedIn(creator.studio, phone, creator.user);
+  const title = '合成短片合伙';
+  const click = async (page, label, action) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === '/ledger/api/opc/partnerships'
+        && r.request().postDataJSON()?.action === action),
+      button(page, label).first().click()
+    ]);
+    assert.equal(response.status(), 200, action);
+    const { items: [updated] } = await response.json();
+    await panel(page).getByText(new RegExp('· V' + updated.version + '$')).waitFor();
+    return updated;
+  };
+  const agree = page => panel(page).getByRole('checkbox').check();
+  const start = async (person, cap, share, expected, fromHome) => {
+    const { page } = person;
+    if (fromHome) {
+      const task = page.locator('.bw-order-task').filter({ hasText: title });
+      await task.filter({ hasText: '请选择项目份额' }).click();
+    } else {
+      await open(page, 'partnerships');
+      await panel(page).getByRole('button', { name: new RegExp(title) }).click();
+    }
+    const slider = row(page, '认领项目份额');
+    assert.equal(await slider.getAttribute('max'), String(cap * 100));
+    await slider.fill(String(share * 100));
+    const label = '确认认领 ' + share + '%';
+    assert.ok(await button(page, label).isDisabled());
+    await agree(page);
+    const item = await click(page, label, 'claim');
+    assert.equal(item.my.expectedProfitCents, expected);
+    assert.equal(item.shares.length, 1);
+    assert.equal(item.projectId, '');
+    await noOverflow(page);
+  };
+  const pay = async ({page}, amount) => {
+    const item = await click(page, '更新列表', 'list');
+    assert.equal(item.my.dueCents, amount);
+    assert.equal(item.expenses[0].parts.length, 1);
+    await button(page, '登记已支付').click();
+    const result = await click(page, '确认登记已支付', 'pay');
+    assert.equal(result.my.pendingCents, amount);
+  };
+  const {page} = aPage;
+  await open(page, 'partnerships');
+  await button(page, '新建合伙').click();
+  await row(page, '工作台项目').selectOption(project.id);
+  await row(page, '费用分项 4').waitFor();
+  assert.equal(await row(page, '费用分项 4').inputValue(), '实景搭建');
+  await button(page, '下一步 · 邀请合伙人').click();
+  await row(page, '对外项目名称').fill(title);
+  await row(page, '开放项目份额').fill('2000');
+  const partners = row(page, '按顺序添加伙伴');
+  await partners.selectOption(cCode);
+  await partners.selectOption(bCode);
+  await button(page, '提前 合成北双').click();
+  assert.ok(await button(page, '发起项目合伙').isDisabled());
+  await agree(page);
+  const offer = await click(page, '发起项目合伙', 'create');
+  assert.equal(offer.current, bCode);
+  const pick = [{ id: offer.id, title, label: '请选择项目份额' }];
+  assert.deepEqual(await b.tasks(), pick);
+  assert.deepEqual(await c.tasks(), []);
+  assert.deepEqual(await c.list(), []);
+  const bPage = await signedIn(b.studio, tablet, b.user);
+  await start(bPage, 20, 11, 220000, true);
+  assert.deepEqual(await b.tasks(), []);
+  assert.deepEqual(await c.tasks(), pick);
+  const cPage = await signedIn(c.studio, phone, c.user);
+  await start(cPage, 9, 5, 100000, false);
+  assert.deepEqual(await c.tasks(), []);
+  const active = await click(page, '更新列表', 'list');
+  assert.equal(active.remainingBps, 400);
+  assert.deepEqual(active.shares.map(s => s.bps), [8400, 1100, 500]);
+  await panel(page).getByText('录入共同开支', { exact: true }).click();
+  await row(page, '对外费用名称').fill('合成场租');
+  await row(page, '含税总额（元）').fill('10000');
+  await row(page, '发票状态').selectOption('received');
+  await row(page, '已含税额（元）').fill('500');
+  await button(page, '核对分摊').click();
+  const expense = await click(page, '确认分摊', 'expense');
+  assert.deepEqual(expense.shares.map(s => s.dueCents), [840000, 110000, 50000]);
+  assert.equal(expense.expenses[0].taxCents, 50000);
+  assert.deepEqual(await b.tasks(), [{ id: offer.id, title, label: '共担待支付 ¥1100.00' }]);
+  assert.deepEqual(await c.tasks(), [{ id: offer.id, title, label: '共担待支付 ¥500.00' }]);
+  await pay(bPage, 110000);
+  await pay(cPage, 50000);
+  assert.deepEqual(await b.tasks(), []);
+  assert.deepEqual(await c.tasks(), []);
+  assert.match((await creator.tasks())[0].label, /核实分摊款/);
+  await click(page, '更新列表', 'list');
+  for (const label of ['核实我方支付', '核实收款', '核实收款']) {
+    await button(page, label).first().click();
+    await click(page, '确认' + label, 'verify');
+  }
+  await panel(page).getByText('结算与清分', { exact: true }).click();
+  await row(page, '实际净回款（元）').fill('30000');
+  assert.ok(await button(page, '确认清分并锁定').isDisabled());
+  await agree(page);
+  const result = await click(page, '确认清分并锁定', 'settle');
+  assert.equal(result.status, 'settled');
+  assert.deepEqual(result.shares.map(s => s.profitCents), [1680000, 220000, 100000]);
+  assert.deepEqual(result.shares.map(s => s.payoutCents), [2520000, 330000, 150000]);
+  assert.equal((await click(bPage.page, '更新列表', 'list')).my.profitCents, 220000);
+  assert.equal((await click(cPage.page, '更新列表', 'list')).my.profitCents, 100000);
+  for (const [browser, profit] of [[aPage, '16,800.00'], [bPage, '2,200.00'], [cPage, '1,000.00']]) {
+    const { page, errors, context } = browser;
+    await noOverflow(page);
+    await open(page, 'tax');
+    const tax = page.getByRole('region', { name: '项目合伙对账' });
+    await tax.getByRole('button', { name: /合伙对账/ }).click();
+    await tax.locator('summary').filter({ hasText: title }).click();
+    const settlement = await tax.locator('.txd-profit-overview').innerText();
+    assert.ok(settlement.includes('结算利润') && settlement.includes(profit));
+    const expenseText = await tax.locator('.txd-profit-expense').innerText();
+    assert.ok(expenseText.includes('500.00') && expenseText.includes('已收票'));
+    assert.equal(expenseText.includes('未关联本地流水'), browser === aPage);
+    await noOverflow(page);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  for (const party of [creator, b, c]) {
+    assert.deepEqual(await party.tasks(), []);
+    assert.equal((await party.json('data')).records.some(r => r.kind === 'entry'), false);
+  }
+});

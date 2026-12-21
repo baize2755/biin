@@ -4,12 +4,14 @@ import {pendingLabel,pendingOrders,compareInbox} from '../lib/order-inbox.mjs';
 import {cents,money} from '../lib/ledger.mjs';
 import {projectBucket,projectStage} from './ProjectDisplay';
 type Row=Record<string,any>;
-export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights,network,partnerData,onOrder,go,open,detail,collaborate,sales,bill}:any){
+export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights,network,partnerData,onOrder,onPartnership,go,open,detail,collaborate,sales,bill}:any){
  const [crm,setCrm]=useState<Row|null>(null),[loading,setLoading]=useState(true),[cycle,reload]=useState(0);
  const [filter,setFilter]=useState('全部');
  const todoPanel=useRef<HTMLElement>(null);
  const net=network?partnerData:null;
  const waiting:Row[]=pendingOrders(net);
+ const shares:Row[]=net?.connected&&!net.stale&&Array.isArray(net.partnershipTasks)?net.partnershipTasks:[];
+ const pendingCount=waiting.length+shares.length;
  function showPending(){
   setFilter('协作');
   requestAnimationFrame(()=>{
@@ -36,6 +38,9 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  const push=(type:string,text:string,desc:string,day:string,run:()=>void)=>inbox.push({type,text,desc,day,run});
  for(const r of leads)push('商务',r.title||r.person||'未命名线索','跟进线索 · '+r.source,r.followUpDate,()=>sales({view:'leads'}));
  for(const r of opp)push('商务',r.title,'跟进商机 · '+r.owner,r.followUpDate,()=>sales({view:'opportunities',opportunityId:r.id}));
+ for(const item of shares){
+   inbox.push({type:'协作',id:'partnership-'+item.id,text:item.title,desc:'项目合伙 · '+item.label,day:'',run:()=>onPartnership(item.id)});
+ }
  for(const j of waiting){
    const incoming=j.to===net.me.code;
    const needed=pendingLabel(j,net.me.code);
@@ -62,7 +67,7 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  ];
  const items=[['期末应收',calc.balance.receivable,'contacts'],['本月确认收入',calc.pl.revenue,'reports'],['本月项目毛利',calc.pl.grossProfit,'reports'],['期末银行账面',calc.balance.bank,'entries']];
  return <div className="bw-home">
- <div className="bw-hd"><div><div className="bw-date">{today.replaceAll('-',' / ')}　{new Date().toLocaleDateString('zh-CN',{weekday:'long',timeZone:'Asia/Shanghai'})}</div><div className="bw-heading-line"><h1>工作台</h1>{waiting.length>0&&<button className="bw-count-alert" type="button" aria-controls="bw-todo-panel" onClick={showPending}><Handshake aria-hidden="true"/>协作待处理 {waiting.length}</button>}</div></div>
+ <div className="bw-hd"><div><div className="bw-date">{today.replaceAll('-',' / ')}　{new Date().toLocaleDateString('zh-CN',{weekday:'long',timeZone:'Asia/Shanghai'})}</div><div className="bw-heading-line"><h1>工作台</h1>{pendingCount>0&&<button className="bw-count-alert" type="button" aria-controls="bw-todo-panel" onClick={showPending}><Handshake aria-hidden="true"/>协作待处理 {pendingCount}</button>}</div></div>
  <div className="bw-actions">{rights&&<button onClick={()=>sales({view:'leads',quickAdd:true})}><UserRoundPlus/>记线索</button>}<button onClick={()=>open('entry')}><Wallet/>记收支</button><button className="accent" onClick={()=>open('project')}><Plus/>新建项目</button></div></div>
  <section className="bw-bar">
  <div className="bw-label"><b>经营概况</b><label><CalendarDays/><input type="month" aria-label="核算月份" max="2100-12" min={calc.settings.startDate.slice(0,7)} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label></div>
@@ -71,7 +76,7 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  {incomplete&&calc.projects.length===0?<section className="bw-box bw-steps"><div className="bw-label"><h2>开始使用</h2><span>资料可分次完善</span></div><div>{helpItems.map((i,k)=><button key={i.title} onClick={i.fn}><i>{i.ok?<Check/>:k+1}</i><b>{i.title}</b><span>{i.text}</span></button>)}</div></section>:null}
  {agenda}<div className="bw-columns">
  <section className="bw-box" id="bw-todo-panel" ref={todoPanel}><div className="bw-label"><h2>待处理 <small>{inbox.length}</small></h2><button aria-label="刷新待办" title="刷新待办" onClick={()=>{reload(id=>id+1);net?.reload?.()}}><RefreshCw className={loading||net?.pending?'spin':''}/></button></div>
- <div className="bw-filter">{['全部','协作','商务','项目','财务'].filter(x=>x!=='商务'||rights).filter(x=>x!=='协作'||network).map(x=><button aria-pressed={x===filter} key={x} onClick={()=>setFilter(x)}>{x}{x==='协作'&&waiting.length>0&&<span className="bw-count-number">{waiting.length}</span>}</button>)}</div>
+ <div className="bw-filter">{['全部','协作','商务','项目','财务'].filter(x=>x!=='商务'||rights).filter(x=>x!=='协作'||network).map(x=><button aria-pressed={x===filter} key={x} onClick={()=>setFilter(x)}>{x}{x==='协作'&&pendingCount>0&&<span className="bw-count-number">{pendingCount}</span>}</button>)}</div>
  {crm?.error&&<p className="bw-msg">商务数据暂时无法刷新。</p>}
  {(net?.error||net?.stale)&&<p className="bw-msg" role="status">协作待办暂未同步，请检查网络后刷新。</p>}
  <div className="bw-list" key={filter}>{todos.map((t,i)=><button className={t.type==='协作'?'bw-order-task':undefined} key={t.id||i} type="button" onClick={t.run}><i>{t.type}</i><div><b>{t.text}</b><small>{t.desc}</small></div><span className={t.day&&t.day<today?'bw-late':''}>{t.day===today?'今天':t.day?.slice(5)||''}</span><ChevronRight/></button>)}{!todos.length&&<p className="bw-empty">{loading||net?.pending?'正在同步待办…':(net?.error||net?.stale)&&(filter==='协作'||filter==='全部')?'等待协作数据更新':'当前没有待处理事项'}</p>}</div>

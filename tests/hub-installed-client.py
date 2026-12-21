@@ -19,7 +19,7 @@ def smoke(node, payload):
     for name in ['connect.js', 'connection.cjs', 'launch.cjs', 'connect.css', 'connect.html']:
         expected = (REPO / 'install' / name).read_bytes()
         if name == 'connect.html':
-            expected = expected.replace(b'3.5.0</footer>', b'3.5.3</footer>')
+            expected = expected.replace(b'3.5.0</footer>', b'3.6.0</footer>')
         if (install / name).read_bytes() != expected:
             raise RuntimeError('Unexpected payload file ' + name)
     with tempfile.TemporaryDirectory() as home, subprocess.Popen(

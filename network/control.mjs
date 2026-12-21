@@ -328,6 +328,15 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
       audit('ops:'+s.username,'admin-logout',{});return reply(200,{ok:true});
     }
     if(!post&&p==='/admin/state')return reply(200,state(s));
+    if(post&&p==='/admin/providers'){
+      if(s.role!=='owner')forbidden();
+      const body=await json(req);
+      return reply(200,commit(()=>{
+        const latest=session(req);
+        if(!latest||latest.role!=='owner')forbidden();
+        return hub.providers.admin(body,latest.username);
+      }));
+    }
     if(post&&p==='/admin/command'){
       const body=await json(req);
       return reply(200,commit(()=>{

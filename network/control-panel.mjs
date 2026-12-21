@@ -5,11 +5,12 @@ const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigit
 const roles={owner:'主管理员',manager:'成员管理员',observer:'只读管理员'};
 const states={invited:'待接单',accepted:'执行中',revision:'修改中',delivered:'待验收',approved:'待付款',paid:'待确认收款',settled:'已结清',declined:'已谢绝',cancelled:'已撤回'};
 const logNames={'release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
-const links={overview:'运营概览',members:'工作室',orders:'协作单',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
+const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
 const icons={
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  members:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M8.5 3a4 4 0 1 0 .01 0 M16 4a4 4 0 0 1 0 7.5 M18 14a5 5 0 0 1 4 5v2',
  orders:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',
+ services:'M13 8a5 5 0 1 1 3 5l-8 8H3v-5l8-8z M18 6v1',
  releases:'M4 15v5h16v-5 M12 16V3 M6 9l6-6 6 6',
  accounts:'M12 2l8 3v6q0 6-8 11-8-5-8-11V5z M8.5 11l2.5 2.5 5-5',
  logs:'M3 12a9 9 0 1 1 3 6.7 M3 5v7h7 M12 7v5l3 2',
@@ -186,7 +187,7 @@ async function begin(session){
  if(!session?.admin)return login();
  csrf=session.csrf;admin=session.admin;
  document.title='柏应 · 运营中台';
- root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><h1 id="by-title"></h1><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
+ root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><h1 id="by-title"></h1><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
  byId('by-exit').onclick=async()=>{try{await api('/logout',{});login()}catch(e){toast(e.message,true)}};
  byId('by-refresh').onclick=refresh;
  await refresh();
@@ -252,6 +253,120 @@ function updateList(){
  const shown=rows.slice(offset,offset+30);
  byId('by-rows').innerHTML=(m?members:o?orderTable:activity)(shown)+'<div class="by-pages"><small>'+rows.length+' 条记录</small>'+(offset?btn('上一页','prev'):'')+(offset+30<rows.length?btn('下一页','next'):'')+'</div>';
 }
+const providerNames={doubao:'豆包',qcc:'企查查'};
+const sceneNames={search:'企业模糊搜索',identity:'客户身份识别',verify:'企业信息核验',risk:'合作风险排查',report:'综合调查报告'};
+const serviceLogs={
+ 'provider-grant':'调整服务授权','provider-use-doubao':'使用中台豆包','provider-use-qcc':'使用中台企查查',
+ 'provider-qcc-save':'配置企查查','provider-qcc-clear':'停用企查查','provider-doubao-save':'配置豆包','provider-doubao-clear':'停用豆包'
+};
+Object.assign(logNames,serviceLogs);
+Object.assign(logKeys,{qcc:'企查查每日上限',doubao:'豆包每日上限',scene:'用途'});
+
+async function serviceSettings(el){
+ if(!isOwner())return;
+ el.innerHTML='<section class="by-block" id="by-services"><p role="status">读取服务授权…</p></section>';
+ const panel=byId('by-services'),owner=admin;
+ let state;
+ const active=()=>owner===admin&&panel.isConnected&&isOwner();
+ const lookup=code=>state.grants.find(g=>g.code===code)||{code,qcc:0,doubao:0,usedQcc:0,usedDoubao:0,scenes:[],revision:0};
+ function memberList(){
+  const q=byId('by-service-find').value.trim().toLowerCase();
+  const selected=data.members.filter(m=>!q||[m.code,m.name].join(' ').toLowerCase().includes(q));
+  const usage=(limit,used)=>limit?html(used)+' / '+html(limit)+' 次':badge('未开通','quiet');
+  byId('by-service-rows').innerHTML=table(['工作室','豆包 · 已用 / 每日上限','企查查 · 已用 / 每日上限','获准的企业查询',''],selected.map(m=>{
+   const g=lookup(m.code);
+   return [pair(m.name,m.code+(m.revoked?' · 已解除':m.suspended?' · 已暂停':'')),usage(g.doubao,g.usedDoubao),usage(g.qcc,g.usedQcc),
+    html(g.scenes.map(scene=>sceneNames[scene]).filter(Boolean).join('、')||'—'),
+    '<button class="by-btn" type="button" data-grant="'+html(m.code)+'">管理授权</button>'];
+  }));
+ }
+ function draw(){
+  if(!active())return;
+  const query=byId('by-service-find')?.value||'';
+  panel.innerHTML='<div class="by-sub"><h2>中台服务凭据</h2>'+badge('仅主管理员')+'</div>'+
+   '<p>请先确认服务商允许跨工作室代理调用。成员需在工作台手动选择中台来源。请求经中台发送给服务商，成员看不到密钥。</p>'+
+   '<div class="by-service-pair">'+Object.entries(providerNames).map(([id,name])=>'<section><div class="by-sub"><h2>'+name+'</h2>'+
+    (state[id]?badge('已保存'):badge('未配置','quiet'))+'</div><p>'+(id==='qcc'?'按用途开通接口。先用模糊搜索，按需授权风险排查和调查报告。':'仅使用方舟 Agent Plan。图片、合同和票据等识别材料也会经过中台。')+'</p>'+
+    '<div class="by-actions"><button class="by-btn" type="button" data-key="'+id+'">'+(state[id]?'更换':'配置')+name+'</button>'+
+    (state[id]?'<button class="by-btn danger" type="button" data-clear="'+id+'">停用并清除</button>':'')+'</div></section>').join('')+'</div>'+
+   '<div class="by-sub"><h2>工作室用量与权限</h2><input type="search" id="by-service-find" aria-label="筛选工作室" placeholder="工作室名称或柏应号" value="'+html(query)+'"></div>'+
+   '<p>每日按北京时间统计，0 次即关闭。按调用次数限制，实际费用请核对供应商账单。</p><div id="by-service-rows"></div>';
+  byId('by-service-find').oninput=memberList;
+  memberList();
+ }
+ async function save(body){
+  if(!active()||busy)return;
+  const action=body.action;
+  busy=true;
+  try{
+   const request=api('/providers',body,true);
+   body=undefined;
+   const status=await request;
+   if(!active())return;
+   state=status;
+   dlg.close();draw();toast(action==='grant'?'成员授权已更新':action==='save'?'凭据已保存，未发起服务调用':'已停用服务并清除相关授权');
+  }catch(e){
+   if(active())error(action==='save'?Error('保存失败，请重新核对服务凭据和权限。'):e);
+  }finally{busy=false}
+ }
+ function credentials(id){
+  const label=providerNames[id];
+  modal('配置中台'+label,'<p>仅在此处输入中台自有凭据。保存后不会回显。更换凭据会影响已开通该服务的工作室。</p>'+
+   '<form autocomplete="off"><label>'+label+(id==='qcc'?' API Key':' Agent Plan API Key')+'<input name="key" type="password" autocomplete="new-password" spellcheck="false" required minlength="6" maxlength="512"></label>'+
+   (id==='qcc'?'<label>企查查 Secret<input name="secret" type="password" autocomplete="new-password" spellcheck="false" required minlength="6" maxlength="512"></label>':'')+
+   '<button class="by-btn main" type="submit">保存凭据</button></form>');
+  const form=dlg.querySelector('form');
+  form.onsubmit=e=>{
+   e.preventDefault();
+   if(busy)return;
+   const val=Object.fromEntries(new FormData(form));
+   form.reset();
+   void save({action:'save',provider:id,...val});
+  };
+ }
+ function authorize(code){
+  const m=data.members.find(member=>member.code===code);
+  if(!m)return;
+  const g=lookup(code);
+  const limit=id=>'<label>'+providerNames[id]+'每日上限（次）<input type="number" inputmode="numeric" name="'+id+'" step="1" min="0" max="1000" value="'+html(g[id])+'" required '+(!state[id]||m.revoked?'disabled':'')+'></label>';
+  modal('管理服务授权','<p>'+html(m.name)+' · '+html(code)+'。每天每项最多 1000 次，填 0 关闭。已用次数当天保留。'+(m.revoked?'工作室已解除，仅可关闭授权。':'')+'</p><form>'+limit('doubao')+limit('qcc')+
+   '<fieldset id="by-scopes"><legend>企查查允许的查询</legend>'+Object.entries(sceneNames).map(([key,label])=>checkbox(key,label,g.scenes.includes(key))).join('')+'</fieldset>'+
+   '<label class="by-check"><input type="checkbox" name="terms">已确认服务商允许向此工作室提供代理调用，知悉可能产生费用。</label>'+
+   '<button class="by-btn main" type="submit">保存授权</button></form>');
+  const form=dlg.querySelector('form'),scopes=byId('by-scopes');
+  function update(){
+   const enableQcc=!form.elements.qcc.disabled&&+form.elements.qcc.value>0;
+   scopes.disabled=!enableQcc;scopes.hidden=!enableQcc;
+   const granting=enableQcc||(!form.elements.doubao.disabled&&+form.elements.doubao.value>0);
+   form.elements.terms.required=granting;
+   form.elements.terms.closest('label').hidden=!granting;
+  }
+  form.oninput=update;update();
+  form.onsubmit=e=>{
+   e.preventDefault();
+   const v=Object.fromEntries(new FormData(form));
+   const qcc=Number(v.qcc||0),doubao=Number(v.doubao||0);
+   const scenes=Object.keys(sceneNames).filter(s=>qcc&&v[s]);
+   if(qcc&&!scenes.length)return error(Error('开通企查查时，请至少勾选一项允许的查询。'));
+   void save({action:'grant',code,qcc,doubao,scenes,revision:g.revision});
+  };
+ }
+ panel.onclick=e=>{
+  const button=e.target.closest('button');if(!button||busy||!active())return;
+  const {key,clear,grant}=button.dataset;
+  if(key)return credentials(key);
+  if(grant)return authorize(grant);
+  if(clear){
+   modal('停用中台'+providerNames[clear],'<p>这会清除该服务的中台凭据，并关闭所有工作室对此服务的授权。成员自有凭据不变。</p><button class="by-btn danger" type="button" id="by-confirm-clear">确认停用并清除</button>');
+   byId('by-confirm-clear').onclick=()=>save({action:'clear',provider:clear});
+  }
+ };
+ try{
+  state=await api('/providers',{action:'status'},true);
+  draw();
+ }catch(e){if(active())panel.textContent='无法读取服务配置，请检查中台版本和权限。'}
+}
+
 async function render(){
  const el=byId('by-body');
  for(const a of root.querySelectorAll('nav button'))a.setAttribute('aria-current',String(a.dataset.nav===page));
@@ -259,6 +374,7 @@ async function render(){
  byId('by-time').textContent='更新于 '+datestr(data.now);
  if(page==='overview')el.innerHTML=overview();
  else if(page==='accounts')el.innerHTML=accounts();
+ else if(page==='services')await serviceSettings(el);
  else if(page==='releases'){
   if(!isOwner())return;
   el.innerHTML='<section class="by-block"><h2>工作台与应用</h2><p>首次为工作台启用 OTA 前，请通过线下可信渠道核对本网络的签名公钥指纹。变更信任根时需要重新核实。</p><div id="by-release"></div></section>';

@@ -2,6 +2,8 @@ import { useEffect, useState, useRef, type ReactNode, type CSSProperties } from 
 import { Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
 import {availableActions,pending,pendingOrders,uniqueOrders} from '../lib/order-inbox.mjs';
 import {CostCard,type Sheet as CostSheet} from './ProjectPartners';
+import Partnerships,{OfflineBudget} from './Partnerships';
+import type {BudgetDraft} from './PartnershipBudget';
 import { DrivePicker } from './Drive';
 import {canSync,localShare,publicTimeline,productionPhases,milestoneLabels} from '../lib/project-share.mjs';
 import {QuoteTools,BundleChooser,BundlePicker,OrderEstimate} from './QuoteTools';
@@ -21,8 +23,8 @@ type Profile = {shareBusy?:boolean;busyAt?:string;busy?:{start:string;end:string
 type Project = {id:string;name:string;code?:string};
 type Order = {pendingCost?:CostSheet;approvedCost?:CostSheet;id:string;workStart?:string;workEnd?:string;projectView?:View;projectId:string;from:string;to:string;fromName:string;toName:string;title:string;scope:string;lines:(Service&{qty:number})[];amountCents:number;due:string;payDue:string;status:'invited'|'accepted'|'delivered'|'revision'|'approved'|'paid'|'settled'|'declined'|'cancelled';paidCents:number;quote:null|{amountCents:number;note:string};change:null|{workStart?:string;workEnd?:string;note:string;deltaCents:number;due:string;payDue:string;by:string};deliveries:{url:string;note:string;at:string}[];payments:{ref:string;amountCents:number;at:string}[];events:{by:string;action:string;at:string;note:string;version:number}[];version:number;createdAt:string;updatedAt:string};
 type State = { created?:number;cardError?:string;capabilities?:{publish:boolean;order:boolean;receive:boolean;invite:boolean};localPersonal?:any[];availabilityPending?:boolean;connected:boolean;origin:string;me:Profile|null;members:Profile[];orders:Order[];canInvite:boolean;invitation?:string;revoked?:boolean };
-type Props = {records:any[];initialOrderId?:string;onWebsite?:()=>void;initialTab?:Keys;initialProjectId?:string;initialInvitation?:string;workspaceName?:string;notify:(message:string)=>void;onBook?:(job:any)=>void};
-type Keys = 'find'|'jobs'|'own'|'settings';
+type Props = {records:any[];initialPartnershipId?:string;budgetSeed?:BudgetDraft;initialOrderId?:string;onWebsite?:()=>void;initialTab?:Keys;initialProjectId?:string;initialInvitation?:string;workspaceName?:string;notify:(message:string)=>void;onBook?:(job:any)=>void};
+type Keys = 'partnerships'|'find'|'jobs'|'own'|'settings';
 type Request = (route:string,body:Record<string,unknown>,message:string)=>Promise<State>;
 const menu:Catalog[]=baseServices;
 const groups=[...new Set(menu.map(item=>item.group))];
@@ -705,7 +707,7 @@ function WorkDesk({data,me,q,project,projects,change,filter,refine,inspect,membe
   </div>
  </div>
 }
-export default function OpcNetwork({records,onWebsite,initialOrderId='',initialTab='jobs',initialProjectId='',initialInvitation='',workspaceName='',notify,onBook}:Props){
+export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWebsite,initialOrderId='',initialTab='jobs',initialProjectId='',initialInvitation='',workspaceName='',notify,onBook}:Props){
  const [data,set]=useState<State|null>(null),[busy,wait]=useState(false),[error,fail]=useState('');
  const [tab,select]=useState<Keys>(initialTab),[member,view]=useState(''),[order,inspect]=useState(initialOrderId);
  const [project,filter]=useState(initialProjectId),[q,search]=useState(''),[jobFilter,refine]=useState('全部');
@@ -741,7 +743,7 @@ export default function OpcNetwork({records,onWebsite,initialOrderId='',initialT
  }
  useEffect(()=>{void refresh();return()=>{serial.current++}},[]);
  useEffect(()=>{if(initialOrderId){select('jobs');inspect(initialOrderId)}},[initialOrderId]);
- useEffect(()=>{filter(initialProjectId);if(initialProjectId&&!initialOrderId)switchTab('find')},[initialProjectId,initialOrderId]);
+ useEffect(()=>{filter(initialProjectId);if(initialProjectId&&!initialOrderId)switchTab(budgetSeed?'partnerships':'find')},[initialProjectId,initialOrderId,budgetSeed]);
  useEffect(()=>{
   const update=(event:Event)=>{
    if((event as CustomEvent).detail?.from==='desk'||busy||modal||member)return;
@@ -798,9 +800,14 @@ export default function OpcNetwork({records,onWebsite,initialOrderId='',initialT
   <Alert message={error||data?.cardError||''}/>
   {data?.availabilityPending&&<Alert message="档期暂未更新到网络，请稍后刷新。"/>}
   {data?.revoked&&<Alert message="原工作台授权已失效。请联系运营方获取原号恢复邀请，粘贴到下方重新连接。独立账本及项目仍保存在本地。"/>}
-  {!data?busy?<p className="op-note">正在读取协作信息…</p>:<Empty title="暂时无法读取协作网络"><p>本地客户、项目和账本不受影响。请核对网络后刷新。</p></Empty>:!data.connected||!me?<Join invite={initialInvitation} workspaceName={workspaceName} request={request} busy={busy}/>:<>
-   <nav className="op-tabs op-rail" aria-label="协作工具">
+  {!data?busy?<p className="op-note">正在读取协作信息…</p>:<Empty title="暂时无法读取协作网络"><p>本地客户、项目和账本不受影响。请核对网络后刷新。</p></Empty>:!data.connected||!me?<>
+   <button type="button" className="op-btn" data-biin-open="partnerships" onClick={()=>switchTab('partnerships')}><Wallet/>项目预算</button>
+   {tab==='partnerships'&&<OfflineBudget records={records} close={()=>switchTab('jobs')}/>}
+   <Join invite={initialInvitation} workspaceName={workspaceName} request={request} busy={busy}/>
+  </>:<>
+   <nav className="op-tabs op-rail pt-rail" aria-label="协作工具">
     <button type="button" aria-pressed={tab==='jobs'} onClick={()=>{switchTab('jobs');filter('')}}><Inbox/>协作单{!!pendingCount&&<span>{pendingCount}</span>}</button>
+    <button type="button" data-biin-open="partnerships" aria-pressed={tab==='partnerships'} onClick={()=>switchTab('partnerships')}><Wallet/>项目合伙</button>
     <button type="button" aria-pressed={tab==='find'} onClick={()=>switchTab('find')}><Handshake/>找伙伴</button>
     <button type="button" aria-pressed={tab==='own'} onClick={()=>switchTab('own')}><UserRound/>我的主页</button>
     {data.capabilities?.order!==false&&<button type="button" className="op-planner" onClick={()=>window.dispatchEvent(new CustomEvent('open-project-planner',{detail:{projectId:project||''}}))}><Sparkles/>AI 项目总览<ArrowUpRight/></button>}
@@ -829,6 +836,7 @@ export default function OpcNetwork({records,onWebsite,initialOrderId='',initialT
     <div className="op-line op-panel"><div><small>我的承接记录 · 仅自己可见</small><h3>已验收 {checked.length} 单 · 确认到账 {yuan(marker)}</h3></div>
     <button type="button" className="op-btn" onClick={()=>{switchTab('jobs');filter('');refine('我收到')}}>查看明细<ChevronRight/></button></div></>}
    {tab==='jobs'&&(job?<Job state={data} records={records} key={job.id+'-'+job.version+'-'+job.projectId} me={me} o={job} busy={busy} projects={projects} request={request} back={()=>inspect('')} onBook={onBook}/>:<WorkDesk data={data} me={me} projects={projects} project={project} q={q} change={search} filter={jobFilter} refine={refine} inspect={inspect} tab={switchTab} member={code=>{switchTab('find');view(code)}}/>)}
+   {tab==='partnerships'&&<Partnerships initialId={initialPartnershipId} key={me.code} ctx={{me,members:data.members,records,orders:data.orders,onBook}} seed={budgetSeed} projectId={project} canInvite={data.capabilities?.order!==false} notify={notify}/>}
    {tab==='settings'&&<section className="op-panel op-form">
     <div className="op-line"><h3>已连接 · {data.origin}</h3><span className="op-badge">柏应号 {me.code}</span></div>
     <p>只有发布的主页和双方协作内容进入网络。你可以在我的主页暂停接单，已有委托仍可继续处理。</p>

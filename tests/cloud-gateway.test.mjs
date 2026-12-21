@@ -40,7 +40,7 @@ test('3.5 · 公开入口隔离内部路由、跨站写入和运营页面',()=>{
  assert.equal(check('/ledger/',false,'GET',{host:'example.invalid'}),421);
  const h={'content-type':'application/json'};
  for(const p of ['/admin/','/admin/setup','/admin/releases/publish','/ledger/access/','/v1/../admin','/v1/releases/publish','/v1/releases/list?x=3'])assert.notEqual(check(p,true,'POST',h),0);
- for(const p of ['/v1/state','/v1/join','/v1/releases/list','/v1/releases/file']){
+ for(const p of ['/v1/state','/v1/join','/v1/partnerships','/v1/providers','/v1/releases/list','/v1/releases/file']){
   assert.equal(check(p,true,'POST',h),0);
   assert.equal(check(p,true,'GET',h),404);
   assert.equal(check(p,true,'POST',{...h,origin:url.origin}),403);

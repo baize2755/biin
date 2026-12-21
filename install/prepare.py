@@ -6,7 +6,7 @@ PRODUCTS=('cloud','hub','local')
 p=argparse.ArgumentParser()
 p.add_argument('dest',type=Path)
 p.add_argument('--windows',type=Path,help='directory with node.exe and LICENSE')
-p.add_argument('--version',default='3.5.2',help='desktop package version')
+p.add_argument('--version',default='3.6.0',help='desktop package version')
 p.add_argument('--kind',choices=PRODUCTS,help='stage only the selected desktop product')
 args=p.parse_args()
 if not re.fullmatch(r'(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}',args.version):

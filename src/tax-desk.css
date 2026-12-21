@@ -116,3 +116,23 @@
 .txd .tx-portals .tx-portal:not(.tx-readonly):is(:hover,:focus-visible){background:#eef9f4;border-color:#8cbfb1;color:#044c40}
 @media(max-width:530px){.form-grid .tx-reg{grid-template-columns:1fr;row-gap:12px}.txd .tx-portals{gap:8px}.txd .tx-portals .tx-portal{padding:10px 12px;gap:10px}}
 @media print{.txd .tx-portals{display:none}}
+
+/* Partnership reconciliation is all-period and intentionally outside monthly exports. */
+.txd .txd-profit{margin:12px 0;border:1px solid var(--tx-line);border-radius:12px;padding:6px 12px;overflow-wrap:anywhere}
+.txd .txd-profit-toggle{display:flex;width:100%;justify-content:flex-start;font-weight:650;min-height:42px;padding-inline:6px;white-space:normal}
+.txd .txd-profit-toggle small,.txd .txd-profit-project small{font-weight:500;font-size:12px;color:var(--tx-muted)}
+.txd .txd-profit-toggle svg:last-child{margin-inline-start:auto}
+.txd .txd-profit-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.txd .txd-profit>div{padding:6px 5px 9px}
+.txd .txd-profit-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.txd .txd-profit-head p{flex:1 1 340px}
+.txd .txd-profit-project{border-top:1px solid var(--tx-line);margin-top:12px;padding-top:6px}
+.txd .txd-profit-project summary{cursor:pointer;padding:10px 0;color:#163c37;font-size:14px;font-weight:620}
+.txd .txd-profit-project summary:focus-visible{outline:2px solid var(--tx-brand);outline-offset:2px}
+.txd .txd-profit-project summary small{display:inline-block;margin-inline-start:8px}
+.txd .txd-profit-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px;padding:12px;background:#f5f8fb;border-radius:10px;color:var(--tx-muted);font-size:13px}
+.txd .txd-profit-overview strong{display:block;color:#192f4d;font-size:16px}
+.txd .txd-profit-expense{margin-top:10px;padding-top:12px;border-top:1px dashed var(--tx-line)}
+.txd .txd-profit .txd-orange{color:#954d03}
+@media(max-width:620px){.txd .txd-profit-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.txd .txd-profit-project summary small{display:block;margin-inline-start:0;margin-top:4px}}
+@media print{.txd .txd-profit{display:none}}
