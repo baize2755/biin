@@ -773,7 +773,7 @@ export struct CommerceWorkspace {
         this.Opportunity(row)
       } else if (this.section === 'clients') {
         this.Customer(row)
-        EnterpriseEntry({ scene: 'identity', keyword: text(row, 'name') })
+        EnterpriseEntry({ scene: 'search', keyword: text(row, 'name') })
       } else {
         this.Operations(row)
       }

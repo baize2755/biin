@@ -1,7 +1,7 @@
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { objectRecord, recordList, stringList } from '../core/Collaboration';
-import { COMPANY_API, SERVICES_API, COMPANY_SCENES, SCENE_HINTS, companyRequest, sourceRequest } from '../core/EnterpriseChecks';
+import { COMPANY_API, SERVICES_API, COMPANY_SCENES, SCENE_HINTS, localCompanies, companyRequest, sourceRequest } from '../core/EnterpriseChecks';
 import { LedgerBackButton, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 import { EnterpriseRoute, EnterpriseEntry } from '../components/EnterpriseEntry';
 import { FormField } from '../components/FormFields';
@@ -20,6 +20,7 @@ struct EnterpriseChecks {
   @State private serviceInfo: DataRecord = {};
   @State private report: DataRecord = {};
   @State private scene: string = 'search';
+  @State private lookupText: string = '';
   @State private keyword: string = '';
   @State private creditCode: string = '';
   @State private appKey: string = '';
@@ -36,6 +37,7 @@ struct EnterpriseChecks {
     const params = this.getUIContext().getRouter().getParams() as EnterpriseRoute;
     this.settings = params?.scene === 'settings';
     this.scene = params && Object.keys(COMPANY_SCENES).includes(params.scene) ? params.scene : 'search';
+    this.lookupText = params?.lookupText || '';
     this.keyword = params?.keyword || '';
     this.creditCode = params?.creditCode || '';
     this.request({ action: 'status' });
@@ -68,6 +70,7 @@ struct EnterpriseChecks {
       this.serviceInfo = {};
       this.feedback = '';
       if (this.locked) {
+        this.lookupText = '';
         this.keyword = '';
         this.creditCode = '';
         this.scope = '';
@@ -163,9 +166,9 @@ struct EnterpriseChecks {
       const packet = companyRequest(this.scene, this.keyword, this.creditCode);
       packet['expectedSource'] = this.source('qcc');
       const route = this.source('qcc') === 'hub' ? '由协作中台代理调用。' : '使用工作室自有额度。';
-      const data = this.scene === 'verify' ? '服务端还会比对你提供的统一社会信用代码。' : '';
-      if (await this.confirm(COMPANY_SCENES[this.scene] + '？', '向企查查查询「' + text(packet, 'keyword') + '」。' +
-        route + data + '查询可能收费，按实际套餐结算。同条件可复用 24 小时内的已有结果。', '确认查询')) {
+      const data = this.scene === 'verify' ? '信用代码由所选服务端比对，仅向企查查发送全称。' : '';
+      if (await this.confirm(COMPANY_SCENES[this.scene] + '？', '请确认「' + text(packet, 'keyword') + '」是营业执照上的企业全称。' +
+        route + data + '本次仅查所选接口，按账号套餐计费，不额外查询。可复用 24 小时内的有效结果。', '确认全称并查询')) {
         this.request(packet);
       }
     } catch (error) {
@@ -201,9 +204,9 @@ struct EnterpriseChecks {
   private selectCompany(company: DataRecord): void {
     this.keyword = text(company, 'name');
     this.creditCode = text(company, 'creditCode');
-    this.scene = 'identity';
+    this.lookupText = '';
     this.clearResult();
-    this.feedback = '已选企业。按需核验，也可直接返回原表单。';
+    this.feedback = '已从本地档案填入，请核对登记全称。尚未调用企查查。';
   }
 
   @Builder
@@ -278,14 +281,14 @@ struct EnterpriseChecks {
       }
       Text(text(this.report, 'summary')).fontSize(16).lineHeight(25).width('100%').fontColor($r('app.color.text_primary'))
         .copyOption(CopyOptions.LocalDevice)
-      if (this.scene === 'risk' || this.scene === 'report' || this.scene === 'identity') {
+      if (this.scene !== 'search') {
         LedgerInfoRow({ label: '参保人数', value: text(this.report, 'insured') || '未提供' })
-        if (this.scene !== 'identity') {
+        if (this.scene === 'report' || this.scene === 'risk' || (text(this.report, 'taxRisk') && text(this.report, 'taxRisk') !== '未提供')) {
           LedgerInfoRow({ label: '税务记录', value: text(this.report, 'taxRisk') || '未提供' })
-          ForEach(stringList(this.report['risks']), (risk: string) => {
-            LedgerStatus({ label: risk, tone: 'warning' })
-          }, (risk: string) => risk)
         }
+        ForEach(stringList(this.report['risks']), (risk: string) => {
+          LedgerStatus({ label: risk, tone: 'warning' })
+        }, (risk: string) => risk)
         if (stringList(this.report['missing']).length) {
           this.note('待补充 · ' + stringList(this.report['missing']).join('、'))
         }
@@ -301,9 +304,6 @@ struct EnterpriseChecks {
         if (text(row, 'address')) {
           LedgerInfoRow({ label: '登记地址', value: text(row, 'address') })
         }
-        if (this.scene === 'search') {
-          LedgerMenuRow({ title: '选用此企业继续核对', subtitle: '不改动原表单', onChoose: () => { this.selectCompany(row); } })
-        }
       }.padding(20).width('100%').borderRadius(20).backgroundColor($r('app.color.surface'))
     }, (row: DataRecord, index: number) => text(row, 'name') + ':' + index + ':' + text(this.report, 'asOf'))
   }
@@ -311,11 +311,28 @@ struct EnterpriseChecks {
   @Builder
   queryForm() {
     Column({ space: 14 }) {
-      this.note('业务场景')
+      this.note('本地模糊搜索 · 免费')
+      Search({ value: this.lookupText, placeholder: '输入简称或品牌，筛选本地往来方' }).height(48)
+        .backgroundColor($r('app.color.input_surface')).onChange((value: string) => {
+          this.lookupText = value;
+          this.keyword = '';
+          this.creditCode = '';
+          this.clearResult();
+        })
+      if (this.lookupText.trim() && !localCompanies(app.snapshot.records, this.lookupText).length) {
+        this.note('本地未匹配到往来方，外查前请向客户确认登记全称。')
+      }
+      ForEach(localCompanies(app.snapshot.records, this.lookupText), (row: DataRecord) => {
+        LedgerMenuRow({ title: text(row, 'name'), subtitle: '填入登记全称 · 仍需核对',
+          onChoose: () => { this.selectCompany(row); } })
+      }, (row: DataRecord, index: number) => text(row, 'name') + ':' + index)
+    }.padding(20).width('100%').borderRadius(20).backgroundColor($r('app.color.surface'))
+    Column({ space: 14 }) {
+      this.note('企查查 · 按账号套餐计费')
       Select(this.sceneOptions()).value(COMPANY_SCENES[this.scene]).width('100%').height(48)
         .onSelect((index: number) => { this.scene = Object.keys(COMPANY_SCENES)[index]; this.clearResult(); })
       this.note(SCENE_HINTS[this.scene])
-      FormField({ label: this.scene === 'search' ? '企业简称或全称' : '企业全称', value: this.keyword,
+      FormField({ label: '企业登记全称', value: this.keyword, placeholder: '按营业执照填写全称',
         onValueChange: (value: string) => { this.keyword = value; this.creditCode = ''; this.clearResult(); } })
       if (this.scene === 'verify') {
         FormField({ label: '统一社会信用代码', value: this.creditCode, placeholder: '18 位',
@@ -356,8 +373,8 @@ struct EnterpriseChecks {
             .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
         }
         if (!this.settings) {
-          Button(this.report['summary'] ? '重新查询' : '核对查询范围与费用').constraintSize({ minHeight: 48 }).width('100%')
-            .enabled(this.available() && !this.busy).backgroundColor($r('app.color.contract_action'))
+          Button(this.report['summary'] ? '重新核对范围与费用' : '核对查询范围与费用').constraintSize({ minHeight: 48 }).width('100%')
+            .enabled(this.available() && this.keyword.trim().length >= 2 && !this.busy).backgroundColor($r('app.color.contract_action'))
             .fontColor($r('app.color.contract_on_action')).onClick(() => { this.queryCompany(); })
         }
       }

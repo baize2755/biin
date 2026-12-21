@@ -1285,7 +1285,7 @@ struct OpcNetwork {
             if (this.screen === 'dashboard') { this.dashboard() }
             if (this.screen === 'partner') {
               this.profileFields(this.partner())
-              EnterpriseEntry({ scene: 'risk', keyword: text(this.partner(), 'name') })
+              EnterpriseEntry({ scene: 'risk', lookupText: text(this.partner(), 'name') })
               if (this.canOrder()) { this.primary('选择服务并发委托', true, () => { this.startOrder(); }) }
             }
             if (this.screen === 'order') { this.orderDetail() }

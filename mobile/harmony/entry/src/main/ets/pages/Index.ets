@@ -1662,7 +1662,7 @@ struct Index {
   }
   @Builder
   contactsView() {
-    EnterpriseEntry({ scene: 'search', keyword: this.contactsQuery })
+    EnterpriseEntry({ scene: 'search', lookupText: this.contactsQuery })
     Text(this.references('contact').length + ' 位合作伙伴').fontSize(13).lineHeight(21)
       .fontColor($r('app.color.text_secondary')).width('100%').margin({ bottom: 12 })
     Search({value:this.contactsQuery,placeholder:'搜索名称、税号、联系人或邮箱'}).height(48).textFont({size:15}).backgroundColor($r('app.color.input_surface')).borderRadius(14).onChange((value:string)=>{this.contactsQuery=value;this.contactLimit=60;}).margin({bottom:12})

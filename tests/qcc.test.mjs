@@ -7,52 +7,56 @@ import {companyInput,companyQueries} from '../lib/company-queries.mjs';
 const credentials = {key:'synthetic-app',secret:'synthetic-secret'};
 const Name = '样例创作工作室', CreditCode = '913456789012345678';
 const company = {Name, CreditCode, OperName:'虚构人员', Status:'存续', Address:'示例园区', Phone:'must be dropped'};
-const risk = {VerifyResult:1,Data:{TICount:'0',TOCount:2,EXCount:'1',SXCount:'0'}};
+const wrapped = Data => ({VerifyResult:1,Data});
+const risk = wrapped({Name,TaxIllegal:{TotalCount:'0'},TaxOweNotice:{TotalCount:2},
+  Exception:{TotalCount:'1'},ShiXin:{TotalCount:'0'}});
 const call = (scene, send, extra={}) => queryQcc({...credentials,keyword:Name,companyName:Name,scene,...extra},send);
 const reply = Result => async () => Response.json({Status:'200',Result});
 
-test('QCC 模糊搜索只查一次，固定 HTTPS 目的地，签名不包含其他业务数据，禁止跟随重定向', async () => {
+test('QCC 410 只按全称查一次，固定 HTTPS 目的地，签名不包含其他业务数据，禁止跟随重定向', async () => {
   const requests = [];
   const result = await call('search',async (url,options) => {
     requests.push({url:new URL(url),options});
-    return reply([company])();
+    return reply({...company,Name:'样例 & # 公司'})();
   }, {keyword:'样例 & # 公司',host:'http://untrusted.invalid/',notes:'private',creditCode:CreditCode});
   assert.equal(requests.length,1);
   const [{url, options}] = requests;
   assert.equal(url.origin,'https://api.qichacha.com');
-  assert.equal(url.pathname,'/FuzzySearch/GetList');
-  assert.deepEqual(Object.fromEntries(url.searchParams),{key:credentials.key,searchKey:'样例 & # 公司'});
+  assert.equal(url.pathname,'/ECIV4/GetBasicDetailsByName');
+  assert.deepEqual(Object.fromEntries(url.searchParams),{key:credentials.key,keyword:'样例 & # 公司'});
   assert.equal(options.redirect,'error');
   assert.equal(options.method,'GET');
   assert.ok(options.signal instanceof AbortSignal);
   const {Token, Timespan} = options.headers;
   assert.match(Timespan,/^\d{10}$/);
   assert.equal(Token,createHash('md5').update(credentials.key+Timespan+credentials.secret).digest('hex').toUpperCase());
-  assert.deepEqual(result.companies,[{name:Name,creditCode:CreditCode,status:company.Status,address:company.Address,legalPerson:company.OperName}]);
+  assert.deepEqual(result.companies,[{name:'样例 & # 公司',creditCode:CreditCode,status:company.Status,address:company.Address,legalPerson:company.OperName}]);
   assert.doesNotMatch(JSON.stringify(result),/private|synthetic|must be dropped/);
-  assert.deepEqual((await call('search',reply([]))).companies,[]);
+  await assert.rejects(call('search',reply([company])),{status:502});
+  await assert.rejects(call('search',reply({...company,Name:'近似企业'})),{status:422});
+  assert.equal((await call('search',reply(company))).insured,'未提供');
 });
 
 test('QCC 登记查询按企业全称直查，核验时在服务端比较名称与代码，缺字段不可判为通过', async () => {
   const paths = [];
   const send = async url => {
     paths.push(new URL(url));
-    return reply(company)();
+    return reply(wrapped(company))();
   };
   const profile = await call('identity',send);
   const yes = await call('verify',send,{creditCode:CreditCode});
   assert.equal(yes.verified,true);
   assert.equal(profile.companies[0].name,Name);
-  assert.equal(paths[0].pathname,'/ECIV4/GetBasicDetailsByName');
-  assert.equal(paths[0].searchParams.get('keyword'),Name);
-  assert.equal(paths[1].pathname,'/ECIInfoVerify/GetInfo');
+  assert.equal(paths[0].pathname,'/CustomerDueDiligence/KYC');
+  assert.equal(paths[0].searchParams.get('searchKey'),Name);
+  assert.equal(paths[1].pathname,'/EnterpriseInfo/Verify');
   assert.equal(paths[1].searchParams.get('searchKey'),Name);
   assert.ok(!paths[1].href.includes(CreditCode));
-  const changed = await call('verify',reply({...company,CreditCode:'923456789012345678'}),{creditCode:CreditCode});
+  const changed = await call('verify',reply(wrapped({...company,CreditCode:'923456789012345678'})),{creditCode:CreditCode});
   assert.equal(changed.verified,false);
   assert.deepEqual(changed.companies,[]);
-  assert.equal((await call('verify',reply({Name}),{creditCode:CreditCode})).verified,null);
-  await assert.rejects(call('identity',reply({...company,Name:'同名有限公司'})),{status:422});
+  assert.equal((await call('verify',reply(wrapped({Name})),{creditCode:CreditCode})).verified,null);
+  await assert.rejects(call('identity',reply(wrapped({...company,Name:'同名有限公司'}))),{status:422});
 });
 
 test('QCC 风险明细区分零、缺项和非零，摘要不将记录数量等同于最终判定',async () => {
@@ -61,25 +65,25 @@ test('QCC 风险明细区分零、缺项和非零，摘要不将记录数量等�
     path = new URL(url);
     return reply(risk)();
   });
-  assert.equal(path.pathname,'/CompanySelfRiskCount/GetInfo');
+  assert.equal(path.pathname,'/RiskControl/Scan');
   assert.equal(path.searchParams.get('searchKey'),Name);
-  assert.equal(result.taxRisk,'税收违法 0 条、欠税公告 2 条');
+  assert.equal(result.taxRisk,'欠税公告 2 条、税收违法 0 条');
   assert.deepEqual(result.risks,['欠税公告 2 条','经营异常 1 条']);
   assert.ok(result.missing.includes('参保人数'));
   assert.match(result.summary,/需要复核/);
-  const partial = await call('report',reply({Data:{EXCount:0,TICount:-1,TOCount:'未知',InsuredCount:'0'}}));
+  const partial = await call('report',reply(wrapped({Name,Exception:{TotalCount:0},TaxIllegal:{TotalCount:-1},TaxOweNotice:{TotalCount:'未知'},InsuredCount:'0'})));
   assert.ok(partial.missing.includes('税收违法') && partial.missing.includes('欠税公告'));
   assert.equal(partial.taxRisk,'未提供');
   assert.equal(partial.insured,'0 人（年度未提供）');
   assert.equal(partial.risks.length,0);
-  await assert.rejects(call('risk',reply({...risk,VerifyResult:0})),{status:422});
-  await assert.rejects(call('risk',reply({...risk,Name:'其他企业'})),{status:422});
+  assert.deepEqual((await call('risk',reply({...risk,VerifyResult:0}))).companies,[]);
+  await assert.rejects(call('risk',reply(wrapped({...risk.Data,Name:'其他企业'}))),{status:422});
   await assert.rejects(call('risk',reply({Data:{UnknownCount:0}})),{status:502});
 });
 
 test('QCC 仅可并入有效期内同一主体的已授权资料，代码冲突、未通过核验或过期均不合并',async () => {
-  const report = await call('report',reply({...risk,CreditCode}));
-  const profile = await call('identity',reply({...company,InsuredCount:42,InsuredYear:2024}));
+  const report = await call('report',reply(wrapped({...risk.Data,CreditCode})));
+  const profile = await call('identity',reply(wrapped({...company,InsuredCount:42,InsuredYear:2024})));
   const combined = mergeQccReport(report,profile);
   assert.match(combined.summary,/42 人（2024 年）/);
   assert.equal(combined.companies[0].status,'存续');
@@ -99,7 +103,7 @@ test('QCC 综合调查先查风险时可复用同主体统计和工商缓存，�
   let calls = 0, reserved = 0;
   const lookup = companyQueries(input=>queryQcc(input,async url=>{
     calls++;
-    return reply(url.includes('ECIV4') ? {...company,InsuredCount:14} : risk)();
+    return reply(url.includes('/KYC') ? wrapped({...company,InsuredCount:14}) : risk)();
   }));
   const request = (scene,scope='A',allowProfile=true) => lookup({
     input:companyInput({keyword:Name,scene,confirmed:true}),scope,credentials,allowProfile,reserve:()=>reserved++
@@ -138,4 +142,49 @@ test('QCC 未授权路径、格式错误、失效凭证不能发请求，异常�
     new Response(credentials.secret,{status:429}),
     new Response(' '.repeat(524289)),new Response('bad json')
   ]) await assert.rejects(call('search',async()=>response),error=>![credentials.key,credentials.secret].some(t=>error.message.includes(t)));
+});
+
+test('QCC 2006 取总数和万元金额，不将前三条当总数，五项税务与参保分别核实',async () => {
+  const data = {...company,InsuredCount:'81',TaxCreditList:[{Year:'2023',Level:'B'},{Year:'2025',Level:'A'}],
+    TaxOweNotice:{TotalCount:'12',TotalAmount:'51.96',DataList:[{Id:'private'}]},
+    TaxIllegal:{TotalCount:'0'},TaxAbnormal:{TotalCount:'1'},TaxHurry:{TotalCount:'2'},TaxReminder:{TotalCount:'3'},
+    ZhiXing:{TotalCount:'525',DataList:[{Id:'hidden'}]},Liquidation:{TotalCount:'0',DataList:[{}]}};
+  const r = await call('report',reply(wrapped(data)));
+  assert.equal(r.insured,'81 人（年度未提供）');
+  assert.match(r.taxRisk,/欠税公告 12 条（累计新发生欠税 51.96 万元）、税收违法 0 条、税务非正常户 1 条、税务催缴 2 条、税务催报 3 条/);
+  assert.ok(r.missing.includes('清算信息'));
+  assert.match(r.summary,/2025 年 A 级/);
+  assert.ok(r.risks.includes('被执行人 525 条'));
+  assert.doesNotMatch(JSON.stringify(r),/private|hidden|must be dropped/);
+});
+
+test('QCC 2003 只展示尽调摘要，2001 不将查到主体视为代码相符',async () => {
+  const data={...company,InsuredCount:'7',PartnerList:[{Name:'private'}],ActualControllerList:[{Name:'hidden'}],
+    TaxCreditList:[{Year:'2023',Level:'M'}],ContactInfo:{Phone:'hidden'}};
+  const r=await call('identity',reply(wrapped(data)));
+  assert.match(r.summary,/登记股东 1 条、实际控制人 1 条/);
+  assert.match(r.summary,/2023 年 M 级/);
+  assert.doesNotMatch(JSON.stringify(r),/hidden|private|must be dropped/);
+  assert.equal((await call('verify',reply(wrapped({...data,CreditCode:'masked'})),{creditCode:CreditCode})).verified,null);
+  assert.equal((await call('verify',reply({VerifyResult:0,Data:data}),{creditCode:CreditCode})).verified,null);
+  await assert.rejects(call('verify',reply(data),{creditCode:CreditCode}),{status:502});
+});
+
+test('QCC 201 空结果复用，不重试、不自动追加接口，鉴权、限流和跨境拒绝不透传原文',async () => {
+  let count=0;
+  const lookup=companyQueries(req=>queryQcc(req,async()=>{
+    count++;
+    return Response.json({Status:'201',Message:credentials.secret,Result:null});
+  }));
+  for (const scene of ['report','risk']) {
+    const r=await lookup({input:companyInput({scene,keyword:Name,confirmed:true}),scope:'A',credentials});
+    assert.deepEqual(r.companies,[]);
+    assert.match(r.summary,/未查到/);
+    assert.ok(!r.summary.includes(credentials.secret));
+  }
+  assert.equal(count,1);
+  for (const [Status,http] of [['107',422],['111',422],['109',429],['116',429],['122',429],['121',422],[200,422]]){
+    await assert.rejects(call('search',async()=>Response.json({Status,Message:credentials.key,Result:company})),
+      e=>e.status===http && !e.message.includes(credentials.key));
+  }
 });

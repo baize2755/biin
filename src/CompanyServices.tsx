@@ -4,13 +4,18 @@ import {Building2,ChevronRight,Search,ShieldCheck,X} from 'lucide-react';
 export const CompanyAccess=createContext(false);
 
 const scenarios={
- search:['企业模糊搜索','只有简称或品牌时，先找候选企业，核对全称后再建档。'],
- identity:['客户身份识别','初次接洽或线索转商机时，确认客户主体和登记状态。'],
- verify:['企业信息核验','签约或开票前，核对企业全称与统一社会信用代码。'],
- risk:['合作风险排查','选择供应商、合伙人或垫付资金前，按需检查风险线索。'],
- report:['综合调查报告','重大合作前查询风险，报告复用已查工商资料。未提供的参保、税务信息会明确标注。']
+ search:['工商基础查询','日常登记用 410 查看企业工商信息。只有简称或品牌时，先在本工作台免费查找。','410'],
+ verify:['企业信息核验','签约、开票前使用 2001。由所选服务端核对企业全称和统一社会信用代码。','2001'],
+ identity:['客户身份识别','仅在需要深入尽调时使用 2003 客户身份识别（KYC）。日常建档用 410 即可。','2003'],
+ risk:['合作风险排查','选定合伙人、供应商或垫资前，使用 2006 排查企业经营和税务风险。','2006'],
+ report:['综合调查报告','用 2006 的一次风险排查生成报告。与合作风险排查共用有效结果，缺项不另查。','2006']
 } as const;
 type Scene=keyof typeof scenarios;
+// A brand or a partial name is only a local filter. A full legal name always requires confirmation.
+function fullNameHint(value:string){
+ const name=value.trim();
+ return /(?:公司|企业|事务所|工作室|合作社|研究院|分行|支行|商行|中心|经营部|有限公司[（(].+[)）])$/.test(name)?name:'';
+}
 type Company={name:string;creditCode?:string;status?:string;legalPerson?:string;address?:string};
 type Report={
  scene:Scene;source:string;asOf:string;companies:Company[];summary:string;
@@ -46,6 +51,7 @@ const errorText=(e:unknown)=>e instanceof Error&&e.message?e.message:'服务暂�
 type LookupProps={
  scene:Scene;keyword?:string;creditCode?:string;label?:string;
  onPick?:(company:Company)=>void;localNames?:string[];
+ localBrands?:{brand:string;company:string}[];
 };
 
 // Approval is scoped to a single query. A selection only fills the draft.
@@ -61,9 +67,10 @@ export function CompanyLookup(props:LookupProps){
  </>;
 }
 
-function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],close,onPick}:LookupProps&{close:()=>void}){
+function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],localBrands=[],close,onPick}:LookupProps&{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),lock=useRef(false);
- const [scene,setScene]=useState(initial),[name,setName]=useState(keyword),[code,setCode]=useState(creditCode);
+ const [scene,setScene]=useState(initial),[name,setName]=useState(()=>fullNameHint(keyword)),[code,setCode]=useState(creditCode);
+ const [filter,setFilter]=useState(()=>fullNameHint(keyword)?'':keyword);
  const [status,setStatus]=useState<Service>(),[error,fail]=useState(''),[pending,setPending]=useState(false);
  const [confirmed,confirmQuery]=useState(false),[result,setResult]=useState<Report>();
  useEffect(()=>{
@@ -75,12 +82,12 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],clo
  },[]);
  function invalidate(){confirmQuery(false);setResult(undefined);if(status)fail('')}
  function select(c:Company){
-  invalidate();setName(c.name);setCode(c.creditCode||'');setScene(c.creditCode?'verify':'identity');
+  invalidate();setName(c.name);setCode(c.creditCode||'');setScene('verify');
  }
  async function run(e:FormEvent){
   e.preventDefault();e.stopPropagation();
   const query=name.trim();
-  if(lock.current||!confirmed||!status||!query)return;
+  if(lock.current||!confirmed||!status||query.length<2)return;
   lock.current=true;setPending(true);fail('');setResult(undefined);confirmQuery(false);
   try{
    const report:Report=await window.filmledger.opc('/company',{
@@ -92,28 +99,38 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],clo
   }catch(err){fail(errorText(err))}
   finally{lock.current=false;setPending(false)}
  }
- const local=scene==='search'&&name.trim()?Array.from(new Set(localNames.filter(n=>n?.includes(name.trim())))).slice(0,5):[];
+ const match=filter.trim().toLowerCase();
+ const local=match?Array.from(new Set([
+  ...localNames.filter(n=>n?.toLowerCase().includes(match)),
+  ...localBrands.filter(b=>b.brand.toLowerCase().includes(match)).map(b=>b.company)
+ ])).filter(Boolean).slice(0,5):[];
+ const apiCode=scenarios[scene][2];
  const configured=status?.source==='hub'||status?.configured;
  return <dialog ref={dialog} className="qcc-dialog" data-biin-panel="company-query" aria-label="企业查询" onCancel={e=>{e.stopPropagation();e.preventDefault();if(!lock.current)close()}}>
   <header><h2>企业查询</h2><button type="button" disabled={pending} onClick={close} aria-label="关闭企业查询"><X size={20}/></button></header>
+  {scene==='search'&&<section className="qcc-local">
+   <label>本地查找 · 免费<input type="search" maxLength={160} autoComplete="off" placeholder="输入简称、品牌或企业名称" value={filter} disabled={pending}
+    onChange={e=>{invalidate();setFilter(e.target.value);setName('');setCode('')}}/></label>
+   {local.map(n=><button type="button" key={n} disabled={pending} onClick={()=>{
+    if(onPick){onPick({name:n});close()}else{invalidate();setName(n);setFilter('');setCode('')}
+   }}>{n}</button>)}
+   <small>{local.length?onPick?'选择已有企业可直接带入草稿，无须外查。':'选择本地记录可填入企业全称，不发起外查。':match?'本地未匹配。请核对营业执照后在下方填写企业全称。':'只匹配当前工作台已有资料，输入内容不会发送给企查查。'}</small>
+  </section>}
   <form onSubmit={run} autoComplete="off">
    <fieldset disabled={pending}>
     <label>查询用途<select value={scene} onChange={e=>{invalidate();setScene(e.target.value as Scene)}}>
-     {Object.entries(scenarios).map(([id,[title]])=><option key={id} value={id}>{title}</option>)}
+     {Object.entries(scenarios).map(([id,[title,,number]])=><option key={id} value={id}>{number} · {title}</option>)}
     </select></label>
     <p>{scenarios[scene][1]}</p>
-    <label>{scene==='search'?'企业关键词':'企业全称'}<input value={name} required maxLength={160} minLength={2} onChange={e=>{invalidate();setName(e.target.value);if(scene!=='verify')setCode('')}} placeholder="仅填写企业名称，请勿输入个人信息"/></label>
-    {local.length>0&&<section className="qcc-local"><small>本工作台已有记录 · 选择无需外查</small>{local.map(n=>
-     <button type="button" key={n} onClick={()=>{if(onPick){onPick({name:n});close()}else select({name:n})}}>{n}</button>
-    )}</section>}
+    <label>企业全称<input value={name} required maxLength={160} minLength={2} onChange={e=>{invalidate();setName(e.target.value);setFilter('');if(scene!=='verify')setCode('')}} placeholder="按营业执照填写，请勿输入品牌或简称"/></label>
     {scene==='verify'&&<label>统一社会信用代码<input required maxLength={18} pattern="[0-9A-HJ-NPQRTUWXY]{18}" value={code} placeholder="18 位字母和数字" onChange={e=>{invalidate();setCode(e.target.value.trim().toUpperCase())}}/></label>}
     {status&&configured?<div className="qcc-confirm">
      <label><input type="checkbox" checked={confirmed} onChange={e=>confirmQuery(e.target.checked)}/>
-      <span>同意{status.source==='hub'?'通过柏应中台':'使用工作台自有凭据'}向企查查提交企业名称{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，本次查询可能收费。</span>
+      <span>已核对企业全称，同意{status.source==='hub'?'通过柏应中台':'使用工作台自有凭据'}调用企查查 {apiCode}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，本次查询可能收费。</span>
      </label>
-     <small>相同条件优先复用 24 小时内的结果。实际费用以企查查套餐为准。</small>
+     <small>优先复用 24 小时内的有效结果，最多调用一次。价格以当前账号的企查查套餐为准。</small>
     </div>:status?<p>请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。</p>:!error&&<p>正在读取服务来源…</p>}
-    <button type="submit" className="qcc-query" disabled={!confirmed||!configured||name.trim().length<2}><Search size={16}/>{pending?'正在查询…':'查询企查查'}</button>
+    <button type="submit" className="qcc-query" disabled={!confirmed||!configured||name.trim().length<2}><Search size={16}/>{pending?'正在查询…':'查询企查查 · '+apiCode}</button>
    </fieldset>
   </form>
   {error&&<p role="alert">{error}</p>}
@@ -127,7 +144,7 @@ function QueryResult({result:r,onPick,select}:{result:Report;onPick?:LookupProps
  const when=Number.isFinite(Date.parse(r.asOf))?new Date(r.asOf).toLocaleString('zh-CN'):'时间未提供';
  const report=r.scene==='risk'||r.scene==='report';
  return <section className="qcc-result" aria-live="polite">
-  <h3 ref={heading} tabIndex={-1}>{scenarios[r.scene][0]}{r.scene==='report'?'':'结果'}</h3>
+  <h3 ref={heading} tabIndex={-1}>{scenarios[r.scene][2]} · {scenarios[r.scene][0]}{r.scene==='report'?'':'结果'}</h3>
   <small>{r.source||'企查查'} · {when} · {r.cached?'复用已有结果':'本次查询'}</small>
   {r.summary&&<p>{r.summary}</p>}
   {!r.companies.length&&!r.summary&&<p>未返回匹配企业，请核对名称和已购接口。</p>}
@@ -135,13 +152,14 @@ function QueryResult({result:r,onPick,select}:{result:Report;onPick?:LookupProps
    <strong>{c.name}</strong>
    <p>{[c.status,c.legalPerson&&'法定代表人 '+c.legalPerson,c.creditCode].filter(Boolean).join(' · ')}</p>
    {c.address&&<p>{c.address}</p>}
-   {r.scene==='search'&&<button type="button" onClick={()=>select(c)}>用该企业继续核验</button>}
+   {r.scene==='search'&&<button type="button" onClick={()=>select(c)}>填写核验资料 · 2001</button>}
    {onPick&&c.name&&['search','identity'].includes(r.scene)&&<button type="button" onClick={()=>onPick(c)}>带入草稿</button>}
   </article>)}
-  {report&&<>
-   <dl><dt>参保人数</dt><dd>{r.insured??'未提供'}</dd><dt>税务风险</dt><dd>{r.taxRisk||'未提供'}</dd></dl>
-   {r.risks?.length>0?<ul>{r.risks.map((v,i)=><li key={i}>{v}</li>)}</ul>:<p>暂无可展示的风险明细。</p>}
-  </>}
+  {r.scene!=='search'&&<dl>
+   <dt>参保人数</dt><dd>{r.insured||'未提供'}</dd>
+   {(report||r.taxRisk&&r.taxRisk!=='未提供')&&<><dt>税务风险</dt><dd>{r.taxRisk||'未提供'}</dd></>}
+  </dl>}
+  {r.risks?.length>0?<ul>{r.risks.map((v,i)=><li key={i}>{v}</li>)}</ul>:report&&<p>暂无可展示的风险明细。</p>}
   {r.missing?.length>0&&<p>本次未提供 {r.missing.join('、')}</p>}
   <small>未返回的信息仍需核实。查询结果只作参考，签约或付款前请复核主体和原始凭据。</small>
  </section>;
@@ -217,7 +235,7 @@ function ServiceEditor({localNames}:{localNames:string[]}){
      <div className="wa33-actions"><button type="button" className="button primary" disabled={!consent||busy} onClick={()=>change({action:'source',...pendingSource,confirmed:true},services[id]+'已切换到'+sourceNames[pendingSource.source]+'。')}>确认切换{services[id]}</button>
       <button type="button" className="button" disabled={busy} onClick={()=>setPendingSource(undefined)}>取消</button></div>
     </div>}
-    {grants&&<p>{limit?'中台今日已用 '+used+' / '+limit+' 次':'中台未授权'}{id==='qcc'&&!!limit&&' · '+grants.scenes.map(v=>scenarios[v]?.[0]||v).join('、')}</p>}
+    {grants&&<p>{limit?'中台今日已用 '+used+' / '+limit+' 次':'中台未授权'}{id==='qcc'&&!!limit&&' · '+grants.scenes.map(v=>scenarios[v][2]+' '+scenarios[v][0]).join('、')}</p>}
     {id==='qcc'?<>
      {!edit?<div className="wa33-actions">
       <button type="button" className="button" disabled={busy||!!pendingSource} onClick={()=>setEdit(true)}>{s.configured?'更换':'配置'}自有企查查</button>
@@ -226,7 +244,7 @@ function ServiceEditor({localNames}:{localNames:string[]}){
       {['key','secret'].map(k=><label key={k}>{k==='key'?'企查查 API Key':'企查查 Secret'}<input name={k} type="password" autoComplete="new-password" spellCheck={false} required maxLength={512} disabled={busy}/></label>)}
       <div className="wa33-actions"><button className="button primary" disabled={busy} type="submit">保存凭据</button><button className="button" type="button" disabled={busy} onClick={()=>setEdit(false)}>取消</button></div>
      </form>}
-     <small>查询按实际套餐收费。先查本工作台已有资料，确有需要再发起对应查询。</small>
+     <small>本地查找免费。日常建档优先 410，签约核验用 2001，深入尽调用 2003，风险排查与报告共用 2006。单价以自己的企查查套餐为准。</small>
     </>:<small>自有密钥在上方「豆包助手」配置。工作台自动识别和项目预算共用这里的来源。</small>}
    </section>;
   })}

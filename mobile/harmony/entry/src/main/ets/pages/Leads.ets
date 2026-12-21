@@ -810,7 +810,7 @@ struct Leads {
         .backgroundColor($r('app.color.surface'))
       Column() {
         LedgerInfoRow({ label: '客户 / 品牌', value: lead.company })
-        EnterpriseEntry({ scene: 'search', keyword: lead.company })
+        EnterpriseEntry({ scene: 'search', lookupText: lead.company })
         LedgerInfoRow({ label: '联系人', value: lead.person })
         LedgerInfoRow({ label: '联系方式', value: lead.contact })
         LedgerInfoRow({ label: '下次联系', value: lead.followUpDate || '待安排' })
@@ -881,7 +881,7 @@ struct Leads {
     if (this.newCompany) {
       FormField({ label: '新客户全称', value: this.company, placeholder: '填写正式客户名称',
         onValueChange: (value: string) => { this.company = value; } })
-      EnterpriseEntry({ scene: 'identity', keyword: this.company })
+      EnterpriseEntry({ scene: 'search', keyword: this.company })
     } else {
       this.FieldSelector('关联客户', this.clientName(), this.selects(this.clients.map((client: LeadClient) => client.name)),
         (index: number) => {
@@ -1049,7 +1049,7 @@ struct Leads {
           onValueChange: (value: string) => { this.title = value; } })
         FormField({ label: '客户 / 品牌', value: this.company, placeholder: '选填',
           onValueChange: (value: string) => { this.company = value; } })
-        EnterpriseEntry({ scene: 'search', keyword: this.company })
+        EnterpriseEntry({ scene: 'search', lookupText: this.company })
       }.width('100%').padding({ left: 20, right: 20, top: 18 }).borderRadius(20)
         .backgroundColor($r('app.color.surface'))
       Column() {

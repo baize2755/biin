@@ -76,7 +76,7 @@ test('待付从总览进入原生合伙详情，旧站点与断连安全降级',
 });
 
 test('企查查按场景最少披露，自有与中台额度须显式切换', () => {
-  assert.deepEqual(company.companyRequest('search',' 合成 ','123'),{keyword:'合成',scene:'search',confirmed:true});
+  assert.deepEqual(company.companyRequest('search',' 合成示例有限公司 ','123'),{keyword:'合成示例有限公司',scene:'search',confirmed:true});
   for(const scene of ['risk','report','identity']) {
     assert.equal(company.companyRequest(scene,'合成企业','123').creditCode,undefined);
   }
@@ -153,4 +153,78 @@ test('赢单预算先读取版本，首次授权才调用豆包，取消、刷�
   await page.openBudget(project,3000000,true);
   assert.equal(calls.filter(q=>q.confirmed).length,1);
   assert.equal(page.version,1);
+});
+
+test('企查查四项套餐按编号选择，品牌模糊匹配仅依赖本机往来方', () => {
+  const contacts=[
+    {kind:'contact',name:'示例内容有限公司',taxId:'100000000000000001',phone:'不外传'},
+    {kind:'project',name:'示例项目'},
+    {kind:'contact',name:'另一家有限公司'}
+  ];
+  assert.deepEqual(company.localCompanies(contacts,' 示例 '),[{name:'示例内容有限公司',creditCode:'100000000000000001'}]);
+  assert.deepEqual(company.localCompanies(contacts,''),[]);
+  for (const [scene,code] of Object.entries({search:410,verify:2001,identity:2003,risk:2006,report:2006})) {
+    assert.ok(company.COMPANY_SCENES[scene].endsWith(String(code)),scene);
+    assert.doesNotMatch(company.COMPANY_SCENES[scene],/模糊/);
+  }
+  const leads=text('ets/pages/Leads.ets');
+  assert.match(leads,/lookupText: lead\.company/);
+  assert.match(text('ets/pages/OpcNetwork.ets'),/lookupText: text\(this.partner/);
+  assert.match(text('ets/pages/CommerceWorkspace.ets'),/EnterpriseEntry\(\{ scene: 'search', keyword: text\(row, 'name'\)/);
+});
+
+test('鸿蒙企业页面不外发简称、主动确认登记全称才单次调用，2001 核验才带代码', async () => {
+  const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js'));
+  const source=text('ets/pages/EnterpriseChecks.ets').split('  @Builder')[0]
+    .replace(/^[ \t]*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'')
+    .replace('struct EnterpriseChecks','export class EnterpriseChecks')+'\n}';
+  const compiled=ts.transpileModule(source,{reportDiagnostics:true,compilerOptions:{
+    target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS
+  }});
+  assert.deepEqual(compiled.diagnostics,[]);
+  const calls=[],prompts=[];
+  let accepted=false;
+  const app={scope:'test',client:{session:{isWorkspaceOwner:true},
+    async workspacePost(route,payload){
+      calls.push({route,payload});
+      if(route===company.SERVICES_API)return {qcc:{configured:true,source:'local'}};
+      assert.equal(route,company.COMPANY_API);
+      return {scene:payload.scene,summary:'合成结果',insured:'12 人',taxRisk:'未提供'};
+    }
+  }};
+  const inject=name=>{
+    if(name==='../services/AppController')return {appController:app};
+    assert.ok(name.startsWith('../core/'),name);
+    return require(path.join(out,path.basename(name)+'.js'));
+  };
+  const api={};
+  const evaluate=require('node:vm').runInThisContext('(function(exports,require,$r){'+compiled.outputText+'})');
+  evaluate(api,inject,name=>name);
+  const page=new api.EnterpriseChecks();
+  page.locked=false;
+  page.getUIContext=()=>({
+    getRouter:()=>({getParams:()=>({scene:'search',lookupText:'品牌简称'})}),
+    getPromptAction:()=>({showDialog:async options=>{prompts.push(options);return {index:accepted?1:0}}})
+  });
+  page.aboutToAppear();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[{route:company.SERVICES_API,payload:{action:'status'}}]);
+  assert.equal(page.keyword,'');
+  await page.queryCompany();
+  assert.equal(prompts.length,0);
+  page.selectCompany({name:'示例内容有限公司',creditCode:'100000000000000001'});
+  await page.queryCompany();
+  assert.equal(calls.length,1);
+  assert.match(prompts.at(-1).title,/410/);
+  assert.match(prompts.at(-1).message,/账号套餐/);
+  accepted=true;
+  await page.queryCompany();
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1].payload,{scene:'search',keyword:'示例内容有限公司',expectedSource:'local',confirmed:true});
+  page.scene='verify';
+  await page.queryCompany();
+  assert.equal(calls.length,3);
+  assert.equal(calls[2].payload.creditCode,'100000000000000001');
+  assert.equal(calls[2].payload.scene,'verify');
+  assert.doesNotMatch(JSON.stringify(calls),/品牌简称/);
 });

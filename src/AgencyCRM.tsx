@@ -170,7 +170,7 @@ function EditorForm({editor,data,busy,error,close,save}:{editor:Editor;data:CRM;
     const linkedName=data.ledgerContacts.find(c=>c.id===ledgerContact)?.name;
     fields=<>{!editor.row&&<Select label="账本往来对象" name="contactId" options={data.ledgerContacts.map(c=>[c.id,[c.name,c.role].filter(Boolean).join(" · ")])} value={ledgerContact} onChange={setLedgerContact} placeholder="未关联时新建客户往来对象"/>}
       <label className="acrm-field acrm-full"><span>公司名称 *</span><input name="name" value={linkedName||clientName} onChange={e=>setClientName(e.target.value)} required maxLength={160} readOnly={Boolean(ledgerContact)}/></label>
-      <CompanyLookup scene="search" keyword={linkedName||clientName} localNames={data.clients.map(c=>c.name)} onPick={ledgerContact?undefined:c=>setClientName(c.name)}/>
+      <CompanyLookup scene="search" keyword={linkedName||clientName} localNames={data.clients.map(c=>c.name)} localBrands={data.brands.map(b=>({brand:b.name,company:data.clients.find(c=>c.id===b.clientId)?.name||""}))} onPick={ledgerContact?undefined:c=>setClientName(c.name)}/>
       <Field label="公司备注" name="notes" type="textarea" initial={editor.row?.notes} maxLength={2400} full/></>;
     note=editor.row?"公司名称来自原账本往来对象。如需更名，请在原有合作方中修改。":"可关联已有账本往来对象。选择后将采用其正式名称。";
   } else if(editor.kind==="brand"||editor.kind==="department"||editor.kind==="person"){
@@ -389,7 +389,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
     const groups:[string,"brand"|"department"|"person",Affiliation[]][]=[["品牌","brand",crm.brands],["部门","department",crm.departments],["联系人","person",crm.people]];
     const pipeline=crm.opportunities.filter(o=>o.clientId===c.id);
     return <div className="acrm-stack"><div>{link("返回客户档案",()=>setClientId(""),true)}</div><Panel title={c.name} detail={c.notes||"客户公司总览"} action={masterUser?<Button onClick={()=>edit({kind:"client",row:c})}>编辑公司</Button>:null}>
-      <CompanyLookup scene="identity" keyword={c.name}/>
+      <CompanyLookup scene="search" localNames={crm.clients.map(item=>item.name)} keyword={c.name}/>
       <div className="acrm-facts"><div><small>财务往来对象</small><strong>{dash(lookup(crm.ledgerContacts,c.contactId))}</strong></div><div><small>在跟商机</small><strong>{crm.opportunities.filter(o=>o.clientId===c.id&&OPEN.includes(o.stage)).length}</strong></div></div>
     </Panel>
     <Panel title="这个客户的商机" detail={pipeline.length+" 条 · 有批准报价时显示报价，否则显示预估"} action={workspaceUser?<Button primary onClick={()=>edit({kind:"opportunity",initialClientId:c.id})}><Plus size={15}/>新增商机</Button>:null}>
@@ -459,7 +459,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
         {detail==="overview"&&<><div className="acrm-facts">{info.map(([key,value])=><div key={key}><small>{key}</small><strong>{dash(value)}</strong></div>)}</div>
           {o.lossReason&&<p className="acrm-caption">失单原因 · {o.lossReason}</p>}
           <div className="acrm-panel-actions">
-            <CompanyLookup scene="identity" keyword={customer(o.clientId)}/>
+            <CompanyLookup scene="search" localNames={crm.clients.map(item=>item.name)} keyword={customer(o.clientId)}/>
             <Button onClick={()=>{selectView("clients");setClientId(o.clientId)}}>客户档案</Button>
             {canEdit&&<><Button onClick={()=>edit({kind:"opportunity",row:o})}>编辑商机</Button><Button onClick={()=>edit({kind:"followup",row:o})}><CalendarDays size={15}/>记录跟进</Button>{!latest&&<Button primary onClick={()=>edit({kind:"quote",opportunityId:o.id})}>准备报价</Button>}</>}
             {(o.canApprove??(admin&&canEdit))&&<><Button onClick={()=>edit({kind:"lost",row:o})}>标记失单</Button><Button primary disabled={latest?.status!=="approved"||!projectUser} onClick={()=>edit({kind:"won",row:o})}>赢单并立项 <ArrowRight size={16}/></Button>{latest?.status!=="approved"&&<span>请先批准最新报价。</span>}</>}

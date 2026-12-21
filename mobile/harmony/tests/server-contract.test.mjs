@@ -723,7 +723,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
       assert.equal(config.qcc.source, 'local');
       assert.equal(Object.hasOwn(config.qcc,'key'), false);
       await assert.rejects(api.workspacePost(enterprise.COMPANY_API,
-        enterprise.companyRequest('search','合成企业','')), {status:409});
+        enterprise.companyRequest('search','合成示例有限公司','')), {status:409});
       await assert.rejects(api.workspacePost(enterprise.SERVICES_API,
         enterprise.sourceRequest('qcc','hub')), {status:403});
       const draft = {...partnerships.projectAmounts(project), title:'合成共享项目',

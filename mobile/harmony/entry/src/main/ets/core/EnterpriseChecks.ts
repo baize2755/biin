@@ -1,25 +1,46 @@
-import { DataRecord, LedgerError } from './LedgerCore';
+import { DataRecord, LedgerError, text } from './LedgerCore';
 
 export const COMPANY_API = '/ledger/api/opc/company';
 export const SERVICES_API = '/ledger/api/opc/providers';
 
 export const COMPANY_SCENES: Record<string, string> = {
-  'search': '企业模糊搜索', 'identity': '客户身份识别', 'verify': '企业信息核验', 'risk': '合作风险排查', 'report': '综合调查报告'
+  'search': '工商基础查询 · 410',
+  'verify': '企业信息核验 · 2001',
+  'identity': '深入尽调 KYC · 2003',
+  'risk': '合作风险排查 · 2006',
+  'report': '综合调查报告 · 2006'
 };
 
 export const SCENE_HINTS: Record<string, string> = {
-  'search': '线索阶段优先查简称，只获取候选企业，不自动追加付费核验。',
-  'identity': '客户建档时查工商登记资料，核对名称、登记状态和信用代码。',
-  'verify': '合同签署、开票之前，用全称与统一社会信用代码核对同一主体。',
-  'risk': '采购、合伙及重要付款前，查企业自身风险统计。',
-  'report': '查询风险统计并复用已有工商资料。缺少的信息单独列出，不自动加购其他查询。'
+  'search': '日常建档优先查工商登记信息。只输入企业登记全称。',
+  'verify': '合同签署、开票前查询登记资料。由服务端核对企业全称和统一社会信用代码。',
+  'identity': '重要客户需要深入识别时再做 KYC，核对登记资料、参保和尽调摘要。',
+  'risk': '采购、合伙或重要付款前查合作风险，留意税务和异常记录。',
+  'report': '用一次合作风险排查结果生成报告。缺项会注明，不追加其他接口。'
 };
+
+// Only select from this user's local snapshot. Never include the filter or a contact record in an external query.
+export function localCompanies(records: DataRecord[], filter: string): DataRecord[] {
+  const needle = filter.trim().toLowerCase();
+  if (!needle) return [];
+  const matches: DataRecord[] = [];
+  for (const row of records) {
+    if (text(row, 'kind') !== 'contact') continue;
+    const name = text(row, 'name').trim();
+    if (name && name.toLowerCase().includes(needle)) {
+      const candidate: DataRecord = { 'name': name, 'creditCode': text(row, 'taxId') };
+      matches.push(candidate);
+      if (matches.length === 5) break;
+    }
+  }
+  return matches;
+}
 
 export function companyRequest(scene: string, keyword: string, code: string): DataRecord {
   const name = keyword.trim();
   if (!Object.keys(COMPANY_SCENES).includes(scene)) throw new LedgerError('请先选择业务场景。');
-  if (name.length < 2 || name.length > 160) throw new LedgerError('请输入 2 至 160 字的企业名称。');
-  const request: DataRecord = { scene: scene, keyword: name, confirmed: true };
+  if (name.length < 2 || name.length > 160) throw new LedgerError('请按营业执照填写 2 至 160 字的企业登记全称。');
+  const request: DataRecord = { 'scene': scene, 'keyword': name, 'confirmed': true };
   if (scene !== 'search') request['companyName'] = name;
   if (scene === 'verify') {
     const value = code.trim().toUpperCase();
