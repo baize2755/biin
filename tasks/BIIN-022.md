@@ -25,6 +25,10 @@ d89bbed70603e9cc89488fd9721072fc99963977858da54a9aba4111daabfb79  BIIN-HarmonyOS
 5f55192f35c8dafabb65d014057e34a2baea5f9b2e00a4225485bbc37c69a1b9  desktop/独立工作台本地版-3.6.0-macOS-universal-unsigned.pkg
 ```
 
+## 东京测试站升级交接
+
+已交付 [ChatGPT Work 执行稿](../deploy/cloud/ChatGPT-Work-BIIN-022-Tokyo-Upgrade.md)，以 GitHub `2213e3e` 为源码目标。原中台和 OPC 工作台均在原数据目录上切换，保留原账号、业务、证书及签名根。先校验完整停写备份与恢复副本，再按中台、OPC 顺序切换。程序回退沿用现账套，持续对照 443 的 Xray 原进程。已在隔离环境验证 Git 归档、Bash 与 Node 语法、只读 SQLite 检查及 11 项网关和授权测试。执行和实机结果等待 ChatGPT Work 回执。
+
 ## 首批候选归档 · 0391c81
 
 首批交付提交为 [0391c817887601ffcf59b990141ca8e4b9eee9ce](https://github.com/baize2755/biin/tree/0391c817887601ffcf59b990141ca8e4b9eee9ce)，其中 91f3e48 之后仅补充说明与任务状态。以下验证在对应的代码版本完成。此交接分支仅存回执。代码、构建脚本和测试位于研发分支。请勿直接以交接分支为部署来源。
