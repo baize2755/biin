@@ -1,6 +1,6 @@
 # BIIN-026 · 东京测试站升级至主线 v3.6.0 的 ChatGPT Work 执行稿
 
-状态为已交付，待 ChatGPT Work 实机回执。总控负责。文档分支 `docs/BIIN-026-tokyo-360` 从交接提交 `adfa777cb84b7bc48a165af866a8781aa757aff2` 开始。
+本稿仅供追溯。现请使用 [BIIN-028 东京主线升级稿](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-027-Guide-Main.md)，旧标签缺少 BIIN-027 和 BIIN-028。总控负责。文档分支 `docs/BIIN-026-tokyo-360` 从交接提交 `adfa777cb84b7bc48a165af866a8781aa757aff2` 开始。
 
 [更新后的升级执行稿](../deploy/cloud/ChatGPT-Work-Tokyo-v3.6.0-Main-Upgrade.md) · [3.6.0 合并记录](BIIN-025.md)
 

@@ -1,19 +1,21 @@
-# BIIN 项目状态｜2026-12-22
+# BIIN 项目状态｜2026-12-23
 
 本文件用于新对话恢复工作上下文。以实际 Git 提交、版本清单、测试回执和线上健康检查为证据。状态变化由总控更新，不写入真实服务器地址、凭据、成员隐私、生产数据。
 
 ## 当前交接与多端协作
 
-- [BIIN-027](../tasks/BIIN-027.md) · Review · 独立分支 `feat/BIIN-027-backup-migration`，[程序 bb8c614](https://github.com/baize2755/biin/tree/bb8c6144ed17e46380f8c6046d4fa4942f880953)。主账号可以后台生成加密整套备份并下载，保留账务格式，迁移入口收在高级维护。Linux 专用目标经预配对、在线预同步、停写确认与校验后接管。构建、类型检查、449 项全量、6 个原浏览器流程和 3 个专项通过。已用合成数据和本机 SSH 演练，双机 systemd、域名切换与桌面实机待验。未合并、发布或迁移。 [备份与迁移指引](https://github.com/baize2755/biin/blob/27cd1448ddf7aa3a9b6310051b2dc89209711662/deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)
+- [BIIN-027](../tasks/BIIN-027.md) 与 [BIIN-028](../tasks/BIIN-028.md) · Merged · 由同一分支 `feat/BIIN-027-backup-migration` 经 [PR #8](https://github.com/baize2755/biin/pull/8) 合并到 [`9910d15`](https://github.com/baize2755/biin/commit/9910d1598a6abfe6c86e0f149612bf8182031a3f)，`main` 与 `develop` 均已核对。 版本字段沿用 3.6.0，旧标签无这两项功能。后续研发从最新核实的 develop 创建独立分支。
+- [图解手册 PDF](https://github.com/baize2755/biin/blob/9910d1598a6abfe6c86e0f149612bf8182031a3f/cloud/public/guide/manual.pdf) 8 章 54 篇，含 AI 应用实例、预算、委托合伙、资金报销、云盘、备份及换机。每次迭代需执行[指南同步规范](https://github.com/baize2755/biin/blob/9910d1598a6abfe6c86e0f149612bf8182031a3f/docs/使用指南维护.md)。合并前 451 项全量、6 个原浏览器流程和 10 个专项通过，合并后从主线归档复验全量、原流程和指南。
+- **东京请使用[新版 ChatGPT Work 执行稿](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-027-Guide-Main.md)**。仅升级确有差异的程序，保护原账号、数据和 Xray。执行稿已交付，实际部署未执行，待 ChatGPT Work 回执。双机接管、桌面和移动设备仍待实机验收。
 
 - [BIIN-025](../tasks/BIIN-025.md) 已通过 [PR #7](https://github.com/baize2755/biin/pull/7) 将 3.6.0 合入 [main](https://github.com/baize2755/biin/tree/main)。[v3.6.0](https://github.com/baize2755/biin/tree/v3.6.0) 固定合并点 `983651e`。[develop](https://github.com/baize2755/biin/tree/develop) 从同一提交建立。新任务从最新的 develop 创建独立分支，经回归与验收、获准后合入 main。交接分支保留工单与部署回执。
 - 合入后复跑 434 项全量和原 6 个浏览器流程均通过。恢复双客户端测试，业务程序与 BIIN-024 一致。已通过隔离 Git 索引核对源码可恢复至原 main 的 `v3.5.1`。本轮仅合并源码，客户端安装和服务器部署按各自回执跟踪。
 
 - [BIIN-024](../tasks/BIIN-024.md) 3.6.0 业务基线 [`905e305`](https://github.com/baize2755/biin/tree/905e3050bb56fabe5cc0d9921775b43ecb9f973d)，分支 `feat/BIIN-024-joint-finance`。[资金与收益](https://github.com/baize2755/biin/blob/905e3050bb56fabe5cc0d9921775b43ecb9f973d/docs/BIIN-024-资金与收益.md) 前置到项目详情。共同付款按份额筹集，发起方审批伙伴报销，垫付差额抵扣，委托包干与另约实报分开，各方确认本地凭证。全量 433 项、原浏览器 6 流程、专项、移动浏览器 13 项、鸿蒙 359 + 24 项通过。Android 调试构建通过，待鸿蒙和 iOS 原生构建、各平台真机与真实供应商验收。
-- [东京测试站主线 v3.6.0 升级稿](../deploy/cloud/ChatGPT-Work-Tokyo-v3.6.0-Main-Upgrade.md) 固定合并提交 `983651e`。与旧 BIIN-024 程序逐字节一致，已装同一程序只验收。隔离环境核对 167 个程序文件、两套 HTTPS 网关 33 项及合成备份恢复。见 [BIIN-026](../tasks/BIIN-026.md)，待 ChatGPT Work 实机执行与回执。
+- [历史东京测试站主线 v3.6.0 升级稿](../deploy/cloud/ChatGPT-Work-Tokyo-v3.6.0-Main-Upgrade.md) 固定合并提交 `983651e`。与旧 BIIN-024 程序逐字节一致，已装同一程序只验收。隔离环境核对 167 个程序文件、两套 HTTPS 网关 33 项及合成备份恢复。见 [BIIN-026](../tasks/BIIN-026.md)，已由 BIIN-028 取代。
 
 - [BIIN-023](../tasks/BIIN-023.md) 上一轮研发候选 [`e8ed362`](https://github.com/baize2755/biin/tree/e8ed362ff6619856df2dfd3d63775656d9a7d116)，分支 `feat/BIIN-023-project-autoplan`。独立主账号连接豆包后立项自动入队，卡片重评更新总览、预算及组队建议，保留人工修改。企业名右侧按用途核查，展示可配置的参考单价。工作台仍为 3.6.0 研发候选。422 项全量、6 个原浏览器流程、13 项移动浏览器回归及专项通过。真实供应商计费、鸿蒙原生构建与真机待验。
-- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京升级请使用 BIIN-026 的主线版本执行稿。
+- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京升级请使用 BIIN-028 的主线版本执行稿。
 
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支从 `b972736` 派生，其早期 3.5.2 工作区供历史复验。新开发请核对 [主线交接](https://github.com/baize2755/biin/blob/main/docs/CODEX_HANDOFF.md)。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
@@ -113,6 +115,8 @@
 | BIIN-023 立项自动评估 | Merged | [源码及验收](../tasks/BIIN-023.md) 随 3.6.0 合入 |
 | BIIN-024 资金与收益 | Merged | [多端实现和升级稿](../tasks/BIIN-024.md)，现网验收另记 |
 | BIIN-025 稳定主线与研发流程 | Merged | [3.6.0 合并及恢复点](../tasks/BIIN-025.md) |
-| BIIN-026 东京测试站主线升级交接 | Review | [主线 v3.6.0 执行稿与隔离验证](../tasks/BIIN-026.md)，待实机回执 |
+| BIIN-026 东京测试站原主线升级交接 | 已归档 | [旧版执行稿](../tasks/BIIN-026.md)，已由 BIIN-028 取代 |
+| BIIN-027 工作台备份与换机 | Merged | [源码验收](../tasks/BIIN-027.md) |
+| BIIN-028 图解指南和 AI 示例 | Merged | [合并记录及东京交付](../tasks/BIIN-028.md)，待实机回执 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。

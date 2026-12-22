@@ -1,6 +1,6 @@
 # BIIN-027 · 后台备份与受控换机
 
-状态 **Review**。负责工作线 02 OPC、03 桌面、05 运维、06 验收，总控协调。基线 `origin/develop` @ `983651e220def0dee0f0879e539d1986fd7ef9fa`。独立分支 `feat/BIIN-027-backup-migration`，程序提交 [bb8c614](https://github.com/baize2755/biin/commit/bb8c6144ed17e46380f8c6046d4fa4942f880953)。继续沿用 3.6.0 版本字段，未发布新版本。见[用户和运维指引](https://github.com/baize2755/biin/blob/27cd1448ddf7aa3a9b6310051b2dc89209711662/deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)。
+状态 **Merged**。[PR #8](https://github.com/baize2755/biin/pull/8) 合并到 [`9910d15`](https://github.com/baize2755/biin/commit/9910d1598a6abfe6c86e0f149612bf8182031a3f)，`main` 与 `develop` 均已核对。 详见 [BIIN-028](BIIN-028.md) 和 [东京升级稿](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-027-Guide-Main.md)。负责工作线 02 OPC、03 桌面、05 运维、06 验收，总控协调。基线 `origin/develop` @ `983651e220def0dee0f0879e539d1986fd7ef9fa`。独立分支 `feat/BIIN-027-backup-migration`，程序提交 [bb8c614](https://github.com/baize2755/biin/commit/bb8c6144ed17e46380f8c6046d4fa4942f880953)。继续沿用 3.6.0 版本字段，未发布新版本。见[用户和运维指引](https://github.com/baize2755/biin/blob/27cd1448ddf7aa3a9b6310051b2dc89209711662/deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)。
 
 ## 变更提案与结果
 
@@ -21,6 +21,6 @@ BROWSER_EXECUTABLE=/usr/bin/chromium BIIN_TEST_LARGE_BACKUP=1 \
 
 - 上述 3 个浏览器专项通过，含 HTTPS、刷新、原登录、桌面连接层和新目录恢复。最后一次 512 MiB 合成文件从点击重试至可下载 7.44 秒、下载完成 11.68 秒、恢复完成 15.11 秒。均为本机回环累计时间，不能外推公网表现。
 - 验证 WAL 中已提交数据、备份后继续记账、云盘和财务附件、配置解密、弱密码、越权、过期、并发、断点下载、容量不足、原件缺失和改变。迁移覆盖预同步期间的增删改、旧会话失效、目标冲突、构建不一致、校验失败、发起人不匹配、接管回执丢失、非特权双进程。另以临时回环 SSH 强制命令传输 16 MiB 合成文件，核实修改与原账号登录，启停通过隔离回调模拟。
-- 当前可进入评审。真实两机 systemd、真实域名和证书切换、断电恢复、独立运维安全复核、Windows/macOS 安装和设备验收仍待执行。正式切换前按指引核对可恢复备份、可接受停机窗口、唯一写入端及回退。无线上迁移、部署、合并或发布授权。既有站点和主线不变。
+- 真实两机 systemd、真实域名和证书切换、断电恢复、独立运维安全复核、Windows/macOS 安装和设备验收仍待执行。正式切换前按指引核对可恢复备份、可接受停机窗口、唯一写入端及回退。用户授权随指南合入主线。尚未操作线上服务器、迁移或发布。
 
-[GitHub 任务分支提交](https://github.com/baize2755/biin/tree/27cd1448ddf7aa3a9b6310051b2dc89209711662) 为 `27cd1448ddf7aa3a9b6310051b2dc89209711662`，含使用指引。已用远端引用核对。交接分支只记录状态与验收。
+[指南集成前的 GitHub 任务分支提交](https://github.com/baize2755/biin/tree/27cd1448ddf7aa3a9b6310051b2dc89209711662) 为 `27cd1448ddf7aa3a9b6310051b2dc89209711662`，含使用指引。已用远端引用核对。交接分支只记录状态与验收。
