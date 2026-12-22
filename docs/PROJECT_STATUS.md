@@ -1,5 +1,9 @@
 # BIIN 项目状态｜2026-12-22
 
+## BIIN-027 · 工作台备份与换机
+
+[BIIN-027](../tasks/BIIN-027.md) · Review · 独立分支 `feat/BIIN-027-backup-migration`，[程序 bb8c614](https://github.com/baize2755/biin/tree/bb8c6144ed17e46380f8c6046d4fa4942f880953)。主账号可以后台生成加密整套备份并下载，保留账务格式，迁移入口收在高级维护。Linux 专用目标经预配对、在线预同步、停写确认与校验后接管。构建、类型检查、449 项全量、6 个原浏览器流程和 3 个专项通过。已用合成数据和本机 SSH 演练，双机 systemd、域名切换与桌面实机待验。未合并、发布或迁移。 [使用与切换指引](../deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)
+
 ## BIIN-025 · 3.6.0 稳定源码
 
 [工单与验收](../tasks/BIIN-025.md) · [开发与交接](CODEX_HANDOFF.md) · [合并和标签回执](https://github.com/baize2755/biin/blob/chore/biin-cloud-handoff/tasks/BIIN-025.md)
