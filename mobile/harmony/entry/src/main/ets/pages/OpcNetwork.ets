@@ -1,3 +1,4 @@
+import { FinanceSummary } from '../components/FinanceSummary';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
@@ -852,6 +853,12 @@ struct OpcNetwork {
 
   @Builder
   orders() {
+    LedgerMenuRow({ title: '资金与收益', subtitle: '合伙出资、报销审批、对公收付及本方记账',
+      onChoose: () => {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/JointFinance' }).catch(() => {
+          this.error = '资金与收益暂未打开，请稍后重试。';
+        });
+      } })
     LedgerMenuRow({ title: '项目合伙', subtitle: '按序认领、共担开支和利润清分',
       onChoose: () => {
         this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships' }).catch(() => {
@@ -1012,6 +1019,9 @@ struct OpcNetwork {
     } else {
       LedgerHeading({ title: text(this.order(), 'title'), subtitle: text(this.order(), 'id') })
       LedgerStatus({ label: orderStatus(this.order()) })
+      if (['accepted', 'revision', 'delivered', 'approved', 'paid', 'settled'].includes(text(this.order(), 'status'))) {
+        FinanceSummary({ bookId: text(this.order(), 'id') })
+      }
       LedgerInfoRow({ label: '合作双方', value: text(this.order(), 'fromName') + ' → ' + text(this.order(), 'toName') })
       LedgerInfoRow({ label: '委托总价', value: amountText(this.order()['amountCents']) })
       LedgerInfoRow({ label: '已登记付款', value: amountText(this.order()['paidCents']) })

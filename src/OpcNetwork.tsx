@@ -1,3 +1,4 @@
+import {FinanceHighlight,useOpenFunds} from './JointFinance';
 import { useEffect, useState, useRef, type ReactNode, type CSSProperties } from 'react';
 import { Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
 import {availableActions,pending,pendingOrders,uniqueOrders} from '../lib/order-inbox.mjs';
@@ -551,6 +552,7 @@ function Job({o,me,projects,request,busy,back,onBook,records,state}:{state:State
    {(!!actions.length||!!(canBook&&onBook))&&<div className="op-line op-leading">{actions.map((a,i)=><button key={a} type="button" className={'op-btn '+(!i&&!reviewCost&&pending(o,me.code)?'op-positive':'')} onClick={()=>choose(a)}>{labels[a]}</button>)}{canBook&&onBook&&<button type="button" className="op-btn" onClick={()=>onBook({...o,incoming:inb,partnerCode,partnerName})}><BookOpen/>前往记账</button>}</div>}
    {canBook&&<small>未登记付款 {yuan(o.amountCents-o.paidCents)} · 实际到账以银行流水为准，协作记录不自动计入账本。</small>}
   </div>
+  {!['invited','declined','cancelled'].includes(o.status)&&<FinanceHighlight bookId={o.id}/>}
   {o.pendingCost&&<section className="pp-panel op-cost-review" aria-label="制作成本报价">
    <CostCard order={o} quote={o.pendingCost} review={reviewCost} busy={busy} pending send={async(route,fields,message)=>{
     setError('');
@@ -787,13 +789,14 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
  };
  const pendingCount=pendingOrders(data).length;
  const members=(data?.members||[]).filter(p=>matches(q,p.name,p.code,p.city,p.headline,...p.services.map(s=>s.name+' '+s.group)));
+ const openFunds=useOpenFunds();
  const marker=me?data!.orders.filter(o=>o.to===me.code&&o.status==='settled').reduce((a,t)=>a+t.amountCents,0):0;
  const checked=me?data!.orders.filter(o=>o.to===me.code&&['paid','approved','settled'].includes(o.status)):[] as Order[];
  return <div className="op-net" ref={top}>
   <div className="op-line op-heading"><div>
    <h1>协作工作台</h1><p>{me?'我的柏应号 '+me.code+' · '+me.name:'连接柏应 OPC Network'}</p>
   </div>
-  <div className="op-line op-leading">{me&&<><Clip label="复制号码" text={me.code}/>
+  <div className="op-line op-leading"><button type="button" data-biin-open="finance" className="op-btn" onClick={()=>openFunds('')}><Wallet/>资金与收益</button>{me&&<><Clip label="复制号码" text={me.code}/>
    <button type="button" className="op-btn op-icon op-settings" aria-label="连接管理" title="连接管理" aria-pressed={tab==='settings'} onClick={()=>switchTab(tab==='settings'?'jobs':'settings')}><Settings2/></button></>}
    <button type="button" className="op-btn" disabled={busy||!!modal} onClick={()=>{void refresh()}}>{busy?<LoaderCircle className="op-spin"/>:<RefreshCw/>}刷新</button></div>
   </div>

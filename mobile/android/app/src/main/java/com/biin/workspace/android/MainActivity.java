@@ -496,7 +496,7 @@ public final class MainActivity extends Activity {
                 {"quick-entry", "记一笔业务"}, {"reimbursements", "项目报销单"},
                 {"planner", "项目规划"}, {"ai-tasks", "智能任务"}});
         group(panel, "项目与协作", new String[][]{
-                {"partnerships", "项目合伙与预算"}, {"opc-network", "协作网络"}, {"calendar", "日历"}, {"drive", "云盘"}});
+                {"finance", "资金与收益"}, {"partnerships", "项目合伙与预算"}, {"opc-network", "协作网络"}, {"calendar", "日历"}, {"drive", "云盘"}});
         group(panel, "客户与合同", new String[][]{
                 {"leads", "线索池"}, {"crm", "客户管理"}, {"company-query", "企业查询 · 企查查"},
                 {"contracts", "合同"}, {"website", "官网"}});

@@ -11,6 +11,7 @@
     reimbursements: { hash: 'entries', label: '收支与报销' },
     'quick-entry': { hash: 'overview', label: '工作台' },
     'opc-network': { hash: 'network', label: '协作网络', selector: '.op-net' },
+    finance: { hash: 'network', label: '协作网络', selector: '.op-net' },
     partnerships: { hash: 'network', label: '协作网络', selector: '.op-net' },
     'company-query': { hash: 'settings', label: '公司与设置', selector: 'details#company-services' },
     'company-settings': { hash: 'settings', label: '公司与设置', selector: 'details#company-services' },
@@ -156,6 +157,12 @@
     if (!section || shell.querySelector('.content > .loading')) return 0;
 
     // Only navigate. Never invoke a paid lookup, save a key or submit a partnership.
+    if (id === 'finance') {
+      const panel = document.querySelector('[data-biin-panel="finance"]');
+      if (visible(panel)) return finish(requested);
+      if (requested && !pending.done) activate(id, section.querySelector('button[data-biin-open="finance"]'));
+      return 0;
+    }
     if (id === 'partnerships') {
       const panel = section.querySelector('[data-biin-panel="partnerships"]');
       if (visible(panel)) {

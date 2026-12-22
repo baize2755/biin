@@ -97,6 +97,13 @@ function collaborationTodos(state: DataRecord, records: DataRecord[]): HomeTodo[
     if (id && (!previous || Number(text(order, 'version') || '0') >= Number(text(previous, 'version') || '0'))) latest.set(id, order);
   }
   const result: HomeTodo[] = [];
+  for (const task of recordArray(state, 'financeTasks')) {
+    const taskId = text(task, 'id');
+    if (taskId && text(task, 'label')) {
+      result.push(new HomeTodo('joint-finance-' + taskId, '协作', text(task, 'title') || '资金与收益',
+        text(task, 'label'), '', 'jointFinance', taskId));
+    }
+  }
   for (const task of recordArray(state, 'partnershipTasks')) {
     const taskId = text(task, 'id');
     if (taskId && text(task, 'label')) {

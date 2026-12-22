@@ -1,3 +1,4 @@
+import { FinanceSummary } from '../components/FinanceSummary';
 import { addonContractAmounts } from '../core/ProjectAddons';
 import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
@@ -84,6 +85,9 @@ struct Partnerships {
 
   onPageShow(): void {
     this.pageActive = true;
+    if (this.screen === 'detail' && this.agreementId && !this.busy && this.scope === app.scope && !this.locked) {
+      this.load(this.agreementId);
+    }
     this.scheduleRead();
   }
 
@@ -980,28 +984,31 @@ struct Partnerships {
     Column({ space: 10 }) {
       LedgerHeading({ title: text(expense, 'title'), subtitle: amountText(expense['amountCents']) + ' · ' +
         INVOICE[text(expense, 'invoice')] + ' · 含税额 ' + amountText(expense['taxCents']) })
-      if (this.owner()) {
+      if (text(expense, 'financeId')) {
+        this.note('在「资金与收益」核对垫付、收付差额和发票。')
+      } else if (this.owner()) {
         LedgerInfoRow({ label: '本地单据与报销核对', value: linkedReview(app.snapshot.records, text(this.item(), 'projectId'), expense) })
         if (text(expense, 'ref') && !text(expense, 'ref').startsWith('entry-')) {
           this.note('关联编号 ' + text(expense, 'ref'))
         }
       }
       ForEach(recordList(expense['parts']), (part: DataRecord) => {
-        this.note(this.member(text(part, 'code')) + ' · ' + amountText(part['amountCents']) + ' · ' + PAYMENT[text(part, 'state')])
-        if (this.owner() && (text(part, 'state') === 'paid' || (text(part, 'code') === this.me && text(part, 'state') === 'due'))) {
+        this.note(this.member(text(part, 'code')) + ' · ' + amountText(part['amountCents']) + ' · ' +
+          (text(expense, 'financeId') && text(part, 'state') === 'paid' ? '资金核对中' : PAYMENT[text(part, 'state')]))
+        if (!text(expense, 'financeId') && this.owner() && (text(part, 'state') === 'paid' || (text(part, 'code') === this.me && text(part, 'state') === 'due'))) {
           this.actionButton(text(part, 'code') === this.me ? '核实我方已付' : '核实伙伴到账', () => {
             this.submit({ action: 'verify', expenseId: text(expense, 'id'), code: text(part, 'code') },
               '已核对收付凭证？', this.member(text(part, 'code')) + ' · ' + text(expense, 'title') + ' · ' +
                 amountText(part['amountCents']) + '。核实后才计入已付。', '确认核实');
           })
-        } else if (!this.owner() && text(part, 'code') === this.me && text(part, 'state') === 'due') {
+        } else if (!text(expense, 'financeId') && !this.owner() && text(part, 'code') === this.me && text(part, 'state') === 'due') {
           this.actionButton('登记我已支付', () => {
             this.submit({ action: 'pay', expenseId: text(expense, 'id') }, '确认已支付给发起人？',
               text(expense, 'title') + ' · ' + amountText(part['amountCents']) + '。仅登记实际付款，不会转账。', '登记付款');
           })
         }
       }, (row: DataRecord) => text(row, 'code') + ':' + text(row, 'state'))
-      if (this.owner() && text(this.item(), 'status') === 'active') {
+      if (!text(expense, 'financeId') && this.owner() && text(this.item(), 'status') === 'active') {
         LedgerMenuRow({ title: '更新票据与税额', onChoose: () => { this.openCost(expense); } })
       }
     }.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)
@@ -1009,6 +1016,9 @@ struct Partnerships {
 
   @Builder
   detail() {
+    if (['active', 'settled'].includes(text(this.item(), 'status'))) {
+      FinanceSummary({ bookId: text(this.item(), 'id') })
+    }
     Column({ space: 10 }) {
       LedgerHeading({ title: text(this.item(), 'title'), subtitle: this.member(text(this.item(), 'owner')) + ' 发起 · ' +
         partnershipState(this.item(), this.me) })
@@ -1042,7 +1052,9 @@ struct Partnerships {
       ForEach(recordList(this.item()['expenses']), (row: DataRecord) => {
         this.costRow(row)
       }, (row: DataRecord) => text(row, 'id') + ':' + text(this.item(), 'version'))
-      if (text(this.item(), 'status') === 'active' && this.owner()) {
+      if (this.item()['financeOpen'] === true) {
+        this.note('请先在「资金与收益」完成审批、收付款、验收和票据核对，再办理清分。')
+      } else if (text(this.item(), 'status') === 'active' && this.owner()) {
         LedgerMenuRow({ title: '办理最终清分', subtitle: '全部付款已核实、发票已处理后办理',
           onChoose: () => { this.actual = ''; this.go('settle'); } })
       }
@@ -1113,7 +1125,11 @@ struct Partnerships {
     } else if (this.screen === 'detail' && text(this.item(), 'current') === this.me && this.me) {
       this.actionButton('确认份额与风险', () => { this.claim(); }, true)
     } else if (this.screen === 'detail' && text(this.item(), 'status') === 'active' && this.owner()) {
-      this.actionButton('新增共担开支', () => { this.openCost(); }, true)
+      if (Number(this.item()['financeReservedCents']) > 0) {
+        this.note('请先处理「资金与收益」内未结付款，避免重复分摊。')
+      } else {
+        this.actionButton('新增共担开支', () => { this.openCost(); }, true)
+      }
     } else if (this.screen === 'expense' || this.screen === 'invoice') {
       this.actionButton('核对并提交', () => { this.submitCost(); }, true)
     } else if (this.screen === 'settle') {

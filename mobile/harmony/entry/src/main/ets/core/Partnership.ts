@@ -238,6 +238,9 @@ export function linkedReview(records: DataRecord[], projectId: string, expense: 
 }
 
 export function payoutPreview(net: string, item: DataRecord): DataRecord[] {
+  if (item['financeOpen'] === true) {
+    return [];
+  }
   const shares = recordList(item['shares']);
   if (!shares.length || recordList(item['expenses']).some((expense: DataRecord) => text(expense, 'invoice') === 'pending' ||
     recordList(expense['parts']).some((part: DataRecord) => text(part, 'state') !== 'verified'))) return [];

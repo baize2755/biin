@@ -2,6 +2,13 @@
 
 本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
 
+## BIIN-024 研发增量 · 资金与收益
+
+- 公开前缀下的 `POST /ledger/api/opc/finance` 要求同源 JSON、工作室管理员和已有协作管理权限，另需 `project.read`、`finance.write`。服务健康能力为 `joint-finance`。工作台只在本地处理 `explain`、`bind` 和 `post`。本地入账核对本方项目、版本、凭证和账期。进入详情只读。
+- OPC 经原签名网关请求 `POST /v1/finance`。读取 `list`，或凭合作 id 与 lineId 取 `file`。变更使用 `settings`、`submit`、`review`、`invoice`、`vendorPaid`、`recognize`、`pay`、`verify`，携带 id、version、requestId。金额为整数分，比例为基点。相同请求重试只取当前快照，内容不符或旧版本返回 409。原有 partners 摘要补充 financeTasks。
+- 可选一份 4 MiB 以内 PDF/JPEG/PNG，单独读取校验摘要。未批准仅提交方与发起方可见。收支明细按工作室裁剪。旧工作台不能办理新资金事件，旧版共同开支仍在原入口核实。先升级中台和网关，再升级各参与方 OPC。
+- 以 [签名侧规则](../network/finance.mjs)、[本地处理](../cloud/finance-service.mjs) 与 [多工作室回归](../tests/joint-finance.test.mjs) 为准。
+
 ## 工作台 HTTP
 
 UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下列表中为**外部完整路径**。认证与授权检查涉及本地会话和历史集成兼容逻辑，不能只根据 UI 禁用按钮。机器客户端先用能力探测（如 /ledger/api/mobile、/ledger/api/info）并核对权限。普通工作室通过自己的服务器访问，不能用柏应管理员 cookie。

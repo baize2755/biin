@@ -68,7 +68,7 @@ const operations=createAgencyOperations({store});
 const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
 
-const opc=createOpcNetwork({store,root,bridgeToken,drive,analyzed:(actor,input)=>analyzed(actor,input)});
+const opc=createOpcNetwork({store,root,bridgeToken,drive,saveOps,exclusive,analyzed:(actor,input)=>analyzed(actor,input)});
 const website=createWebsite({store,root,drive,opc});
 let publishTimer;
 function updateSharedPlan(ops){
@@ -550,7 +550,7 @@ async function route(req,res){
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
  if(p===externalPath.slice(0,-1)||p.startsWith(externalPath))return handleExternal(req,res,p);
- if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
+ if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['joint-finance','project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
  if(p.startsWith('/internal/')){
   if(req.method!=='GET'||!secureEqual((req.headers.authorization||'').replace(/^Bearer /,''),bridgeToken))throw fail('Unauthorized',401);
   const records=store.snapshot().records;
@@ -601,7 +601,9 @@ async function route(req,res){
     requireLocalOrigin(req);
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);
    }
-   const body=req.method==='GET'?{}:await bodyJSON(req,p.endsWith('/profile')?1048576:65536);
+   const joint=p==='/api/opc/finance';
+   if(joint&&(!has(actor,'finance.write')||!has(actor,'project.read')))throw fail('需项目查看和财务记账权限。',403);
+   const body=req.method==='GET'?{}:await bodyJSON(req,joint?6*1024*1024:p.endsWith('/profile')?1048576:65536);
    try{
     if(p==='/api/opc/assessment'){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);

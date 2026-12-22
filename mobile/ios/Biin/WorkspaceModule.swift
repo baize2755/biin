@@ -5,7 +5,7 @@ enum WorkspaceModule: String, Identifiable {
     case quickEntry = "quick-entry"
     case crm, leads, contracts, drive, calendar, reimbursements
     case network = "opc-network"
-    case partnerships
+    case finance, partnerships
     case companyQuery = "company-query"
     case companySettings = "company-settings"
     case accounts, invoices, people, assets, reports, tax, website, settings, updates, guide
@@ -29,6 +29,7 @@ enum WorkspaceModule: String, Identifiable {
         case .calendar: "工作日历"
         case .reimbursements: "项目报销"
         case .network: "协作网络"
+        case .finance: "资金与收益"
         case .partnerships: "项目合伙与预算"
         case .companyQuery: "企业查询 · 企查查"
         case .companySettings: "企业核验与服务来源"
@@ -62,6 +63,7 @@ enum WorkspaceModule: String, Identifiable {
         case .calendar: "calendar"
         case .reimbursements: "creditcard"
         case .network: "point.3.connected.trianglepath.dotted"
+        case .finance: "banknote"
         case .partnerships: "chart.pie"
         case .companyQuery: "building.2"
         case .companySettings: "key"

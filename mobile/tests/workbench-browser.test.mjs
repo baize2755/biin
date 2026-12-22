@@ -23,7 +23,7 @@ const routes = {
   invoices: 'invoices', people: 'people', assets: 'assets', reports: 'reports',
   tax: 'tax', settings: 'settings', guide: 'guide', updates: 'settings',
   'ai-settings': 'settings', 'ai-tasks': 'overview', planner: 'projects',
-  partnerships: 'network', 'company-settings': 'settings', 'company-query': 'settings'
+  finance: 'network', partnerships: 'network', 'company-settings': 'settings', 'company-query': 'settings'
 };
 
 async function closed(server) {
@@ -270,7 +270,7 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
               const read = {
                 '/ledger/api/opc/providers': 'status',
                 '/ledger/api/opc/budget': 'read',
-                '/ledger/api/opc/partnerships': 'list'
+                '/ledger/api/opc/partnerships': 'list', '/ledger/api/opc/finance': 'list'
               }[url.pathname];
               if (!read || action !== read || request.method() !== 'POST') writes.push(url.pathname);
             });
@@ -497,7 +497,7 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       await open(page, 'leads');
       assert.equal(await page.getByText('合成移动线索', { exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => window.BiinMobile.open('https://outside.example.test')), 0);
-      for (const [path, action] of [['partnerships', 'list'], ['providers', 'status'], ['budget', 'read']]) {
+      for (const [path, action] of [['partnerships', 'list'], ['finance','list'], ['providers', 'status'], ['budget', 'read']]) {
         assert.equal((await studio.request('/ledger/api/opc/' + path, {
           cookie: salesCookie, body: { action, projectId: project.id }
         })).status, 403);

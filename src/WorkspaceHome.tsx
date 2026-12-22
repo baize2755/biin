@@ -1,3 +1,4 @@
+import {useOpenFunds} from './JointFinance';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowRight,CalendarDays,UserRoundPlus,Plus,FolderOpen,ArrowUpRight,Check,Wallet,Handshake,ChevronRight,Settings2,RefreshCw} from 'lucide-react';
 import {pendingLabel,pendingOrders,compareInbox} from '../lib/order-inbox.mjs';
@@ -11,7 +12,9 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  const net=network?partnerData:null;
  const waiting:Row[]=pendingOrders(net);
  const shares:Row[]=net?.connected&&!net.stale&&Array.isArray(net.partnershipTasks)?net.partnershipTasks:[];
- const pendingCount=waiting.length+shares.length;
+ const openFunds=useOpenFunds();
+ const funds:Row[]=net?.connected&&!net.stale&&Array.isArray(net.financeTasks)?net.financeTasks:[];
+ const pendingCount=waiting.length+shares.length+funds.length;
  function showPending(){
   setFilter('协作');
   requestAnimationFrame(()=>{
@@ -38,6 +41,7 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  const push=(type:string,text:string,desc:string,day:string,run:()=>void)=>inbox.push({type,text,desc,day,run});
  for(const r of leads)push('商务',r.title||r.person||'未命名线索','跟进线索 · '+r.source,r.followUpDate,()=>sales({view:'leads'}));
  for(const r of opp)push('商务',r.title,'跟进商机 · '+r.owner,r.followUpDate,()=>sales({view:'opportunities',opportunityId:r.id}));
+ for(const item of funds)inbox.push({type:'协作',id:'finance-'+item.id,text:item.title,desc:'资金与收益 · '+item.label,day:'',run:()=>openFunds(item.id,/待汇款|核对到账/.test(item.label)?'往来':'费用')});
  for(const item of shares){
    inbox.push({type:'协作',id:'partnership-'+item.id,text:item.title,desc:'项目合伙 · '+item.label,day:'',run:()=>onPartnership(item.id)});
  }

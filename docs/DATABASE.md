@@ -2,6 +2,12 @@
 
 依据 v3.5.2 源码内 `desktop/schema.sql`、`desktop/store.mjs`、`cloud/server.mjs`、`network/hub.mjs`、`network/control.mjs` 以及相关业务模块。线上路径、数据量/版本未核验。
 
+## BIIN-024 研发增量 · 协作资金
+
+中台在原 SQLite 增建 `joint_finance`（每份合作的约定、申请、版本与收付款记录）、`joint_evidence`（主动共享的材料字节）和 `joint_bank_refs`（付款方与回单摘要联合唯一）。沿用 receipts、events 及合伙版本控制，确认成本时同步合伙分摊摘要。原有费用、历史余额和本地附件不批量迁入。对公账号、业务单据和备份均须按敏感资料管理。
+
+本方项目映射保存在工作室受保护的连接资料中。凭证经本地 saveOps 确认，关联写入 ledger_audit。备份需完整覆盖各实例数据库及其边车、附件、密钥、配置和程序，停写后在隔离目录还原核验。回退前检查是否已有新收支、上传或入账。若已写入，先保全新数据并保持停写，禁止用不识别新分摊的版本结算。禁止随程序回退删表或用旧库覆盖。
+
 ## 工作台账套
 
 每个 OPC 单独部署/数据目录，Node SQLite 本地存储；不是共享多租户财务数据库。通过 `cloud/server.mjs` 启动时 `initializeStore(path.join(root,'data'))`，`root` 由 LEDGER_DATA_DIR 或默认路径决定。`desktop/store.mjs` 的 LocalStore 使用 `filmledger.sqlite3` 与同目录的 `attachments/`，启用 WAL、synchronous FULL、busy_timeout 5000、foreign_keys。首次设置 PRAGMA user_version=1；不识别的 schema version 不直接打开。

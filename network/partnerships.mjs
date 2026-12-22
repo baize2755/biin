@@ -122,6 +122,7 @@ function advance(db, p, code, x, at) {
   must(p.status === 'active');
   if (x.action === 'expense') {
     must(owner);
+    if (p.financeReservedCents) fail('请先在资金与收益完成尚未结算的供应商款项。', 409);
     if (p.expenseCents + x.amountCents > p.budgetCents) fail('超出约定共担预算，不能追加待支付款。', 409);
     if (x.ref && p.expenses.some(e => e.ref === x.ref)) fail('该关联业务已分摊。', 409);
     const committed = p.shares.map((_, i) => p.expenses.reduce((sum, e) => sum + e.parts[i].amountCents, 0));
@@ -136,6 +137,7 @@ function advance(db, p, code, x, at) {
   }
   if (x.action === 'settle') {
     must(owner);
+    if (p.financeOpen) fail('请先在资金与收益处理报销、预付款、票据与到账差额。', 409);
     if (p.expenses.some(e => e.invoice === 'pending' || e.parts.some(row => row.state !== 'verified')))
       fail('请先核实全部分摊款和发票状态。', 409);
     p.status = 'settled';
@@ -145,6 +147,7 @@ function advance(db, p, code, x, at) {
   }
   const expense = p.expenses.find(e => e.id === x.expenseId);
   must(expense);
+  if (expense.financeId) fail('请在资金与收益核对实际支付和凭证。', 409);
   if (x.action === 'invoice') {
     must(owner);
     expense.taxCents = number(x.taxCents, '已含税额', 0, expense.amountCents);

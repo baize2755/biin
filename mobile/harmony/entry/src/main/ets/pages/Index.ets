@@ -1,3 +1,4 @@
+import { FinanceSummary } from '../components/FinanceSummary';
 import { ASSESSMENT_API } from '../core/Partnership';
 import { objectRecord } from '../core/Collaboration';
 import { ProjectAddons } from '../components/ProjectAddons';
@@ -1082,6 +1083,12 @@ struct Index {
   }
   private openTodo(row: HomeTodo): void {
     if (row.destination === 'order') this.openNetwork(row.target);
+    else if (row.destination === 'jointFinance' && this.canUseCollaboration() && this.canWriteFinance()) {
+      const params: DataRecord = { bookId: row.target };
+      this.getUIContext().getRouter().pushUrl({ url: 'pages/JointFinance', params: params }).catch(() => {
+        this.message = '暂时无法打开资金与收益，请重试。';
+      });
+    }
     else if (row.destination === 'partnership') this.openPartnership('', row.target);
     else if (row.destination === 'lead') this.openCommerce('leads', false, row.target);
     else if (row.destination === 'opportunity') this.openCommerce('opportunities', false, row.target);
@@ -1785,6 +1792,9 @@ struct Index {
   @Builder
   recordOverview() {
     if(this.detailKind==='project'){
+      if (this.canUseCollaboration() && this.canWriteFinance() && this.permissions.includes('project.read')) {
+        FinanceSummary({ projectId: this.detailId })
+      }
       ProjectPosition({projectId:this.detailId,onSource:(row:DataRecord)=>{this.openFinancialSource(row);}})
       if (this.canUseCollaboration() && text(this.currentRecord(), 'status') !== '已归档') {
         LedgerMenuRow({ title: '项目预算与合伙', subtitle: '查看项目评估、调整预算和邀请伙伴',

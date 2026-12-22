@@ -1,3 +1,4 @@
+import {FinanceHighlight} from './JointFinance';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowDown,ArrowLeft,ArrowRight,ArrowUp,ChevronRight,FileText,Plus,RefreshCw,ShieldAlert,X} from 'lucide-react';
 import {projectContractAmounts} from '../lib/project-addons.mjs';
@@ -11,8 +12,8 @@ type Member={code:string;name:string;available:boolean};
 type Share={code:string;bps:number;budgetCents:number;expectedProfitCents:number;profitCents:number;payoutCents:number;dueCents:number;pendingCents:number;paidCents:number};
 type Invoice='pending'|'received'|'none';
 type Part={code:string;amountCents:number;state:'due'|'paid'|'verified'};
-type Expense={id:string;title:string;amountCents:number;taxCents:number;invoice:Invoice;ref:string;parts:Part[]};
-type Item={id:string;version:number;projectId:string;owner:string;invitees:string[];current:string;title:string;poolBps:number;remainingBps:number;status:'inviting'|'active'|'cancelled'|'settled';budgetCents:number;revenueCents:number;actualRevenueCents:number;expenseCents:number;stages:Stage[];my:Share;shares:Share[];expenses:Expense[]};
+type Expense={financeId?:string;id:string;title:string;amountCents:number;taxCents:number;invoice:Invoice;ref:string;parts:Part[]};
+type Item={financeOpen?:boolean;financeReservedCents?:number;id:string;version:number;projectId:string;owner:string;invitees:string[];current:string;title:string;poolBps:number;remainingBps:number;status:'inviting'|'active'|'cancelled'|'settled';budgetCents:number;revenueCents:number;actualRevenueCents:number;expenseCents:number;stages:Stage[];my:Share;shares:Share[];expenses:Expense[]};
 type Entry={id:string;kind:string;projectId:string;type:string;doc:string;invoice?:string;vat?:string|number;amount:string|number;date:string};
 type Project={id:string;code?:string;name:string;budget?:string|number;status?:string};
 type Context={me:Member;members:Member[];records:any[];orders:any[];onBook?:(job:any)=>void};
@@ -178,6 +179,8 @@ function AddExpense({ctx,x,act}:{ctx:Context;x:Item;act:Act}){
 function Bill({row,ctx,x,act}:{row:Expense;ctx:Context;x:Item;act:Act}){
  const [tax,set]=useState(toYuan(row.taxCents)),[invoice,mark]=useState(row.invoice);
  const taxCents=cents(tax),owner=mine(x),editable=owner&&x.status==='active';
+ if(row.financeId)return <article className="pt-bill"><div className="pt-row"><b>{row.title}</b><b>{money(row.amountCents)}</b></div>
+  <small>{invoices[row.invoice]} · {row.parts.some(p=>p.state!=='verified')?'资金核对中':'已核实'} · 在「资金与收益」处理</small></article>;
  const entry=owner&&row.ref?entriesFor(ctx,x).find(e=>linkedRef(e)===row.ref):undefined;
  return <article className="pt-stack pt-bill">
   <div className="pt-row"><b>{row.title}</b><b>{money(row.amountCents)}</b></div>
@@ -200,11 +203,11 @@ function Bill({row,ctx,x,act}:{row:Expense;ctx:Context;x:Item;act:Act}){
 function Settle({ctx,x,act}:{ctx:Context;x:Item;act:Act}){
  const [revenue,set]=useState(''),[approved,accept]=useState(false);
  const net=cents(revenue);
- const ready=x.expenses.every(e=>e.invoice!=='pending'&&e.parts.every(p=>p.state==='verified'));
+ const ready=!x.financeOpen&&x.expenses.every(e=>e.invoice!=='pending'&&e.parts.every(p=>p.state==='verified'));
  const payouts=Number.isSafeInteger(net)?splitCents(net,x.shares):[];
  return <details className="pt-card"><summary>结算与清分<ChevronRight/></summary>
   <div className="pt-stack">
-   {!ready?<p>请先核实所有分摊付款，并处理待补票事项。</p>:<>
+   {x.financeOpen?<p>请先在「资金与收益」完成相关审批、付款、预付结转与到账核实。</p>:!ready?<p>请先核实所有分摊付款，并处理待补票事项。</p>:<>
     <Amount label="实际净回款（元）" value={revenue} onChange={v=>{set(v);accept(false)}}/>
     <small>先扣除尚未列入共同费用的项目税费。不要再次扣除已分摊的费用。零回款请填 0。</small>
     {payouts.length>0&&<>
@@ -235,6 +238,7 @@ function Detail({x,ctx,act,close}:{x:Item;ctx:Context;act:Act;close:()=>void}){
    {!!x.stages.length&&<Split stages={x.stages} total={x.budgetCents}/>}
    <small>开放 {pct(x.poolBps)} · {tentative?'剩余可选 '+pct(x.remainingBps):x.status==='cancelled'?'本轮未生效':'剩余 '+pct(x.remainingBps)+' 已归还发起人'}</small>
   </section>
+  {!tentative&&x.status!=='cancelled'&&<FinanceHighlight bookId={x.id}/>}
   {tentative&&x.current===ctx.me.code?<Claim x={x} act={act}/>:x.status!=='cancelled'&&<>
    <section className="pt-card pt-stack">
     <div className="pt-row"><h3>{owner?'合伙人明细':'我的份额'}</h3>{tentative&&<small>我方暂计，待认领结束锁定</small>}</div>
@@ -257,7 +261,7 @@ function Detail({x,ctx,act,close}:{x:Item;ctx:Context;act:Act;close:()=>void}){
      <small>按实际现金收支清分，已含税额仅供核对。各方按实际合同、发票与付款核实抵扣、入账及申报。项目盈亏不能直接作应税利润。</small>
      {x.expenses.map(row=><Bill key={row.id} row={row} x={x} ctx={ctx} act={act}/>)}
     </div>
-    {owner&&!settled&&<><AddExpense ctx={ctx} x={x} act={act}/><Settle ctx={ctx} x={x} act={act}/></>}
+    {owner&&!settled&&<>{x.financeReservedCents?<small>请先在「资金与收益」处理未结款项，再关联其他费用流水。</small>:<AddExpense ctx={ctx} x={x} act={act}/>}<Settle ctx={ctx} x={x} act={act}/></>}
    </>}
   </>}
  </div>
@@ -303,7 +307,9 @@ export default function Partnerships({ctx,seed,projectId,canInvite,notify,initia
  }
  useEffect(()=>{
   void load();
-  return ()=>{serial.current++};
+  const refresh=()=>void load();
+  window.addEventListener('biin-funds-update',refresh);
+  return ()=>{serial.current++;window.removeEventListener('biin-funds-update',refresh)};
  },[me]);
  const active=items.filter(todo),others=items.filter(x=>!todo(x));
  const title=focused?'合伙详情':creating?'预算与邀请':'合伙项目';

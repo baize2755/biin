@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import {workspaceFinance} from './finance-service.mjs';
+import {financeEntryLinked} from './finance-postings.mjs';
 import {assertPartnershipExpense} from '../lib/partnership-reconcile.mjs';
 import {cleanPartnership} from '../network/partnerships.mjs';
 import {isDeepStrictEqual} from 'node:util';
@@ -51,7 +53,7 @@ export async function remote(origin,op,envelope){
  return response.payload;
 }
 const empty=()=>({connected:false,origin:'',me:null,members:[],orders:[],canInvite:false});
-export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
+export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,exclusive}){
  const file=path.join(root,'opc-connection.bin');
  const seal=cloudSecretStorage(bridgeToken);
  const personal=()=>store.sqlite?personalCalendar(store):[];
@@ -90,7 +92,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
   if(data.budgets)knownBudget=data.budgets;
  };
  const detach=c=>{
-  save({origin:c.origin,code:c.code,links:c.links,budgets:c.budgets||{},budgetAt:c.budgetAt},budgetPath);
+  save({origin:c.origin,code:c.code,links:c.links,financeLinks:c.financeLinks,budgets:c.budgets||{},budgetAt:c.budgetAt},budgetPath);
   fs.unlinkSync(file);cacheCalendar(null);return empty();
  };
  function project(id,optional=false){
@@ -115,7 +117,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
  }
  async function handle({method,path:route,body,actor},background=false){
   if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅限工作台管理员。',403);
-  const match=route.match(/^\/opc\/(state|partners|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships)$/);
+  const match=route.match(/^\/opc\/(state|partners|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
   if(!match)fail('无此协作入口。',404);
   const compact=match[1]==='partners',op=compact?'state':match[1];
   if(method!==(op==='state'?'GET':'POST'))fail('请求方式不正确。',405);
@@ -126,7 +128,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
    data=clean('join',{ticket,name:body.name,city:body.city});
    if(!c||c.origin!==origin||c.inviteHash!==digest(ticket)){
     const keys=crypto.generateKeyPairSync('ed25519');
-    c={old:c?.revoked?{code:c.code,origin:c.origin,links:c.links,works:c.works,tracking:c.tracking,budgets:c.budgets,budgetAt:c.budgetAt}:c?.old||oldBudget(),origin,inviteHash:digest(ticket),key:keys.privateKey.export({type:'pkcs8',format:'pem'}),links:{}};
+    c={old:c?.revoked?{code:c.code,origin:c.origin,links:c.links,financeLinks:c.financeLinks,works:c.works,tracking:c.tracking,budgets:c.budgets,budgetAt:c.budgetAt}:c?.old||oldBudget(),origin,inviteHash:digest(ticket),key:keys.privateKey.export({type:'pkcs8',format:'pem'}),links:{}};
     save(c);
    }
   }else{
@@ -135,6 +137,11 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
     fail('请先接入协作网络。',409);
    }
    if(background&&(c.revoked||(!c.shareBusy&&!Object.keys(c.tracking||{}).length)))return;
+   if(op==='finance'){
+    if(c.revoked)fail('工作室连接已失效，请先核对。',403);
+    const request=(verb,data)=>remote(c.origin,verb,memberPacket(c,verb,data));
+    return workspaceFinance({body,actor,c,store,projectAlias,project,save,request,saveOps,exclusive,localTerms});
+   }
    if(op==='partnerships'){
     data=cleanPartnership(body);
     if(data.action==='create')data.projectId=projectAlias(c,project(data.projectId));
@@ -225,6 +232,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
         if(data.action==='settle'){
           for(const expense of match.expenses)assertPartnershipExpense(records,match.projectId,expense);
         }else if(data.ref.startsWith('entry-')){
+          if(store.sqlite&&financeEntryLinked(store,data.ref.slice(6)))fail('该流水已用于协作资金，请勿再次分摊。',409);
           assertPartnershipExpense(records,match.projectId,data);
           data.ref='ledger:'+projectAlias(c,data.ref);
         }
@@ -301,7 +309,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
       }catch{result.availabilityPending=true}
     }
   }
-  if(compact)return {connected:true,me:{code},orders,budgets,partnershipTasks:Array.isArray(result.partnershipTasks)?result.partnershipTasks:[],cardError,at:new Date().toISOString(),created:adoption?.created||0};
+  if(compact)return {connected:true,me:{code},orders,budgets,financeTasks:Array.isArray(result.financeTasks)?result.financeTasks:[],partnershipTasks:Array.isArray(result.partnershipTasks)?result.partnershipTasks:[],cardError,at:new Date().toISOString(),created:adoption?.created||0};
   return {connected:true,...(adoption?.created?{created:adoption.created}:{}),...(cardError?{cardError}:{}),origin:c.origin,me:result.me,members:result.members,canInvite:result.canInvite===true,
     capabilities:result.capabilities,localPersonal:personal(),availabilityPending:!!result.availabilityPending,
     ...(op==='invite'?{invitation:result.invitation}:{}),

@@ -47,6 +47,7 @@ function loadNativeModules(http) {
   return {
     CloudClient: load(path.join(nativeSource, 'services/CloudClient.ets')).CloudClient,
     addonForms: load(path.join(nativeSource, 'core/ProjectAddons.ts')),
+    finance: load(path.join(nativeSource, 'core/JointFinance.ts')),
     partnerships: load(path.join(nativeSource, 'core/Partnership.ts')),
     enterprise: load(path.join(nativeSource, 'core/EnterpriseChecks.ts')),
     collaboration: load(path.join(nativeSource, 'core/Collaboration.ts')),
@@ -227,7 +228,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.ok(loginCookie, '首次开通完成后应签发管理员登录 Cookie');
   const ownerCookie = loginCookie.split(';')[0];
 
-  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, enterprise } = loadNativeModules(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, finance, enterprise } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
@@ -725,7 +726,46 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     const checked = await json('/ledger/api/data', { cookie: ownerCookie });
     assert.equal(checked.records.filter(record => record.opcOrderId === invitation.id).length, 1);
 
+    await subtest.test('鸿蒙 HTTPS 委托报销由承接方申请，发起方核对原件、审批、登记差额并在本方入账', async () => {
+      const url = finance.JOINT_FINANCE_API;
+      const find = payload => finance.financeBooks(payload).find(b => b.id === invitation.id);
+      const send = async (book, data) => find(await api.workspacePost(url, {
+        id: book.id, version: book.version, requestId: randomUUID(), ...data
+      }));
+      const participant = () => peer('finance', {action:'list'}).books.find(b => b.id === invitation.id);
+      const supplier = data => peer('finance',{id:invitation.id,version:participant().version,requestId:randomUUID(),...data});
+      const book = find(await api.workspacePost(url, {action:'list'}));
+      assert.equal(book.projectId,project.id);
+      assert.equal(finance.canFinanceClaim(participant()),false);
+      await send(book,finance.financeSettings(book,{limit:'1200',categories:'拍摄交通'},[]));
+      const file = {name:'proof.pdf',content:Buffer.from('%PDF-1.4 fixture').toString('base64')};
+      const packet = finance.expenseRequest(participant(), {kind:'claim',title:'交通费用',stage:'expense',
+        supplier:'合成供应商',reason:'现场接送',amount:'825.10',ref:'SYN-PAY-1',evidence:'已付的车辆使用费',
+        invoice:'pending'},file);
+      supplier(packet);
+      const pending = find(await api.workspacePost(url,{action:'list'}));
+      assert.ok(workspaceHome.workspaceTodos([],{},await dashboard(),{}).some(x =>
+        x.target===invitation.id && x.destination==='jointFinance'));
+      const lineId=pending.lines[0].id;
+      assert.equal(pending.lines[0].state,'pending');
+      assert.deepEqual(await api.workspacePost(url,{action:'file',id:pending.id,lineId}),file);
+      const approved=await send(pending,{action:'review',lineId,decision:'approve'});
+      assert.equal(approved.my.dueCents,82510);
+      const paid=await send(approved,finance.transferRequest(approved,partner.code,'SYN-WIRE-1'));
+      assert.equal(finance.payableRows(paid).length,0);
+      supplier({action:'verify',transferId:paid.transfers[0].id,accept:true});
+      const verified=find(await api.workspacePost(url,{action:'list'}));
+      assert.equal(verified.my.dueCents,0);
+      assert.equal((await api.page('')).revision,bookedRevision,'汇款不能自动入账');
+      const posting=verified.postings.find(row=>row.state==='ready' && row.amountCents===82510);
+      assert.ok(posting);
+      const posted=await send(verified,{projectId:verified.projectId,...finance.postingRequest(posting,{contactId:payee.id,date:'2026-12-21'})});
+      assert.equal(posted.postings.find(r=>r.id===posting.id).state,'posted');
+      assert.equal((await api.page('')).revision,bookedRevision+1);
+    });
+
     await subtest.test('鸿蒙原生预算、企业授权与项目合伙经 HTTPS 工作台和签名中台完成 84/11/5 结算', async () => {
+      const beforePartnership = (await api.page('')).revision;
       const config = await api.workspacePost(enterprise.SERVICES_API, {action:'status'});
       assert.equal(config.qcc.configured, false);
       assert.equal(config.qcc.source, 'local');
@@ -799,7 +839,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
       assert.throws(()=>partnerships.checkedAgreements({items:[{...settled,expenseCents:0}]},join.me.code));
       assert.deepEqual(settled.shares.map(row=>row.profitCents),[1680000,220000,100000]);
       assert.deepEqual(settled.shares.map(row=>row.payoutCents),[2520000,330000,150000]);
-      assert.equal((await api.page('')).revision,bookedRevision);
+      assert.equal((await api.page('')).revision,beforePartnership);
     });
   });
 

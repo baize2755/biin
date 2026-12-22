@@ -1,0 +1,130 @@
+// npm run build:workspace && node --test tests/partnership-browser.mjs
+// Independent signed workspaces and real OPC HTTPS. No third-party credentials.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {once} from 'node:events';
+import {mkdtempSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {chromium} from 'playwright';
+import {openHub,hubServer} from '../network/hub.mjs';
+import {readInvite,signedBytes} from '../network/protocol.mjs';
+import {firstOwnerFixture,firstOwnerForm} from './first-owner-https-fixture.mjs';
+
+const click=(scope,name)=>scope.getByRole('button',{name,exact:true}).click();
+const label=(scope,name)=>scope.getByLabel(name,{exact:true});
+const see=(scope,text)=>scope.getByText(text,{exact:true}).first().waitFor();
+
+test('资金与收益 · 项目卡、共同预付、伙伴垫付与银行往来', {timeout:65000},async t=>{
+ const app=await firstOwnerFixture(t);
+ if(!app)return;
+ const directory=mkdtempSync(join(tmpdir(),'biin-joint-finance-'));
+ const errors=[];
+ let hub;
+ const server=hubServer(new Proxy({}, {get:(_,key)=>hub[key]}));
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(async()=>{
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  hub?.close();
+  rmSync(directory,{recursive:true,force:true,maxRetries:3});
+ });
+ const origin='http://127.0.0.1:'+server.address().port;
+ hub=openHub(directory,{origin});
+ const keys=generateKeyPairSync('ed25519');
+ const publicKey=keys.publicKey.export({format:'der',type:'spki'}).toString('base64url');
+ const other=(op,data)=>{
+  const packet={publicKey,time:Date.now(),nonce:randomUUID(),data};
+  const signature=sign(null,signedBytes(origin,op,packet),keys.privateKey).toString('base64url');
+  return hub.process(op,{...packet,signature});
+ };
+ const b=other('join',{name:'合成伙伴',ticket:readInvite(hub.invite()).ticket}).me.code;
+ other('profile',{...other('state',{}).me,available:true,
+  services:[{id:'dop',name:'摄影指导',group:'制作',unit:'天',priceCents:120000}]});
+ const executablePath=process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
+ const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1440,height:960}});
+ page.setDefaultTimeout(5500);
+ page.on('pageerror',e=>errors.push(e.message));
+ try{await page.goto(app.origin+'/ledger/access/#setup='+await app.issue())}catch{throw Error('工作台私密开通页不可用')}
+ for(const [field,value] of Object.entries({...firstOwnerForm,confirmPassword:firstOwnerForm.password})){
+  await page.locator('input[name="'+field+'"]').fill(value);
+ }
+ await click(page,'创建工作台');
+ await page.locator('.bw-home').waitFor();
+ const opc=(path,body)=>page.evaluate(([p,b])=>window.filmledger.opc(p,b),[path,body]);
+ await opc('/join',{invitation:hub.invite(),name:'合成甲方'});
+ const data=body=>page.evaluate(payload=>window.filmledger.request({route:'/api/data',method:payload?'POST':'GET',body:payload}),body);
+ const project={id:'local-project',kind:'project',name:'合成舞台项目',code:'P001',contract:30000,budget:10000,rate:6,status:'制作中'};
+ const supplier={id:'test-supplier',kind:'contact',name:'合成供应商',role:'供应商'};
+ const bill={id:'ledger-local',kind:'entry',projectId:project.id,contactId:supplier.id,doc:'DOC-LOCAL',type:'vendor_ap',
+  date:'2026-04-20',amount:'1060.01',vat:'60.01',rate:6,invoice:'00000000000000012345',evidence:'齐全'};
+ const write=await data({revision:(await data()).body.revision,ops:[supplier,project,bill].map(record=>({action:'save',record}))});
+ assert.ok(write.status===200,write.body.error);
+ const [offer]=(await opc('/partnerships',{action:'create',projectId:project.id,title:'合成对外简称',invitees:[b],poolBps:1250,revenueCents:3000000,budgetCents:1000000,stages:[],riskAccepted:true,requestId:randomUUID()})).items;
+ other('partnerships',{action:'claim',bps:1250,riskAccepted:true,requestId:randomUUID(),version:offer.version,id:offer.id});
+ const remote=action=>other('finance',{...action,version:other('finance',{action:'list'}).books[0].version,id:offer.id,requestId:randomUUID()});
+ await page.reload();
+ page.on('dialog',d=>d.accept());
+ await click(page,'项目管理');
+ await page.locator('.project-card').filter({hasText:project.name}).first().click();
+ const highlight=page.locator('.jf-panel');
+ await see(highlight,'我的预计利润');
+ await click(highlight,'查看明细');
+ const panel=page.locator('[data-biin-panel=finance]');
+ await click(panel,'设置收款公户');
+ await label(panel,'收款单位').fill('合成公司');
+ await label(panel,'开户行').fill('合成测试行');
+ await label(panel,'对公账号').fill('000000000000');
+ await click(panel,'保存收款与授权');
+ await click(panel,'发起共同付款');
+ await label(panel,'费用名称').fill('布景定金');
+ await label(panel,'含税金额（元）').fill('8000');
+ await label(panel,'实际供应商').fill(supplier.name);
+ await label(panel,'付款用途').fill('预留场地');
+ await label(panel,'业务单号').fill('TEST-PREPAY');
+ await label(panel,'材料说明').fill('合成场地合同');
+ await click(panel,'发布共同付款');
+ await see(panel,'待付供应商');
+ await label(panel,'银行回单号').fill('SYNTHETIC-DEPOSIT');
+ await click(panel,'登记已付供应商');
+ await see(panel,'预付待验收');
+ const read=async()=>(await opc('/finance',{action:'list'})).books[0];
+ assert.equal((await read()).prepaidCents,800000);
+ assert.equal((await read()).costCents,0);
+ remote({action:'submit',kind:'claim',title:'垫付场租',reason:'场地搭建',supplier:'合成公司',amountCents:200000,ref:'TEST-C',evidence:'合成凭据'});
+ await page.setViewportSize({width:360,height:800});
+ await click(panel,'刷新资金');
+ await click(panel,'审批通过');
+ await see(panel,'审批结果已同步。');
+ assert.equal((await read()).my.dueCents,75000);
+ await panel.getByRole('button',{name:/往来/}).click();
+ await label(panel,'实际汇款（元）').fill('500');
+ await label(panel,'银行回单号').fill('SYNTHETIC-FIRST');
+ await click(panel,'我已汇款');
+ await see(panel,'已登记，等待对方确认到账。');
+ assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
+ const tx=(await read()).transfers[0];
+ remote({action:'verify',transferId:tx.id,accept:true});
+ await click(panel,'刷新资金');
+ await see(panel,'我方待付 ¥250.00');
+ await click(panel,'本方入账');
+ await panel.getByText('供应商预付款 · 布景定金',{exact:true}).click();
+ await label(panel.locator('details[open]'),'本方合作方').selectOption(supplier.id);
+ await click(panel,'确认本方入账');
+ await see(panel,'已更新本方账套。');
+ assert.equal((await read()).postings.filter(p=>p.state==='posted').length,1);
+ await click(panel,'关闭资金与收益');
+ await page.setViewportSize({width:1440,height:960});
+ await see(highlight,'¥250.00');
+ await click(page,'关闭项目详情');
+ await click(page,'协作网络');
+ await page.locator('button[data-biin-open=finance]').click();
+ await panel.getByRole('button',{name:/合成对外简称/}).click();
+ await see(panel,'我的预计利润');
+ await click(panel,'关闭资金与收益');
+ assert.deepEqual(errors,[]);
+});

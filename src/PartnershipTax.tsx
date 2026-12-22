@@ -4,7 +4,7 @@ import {partnershipReconciliation} from '../lib/partnership-reconcile.mjs';
 
 type RecordRow = Record<string, any>;
 type Detail = {
-  id:string; title:string; gross:number; tax:number; invoice:'pending'|'received'|'none';
+  id:string; managed?:boolean; title:string; gross:number; tax:number; invoice:'pending'|'received'|'none';
   mine:number; state:'due'|'paid'|'verified'; notes:string[]; doc:string; date:string;
   invoiceNo:string; localGross:number|null; localTax:number|null;
 };
@@ -27,15 +27,16 @@ function ReviewProject({data}:{data:Review}){
       <span>我方共担<strong>{money(data.funded)}</strong></span>
       <span>已核实付款<strong>{money(data.paid)}</strong></span>
       <span>待支付<strong>{money(data.due)}</strong></span>
-      <span>付款待核实<strong>{money(data.pending)}</strong></span>
+      <span>{data.rows.some(r=>r.managed)?'待核对份额':'付款待核实'}<strong>{money(data.pending)}</strong></span>
       <span>应分回款<strong>{money(data.payout)}</strong></span>
       <span>{data.settled?'结算利润':'预计利润'}<strong className={(data.profit??data.expected)<0?'txd-orange':''}>{money(data.profit??data.expected)}</strong></span>
     </div>
     <p>{data.settled?'结算利润为应分回款减去已核实的我方共担款。应分金额仍须对照银行流水确认到账。':'预计利润按约定收入和预算试算。实际结算可能亏损。'}</p>
     <p>{data.owner?'按关联编号逐笔核对本工作室的费用流水和报销票据。':'仅展示我方往来和共同费用的票税状态。请单独核对本工作室收付款凭证和开票义务。'}</p>
+    {data.rows.some(r=>r.managed)&&<p>共同付款和报销按份额列示。已垫付、抵扣及实际应汇差额，请在项目「资金与收益 → 往来」查看。</p>}
     {!data.rows.length&&<p>暂未登记共同费用。</p>}
     {data.rows.map(row=><div className="txd-profit-expense" key={row.id}>
-      <strong>{row.title} · 我方 {money(row.mine)} · {payment[row.state]}</strong>
+      <strong>{row.title} · 我方 {money(row.mine)} · {row.managed&&row.state!=='verified'?'资金核对中':payment[row.state]}</strong>
       <p>共同费用 {money(row.gross)} · 其中税额 {money(row.tax)} · {invoice[row.invoice]}</p>
       {data.owner&&row.localGross!==null&&<p>
         本地流水 {row.date} {row.doc} · {money(row.localGross)}

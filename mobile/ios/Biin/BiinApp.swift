@@ -342,7 +342,7 @@ private struct WorkspaceShell: View {
         NavigationStack {
             List {
                 Section("项目与协作") {
-                    rows([.partnerships, .network, .planner, .calendar, .drive])
+                    rows([.finance, .partnerships, .network, .planner, .calendar, .drive])
                 }
                 Section("客户与合同") {
                     rows([.leads, .crm, .companyQuery, .contracts, .website])
