@@ -4,8 +4,11 @@
 
 ## 当前交接与多端协作
 
-- [BIIN-023](../tasks/BIIN-023.md) 最新研发候选 [`e8ed362`](https://github.com/baize2755/biin/tree/e8ed362ff6619856df2dfd3d63775656d9a7d116)，分支 `feat/BIIN-023-project-autoplan`。独立主账号连接豆包后立项自动入队，卡片重评更新总览、预算及组队建议，保留人工修改。企业名右侧按用途核查，展示可配置的参考单价。工作台仍为 3.6.0 研发候选。422 项全量、6 个原浏览器流程、13 项移动浏览器回归及专项通过。真实供应商计费、鸿蒙原生构建与真机待验。
-- [东京测试站最新升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 已锁定提交和 Git tree。已在隔离环境复取归档并核对清单，待 ChatGPT Work 实机执行和回执。未合并 main、未远程部署。
+- [BIIN-024](../tasks/BIIN-024.md) 最新研发候选 [`905e305`](https://github.com/baize2755/biin/tree/905e3050bb56fabe5cc0d9921775b43ecb9f973d)，分支 `feat/BIIN-024-joint-finance`。[资金与收益](https://github.com/baize2755/biin/blob/905e3050bb56fabe5cc0d9921775b43ecb9f973d/docs/BIIN-024-资金与收益.md) 前置到项目详情。共同付款按份额筹集，发起方审批伙伴报销，垫付差额抵扣，委托包干与另约实报分开，各方确认本地凭证。全量 433 项、原浏览器 6 流程、专项、移动浏览器 13 项、鸿蒙 359 + 24 项通过。Android 调试构建通过，待鸿蒙和 iOS 原生构建、各平台真机与真实供应商验收。
+- [东京测试站最新升级稿](../deploy/cloud/ChatGPT-Work-BIIN-024-Tokyo-Upgrade.md) 已锁定 BIIN-024 版本。独立复取 GitHub，核对 167 个程序文件。隔离启动两个服务及 HTTPS 网关，33 项入口与资源核验通过。待 ChatGPT Work 实机执行和回执，保留原账号、业务数据及 443 Xray。尚未远程部署、未合并 main、未正式发布。
+
+- [BIIN-023](../tasks/BIIN-023.md) 上一轮研发候选 [`e8ed362`](https://github.com/baize2755/biin/tree/e8ed362ff6619856df2dfd3d63775656d9a7d116)，分支 `feat/BIIN-023-project-autoplan`。独立主账号连接豆包后立项自动入队，卡片重评更新总览、预算及组队建议，保留人工修改。企业名右侧按用途核查，展示可配置的参考单价。工作台仍为 3.6.0 研发候选。422 项全量、6 个原浏览器流程、13 项移动浏览器回归及专项通过。真实供应商计费、鸿蒙原生构建与真机待验。
+- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京升级请使用 BIIN-024。
 
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支 `chore/biin-cloud-handoff` 从候选提交 `b972736816` 派生。当前 [草稿 PR #1](https://github.com/baize2755/biin/pull/1) 的头分支为 `chore/biin-dev-foundation`，头提交为 `b37fb2e10e870e433b569d7b8c7a6ed69d55b059`。桌面客户端源码 3.5.2，业务服务与 OTA 源码 3.5.0。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
