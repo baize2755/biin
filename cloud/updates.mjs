@@ -10,7 +10,7 @@ import {validateRecord,hubOnly,harmonyStoreUrl,fingerprint,compare,reject,readBu
 
 const HARMONY_DOWNLOAD_WINDOW=8*1024*1024;
 
-export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
+export function createUpdates({root,bridgeToken,send,bodyJSON,version,maintenance}){
  const credentials=path.join(root,'opc-connection.bin'),trustFile=path.join(root,'release-trust.json');
  const supervised=!!(parentPort&&workerData?.baiceSupervisor===1);
  const seal=cloudSecretStorage(bridgeToken);
@@ -94,7 +94,7 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   res.writeHead(200,packageHeaders(item,size));
   res.end(Buffer.concat(chunks,size));
  }
- return {async handle({req,res,path:p,query}){
+ return {busy:()=>working,async handle({req,res,path:p,query}){
   const c=read(),connected=!!c?.code&&!c.revoked;
   if(req.method==='GET'&&p==='/api/updates/harmony/status')return send(res,await harmonyStatus(c));
   if(req.method==='GET'&&p==='/api/updates/harmony/download')return await harmonyDownload(c,query,res);
@@ -117,6 +117,7 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version}){
   }
   if(p!=='/api/updates/install')reject('没有此操作。',404);
   if(!installEnabled)reject('该服务由外部运维管理，请通过独立工作台启动入口使用在线升级。',409);
+  if(maintenance?.busy())reject('请等备份或迁移结束再升级。',409);
   if(working)reject('正在升级，请等待当前任务完成。',409);
   if(typeof body.password!=='string'||body.password.trim().length<12||body.password.length>512||body.confirm!==true)reject('请核对备份密码和升级提示。');
   working=true;let queued=false;

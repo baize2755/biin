@@ -11,6 +11,7 @@ usage(){
   check
   install https://IPv4:8443
   install https://studio.example.org --cert /path/fullchain.pem --key /path/privkey.pem --icp-confirmed
+  prepare-target https://原工作台域名 --cert /path/fullchain.pem --key /path/privkey.pem --icp-confirmed
   status | entry | rollback
   switch https://studio.example.org --cert /path/fullchain.pem --key /path/privkey.pem --icp-confirmed
 柏应运营方
@@ -26,7 +27,7 @@ HELP
 cmd=${1:-help}
 case "$cmd" in
  help|--help|-h) usage; exit 0 ;;
- check|install|switch|status|entry|rollback|hub-install|hub-status|hub-entry|hub-renew) shift ;;
+ check|install|prepare-target|switch|status|entry|rollback|hub-install|hub-status|hub-entry|hub-renew) shift ;;
  *) usage; die '命令不正确。' ;;
 esac
 [[ $EUID == 0 ]] || die '请用 sudo bash deploy/cloud/setup.sh 执行。'
@@ -80,7 +81,7 @@ parts=(start.mjs tools cloud desktop network lib)
 verify_source(){
  local bad f
  [[ ! -e "$source_root/.env" ]] || die '请使用独立的干净发布目录。'
- for f in start.mjs tools/workspace-manager.mjs tools/setup-entry.mjs cloud/public/index.html cloud/public/app.js cloud/public/style.css cloud/public/bridge.js cloud/public/access.html cloud/server.mjs lib/ledger.mjs network/operate.mjs network/control.html network/partnerships.mjs network/finance.mjs cloud/finance-postings.mjs cloud/finance-service.mjs network/providers.mjs lib/qcc.mjs lib/partnership-money.mjs lib/partnership-reconcile.mjs lib/company-queries.mjs cloud/workspace-services.mjs cloud/project-budget.mjs cloud/project-assessment.mjs cloud/assessment-queue.mjs desktop/schema.sql desktop/vendor/openai-sdk.mjs deploy/cloud/preflight.mjs deploy/cloud/front.mjs; do
+ for f in start.mjs tools/workspace-worker.mjs tools/safecopy.mjs lib/safecopy.mjs lib/online-backup.mjs cloud/maintenance.mjs cloud/backup-job.mjs cloud/guide.mjs cloud/public/guide/index.html cloud/public/guide/reader.js cloud/public/guide/reader.css cloud/public/guide/core.json cloud/public/guide/details.json cloud/public/guide/manual.pdf desktop/ledger-exports.mjs desktop/ledger-export-worker.mjs tools/workspace-manager.mjs tools/setup-entry.mjs cloud/public/index.html cloud/public/app.js cloud/public/style.css cloud/public/bridge.js cloud/public/access.html cloud/server.mjs lib/ledger.mjs network/operate.mjs network/control.html network/partnerships.mjs network/finance.mjs cloud/finance-postings.mjs cloud/finance-service.mjs network/providers.mjs lib/qcc.mjs lib/partnership-money.mjs lib/partnership-reconcile.mjs lib/company-queries.mjs cloud/workspace-services.mjs cloud/project-budget.mjs cloud/project-assessment.mjs cloud/assessment-queue.mjs desktop/schema.sql desktop/vendor/openai-sdk.mjs deploy/cloud/preflight.mjs deploy/cloud/front.mjs; do
   [[ -s "$source_root/$f" && ! -L "$source_root/$f" ]] || die "缺少预构建文件 $f"
  done
  grep -Eq "export const VERSION *= *['\"]3\.6\.0['\"]" "$source_root/lib/ledger.mjs" || die '本工具仅适用于完整 3.6.0 构建。'
@@ -195,6 +196,7 @@ After=$name.service"
  fi
  {
   printf '[Unit]\nDescription=Biin %s\nAfter=network.target\n' "$account"
+  if [[ $role == workspace ]]; then printf 'ConditionPathExists=!/etc/biin-opc/transfer.hold\n'; fi
   if [[ $account == "$edge" ]]; then printf '%s\n' "$more"; fi
   printf '\n[Service]\n'
   if [[ $account == "$name" ]]; then printf '%s\n' "$more"; fi
@@ -268,6 +270,13 @@ WRAP
   hub_operator init-db "$origin" >/dev/null
  fi
  printf '%s\n' "$name" >"$base/.biin-350"
+ if [[ $cmd == prepare-target ]]; then
+  # fresh() proved absence; never remove a populated directory.
+  rmdir "$data/data"
+  printf 'recipient\n' > "$cfg/transfer.hold"
+  systemctl daemon-reload
+  return
+ fi
  systemctl daemon-reload
  systemctl enable --now "$name.service"
  if [[ $public == 1 ]]; then systemctl enable --now "$edge.service"; fi
@@ -424,8 +433,14 @@ case "$cmd" in
   echo '以下列出已占用的常用端口。首装还将执行冲突拦截。'
   ss -H -ltn | awk '$4 ~ /:(443|8443|8787|8790|9443)$/ {print $4}'
   ;;
- install|hub-install)
+ install|prepare-target|hub-install)
   verify_source
+  if [[ $cmd == prepare-target ]]; then
+   for f in tools/transfer.mjs tools/transfer-service.sh tools/transfer-service.mjs cloud/maintenance.mjs; do
+    [[ -s "$source_root/$f" ]] || die "缺少迁移组件 $f"
+   done
+   grep -q 'transfer.hold' "$source_root/start.mjs" || die '缺少防止重复启动的保护。'
+  fi
   fresh
   free "$port"
   if [[ $cmd == hub-install && -z $raw && -z $cert && -z $key && -z $legal && -z $admin_input ]]; then
@@ -433,10 +448,16 @@ case "$cmd" in
    echo '仅初始化私有柏应。网络根地址会被绑定，不用于跨机器部署。'
   else
    validate_input
+   if [[ $cmd == prepare-target && $kind == ip ]]; then die '迁移需沿用原工作台的 HTTPS 域名。'; fi
    free "$tlsport"
   fi
   trap 'rc=$?; if [[ $rc -ne 0 ]]; then if [[ -f $units/$edge.service ]]; then systemctl disable --now "$edge.service" 2>/dev/null || true; fi; echo "安装未完成。已尝试停止对外入口，请保留全部目录，从服务器检查服务状态。切勿覆盖重装。" >&2; fi' EXIT
   stage
+  if [[ $cmd == prepare-target ]]; then
+   trap - EXIT
+   echo "目标已预置，未创建账套、启动工作台或签发开通凭证。请按迁移指引配对。"
+   exit 0
+  fi
   ready || die '健康检查失败。'
   trap - EXIT
   report

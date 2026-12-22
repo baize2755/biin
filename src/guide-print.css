@@ -1,0 +1,67 @@
+@page{size:A4;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{margin:0;background:white;color:#122e37;font:15px/1.6 "Noto Sans CJK SC","Microsoft YaHei",sans-serif}
+h1,h2,h3,p,ol{margin:0;padding:0}
+a{text-decoration:none;color:inherit}
+.leaf{width:210mm;height:296.8mm;position:relative;break-after:page;padding:13mm 15mm 12mm;display:flex;flex-direction:column}
+.leaf:last-child{break-after:auto}
+header,footer,.shortcuts,.wordmark,.columns section a,.kicker,.lesson h3,.lesson h3 a,footer a{display:flex;justify-content:space-between;align-items:center}
+header,footer{font-size:13px;color:#456468;font-weight:500;letter-spacing:.45px;flex:none}
+header{padding-bottom:13px;border-bottom:1.5px solid #c7d9d7}
+header strong,footer a{color:#106658;font-weight:650}
+footer{margin-top:auto;padding-top:13px;border-top:1px solid #d3dfdf}
+footer a{gap:8px}
+.cover{background:#0d3039;color:white;padding:16mm}
+.cover header,.cover footer{color:#d4eeea;border-color:#608589;padding-block:18px;font-size:15px}
+.cover .wordmark{font:700 25px/1.2 "Noto Sans CJK SC";gap:17px;letter-spacing:1.6px;color:white}
+.wordmark i{width:1px;height:24px;background:#729c99}
+.cover-text{margin-top:88px}
+.kicker{justify-content:flex-start;gap:9px;color:#126b5d;font-size:14px;font-weight:550;letter-spacing:.4px}
+.cover .kicker{color:#9de3d1;font-size:19px;letter-spacing:2px}
+.cover h1{font-size:67px;line-height:1.4;margin:12px 0 18px;letter-spacing:1.5px}
+.cover p{font-size:21px;line-height:1.75;color:#d1e7e5}
+.art{position:relative;margin:10px -16mm 0;height:389px}
+.loops{position:absolute;inset:0;width:100%}
+.tile{box-shadow:0 16px 35px #01161e4f;position:absolute;display:flex;align-items:center;justify-content:center}
+.tile svg{width:55%;height:55%;stroke-width:1.3}
+.tile.note{width:152px;height:189px;left:110px;top:77px;border-radius:20px;background:#dfeddf;color:#0b615e;transform:rotate(-13deg);flex-direction:column;align-items:flex-start;padding:22px;gap:11px}
+.tile.note div{width:100%;height:6px;background:#87b4a1;border-radius:3px}
+.tile.note div:last-child{width:72%}
+.tile.shoot{width:219px;height:219px;left:286px;top:56px;background:#0c7d70;border-radius:56px;transform:rotate(5deg)}
+.tile.cash{width:142px;height:170px;left:530px;top:112px;color:#853517;background:#ffbc8d;border-radius:20px;transform:rotate(14deg)}
+.shortcuts{border-top:1px solid #527b7b;padding:22px 0}
+.shortcuts a{display:flex;gap:14px;align-items:center;font-size:17px}
+.shortcuts svg{color:#ffc294}
+.contents h1{font-size:35px;margin:26px 0 2px}
+.contents p{color:#516b71}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:40px}
+.columns h2{font-size:17px;color:#0c6559;line-height:1.55;margin:18px 0 6px;display:flex;align-items:center;gap:9px}
+.columns h2 span{font-size:13px;font-weight:600;background:#edf6f4;padding:2px 6px;border-radius:4px}
+.columns section a{line-height:24px;font-size:14px;color:#315159;font-variant-numeric:tabular-nums;gap:12px}
+.columns a i{flex:1;border-bottom:1px dotted #abbdbd}
+.lesson-title{margin:21px 0 15px}
+.lesson h1{font-size:30px;margin:4px 0 6px;line-height:1.45}
+.lesson-title p{font-size:14px;color:#4a676b}
+.lesson .gm-example{margin:0}
+.lesson .gm-frame{max-width:100%;margin:0 auto}
+.lesson .gm-frame img{display:block;width:100%}
+.lesson .gm-example figcaption{font-size:13px;padding:9px 14px}
+.lesson .gm-flow{margin:0 0 6px;padding:48px 24px;min-height:170px;align-items:center}
+.lesson ol{margin:21px 0;list-style:none}
+.lesson li{display:grid;grid-template-columns:32px 1fr;gap:14px;align-items:start}
+.lesson li+li{margin-top:15px}
+.lesson li b{width:30px;line-height:30px;text-align:center;border-radius:50%;background:#116759;color:white;font-size:14px}
+.lesson h3{font-size:17px;line-height:1.6;gap:6px}
+.lesson h3 a{color:#0d6458;font-weight:500;font-size:12px;text-align:right;gap:3px}
+.lesson li p,.lesson aside p{font-size:15px;color:#304d55;line-height:1.68;margin-top:3px}
+.lesson aside{border-left:3px solid #319080;padding:14px 18px;background:#eff6f4;margin-bottom:15px}
+.lesson aside strong{font-size:15px;color:#105b51}
+.lesson aside p{font-size:14px}
+.lesson.compact .lesson-title{margin:12px 0}
+.lesson.compact ol{margin:14px 0}
+.lesson.compact li+li{margin-top:10px}
+.lesson.compact li p{font-size:14px}
+.lesson.compact .gm-example{max-width:565px;margin:auto}
+.lesson.compact aside{padding:9px 15px}
+.lesson.compact .gm-example figcaption{padding:6px 12px}
+.lesson.compact h1{font-size:27px}

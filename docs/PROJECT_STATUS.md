@@ -1,4 +1,10 @@
-# BIIN 项目状态｜2026-12-22
+# BIIN 项目状态｜2026-12-23
+
+## BIIN-028 和 BIIN-027 · 3.6.0 标签之后
+
+- [图解指南与 AI 实例](../tasks/BIIN-028.md) 和 [后台备份与受控换机](../tasks/BIIN-027.md) 按用户要求同在 `feat/BIIN-027-backup-migration` 完成。程序分别为 `b897c5c` 和 `bb8c614`。[合并与东京升级文件回执](https://github.com/baize2755/biin/blob/chore/biin-cloud-handoff/tasks/BIIN-028.md)。旧标签不包含本次更新，使用含这两项的主线提交。
+- [图解手册 PDF](../cloud/public/guide/manual.pdf) 共 56 页，工作台可搜索、分享整本或单篇。公开阅读使用通用示例。后续每次更新按[指南维护规则](使用指南维护.md)同步。451 项自动化测试、6 个浏览器流程和 10 项专项通过。
+- [备份与换机指引](../deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)。迁移需运维先配对空目标和主账号二次确认停写，东京原地升级禁止执行迁移。未上线或改动账套。实机、跨服务器接管和实际站点待各自回执。
 
 ## BIIN-025 · 3.6.0 稳定源码
 

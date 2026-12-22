@@ -97,9 +97,34 @@ window.filmledger=Object.freeze({cloud:true,workspaceFetch:nativeFetch,
  opc:(route,body)=>agencyCall('/api/opc'+route,body),
  async request(data){await ready;const method=data.method||'GET';const r=await raw(data.route,{method,...(method==='POST'?{headers:{'Content-Type':'application/json'},body:typeof data.body==='string'?data.body:JSON.stringify(data.body)}:{})});const b=await r.json();if(r.ok&&b.revision!==undefined)revision=b.revision;if(r.status===401||r.status===403&&!localMode)showLogin(b.error);return {status:r.status,body:b}},
  async attach(d){try{const b=await fileCall('/api/files',new File([d.bytes],d.name,{type:d.mime}));return {status:200,body:b}}catch(e){return {status:400,body:{error:e.message}}}},
- getInfo:()=>call('/api/info'),openDataFolder:async()=>{alert('正式账务和附件保存在云端。需要迁移时，请导出完整备份。')},
- async openBackups(){await window.filmledger.backup()},
- async backup(){await ready;const r=await raw('/api/backup');if(!r.ok){const b=await r.json();throw Error(b.error)}const blob=await r.blob();download(blob,'片场账本_云端完整备份_'+new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'})+'.flbackup');return {ok:true,records:(await call('/api/info')).records,files:'全部'}},
+ getInfo:()=>call('/api/info'),openDataFolder:async()=>{alert('正式账务和附件保存在云端。账务备份不包含客户关系、云盘或登录账号。')},
+ async openBackups(){return window.filmledger.backup()},
+ backup:()=>agencyCall('/api/backup/export',{}),
+ backupStatus:()=>agencyCall('/api/backup/export'),
+ async downloadBackup(id,onProgress){
+  const route='/api/backup/download?id='+encodeURIComponent(id);
+  if(localMode||!token){
+   // Keep the authenticated stream in the browser's native download manager.
+   const link=document.createElement('a');link.href=prefix+route;link.download='';link.click();return {requested:true};
+  }
+  // Older bearer-authenticated accounts cannot attach an Authorization header to a link.
+  const name='工作台_账务备份_'+new Date().toISOString().slice(0,10)+'.flbackup';
+  let target;
+  if(window.showSaveFilePicker){
+   try{target=await window.showSaveFilePicker({suggestedName:name})}
+   catch(error){if(error.name==='AbortError')return {canceled:true};throw Error('无法选择保存位置。')}
+  }
+  const response=await raw(route);
+  if(!response.ok)throw Error('下载未完成，请刷新后检查备份是否仍有效。');
+  const size=Number(response.headers.get('content-length'));
+  let transferred=0;
+  const stream=response.body.pipeThrough(new TransformStream({transform(chunk,controller){
+   transferred+=chunk.byteLength;onProgress?.(transferred,size);controller.enqueue(chunk);
+  }}));
+  if(target){await stream.pipeTo(await target.createWritable());return {saved:true}}
+  download(await new Response(stream).blob(),name);
+  return {requested:true};
+ },
  async restore(){const file=await choose('.flbackup');if(!file)return {canceled:true};const p=await fileCall('/api/backup/preview',file);let replace='';
   if(!confirm('备份包含 '+p.records+' 条记录、'+p.files+' 个附件。\n'+(p.currentRecords?'云端已有 '+p.currentRecords+' 条记录。本次将替换云端账套，替换前自动备份。':'将导入至当前空云端账套。')+'\n请确认这是你要迁入的正式账套。'))return {canceled:true};
   if(p.currentRecords){replace=prompt('输入“替换云端账套”确认：')||'';if(replace!=='替换云端账套')return {canceled:true}}

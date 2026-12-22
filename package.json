@@ -16,7 +16,10 @@
     "test:browser": "node tests/receipt-browser.cjs",
     "test:hub:browser": "node tests/hub-onboarding-browser.mjs",
     "test:setup:browser": "node tests/first-owner-setup-browser.mjs",
-    "build:workspace": "node build/build-ark.mjs && npm run build && node cloud/build-cloud.mjs"
+    "build:workspace": "node build/build-ark.mjs && npm run build && node cloud/build-cloud.mjs && node build/guide.mjs",
+    "guide:pdf": "node build/guide.mjs --pdf",
+    "guide:check": "node build/guide.mjs --check",
+    "test:guide": "node --test tests/guide-browser.mjs"
   },
   "dependencies": {
     "lucide-react": "1.31.0",

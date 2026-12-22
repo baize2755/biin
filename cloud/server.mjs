@@ -1,3 +1,4 @@
+import {publicGuide} from './guide.mjs';
 import {createDrive} from './drive.mjs';
 import {createDriveNaming} from './drive-naming.mjs';
 import {tagAnalysis,backfillAnalysisTags} from './analysis-tags.mjs';
@@ -21,6 +22,8 @@ import {fileURLToPath} from 'node:url';
 import {initializeStore,OWNER} from '../desktop/store.mjs';
 import * as dataRoute from '../desktop/data-route.mjs';
 import * as filesRoute from '../desktop/files-route.mjs';
+import {createMaintenance} from './maintenance.mjs';
+import {createLedgerExports} from '../desktop/ledger-exports.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
 import {contractServices} from '../desktop/contract-service.mjs';
 import {contractTotals} from '../lib/contracts.mjs';
@@ -67,6 +70,8 @@ const crm=createAgencyCRM({store,saveOps,drive,onProjectWon:(actor,id)=>assessme
 const operations=createAgencyOperations({store});
 const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
+const maintenance=standalone?createMaintenance({root,cloud:process.platform==='linux'&&!!process.env.BAICE_PUBLIC_ORIGIN}):null;
+const ledgerExports=createLedgerExports({directory:store.directory});
 
 const opc=createOpcNetwork({store,root,bridgeToken,drive,saveOps,exclusive,analyzed:(actor,input)=>analyzed(actor,input)});
 const website=createWebsite({store,root,drive,opc});
@@ -159,7 +164,8 @@ async function workspaceAPI(req,res,p,u,actor){
   }
   if(p.startsWith('/api/updates/')){
    const {createUpdates}=await import('./updates.mjs');
-   updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION});
+   updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION,maintenance});
+   if(p==='/api/updates/install'&&maintenance?.busy())throw fail('请等备份或迁移结束再升级。',409);
    return await updates.handle({req,res,path:p,actor,query:u.searchParams});
   }
   if(p.startsWith('/api/opening/')){
@@ -546,6 +552,7 @@ async function route(req,res){
   if(u.pathname==='/'&&req.method==='GET'&&!localSession(req).present)return send(res,Buffer.alloc(0),302,{location:'/ledger/access/'});
  }
  const p=u.pathname;
+ if(p==='/guide'||p.startsWith('/guide/'))return publicGuide(req,res,p);
  if(p.startsWith('/share/d/')||p.startsWith('/share/w/')||p.startsWith('/share/c/'))return workspaceAPI(req,res,p,u,null);
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
@@ -566,6 +573,27 @@ async function route(req,res){
   if(req.method!=='GET'&&req.headers.origin){let origin;try{origin=new URL(req.headers.origin)}catch{throw fail('不允许跨站写入',403)}if(origin.host!==req.headers.host)throw fail('不允许跨站写入',403)}
   const actor=await requestActor(req);
   if(standalone)bindWorkspaceActor(actor);
+  // Installed clients including iOS only accept direct same-origin API downloads.
+  if(p==='/api/guide/manual.pdf')return publicGuide(req,res,'/guide/manual.pdf');
+  if(p==='/api/maintenance'||p.startsWith('/api/maintenance/')){
+   if(!maintenance||!studioAdmin(actor)||!accounts.isWorkspaceOwner(actor.id)||scopedStaff(actor))throw fail('仅限本工作台主账号。',403);
+   const origin=requireSetupTransport(req);
+   if(req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从工作台设置操作。',403);
+   const file=/^\/api\/maintenance\/download\/([a-f0-9-]{36})$/.exec(p);
+   if(file&&req.method==='GET')return maintenance.download(actor.id,file[1],req,res);
+   if(p!=='/api/maintenance')throw fail('操作不存在。',404);
+   if(req.method==='GET')return send(res,await maintenance.handle(actor.id));
+   if(req.method!=='POST')throw fail('仅支持读取或提交。',405);
+   if(req.headers.origin!==origin)throw fail('请从工作台设置操作。',403);
+   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+   const body=await bodyJSON(req,8192);
+   if(updates?.busy?.())throw fail('请等工作台升级结束再操作。',409);
+   const result=await maintenance.handle(actor.id,body,async password=>{
+    await accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,body.action);
+    if(accounts.authenticate(localSession(req).token)?.id!==actor.id)throw fail('请重新登录。',401);
+   });
+   return send(res,result,202);
+  }
   if(p==='/api/mobile/overview'){
    if(req.method!=='GET')throw fail('经营概况仅支持读取。',405);
    if(!localActor(actor)||!has(actor,'finance.read'))throw fail('没有查看经营数据的权限。',403);
@@ -638,6 +666,14 @@ async function route(req,res){
     return send(res,projectWorkspaceData(store,actor,u.searchParams.get('cursor')||''));
    }
   }
+  if(p==='/api/backup'&&req.method==='GET')return await ledgerExports.legacy(actor,res);
+  if(p==='/api/backup/export'&&req.method==='POST'){
+   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+   await bodyJSON(req,1024);
+   return send(res,ledgerExports.start(actor),202);
+  }
+  if(p==='/api/backup/export'&&req.method==='GET')return send(res,ledgerExports.status(actor));
+  if(p==='/api/backup/download'&&req.method==='GET')return ledgerExports.download(actor,res,u.searchParams.get('id'));
   if(p==='/api/accounts'){
    const accountActor=localActor(actor)?actor:{...actor,source:'bootstrap'};
    return handleAgency(req,res,accountActor,accounts);
@@ -788,13 +824,13 @@ async function route(req,res){
     if(req.method==='GET')return send(res,{rules:readRules(),snapshot:reminderSnapshot(store.snapshot().records,readRules())});
     if(req.method==='POST'){const b=await bodyJSON(req),r=validateRules(b);const old=store.snapshot().records.find(x=>x.kind==='settings')||{...DEFAULTS,id:'settings',kind:'settings'};await saveRecord({...old,reminderRules:r});return send(res,{ok:true,rules:r})}
    }
-   if(p==='/api/backup'&&req.method==='GET'){const dir=fs.mkdtempSync(path.join(root,'export-')),f=path.join(dir,'data.flbackup');try{makeBackup(store,f);return download(res,f,(installedLocal?'柏策_本机账套备份_':'柏策_云端账套备份_')+new Date().toISOString().slice(0,10)+'.flbackup')}finally{fs.rmSync(dir,{recursive:true,force:true})}}
    if(p==='/api/backup/preview'&&req.method==='POST'){
     const form=await multipart(req,256*1024*1024),file=form.get('file');if(!(file instanceof File)||!file.name.endsWith('.flbackup'))throw fail('请选择含附件的.flbackup完整备份');
     const directory=fs.mkdtempSync(path.join(root,'preview-')),dest=path.join(directory,'upload.flbackup');
     try{fs.writeFileSync(dest,Buffer.from(await file.arrayBuffer()),{mode:0o600});const i=inspectBackup(dest);i.zip.close();const id=crypto.randomUUID();previews.set(id,{directory,file:dest,revision:store.revision(),actor:actor.id,expires:Date.now()+600000});return send(res,{confirmation:id,records:i.records,files:i.files,date:i.date,currentRecords:store.snapshot().records.length,expiresSeconds:600})}catch(e){fs.rmSync(directory,{recursive:true,force:true});throw e}
    }
    if(p==='/api/backup/restore'&&req.method==='POST'){
+    if(maintenance?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
     const b=await bodyJSON(req),i=previews.get(b.confirmation);if(!i||i.expires<Date.now()||i.actor!==actor.id)throw fail('预览已过期，请重新上传',409);if(store.revision()!==i.revision)throw fail('账套在预览后有更新，请重新预览',409);
     const action=installedLocal?'替换本机账套':'替换云端账套';
     if(store.snapshot().records.length&&b.replace!==action)throw fail('已有数据，请输入“'+action+'”确认替换',409);
@@ -847,7 +883,8 @@ server.listen(Number(process.env.LEDGER_PORT||8787),process.env.LEDGER_HOST||'12
 export async function shutdownForUpdate(){
  if(stopping)return;
  stopping=true;driveNaming?.shutdown();assistantTasks.shutdown();projects.stopJobs();clearInterval(timer);clearTimeout(backupTimer);clearTimeout(publishTimer);
- await new Promise(resolve=>server.close(resolve));await queue;clearTimeout(backupTimer);clearTimeout(publishTimer);backup();store.close();
+ await new Promise(resolve=>server.close(resolve));await queue;
+ await Promise.all([maintenance?.shutdown(),ledgerExports.shutdown()]);clearTimeout(backupTimer);clearTimeout(publishTimer);backup();store.close();
 }
 async function stop(){if(stopping)return;await shutdownForUpdate();process.exit(0)}
 process.on('SIGTERM',stop);process.on('SIGINT',stop);

@@ -32,3 +32,10 @@ playwright-report/
 **/练习数据/
 
 **/workspace-providers.bin*
+
+# Private export and transfer staging
+*.baice
+.biin-export-*/
+.incoming-*/
+.opc-transfer*
+.test-biin-first-owner-*/
