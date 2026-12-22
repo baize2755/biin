@@ -4,6 +4,8 @@
 
 ## 当前交接与多端协作
 
+- [BIIN-027](../tasks/BIIN-027.md) · Review · 独立分支 `feat/BIIN-027-backup-migration`，[程序 bb8c614](https://github.com/baize2755/biin/tree/bb8c6144ed17e46380f8c6046d4fa4942f880953)。主账号可以后台生成加密整套备份并下载，保留账务格式，迁移入口收在高级维护。Linux 专用目标经预配对、在线预同步、停写确认与校验后接管。构建、类型检查、449 项全量、6 个原浏览器流程和 3 个专项通过。已用合成数据和本机 SSH 演练，双机 systemd、域名切换与桌面实机待验。未合并、发布或迁移。 [备份与迁移指引](https://github.com/baize2755/biin/blob/27cd1448ddf7aa3a9b6310051b2dc89209711662/deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)
+
 - [BIIN-025](../tasks/BIIN-025.md) 已通过 [PR #7](https://github.com/baize2755/biin/pull/7) 将 3.6.0 合入 [main](https://github.com/baize2755/biin/tree/main)。[v3.6.0](https://github.com/baize2755/biin/tree/v3.6.0) 固定合并点 `983651e`。[develop](https://github.com/baize2755/biin/tree/develop) 从同一提交建立。新任务从最新的 develop 创建独立分支，经回归与验收、获准后合入 main。交接分支保留工单与部署回执。
 - 合入后复跑 434 项全量和原 6 个浏览器流程均通过。恢复双客户端测试，业务程序与 BIIN-024 一致。已通过隔离 Git 索引核对源码可恢复至原 main 的 `v3.5.1`。本轮仅合并源码，客户端安装和服务器部署按各自回执跟踪。
 
