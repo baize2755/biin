@@ -38,10 +38,11 @@ export async function mount(container,{api,csrf,toast}){
    '<h3>发布记录 · '+rows.length+'</h3>'+(cards||'<p>此类型尚无发布记录。</p>')+'</div>';
   const el=s=>container.querySelector(s),form=el('form'),field=k=>form.elements.namedItem(k);
   const linkChange=()=>{
-   const external=!!field('address').value.trim(),store=group==='mobile'&&external;
-   field('sha').disabled=el('[data-sha]').hidden=store;field('sha').required=external&&!store;
-   field('sha').placeholder=external?'必填，外部安装包的完整 SHA-256':'选填，上传时比对构建工具提供的校验值';
-   el('[data-note]').textContent=store?'请填写公开商店链接，不包含私密凭证。':external?'请使用固定版本、无需口令的 HTTPS 地址。外链文件由使用者在安装前自行核对 SHA-256。':'柏应将计算摘要并对发布记录签名。请先核验操作系统签名与安装包实际内容。'
+   const external=!!field('address').value.trim(),store=group==='mobile'&&external,harmony=field('platform').value==='harmony';
+   field('sha').disabled=el('[data-sha]').hidden=store;field('sha').required=!store&&(external||harmony);
+   field('sha').placeholder=field('sha').required?'必填，安装包文件的完整 SHA-256':'选填，上传时比对构建工具提供的校验值';
+   el('[data-note]').textContent=harmony?(store?'请填写华为 AppGallery 官方应用详情链接。':'请先用官方工具核对签名与分发资格。HAP 用于授权测试或受管分发，APP 交给发布人员。'):
+    store?'请填写公开商店链接，不包含私密凭证。':external?'请使用固定版本、无需口令的 HTTPS 地址。外链文件由使用者在安装前自行核对 SHA-256。':'柏应将计算摘要并对发布记录签名。请先核验操作系统签名与安装包实际内容。'
   };
   const choose=()=>{
    const meta=defs[field('platform').value];el('[data-link]').hidden=field('address').disabled=group==='ota';

@@ -1,9 +1,12 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作室 · 登录</title><link rel="stylesheet" href="./access.css"><script defer src="./access.js"></script></head>
-<body><main><div class="art"><div class="sign"><svg width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true"><path d="M5 32V9l14-5 15 5v6L19 10l-8 3v14l8 3 15-5v6l-15 5ZM15 16l5-2 14 4v4l-14 4-5-2 12-4Z" fill="currentColor"/></svg>STUDIO WORKSPACE</div><div class="copy"><h2>从第一份需求<br>到最后一笔回款。</h2><p>客户、项目、协作与账务，都在自己的工作室。</p></div>
-<svg class="visual" viewBox="0 0 590 415" aria-hidden="true"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#85efe2"/><stop offset="1" stop-color="#e5f678"/></linearGradient></defs><g id="ribbon"></g></svg><small>OPC NETWORK　 /　 3.5.0</small></div>
-<div class="login"><form><div class="status"><i></i><span>独立工作台</span></div><h1>登录工作室</h1>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作室 · 登录</title><link rel="icon" type="image/png" href="/ledger/icon.png"><link rel="stylesheet" href="./access.css"><script defer src="./access.js"></script></head>
+<body><main><div class="art"><div class="sign"><img src="/ledger/icon.png" width="44" height="44" alt="">OPC 工作台</div><div class="copy"><h2>从第一份需求<br>到最后一笔回款。</h2><p>客户、项目、协作与账务，都在自己的工作室。</p></div>
+<svg class="visual" viewBox="0 0 590 415" aria-hidden="true"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#85efe2"/><stop offset="1" stop-color="#e5f678"/></linearGradient></defs><g id="ribbon"></g></svg></div>
+<div class="login"><form method="post"><div class="status"><i></i><span>独立工作台</span></div><h1>登录工作室</h1>
 <div id="setup" hidden><label>工作室名称<input name="brand" maxlength="40" placeholder="例如柏策、北双" autocomplete="organization"></label><label>账套启用月份<input type="month" name="month"></label><p>选择最早需要入账的月份。名称可在公司设置里更改。</p></div>
-<label id="user">登录账号<input name="username" autocomplete="username" value="admin" required></label>
-<label id="pass"><span>工作台密码</span><div class="input"><input type="password" name="password" minlength="12" maxlength="128" required autocomplete="current-password"><button type="button" id="show">显示</button></div></label>
+<label id="user"><span>登录账号</span><input name="username" autocomplete="username" value="admin" required></label>
+<label id="pass" for="password"><span>工作台密码</span></label><div class="input"><input id="password" type="password" name="password" minlength="12" maxlength="128" required autocomplete="current-password"><button type="button" id="show" aria-controls="password">显示</button></div>
 <label hidden id="confirm">确认管理员密码<input type="password" name="confirmPassword" minlength="12" maxlength="128" autocomplete="new-password"></label><p id="hint" hidden>账号默认 admin，可改为 3–64 位英文或数字等。密码至少 12 位，须含英文字母和数字。请在此设置，不要通过聊天发送密码。</p>
-<div role="alert"></div><button id="go">登录</button><a href="../portal/">其他账号激活与外部协作入口 ↗</a></form></div></main></body></html>
+<p id="checking" role="status" hidden>正在核验开通链接…</p><div role="alert"></div><button id="go" disabled>登录</button>
+<details id="first-use"><summary>首次开通工作台</summary><p>云端首次开通时，请向部署管理员领取一次性开通链接。打开完整链接后设置首位管理员。本地版首次启动会自动打开开通页面。</p></details>
+<a id="member-entry" href="../portal/">其他账号激活与外部协作入口 ↗</a>
+<a id="back-to-login" href="./?mode=login" hidden>返回登录</a></form></div></main></body></html>

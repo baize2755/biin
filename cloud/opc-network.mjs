@@ -1,4 +1,8 @@
 import crypto from 'node:crypto';
+import {workspaceFinance} from './finance-service.mjs';
+import {financeEntryLinked} from './finance-postings.mjs';
+import {assertPartnershipExpense} from '../lib/partnership-reconcile.mjs';
+import {cleanPartnership} from '../network/partnerships.mjs';
 import {isDeepStrictEqual} from 'node:util';
 import dns from 'node:dns/promises';
 import net from 'node:net';
@@ -22,7 +26,7 @@ for(const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169
 export async function remote(origin,op,envelope){
  const url=new URL('/v1/'+op,validateOrigin(origin));
  const local=url.protocol==='http:';
- const options={agent:false,method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(12500)};
+ const options={agent:false,method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(op==='providers'?120000:12500)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
  if(!local){
   const host=url.hostname.replace(/^\[|\]$/g,'');
@@ -49,7 +53,7 @@ export async function remote(origin,op,envelope){
  return response.payload;
 }
 const empty=()=>({connected:false,origin:'',me:null,members:[],orders:[],canInvite:false});
-export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
+export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,exclusive}){
  const file=path.join(root,'opc-connection.bin');
  const seal=cloudSecretStorage(bridgeToken);
  const personal=()=>store.sqlite?personalCalendar(store):[];
@@ -88,7 +92,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
   if(data.budgets)knownBudget=data.budgets;
  };
  const detach=c=>{
-  save({origin:c.origin,code:c.code,links:c.links,budgets:c.budgets||{},budgetAt:c.budgetAt},budgetPath);
+  save({origin:c.origin,code:c.code,links:c.links,financeLinks:c.financeLinks,budgets:c.budgets||{},budgetAt:c.budgetAt},budgetPath);
   fs.unlinkSync(file);cacheCalendar(null);return empty();
  };
  function project(id,optional=false){
@@ -96,9 +100,24 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
   if(!id||!store.snapshot().records.some(r=>r.kind==='project'&&r.id===id))fail('请选择本工作室已经保存的项目。');
   return id;
  }
+ function projectAlias(c,id){
+   return crypto.createHmac('sha256',bridgeToken).update(JSON.stringify(['partnership',c.origin,c.code,id])).digest('hex');
+ }
+ function localTerms(c,result){
+   if(!Array.isArray(result?.items))fail('请核对中台版本和合伙权限。',409);
+   const records=store.snapshot().records;
+   const ids=new Map(records.filter(r=>r.kind==='project').map(r=>[projectAlias(c,r.id),r.id]));
+   const entries=new Map(records.filter(r=>r.kind==='entry').map(r=>[projectAlias(c,'entry-'+r.id),'entry-'+r.id]));
+   return {items:result.items.map(item=>{
+     if(item.owner!==c.code)return {...item,projectId:''};
+     const expenses=item.expenses.map(e=>e.ref?.startsWith('ledger:')?
+       {...e,ref:entries.get(e.ref.slice(7))||'entry-'}:e);
+     return {...item,expenses,projectId:ids.get(item.projectId)||''};
+   })};
+ }
  async function handle({method,path:route,body,actor},background=false){
   if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅限工作台管理员。',403);
-  const match=route.match(/^\/opc\/(state|partners|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind)$/);
+  const match=route.match(/^\/opc\/(state|partners|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
   if(!match)fail('无此协作入口。',404);
   const compact=match[1]==='partners',op=compact?'state':match[1];
   if(method!==(op==='state'?'GET':'POST'))fail('请求方式不正确。',405);
@@ -109,7 +128,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
    data=clean('join',{ticket,name:body.name,city:body.city});
    if(!c||c.origin!==origin||c.inviteHash!==digest(ticket)){
     const keys=crypto.generateKeyPairSync('ed25519');
-    c={old:c?.revoked?{code:c.code,origin:c.origin,links:c.links,works:c.works,tracking:c.tracking,budgets:c.budgets,budgetAt:c.budgetAt}:c?.old||oldBudget(),origin,inviteHash:digest(ticket),key:keys.privateKey.export({type:'pkcs8',format:'pem'}),links:{}};
+    c={old:c?.revoked?{code:c.code,origin:c.origin,links:c.links,financeLinks:c.financeLinks,works:c.works,tracking:c.tracking,budgets:c.budgets,budgetAt:c.budgetAt}:c?.old||oldBudget(),origin,inviteHash:digest(ticket),key:keys.privateKey.export({type:'pkcs8',format:'pem'}),links:{}};
     save(c);
    }
   }else{
@@ -118,7 +137,15 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
     fail('请先接入协作网络。',409);
    }
    if(background&&(c.revoked||(!c.shareBusy&&!Object.keys(c.tracking||{}).length)))return;
-   if(op==='order'||(op==='action'&&body.action==='share')){
+   if(op==='finance'){
+    if(c.revoked)fail('工作室连接已失效，请先核对。',403);
+    const request=(verb,data)=>remote(c.origin,verb,memberPacket(c,verb,data));
+    return workspaceFinance({body,actor,c,store,projectAlias,project,save,request,saveOps,exclusive,localTerms});
+   }
+   if(op==='partnerships'){
+    data=cleanPartnership(body);
+    if(data.action==='create')data.projectId=projectAlias(c,project(data.projectId));
+   }else if(op==='order'||(op==='action'&&body.action==='share')){
     if(op==='action'&&!orderId(body.id).startsWith(c.code+'-'))fail('仅委托方可以更新共享项目。',403);
     const pid=project(op==='order'?body.projectId:c.links[body.id]);
     const records=store.snapshot().records,requestView=body.projectView||{};
@@ -196,6 +223,20 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
   }
   try{
     do{
+      if(op==='partnerships'&&(data.action==='settle'||data.action==='expense'&&data.ref)){
+        if(data.ref?.startsWith('ledger:'))fail('请通过工作台选择关联单据。');
+        const items=localTerms(c,await post({action:'list'})).items;
+        const match=items.find(p=>p.id===data.id&&p.owner===c.code);
+        if(!match)fail('没有可核对的项目。',403);
+        const records=store.snapshot().records;
+        if(data.action==='settle'){
+          for(const expense of match.expenses)assertPartnershipExpense(records,match.projectId,expense);
+        }else if(data.ref.startsWith('entry-')){
+          if(store.sqlite&&financeEntryLinked(store,data.ref.slice(6)))fail('该流水已用于协作资金，请勿再次分摊。',409);
+          assertPartnershipExpense(records,match.projectId,data);
+          data.ref='ledger:'+projectAlias(c,data.ref);
+        }
+      }
       if(changes.length)data={sync:changes.splice(0,12)};
       result=await post(compact?{...data,compact:true}:data);
     }while(changes.length);
@@ -207,6 +248,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
       return {...empty(),connected:true,me:{code:c.code},budgets:c.budgets||{},at:c.budgetAt||'',stale:true};
    throw e;
   }
+  if(op==='partnerships')return localTerms(c,result);
   if(op==='costFile'){
     if(!result?.base64||digest(Buffer.from(result.base64,'base64'))!==result.hash)fail('报价文件未能通过核验，请重新获取。',409);
     return result;
@@ -267,16 +309,59 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed}){
       }catch{result.availabilityPending=true}
     }
   }
-  if(compact)return {connected:true,me:{code},orders,budgets,cardError,at:new Date().toISOString(),created:adoption?.created||0};
+  if(compact)return {connected:true,me:{code},orders,budgets,financeTasks:Array.isArray(result.financeTasks)?result.financeTasks:[],partnershipTasks:Array.isArray(result.partnershipTasks)?result.partnershipTasks:[],cardError,at:new Date().toISOString(),created:adoption?.created||0};
   return {connected:true,...(adoption?.created?{created:adoption.created}:{}),...(cardError?{cardError}:{}),origin:c.origin,me:result.me,members:result.members,canInvite:result.canInvite===true,
     capabilities:result.capabilities,localPersonal:personal(),availabilityPending:!!result.availabilityPending,
     ...(op==='invite'?{invitation:result.invitation}:{}),
     orders};
  }
+ // Bind a studio's opt-in to this exact membership. Never follow a newly joined hub silently.
+ function providerIdentity(){
+   const c=read();
+   return c?.code&&!c.revoked?digest(JSON.stringify([c.origin,c.code,c.inviteHash||'',c.key])):'';
+ }
+ function memberPacket(c,verb,data){
+   const key=crypto.createPrivateKey(c.key);
+   const envelope={publicKey:crypto.createPublicKey(key).export({type:'spki',format:'der'}).toString('base64url'),
+     time:Date.now(),nonce:crypto.randomBytes(20).toString('base64url'),data};
+   envelope.signature=crypto.sign(null,signedBytes(c.origin,verb,envelope),key).toString('base64url');
+   return envelope;
+ }
+ // A normal state refresh can adopt incoming orders, publish schedules and
+ // update the calendar. Auto-planning only reads prices using an empty request.
+ async function planningState(actor,projectId){
+   if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅限工作台管理员。',403);
+   const c=read();
+   if(!c?.code||c.revoked)return null;
+   const identity=providerIdentity();
+   const result=await remote(c.origin,'state',memberPacket(c,'state',{}));
+   if(!result?.connected||identity!==providerIdentity()||c.origin!==result.origin||c.code!==result.me?.code||
+      result.capabilities?.order!==true||!Array.isArray(result.members)||!Array.isArray(result.orders))return null;
+   const active=result.orders.filter(o=>o.from===c.code&&c.links?.[o.id]===projectId&&!['cancelled','declined'].includes(o.status));
+   const booked=new Set(active.map(o=>o.to));
+   const pendingCents=active.filter(o=>o.status==='invited').reduce((sum,o)=>sum+o.amountCents,0);
+   const budget=budgetSnapshot(active.map(o=>({...o,projectId})),c.code)[projectId]||{committed:0,extras:0};
+   return {connected:true,origin:c.origin,me:{code:c.code},capabilities:{order:true},pendingCents,budget,
+     members:result.members.filter(m=>m.code!==c.code&&m.available&&!booked.has(m.code)&&m.services?.length)};
+ }
+ async function callProvider(data,identity){
+   const c=read();
+   if(!identity||identity!==providerIdentity())fail('请在协作网络确认接入并重新选择中台服务。',403);
+   const envelope=memberPacket(c,'providers',data);
+   if(Buffer.byteLength(JSON.stringify(envelope))>12*1024*1024)fail('中台单次传输上限为 12 MB，请分批选择。',413);
+   try{
+     const result=await remote(c.origin,'providers',envelope);
+     if(identity!==providerIdentity())fail('连接身份已更改。',403);
+     return result;
+   }catch(error){
+     if(error.status>=400&&error.status<500)throw error;
+     fail('中台服务暂不可用，请核对授权或稍后再试。',422);
+   }
+ }
  let serial=Promise.resolve();
  const enqueue=(opts,background=false)=>{const task=serial.then(()=>handle(opts,background));serial=task.catch(()=>{});return task};
  return {
-   cachedBudget,worksReferences,
+   cachedBudget,worksReferences,providerIdentity,callProvider,planningState,
    handle:opts=>opts.path==='/opc/costPreview'?handle(opts):enqueue(opts),
    syncProjects:()=>enqueue({method:'GET',path:'/opc/state',actor:{source:'local',roles:['admin']}},true)
  };

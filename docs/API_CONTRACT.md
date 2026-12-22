@@ -1,0 +1,80 @@
+# API 与数据契约
+
+本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
+
+## BIIN-024 研发增量 · 资金与收益
+
+- 公开前缀下的 `POST /ledger/api/opc/finance` 要求同源 JSON、工作室管理员和已有协作管理权限，另需 `project.read`、`finance.write`。服务健康能力为 `joint-finance`。工作台只在本地处理 `explain`、`bind` 和 `post`。本地入账核对本方项目、版本、凭证和账期。进入详情只读。
+- OPC 经原签名网关请求 `POST /v1/finance`。读取 `list`，或凭合作 id 与 lineId 取 `file`。变更使用 `settings`、`submit`、`review`、`invoice`、`vendorPaid`、`recognize`、`pay`、`verify`，携带 id、version、requestId。金额为整数分，比例为基点。相同请求重试只取当前快照，内容不符或旧版本返回 409。原有 partners 摘要补充 financeTasks。
+- 可选一份 4 MiB 以内 PDF/JPEG/PNG，单独读取校验摘要。未批准仅提交方与发起方可见。收支明细按工作室裁剪。旧工作台不能办理新资金事件，旧版共同开支仍在原入口核实。先升级中台和网关，再升级各参与方 OPC。
+- 以 [签名侧规则](../network/finance.mjs)、[本地处理](../cloud/finance-service.mjs) 与 [多工作室回归](../tests/joint-finance.test.mjs) 为准。
+
+## 工作台 HTTP
+
+UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下列表中为**外部完整路径**。认证与授权检查涉及本地会话和历史集成兼容逻辑，不能只根据 UI 禁用按钮。机器客户端先用能力探测（如 /ledger/api/mobile、/ledger/api/info）并核对权限。普通工作室通过自己的服务器访问，不能用柏应管理员 cookie。
+
+| 路径 | 方法/用途 | 主要实现 |
+|---|---|---|
+| /ledger/auth/setup | GET 查询本浏览器的短时开通会话，POST 兑换首位管理员一次性链接 | cloud/server.mjs, cloud/agency-accounts.mjs |
+| /ledger/auth/setup/complete | POST 用有效的开通会话创建首位管理员并初始化工作室 | 同上 |
+| /ledger/internal/setup/reissue | POST 在服务器回环上由持有本机凭据的部署工具签发或重新签发 | cloud/server.mjs, tools/setup-entry.mjs |
+| /ledger/auth/activate | POST 使用常规成员邀请建立账号 | cloud/server.mjs, cloud/agency-accounts.mjs |
+| /ledger/api/info | GET；版本/修订/有限身份和能力信息 | cloud/server.mjs |
+| /ledger/api/mobile | GET；移动端能力标识与默认设置；不等同于已发行 App | 同上 |
+| /ledger/api/mobile/overview | GET；核算月份经营指标和财务待办；需本工作室财务读权限 | cloud/server.mjs, lib/ledger.mjs |
+| /ledger/api/updates/harmony/{status,download} | GET；读取受信鸿蒙发行目录及分段下载；工作室会话与发行方签名校验 | cloud/updates.mjs, network/releases.mjs |
+| /ledger/api/data | GET/POST；读账套、按 revision 与 ops 更新；非财务权限采用限权投影 | desktop/data-route.mjs, cloud/server.mjs, cloud/agency-authority.mjs |
+| /ledger/api/accounts | 成员账号、权限与操作 | cloud/agency-accounts.mjs |
+| /ledger/api/crm、/ledger/api/crm/operations、/ledger/api/crm/portal | CRM、业务操作、合作门户；按动作权限 | cloud/agency-crm.mjs, agency-operations.mjs, agency-supplier-portal.mjs |
+| /ledger/api/leads/status、/ledger/api/leads/recognize | GET 识别状态、POST 材料和文本识别；保留工作室资料权限 | cloud/lead-intake.mjs |
+| /ledger/api/projects/overview、/ledger/api/projects/command | GET 概览、POST 项目动作 | cloud/project-service.mjs |
+| /ledger/api/projects/position | GET；项目经营口径与增项合同金额分解，保留现有财务读权限 | cloud/server.mjs, lib/business-view.mjs, lib/project-addons.mjs |
+| /ledger/api/projects/jobs、/ledger/api/projects/recognize | GET/POST 任务、POST 识别 | cloud/project-jobs.mjs, project-recognition.mjs |
+| /ledger/api/projects/document、/ledger/api/projects/preview、/ledger/api/projects/confirm | GET 文档和预览、POST 确认导入 | cloud/project-documents.mjs, project-service.mjs |
+| /ledger/api/receipts/status、/ledger/api/receipts/recognize | GET 状态、POST 识别 | cloud/receipts.mjs |
+| /ledger/api/reimbursements/command、/ledger/api/reimbursements/external | 报销状态动作/外部报销 | cloud/reimbursement-service.mjs, external-reimbursements.mjs |
+| /ledger/api/files | POST 附件 | desktop/files-route.mjs |
+| /ledger/api/drive/*、/ledger/api/website/* | 云盘、外链、门户、品牌 | cloud/drive.mjs, website.mjs |
+| /ledger/api/opening/status、/ledger/api/opening/recognize | GET 识别状态、POST 期初资料识别 | cloud/statements.mjs |
+| /ledger/api/assistant/status、/ledger/api/assistant/chat、/ledger/api/assistant/config、/ledger/api/assistant/tasks、/ledger/api/project-planner | AI配置、聊天、任务与组队；有相应权限才可读写 | cloud/workspace-ai.mjs, assistant-tasks.mjs, project-planner.mjs |
+| /ledger/api/opc/* | 工作台内的网络桥；state 为 GET，其他动作 POST，详见下一节 | cloud/opc-network.mjs |
+| /ledger/api/opc/disclosure | GET；工作室管理员核对拟共享的项目字段，默认无授权。发送时服务重新校验已勾选值 | cloud/server.mjs, lib/project-disclosure.mjs |
+| /ledger/api/calendar/*、/ledger/api/updates/* | 工作日历、发布目录与升级 | cloud/calendar.mjs, updates.mjs |
+| /ledger/api/backup、/ledger/api/backup/preview、/ledger/api/backup/restore | GET 下载、POST 预览/恢复；高风险、仅管理员 | cloud/server.mjs, desktop/backup.mjs |
+
+对外门户/资料分享由独立分享令牌和路径实现，**不**等同公开业务 API。内网 /ledger/internal/summary 等路径不能通过公共网关暴露；新网关配置在 `deploy/cloud/front.mjs`，验收时主动测试匿名 /ledger/api/data 与 /admin/、internal 路径隔离。所有写入保持现有 revision 并发检查、权限和审计语义；错误返回不得泄漏用户凭据。
+
+首位管理员链接在签发后 30 分钟内只能兑换一次。兑换设置路径为 `/ledger/auth/setup` 的短时 Cookie，从兑换时起有效 15 分钟，使用 `HttpOnly` 和 `SameSite=Strict`，HTTPS 上另外设置 `Secure`。浏览器通过 GET 请求恢复同一个开通会话，可在刷新后重新填写表单。提交成功时服务同时建立正常登录会话并清除开通 Cookie。每次重新签发会在同一事务内使旧链接和旧开通会话失效，已有正式账户的工作台拒绝再签发。签发接口只接受带本机凭据的直接回环请求，浏览器、桌面代理和公网网关均无法转发到该接口。
+
+鸿蒙线索页与 OPC 网页共用 `/ledger/api/crm`。`save_lead`、`touch_lead`、`archive_lead` 和 `convert_lead` 使用 CRM 自己的 `revision`。新建线索提交可带稳定的 `requestId`，重复请求由服务端拒绝，原线索可刷新查阅。转商机保留需求、预估金额及跟进历史。赢单和立项继续经过现有商机与报价流程。
+
+`GET /ledger/api/projects/position?id=…` 在原返回上增加 `contractAmounts`。它包含 `baseCents`、`signedCents`、`provisionalCents`、`pendingCents`、`totalCents`，以及逐增项列示 `id`、`source`、`cents` 的 `addons` 列表。金额以分为单位，按同一个 `asOf` 日期和 OPC 工作台的 `projectContractAmounts` 规则计算。已生效客户增补金额替代对应的暂估报价。费用和实收仍使用原有账务口径。旧服务缺少此字段时，鸿蒙可从已授权账套用同口径显示，并保留原接口的账务数据。
+
+## 柏应网络 /v1
+
+`cloud/opc-network.mjs` 代理成员的操作，`network/protocol.mjs` 的 clean() 白名单检查请求，`network/hub.mjs` 的 hubServer()/process() 检查签名、成员与授权。不是所有工作台接口均原样映射到 Hub（如 bind/costPreview 由工作台处理）。
+
+- `GET /health`：有限健康检查。
+- `POST /v1/{join,state,profile,invite,order,action,cost,costFile,disconnect}`：按操作白名单。签名 envelope 包含 publicKey、nonce、time、data、signature；使用 `signedBytes(origin, action, envelope)` 构造签名材料。不能自定义序列化替代原函数，也不能把私钥交给浏览器或其他工作室。服务器验证 nonce/时间及成员权限。
+- 柏应号为 6 位成员标识；网络订单 ID、requestId、version 等字段由 protocol 校验，不能用本地项目编号代替。金额字段（amountCents 等）使用整数分；时间/日期及状态按当前验证器校验。
+- order/action/cost 受成员权限和双方关系约束。已有 action 包括 accept/decline/cancel、quote 与撤回/接受/拒绝报价、propose/acceptChange/rejectChange、deliver/revise/approve、pay/receipt、share/unshare、costPermission/costApprove/costReject。状态机/审计来自 `hub.mjs`；重复、冲突等业务错误不得在前端强制覆盖。
+- `projectView` 按委托方逐项授权生成。原项目名/类别/客户及财务指标不是默认共享；制作排期/进度默认允许且可关闭；私有账套记录、支付明细、合同原件等不自动发送。名称、费用等需按当次确认值共享。停止共享不等于已下载副本消失，外链需另行撤销。依据 `docs/委托中的项目共享.md`、`lib/project-share.mjs`。
+
+## 管理与发行契约
+
+- 指定 `BAOYING_ADMIN_ORIGIN` 后，仅独立管理域可代理 `/admin/`。协作域只允许原签名请求。管理请求校验 Host、Origin、来源网关及限流，写操作继续校验角色和 CSRF。工作台账号及成员签名不能登录中台。
+- 首次开通由私密终端签发 30 分钟链接。页面 POST `/admin/setup/exchange` 提交片段凭证，服务端原子替换 `by_admins.setup_hash` 为独立会话摘要，设置 Secure、HttpOnly、SameSite=Strict、主机限定的 Cookie。有效期沿用原时限。再次签发会同时撤销旧链接及开通会话。凭证不能单独读取管理数据。
+- GET `/admin/session` 返回登录身份与 CSRF，或匿名状态 `needsSetup`、`managementOrigin` 和仅限有效开通会话的 `setup`。POST `/admin/setup` 提交账号及密码，只有首次主管理员可以改名。旧私有入口兼容原票据提交。已开通实例及密码恢复期间均禁止再次初始化。
+- 日常使用 POST `/admin/login`、`/admin/logout`，GET `/admin/state`、POST `/admin/command`。会话最长 8 小时，权限、停用和重置操作沿用原规则。
+- `/admin/releases/list`、`/admin/releases/download`（GET），`/admin/releases/publish`、`/admin/releases/withdraw`（写动作）；供授权管理员。
+- `POST /v1/releases/list` 与 `POST /v1/releases/file` 为签名成员接口，目录版本、文件下载、摘要及签名的校验由 `network/releases.mjs` 与 `cloud/updates.mjs` 完成。发布不是自动升级所有实例；OTA 工作台包和多平台桌面安装器是不同发行渠道。发布管理必须同时校验签名、版本兼容、文件摘要。
+
+## AI 组队契约
+
+`desktop/ark-chat.mjs` 使用服务端 Agent Plan 的 OpenAI 兼容 chat/completions，模型 ark-code-latest（当前代码）；其他接入必须先确认费用、凭据及其是否属于 Agent Plan。用户通过一个全局配置运行识别和助手。
+
+- model 格式 `baice.assignment.v2`：schemaVersion、summary、steps、gaps、assignments，伙伴代号的键必须与本次候选相同，每个伙伴 0 或 1 份委托，服务代号只能属于该伙伴，lines.qty 必须合法。因此 AI 输出不是最终账务数据。
+- 服务端校验、可纠一次格式问题；仍失败按待处理草稿/显式错误处理。`lib/partner-plan.mjs` 解析后转换 `baice.plan.v1`（`lib/plan-schema.mjs`）；工作台基于实际报价重算金额，使用者确认才批量发送。
+- 完整字段示例见 `docs/项目规划JSON.md`。格式可为未来向量检索做输入准备，现有代码不代表已实现向量存储或检索。
+
+兼容要求：新增字段优先可选并有默认值；破坏性变化须版本化与双端迁移；旧版协议不得被客户端静默拒绝而无提示。测试重点为 `tests/network.test.mjs`、`tests/opc-e2e.mjs`、`tests/project-share.test.mjs`、`tests/partner-plan36.test.mjs`、`tests/release-e2e.mjs`、`tests/cloud-gateway.test.mjs`、`tests/project-http.test.mjs`、`tests/mobile-contract-http.test.mjs`。

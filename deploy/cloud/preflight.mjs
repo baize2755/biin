@@ -17,6 +17,13 @@ export function endpoint(input){
  if(port!==443&&(port<1024||port>65535)||[8787,8790].includes(port))throw Error('HTTPS 请使用 443 或未占用的 1024 到 65535 端口，排除 8787 与 8790。');
  return {origin:url.origin,kind,host,port}
 }
+export function adminEndpoint(networkOrigin,input){
+ const network=endpoint(networkOrigin),admin=endpoint(input);
+ if(network.kind!=='domain'||admin.kind!=='domain'||network.host===admin.host||network.port!==admin.port){
+  throw Error('运营管理地址须使用与签名接口不同的 HTTPS 域名，并使用同一端口。');
+ }
+ return admin;
+}
 export function checkTLS(target,cert,key){
  const x=new X509Certificate(readFileSync(cert));
  if(x.ca||!x.checkPrivateKey(createPrivateKey(readFileSync(key))))throw Error('需要配套的服务器证书与私钥。');
@@ -28,7 +35,10 @@ export function checkTLS(target,cert,key){
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-  const [raw,cert,key]=process.argv.slice(2),target=endpoint(raw);
+  const args=process.argv.slice(2);
+  const target=args[0]==='admin'?adminEndpoint(args[1],args[2]):endpoint(args[0]);
+  const [cert,key]=args.slice(args[0]==='admin'?3:1);
+  if(!!cert!==!!key)throw Error('请同时提供服务器证书与私钥。');
   if(cert&&key)console.log(checkTLS(target,cert,key));
   else console.log(target.origin,target.kind,target.host,target.port);
  }catch(err){console.error('地址或证书检查未通过。'+err.message);process.exitCode=1;}

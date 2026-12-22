@@ -1,8 +1,9 @@
 // Operations console for one network. Only the network database is opened here.
 import {randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
+import {isIP} from 'node:net';
 import {promisify} from 'node:util';
 import {readFileSync} from 'node:fs';
-import {obj,str,fail,digest,memberCode} from './protocol.mjs';
+import {obj,str,fail,digest,memberCode,validateOrigin} from './protocol.mjs';
 const derive=promisify(scrypt), token=()=>randomBytes(32).toString('base64url');
 const at=()=>new Date().toISOString(), TTL=8*3600;
 const ownerRoles=['owner','manager','observer'];
@@ -47,15 +48,33 @@ const eventInfo=data=>Object.fromEntries(Object.entries(data||{}).filter(([k,v])
 
 export function createControl({hub,get,all,run,commit,audit,invitation,disable,member,permissions}){
   hub.db.exec(schema);
-  // A public signed API may coexist with a private administrator endpoint.
+  // A separate management origin is reachable only through the trusted loopback edge.
+  const dedicated=process.env.BAOYING_ADMIN_ORIGIN;
   const localOnly=process.env.BAOYING_PRIVATE_ADMIN==='1';
-  const adminOrigin=localOnly?'http://127.0.0.1:'+(process.env.BAOYING_PORT||'8790'):hub.origin;
+  const adminOrigin=dedicated?validateOrigin(dedicated):
+    localOnly?'http://127.0.0.1:'+(process.env.BAOYING_PORT||'8790'):hub.origin;
   const url=new URL(adminOrigin),secure=url.protocol==='https:';
-  const cookieName=(secure?'__Secure-':'')+'by_ops_'+digest(hub.origin).slice(0,12);
+  if(dedicated){
+    const network=new URL(hub.origin);
+    if(!secure||network.protocol!=='https:'||url.port!==network.port||url.hostname===network.hostname||
+       [url,network].some(u=>isIP(u.hostname)||!u.hostname.includes('.')||u.hostname.endsWith('.')))
+      fail('请为中台管理和工作室协作配置不同的 HTTPS 域名，使用相同的 HTTPS 端口。');
+  }
+  const suffix=digest(hub.origin).slice(0,12),prefix=dedicated?'__Host-':secure?'__Secure-':'';
+  const cookieName=prefix+'by_ops_'+suffix,setupName=prefix+'by_setup_'+suffix;
   const sessions=new Map(), attempts=new Map();
-  const cookie=(res,value,age)=>res.setHeader('Set-Cookie',cookieName+'='+value+'; Path=/admin/; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''));
+  function cookie(res,name,value,age){
+    res.appendHeader('Set-Cookie',name+'='+value+'; Path='+(dedicated?'/':'/admin/')+
+      '; HttpOnly; SameSite=Strict; Max-Age='+age+(secure?'; Secure':''));
+  }
+  function readCookie(req,name){
+    const values=(req.headers.cookie||'').split(/;\s*/).filter(p=>p.startsWith(name+'='));
+    const value=values.length===1?values[0].slice(name.length+1):'';
+    return /^[a-zA-Z0-9_-]{43}$/.test(value)?value:'';
+  }
   function getAdmin(username){return get('SELECT * FROM by_admins WHERE username=?',username)}
-  const adminReady=()=>!!get("SELECT 1 FROM by_admins WHERE role='owner' AND enabled=1 AND password_hash IS NOT NULL");
+  // A pending password reset must never reopen ownership, even for a pre-upgrade account.
+  const adminReady=()=>!!get("SELECT 1 FROM by_admins WHERE role='owner' AND (password_hash IS NOT NULL OR last_login IS NOT NULL)");
   function newTicket(username,role,actor){
     const key=token(),expires=Date.now()+30*60000;
     run(`INSERT INTO by_admins(username,role,enabled,setup_hash,setup_until,created) VALUES(?,?,1,?,?,?)
@@ -67,15 +86,21 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
   function issueSetup(options={}){
     return commit(()=>{
       const username=accountName(options.username||'admin'),prev=getAdmin(username);
-      if(!options.reset&&(adminReady()||prev?.password_hash))fail('管理员已经开通，请登录中台。',409);
-      if(options.reset&&!prev)fail('没有该运营账号。',404);
-      return newTicket(username,prev?.role||'owner','cli');
+      if(options.reset){
+        if(!prev)fail('没有该运营账号。',404);
+        return newTicket(username,prev.role,'cli');
+      }
+      if(adminReady()||prev&&prev.role!=='owner')fail('管理员已经开通，请登录中台。',409);
+      // The CLI may run in another process. Revoke pending owner credentials in SQLite.
+      const pending=get("SELECT username FROM by_admins WHERE role='owner' LIMIT 1");
+      run("UPDATE by_admins SET setup_hash=NULL,setup_until=NULL WHERE role='owner'");
+      return newTicket(pending?.username||username,'owner','cli');
     });
   }
   function session(req){
-    const values=(req.headers.cookie||'').split(/;\s*/).filter(p=>p.startsWith(cookieName+'='));
-    if(values.length!==1)return null;
-    const key=digest(values[0].slice(cookieName.length+1));
+    const secret=readCookie(req,cookieName);
+    if(!secret)return null;
+    const key=digest(secret);
     const s=sessions.get(key);
     if(!s)return null;
     const a=getAdmin(s.username);
@@ -87,41 +112,90 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
     if(sessions.size>=200)sessions.delete(sessions.keys().next().value);
     const secret=token(),csrf=token();
     sessions.set(digest(secret),{username:account.username,csrf,revision:account.revision,until:Date.now()+1000*TTL});
-    cookie(res,secret,TTL);
+    cookie(res,cookieName,secret,TTL);
+    cookie(res,setupName,'',0);
     run('UPDATE by_admins SET last_login=? WHERE username=?',at(),account.username);
     audit('ops:'+account.username,'admin-login',{role:account.role});
     return {admin:safeAdmin(account),csrf};
   }
   let inFlight=0;
   const fakeSalt=token();
+  function throttle(req,scope){
+    const now=Date.now(),ip=dedicated?req.headers['x-real-ip']:req.socket.remoteAddress;
+    const id=scope+':'+ip,meter=attempts.get(id);
+    if(meter?.until>now){
+      if(++meter.count>16)fail('尝试次数过多，请稍后再登录。',429);
+    }else{
+      if(attempts.size>=10000){
+        for(const [key,m] of attempts)if(m.until<=now)attempts.delete(key);
+        if(attempts.size>=10000)fail('请稍后再试。',429);
+      }
+      attempts.set(id,{count:1,until:now+60000});
+    }
+    return id;
+  }
+  const expired=()=>fail('开通链接无效、已使用或已过期。请联系部署人员重新签发。',410);
+  const ticketHash=ticket=>typeof ticket==='string'&&/^[A-Za-z0-9_-]{43}$/.test(ticket)?digest(ticket):expired();
+  const setupHash=req=>digest('by-setup-session:'+readCookie(req,setupName));
+  const pendingAccount=hash=>get(`SELECT * FROM by_admins WHERE setup_hash=? AND setup_until>?
+    AND enabled=1 AND password_hash IS NULL`,hash,Date.now());
+  const setupInfo=a=>({username:a.username,firstOwner:a.role==='owner'&&!adminReady(),expiresAt:a.setup_until});
+  async function exchange(req,res){
+    const id=throttle(req,'exchange'),body=await json(req);
+    const hash=ticketHash(body.ticket),secret=token();
+    const info=commit(()=>{
+      const account=pendingAccount(hash);
+      if(!account)expired();
+      // Atomic single-use exchange. The cookie digest replaces the URL digest.
+      // Neither a refresh nor a server restart extends the original 30 minutes.
+      run('UPDATE by_admins SET setup_hash=? WHERE setup_hash=?',digest('by-setup-session:'+secret),hash);
+      return setupInfo(account);
+    });
+    const previous=session(req);
+    if(previous)sessions.delete(previous.key);
+    cookie(res,setupName,secret,Math.max(1,Math.ceil((info.expiresAt-Date.now())/1000)));
+    cookie(res,cookieName,'',0);
+    attempts.delete(id);
+    return {setup:info};
+  }
   async function login(req,res,setup){
-    const b=await json(req),now=Date.now(),ip=req.socket.remoteAddress;
-    const meter=attempts.get(ip);
-    if(meter&&meter.until>now&&meter.count>=16)fail('尝试次数过多，请稍后再登录。',429);
-    attempts.set(ip,{count:!meter||meter.until<now?1:meter.count+1,until:meter?.until>now?meter.until:now+60000});
+    const id=throttle(req,setup?'setup':'login'),b=await json(req);
     if(inFlight>=3)fail('已有其他管理员正在验证，请稍后重试。',429);
-    const user=setup?null:accountName(b.username),pw=b.password;
+    const pw=b.password;
     if(setup&&(typeof pw!=='string'||pw.length>128||!/[A-Za-z]/.test(pw)||!/[0-9]/.test(pw)))fail('新密码须为 12–128 位，包含英文字母和数字。');
     if(typeof pw!=='string'||pw.length<12||pw.length>256||pw.trim().length<12)fail('请设置或输入 12–256 位管理员密码。');
-    const setupHash=setup?digest(str(b.ticket,'激活凭证',64)):'';
-    const a=setup?get('SELECT * FROM by_admins WHERE setup_hash=? AND setup_until>?',setupHash,now):getAdmin(user);
-    if(setup&&!a)fail('激活链接无效或已过期。',410);
+    // Old private clients may still activate directly. Public administration requires exchange.
+    const hash=setup?(!dedicated&&b.ticket!==undefined?ticketHash(b.ticket):setupHash(req)):'';
+    const a=setup?pendingAccount(hash):getAdmin(accountName(b.username));
+    if(setup&&!a)expired();
+    const username=setup&&b.username!==undefined?accountName(b.username):a?.username;
     const salt=setup?token():a?.salt||fakeSalt;
     let key;
     try{inFlight++;key=await derive(pw,salt,32,{N:32768,r:8,p:1,maxmem:64*1024*1024})}finally{inFlight--}
-    const current=a&&getAdmin(a.username);
-    if(!current?.enabled||current.revision!==a.revision||(!setup&&(!a.password_hash||!timingSafeEqual(key,Buffer.from(a.password_hash,'hex'))))){
-      audit('anonymous','admin-denied',{});
-      fail('登录未通过，请确认账号和密码。',401);
-    }
-    if(setup){
-      const changed=run(`UPDATE by_admins SET password_hash=?,salt=?,setup_hash=NULL,setup_until=NULL,revision=revision+1
-       WHERE setup_hash=? AND setup_until>? AND enabled=1`,key.toString('hex'),salt,setupHash,Date.now()).changes;
-      if(!changed)fail('激活链接无效或已过期。',410);
-      audit('ops:'+a.username,'admin-activated',{role:a.role});
-    }
-    attempts.delete(ip);
-    return createSession(res,getAdmin(a.username));
+    const result=commit(()=>{
+      const current=setup?pendingAccount(hash):a&&getAdmin(a.username);
+      if(setup){
+        if(!current||current.revision!==a.revision)expired();
+        const first=setupInfo(current).firstOwner;
+        if(current.role==='owner'&&!current.last_login&&!first)expired();
+        if(username!==current.username){
+          if(!first)forbidden();
+          if(getAdmin(username))fail('账号已存在。',409);
+        }
+        run(`UPDATE by_admins SET username=?,password_hash=?,salt=?,setup_hash=NULL,setup_until=NULL,
+          revision=revision+1 WHERE setup_hash=?`,username,key.toString('hex'),salt,hash);
+        if(first)run("UPDATE by_admins SET setup_hash=NULL,setup_until=NULL WHERE role='owner'");
+        audit('ops:'+username,'admin-activated',{role:current.role});
+      }else if(!current?.enabled||current.revision!==a.revision||!current.password_hash||
+               !timingSafeEqual(key,Buffer.from(current.password_hash,'hex'))){
+        audit('anonymous','admin-denied',{});
+        return null;
+      }
+      return createSession(res,getAdmin(username));
+    });
+    if(!result)fail('登录未通过，请确认账号和密码。',401);
+    attempts.delete(id);
+    return result;
   }
   function state(admin){
     const members=all(`SELECT m.code,m.created,m.revoked,m.admin,
@@ -218,16 +292,22 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
     if(signed){
       if(req.headers.origin||!post)fail('需要工作台的签名请求。',403);
     }else{
-      if(localOnly&&req.socket.remoteAddress!=='127.0.0.1')forbidden();
+      if((localOnly||dedicated)&&req.socket.remoteAddress!=='127.0.0.1')forbidden();
+      if(dedicated&&(req.headers['x-forwarded-proto']!=='https'||!isIP(req.headers['x-real-ip']||'')))forbidden();
       if(req.headers.host?.toLowerCase()!==url.host||u.origin!==adminOrigin)forbidden();
       if((post||req.headers.origin)&&req.headers.origin!==adminOrigin)forbidden();
       if(!post&&p==='/admin'){res.writeHead(302,{location:'/admin/','cache-control':'no-store'});return res.end()}
       if(!post&&p==='/admin/')return display(req,res,'control.html');
       if(!post&&['/admin/control-panel.mjs','/admin/control-panel.css'].includes(p))return display(req,res,p.slice(7));
+      if(post&&p==='/admin/setup/exchange')return reply(200,await exchange(req,res));
       if(post&&(p==='/admin/login'||p==='/admin/setup'))return reply(200,await login(req,res,p==='/admin/setup'));
     }
     const s=signed?null:session(req);
-    if(!post&&p==='/admin/session')return reply(200,s?{admin:safeAdmin(s),csrf:s.csrf}:{admin:null});
+    if(!post&&p==='/admin/session'){
+      if(s)return reply(200,{admin:safeAdmin(s),csrf:s.csrf});
+      const pending=readCookie(req,setupName)&&pendingAccount(setupHash(req));
+      return reply(200,{admin:null,needsSetup:!adminReady(),managementOrigin:adminOrigin,setup:pending?setupInfo(pending):undefined});
+    }
     if(!signed){
       if(!s)unauthorized();
       if(post&&req.headers['x-baoying-csrf']!==s.csrf)forbidden();
@@ -244,10 +324,19 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
       return service.handle({req,res,path:p,query:u.searchParams,admin:s?safeAdmin(s):null,audit:record,reply});
     }
     if(post&&p==='/admin/logout'){
-      sessions.delete(s.key);cookie(res,'',0);
+      sessions.delete(s.key);cookie(res,cookieName,'',0);cookie(res,setupName,'',0);
       audit('ops:'+s.username,'admin-logout',{});return reply(200,{ok:true});
     }
     if(!post&&p==='/admin/state')return reply(200,state(s));
+    if(post&&p==='/admin/providers'){
+      if(s.role!=='owner')forbidden();
+      const body=await json(req);
+      return reply(200,commit(()=>{
+        const latest=session(req);
+        if(!latest||latest.role!=='owner')forbidden();
+        return hub.providers.admin(body,latest.username);
+      }));
+    }
     if(post&&p==='/admin/command'){
       const body=await json(req);
       return reply(200,commit(()=>{
@@ -258,5 +347,5 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
     }
     fail('没有这项操作。',404);
   }
-  return {issueSetup,adminReady,handleControl};
+  return {issueSetup,adminReady,adminOrigin,handleControl};
 }

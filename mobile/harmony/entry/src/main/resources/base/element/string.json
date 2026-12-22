@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "柏应工作台"
+    },
+    {
+      "name": "module_desc",
+      "value": "柏应工作台鸿蒙客户端"
+    },
+    {
+      "name": "form_name",
+      "value": "柏应快记"
+    },
+    {
+      "name": "form_desc",
+      "value": "一键进入记账，卡片不展示账目金额"
+    },
+    {
+      "name": "biometric_reason",
+      "value": "使用指纹或面容解锁工作台"
+    },
+    {
+      "name": "print_bluetooth_reason",
+      "value": "搜索并连接蓝牙标签打印机，打印合同归档标签"
+    },
+    {
+      "name": "print_nearlink_reason",
+      "value": "搜索并连接星闪标签打印机，打印合同归档标签"
+    }
+  ]
+}

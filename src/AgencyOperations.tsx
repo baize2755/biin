@@ -1,3 +1,4 @@
+import {CompanyField,CompanyLookup} from './CompanyServices';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Check, ChevronRight, ClipboardCheck, FolderOpen, Layers, LoaderCircle, PackageCheck, Plus, RefreshCw, ShoppingBag, X } from 'lucide-react';
 
@@ -122,6 +123,7 @@ function ShareResult({ report }: { report: ShareReport }) {
 }
 
 function Editor({ edit, project, suppliers, vendor, busy, error, close, submit, shareReport }: { edit: Edit; project: IndexedRecord; suppliers: IndexedRecord[]; vendor: (id: string) => string; busy: boolean; error: string; close: () => void; submit: (action: Action, success: string) => void; shareReport: ShareReport | null }) {
+  const [supplierId,setSupplierId]=useState(edit.kind==='bid'?edit.bid?.supplierId||'':'');
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -168,15 +170,18 @@ function Editor({ edit, project, suppliers, vendor, busy, error, close, submit, 
   }
   if (edit.kind === 'bid') return <Modal title={edit.bid ? '编辑供应商报价' : '登记供应商报价'} sub={projectText} busy={busy} error={error} close={close} submit={save} confirm="保存报价">
     <Field label="采购事项" required><input name="title" maxLength={160} required defaultValue={edit.bid?.title} placeholder="例：主片调色。同一事项用相同名称，便于比选。"/></Field>
-    <Field label="供应商" required><select name="supplierId" required defaultValue={edit.bid?.supplierId || ''}>
+    <CompanyField className="aops-field" caption={<>供应商<b aria-hidden="true"> *</b></>} lookup={supplierId?{scene:"risk",keyword:vendor(supplierId),label:"供应商风险排查"}:undefined}>
+      <select name="supplierId" required value={supplierId} onChange={e=>setSupplierId(e.target.value)}>
       <option value="">选择已登记的供应商</option>
       {edit.bid?.supplierId && !suppliers.some(r => r.id === edit.bid?.supplierId) && <option value={edit.bid.supplierId}>{vendor(edit.bid.supplierId)}</option>}
       {suppliers.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-    </select></Field>
+      </select>
+    </CompanyField>
     <Field label="报价金额（元）" required><input name="amount" type="number" min="0.01" max="9999999999.99" step="0.01" inputMode="decimal" required defaultValue={edit.bid?.amount} placeholder="0.00"/></Field>
     <Field label="范围与报价说明"><textarea name="notes" rows={3} maxLength={2000} defaultValue={edit.bid?.notes} placeholder="记录服务范围、交期、税费或不含项目"/></Field>
   </Modal>;
   if (edit.kind === 'order') return <Modal title="选用报价并建立计划订单" sub={`${vendor(edit.bid.supplierId)} · ${amount(edit.bid.amount)}`} busy={busy} error={error} close={close} submit={save} confirm="选用并建立订单">
+    <CompanyLookup scene="risk" keyword={vendor(edit.bid.supplierId)} label="供应商风险排查"/>
     <Field label="采购单名称" required><input name="title" defaultValue={edit.bid.title} maxLength={160} required/></Field>
     <Field label="约定交付日"><input name="due" type="date"/></Field>
     <Field label="采购说明"><textarea name="notes" rows={3} maxLength={2000} defaultValue={edit.bid.notes} placeholder="填写选用理由、范围或履约要求"/></Field>

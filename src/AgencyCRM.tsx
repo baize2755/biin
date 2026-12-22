@@ -1,3 +1,6 @@
+import {CompanyField,CompanyLookup,CompanyAccess} from './CompanyServices';
+import {ProjectAssessment} from './ProjectAssessment';
+import {ProjectBudget} from './PartnershipBudget';
 import {AssetAccess} from "./AssetButton";
 import {Materials} from "./SmartLead";
 import {QuoteWorksheet} from "./QuoteTools";
@@ -150,10 +153,17 @@ function QuoteFields({lines,setLines}:{lines:QuoteLine[];setLines:(x:QuoteLine[]
   </div>;
 }
 
+function linkedProjects(data:CRM,o:Opportunity){
+  const contactId=data.clients.find(c=>c.id===o.clientId)?.contactId;
+  return data.projects.filter(p=>(p.clientId===o.clientId||!!contactId&&p.clientId===contactId)&&
+    !data.opportunities.some(other=>other.id!==o.id&&other.projectId===p.id));
+}
 function EditorForm({editor,data,busy,error,close,save}:{editor:Editor;data:CRM;busy:boolean;error:string;close:()=>void;save:(x:Command)=>void}){
+  const canAnalyze=useContext(CompanyAccess)&&!!(window as any).BAICE_STANDALONE;
   const initial = editor.kind==="opportunity"?editor.row:undefined;
   const [client,setClient]=useState(initial?.clientId||(editor.kind==="opportunity"?editor.initialClientId:"")||"");
   const [brand,setBrand]=useState(initial?.brandId||(editor.kind==="person"?editor.row?.brandId:"")||"");
+  const [clientName,setClientName]=useState(editor.kind==="client"?editor.row?.name||"": "");
   const [ledgerContact,setLedgerContact]=useState(editor.kind==="client"?editor.row?.contactId||"":"");
   const [department,setDepartment]=useState(initial?.departmentId||(editor.kind==="person"?editor.row?.departmentId:"")||"");
   const [person,setPerson]=useState(initial?.personId||"");
@@ -165,7 +175,10 @@ function EditorForm({editor,data,busy,error,close,save}:{editor:Editor;data:CRM;
   if(editor.kind==="client"){
     const linkedName=data.ledgerContacts.find(c=>c.id===ledgerContact)?.name;
     fields=<>{!editor.row&&<Select label="账本往来对象" name="contactId" options={data.ledgerContacts.map(c=>[c.id,[c.name,c.role].filter(Boolean).join(" · ")])} value={ledgerContact} onChange={setLedgerContact} placeholder="未关联时新建客户往来对象"/>}
-      <Field key={ledgerContact} label="公司名称" name="name" initial={linkedName||editor.row?.name} required full readOnly={Boolean(ledgerContact)}/>
+      <CompanyField className="acrm-field acrm-full" caption="公司名称 *" lookup={{scene:"search",keyword:linkedName||clientName,localNames:data.clients.map(c=>c.name),
+        localBrands:data.brands.map(b=>({brand:b.name,company:data.clients.find(c=>c.id===b.clientId)?.name||""})),onPick:ledgerContact?undefined:c=>setClientName(c.name)}}>
+        <input name="name" value={linkedName||clientName} onChange={e=>setClientName(e.target.value)} required maxLength={160} readOnly={Boolean(ledgerContact)}/>
+      </CompanyField>
       <Field label="公司备注" name="notes" type="textarea" initial={editor.row?.notes} maxLength={2400} full/></>;
     note=editor.row?"公司名称来自原账本往来对象。如需更名，请在原有合作方中修改。":"可关联已有账本往来对象。选择后将采用其正式名称。";
   } else if(editor.kind==="brand"||editor.kind==="department"||editor.kind==="person"){
@@ -183,7 +196,11 @@ function EditorForm({editor,data,busy,error,close,save}:{editor:Editor;data:CRM;
     const matchingPeople=data.people.filter((r)=>r.clientId===client&&(!brand||!r.brandId||r.brandId===brand)&&(!department||!r.departmentId||r.departmentId===department));
     fields=<><Field name="title" label="商机名称" initial={initial?.title} required full/>
       <CategoryField initial={initial?.categoryId||""} className="acrm-full"/>
-      <Select name="clientId" label="客户公司" options={selections(data.clients)} value={client} onChange={v=>{setClient(v);setBrand("");setDepartment("");setPerson("");}} required/>
+      <CompanyField className="acrm-field" caption="客户公司 *" lookup={client?{scene:"search",keyword:data.clients.find(c=>c.id===client)?.name,localNames:data.clients.map(c=>c.name)}:undefined}>
+        <select name="clientId" value={client} onChange={e=>{setClient(e.target.value);setBrand("");setDepartment("");setPerson("");}} required>
+          <option value="">请选择</option>{data.clients.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </CompanyField>
       <Select name="brandId" label="品牌" options={selections(matchingBrands)} value={brand} onChange={v=>{setBrand(v);setDepartment("");setPerson("");}} placeholder="未指定"/>
       <Select name="departmentId" label="部门" options={selections(matchingDepartments)} value={department} onChange={v=>{setDepartment(v);setPerson("");}} placeholder="未指定"/>
       <Select name="personId" label="联系人" options={selections(matchingPeople)} value={person} onChange={setPerson} placeholder="未指定"/>
@@ -210,7 +227,8 @@ function EditorForm({editor,data,busy,error,close,save}:{editor:Editor;data:CRM;
     fields=<><Field name="title" label="报价名称" initial={editor.row?.title||(data.opportunities.find(o=>o.id===editor.opportunityId)?.title||"")+"报价单"} required full/><QuoteFields lines={lines} setLines={setLines}/><Field name="notes" label="服务范围、税费及对外说明（随报价单导出）" initial={editor.row?.notes} type="textarea" maxLength={2000} full/></>;
     note="报价与财务入账分开。提交后的版本保留记录，后续调价时新建修订。";
   } else if(editor.kind==="won"){
-    fields=<Select name="projectId" label="关联当前客户的现有项目" options={data.projects.filter(p=>p.clientId===editor.row.clientId||p.clientId===data.clients.find(c=>c.id===editor.row.clientId)?.contactId).map(p=>[p.id,[p.code,p.name].filter(Boolean).join(" · ")])} placeholder="自动新建项目"/>;
+    fields=<><Select name="projectId" label="关联当前客户的现有项目" options={linkedProjects(data,editor.row).map(p=>[p.id,[p.code,p.name].filter(Boolean).join(" · ")])} placeholder="自动新建项目"/>
+      {canAnalyze&&<small className="acrm-full">已连接豆包时，赢单后会自动评估。项目摘要、Brief 和金额将交给所选服务，使用中台授权时由中台转发，会消耗额度。</small>}</>;
     note="使用最新批准报价赢单。可进入同一个项目查看合同和现有账本，不会自动确认收入。";
   } else if(editor.kind==="lost"){
     fields=<Field name="lossReason" label="失单原因" initial={editor.row.lossReason} type="textarea" maxLength={1000} full required/>;
@@ -291,6 +309,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
   useEffect(()=>{setView(preferred());setProjectId(initial?.projectId||"");setOpportunityId(initial?.opportunityId||"");setClientId("");setQuery("");setCategory("");setStage("");setDetail("overview");setFilter(initial?.dueOnly?"due":"all");setQuickAdd(Boolean(initial?.quickAdd));},[initial?.view,initial?.projectId,initial?.opportunityId,initial?.quickAdd,initial?.dueOnly,permissions?.join(",")]);
   function selectView(v:View){setView(v);setClientId("");setOpportunityId("");setDetail("overview");setQuery("");setCategory("");setStage("");setStatus("");setFilter("all");setQuickAdd(false);setError("");if(v==="leads")setProjectId("");}
   function edit(e:Editor){setError("");setStatus("");setEditor(e);}
+  const assessments=useContext(CompanyAccess)&&!!(window as any).BAICE_STANDALONE;
   async function save(command:Command){
     if(busyRef.current||!data)return false;
     busyRef.current=true;setSaving(true);setError("");setStatus("");
@@ -298,6 +317,10 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
       const outcome=await cloud({...command,revision:data.revision}) as Outcome & {error?:string};
       if(!outcome.ok)throw Error(outcome.error||"操作没有完成。");
       setEditor(null);
+      if(command.action==="mark_won"&&outcome.projectId){
+        window.dispatchEvent(new Event('baice-tasks-change'));
+        setDetail("overview");
+      }
       const fresh=await refresh();
       if(command.action==="mark_won"||command.action==="save_client"||command.action==="convert_lead"){
         try{await onRefresh();}catch{setStatus("已保存。原项目列表稍后可重新刷新。");return true;}
@@ -375,6 +398,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
     const groups:[string,"brand"|"department"|"person",Affiliation[]][]=[["品牌","brand",crm.brands],["部门","department",crm.departments],["联系人","person",crm.people]];
     const pipeline=crm.opportunities.filter(o=>o.clientId===c.id);
     return <div className="acrm-stack"><div>{link("返回客户档案",()=>setClientId(""),true)}</div><Panel title={c.name} detail={c.notes||"客户公司总览"} action={masterUser?<Button onClick={()=>edit({kind:"client",row:c})}>编辑公司</Button>:null}>
+      <CompanyLookup scene="search" localNames={crm.clients.map(item=>item.name)} keyword={c.name}/>
       <div className="acrm-facts"><div><small>财务往来对象</small><strong>{dash(lookup(crm.ledgerContacts,c.contactId))}</strong></div><div><small>在跟商机</small><strong>{crm.opportunities.filter(o=>o.clientId===c.id&&OPEN.includes(o.stage)).length}</strong></div></div>
     </Panel>
     <Panel title="这个客户的商机" detail={pipeline.length+" 条 · 有批准报价时显示报价，否则显示预估"} action={workspaceUser?<Button primary onClick={()=>edit({kind:"opportunity",initialClientId:c.id})}><Plus size={15}/>新增商机</Button>:null}>
@@ -406,6 +430,12 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
     a.href=url;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
     setStatus("已请求导出报价明细，请检查下载文件并复核对外说明。");
   }
+  function winAction(o:Opportunity,enabled=true){
+    if(!OPEN.includes(o.stage))return null;
+    const choose=linkedProjects(crm,o).length>0;
+    return <><Button primary busy={saving} disabled={!enabled} onClick={()=>choose?edit({kind:"won",row:o}):void save({action:"mark_won",id:o.id})}>赢单并立项 <ArrowRight size={16}/></Button>
+      {enabled&&assessments&&!choose&&<small>连接豆包后，立项会自动用项目摘要、Brief 和金额评估，消耗所选服务额度。</small>}</>;
+  }
   function quotePanel(o:Opportunity){
     const quotes=crm.quotes.filter(q=>q.opportunityId===o.id).sort((a,b)=>b.version-a.version);
     const current=quotes[0];
@@ -419,7 +449,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
           </tr>)}</Table>{q.notes&&<p className="acrm-quote-note">{q.notes}</p>}</details>
           {latest&&<div className="acrm-actions">
             {q.status==="approved"&&<Button onClick={()=>exportQuote(o,q)}><Download size={15}/>导出报价明细</Button>}
-            {q.status==="approved"&&(o.canApprove??(admin&&canEdit))&&projectUser&&<Button primary onClick={()=>edit({kind:"won",row:o})}>赢单并立项 <ArrowRight size={16}/></Button>}
+            {q.status==="approved"&&(o.canApprove??(admin&&canEdit))&&projectUser&&winAction(o)}
             {canEdit&&q.status==="draft"&&<><Button onClick={()=>edit({kind:"quote",opportunityId:o.id,row:q})}>编辑草稿</Button><Button primary onClick={()=>confirm("提交报价审批","提交后此版本不能直接编辑，可用修订建立新版本。",{action:"submit_quote",id:q.id})}>提交审批</Button></>}
             {(o.canApprove??admin)&&q.status==="submitted"&&<Button primary onClick={()=>confirm("批准报价",`批准报价 V${q.version}（${money(q.amountCents)}）。这不会通知客户或自动入账。`,{action:"approve_quote",id:q.id})}>批准此版</Button>}
             {canEdit&&q.status!=="draft"&&<Button onClick={()=>confirm("创建报价修订",`复制 V${q.version} 的明细生成新草稿，历史版本保留，赢单需先批准新版。`,{action:"revise_quote",id:q.id})}><GitBranch size={15}/>创建修订</Button>}
@@ -444,9 +474,10 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
         {detail==="overview"&&<><div className="acrm-facts">{info.map(([key,value])=><div key={key}><small>{key}</small><strong>{dash(value)}</strong></div>)}</div>
           {o.lossReason&&<p className="acrm-caption">失单原因 · {o.lossReason}</p>}
           <div className="acrm-panel-actions">
+            <CompanyLookup scene="search" localNames={crm.clients.map(item=>item.name)} keyword={customer(o.clientId)}/>
             <Button onClick={()=>{selectView("clients");setClientId(o.clientId)}}>客户档案</Button>
             {canEdit&&<><Button onClick={()=>edit({kind:"opportunity",row:o})}>编辑商机</Button><Button onClick={()=>edit({kind:"followup",row:o})}><CalendarDays size={15}/>记录跟进</Button>{!latest&&<Button primary onClick={()=>edit({kind:"quote",opportunityId:o.id})}>准备报价</Button>}</>}
-            {(o.canApprove??(admin&&canEdit))&&<><Button onClick={()=>edit({kind:"lost",row:o})}>标记失单</Button><Button primary disabled={latest?.status!=="approved"||!projectUser} onClick={()=>edit({kind:"won",row:o})}>赢单并立项 <ArrowRight size={16}/></Button>{latest?.status!=="approved"&&<span>请先批准最新报价。</span>}</>}
+            {(o.canApprove??(admin&&canEdit))&&<><Button onClick={()=>edit({kind:"lost",row:o})}>标记失单</Button>{winAction(o,latest?.status==="approved"&&projectUser)}{latest?.status!=="approved"&&<span>请先批准最新报价。</span>}</>}
           </div>
         </>}
       </Panel>
@@ -457,6 +488,9 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
         <Materials files={originalLead?.materials}/>{BRIEF_FIELDS.some(([key])=>o.brief?.[key])?<div className="acrm-brief">{BRIEF_FIELDS.map(([key,label])=><div key={key}><h4>{label}</h4><p>{dash(o.brief?.[key])}</p></div>)}</div>:<Empty title="尚未填写 Brief" description="记录目标、人群、交付规格和关键日期。"/>}
       </Panel>}
       {detail==="quotes"&&quotePanel(o)}
+      {assessments&&chosenProject&&!o.projectMissing&&<ProjectAssessment key={chosenProject} projectId={chosenProject}/>}
+      {access&&chosenProject&&!o.projectMissing&&<ProjectBudget key={chosenProject} projectId={chosenProject}
+       contract={salesValue(o)||0} cost={Math.round(Number(records.find(r=>r.id===chosenProject)?.budget||0)*100)} fromQuote/>}
       {chosenProject&&<Panel title="已关联项目" detail="在这里查看同一项目的排期、合同与收支。">
         <div className="acrm-linked"><strong>{lookup(crm.projects,chosenProject)||records.find(r=>r.id===chosenProject)?.name||chosenProject}</strong>{o.projectMissing?<span className="acrm-overdue">原项目已移除或不再匹配此客户，请核对原账本。</span>:relatedProject(chosenProject)}</div>
       </Panel>}

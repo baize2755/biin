@@ -69,7 +69,7 @@ namespace BiinBuild {
             }
         }
         static void Payload(Database db) {
-            string shortcut=null;
+            string launcherFile=null;
             int seq=0;
             Directory.CreateDirectory("parts");
             using(var ddf=new StreamWriter("files.ddf",false,Encoding.ASCII)) {
@@ -92,20 +92,21 @@ namespace BiinBuild {
                     string shortExt=Path.GetExtension(name).TrimStart('.').ToUpperInvariant();
                     if (shortExt.Length>3)shortExt=shortExt.Substring(0,3);
                     string ext=shortExt.Length>0 && shortExt.All(c=>(c>='A'&&c<='Z')||(c>='0'&&c<='9')) ? "."+shortExt : "";
-                    if(pair.Key=="Biin.exe")shortcut=file;
+                    if(pair.Key=="Biin.exe")launcherFile=file;
                     File.Copy(pair.Value,@"parts\"+file);
                     db.Insert("File",file,component,file+ext+"|"+name,checked((int)new FileInfo(pair.Value).Length),null,null,512,seq);
                     ddf.WriteLine(@"parts\"+file+" "+file);
                 }
             }
-            Check(shortcut!=null,"No launcher");
+            Check(launcherFile!=null,"No launcher");
             Run("makecab.exe","/V0 /F files.ddf");
             Check(File.Exists("payload.cab"),"No cabinet created");
             db.Insert("_Streams","payload.cab",new FileInfo("payload.cab"));
             db.Insert("Media",1,seq,null,"#payload.cab",null,null);
+            // These non-advertised links use the icon embedded in their target.
             foreach (string dir in new[]{"DesktopFolder","ProgramMenuFolder"})
                 db.Insert("Shortcut","Link"+dir,dir,"B"+kind.ToUpperInvariant()+"|"+product,Component(db,""),
-                          "[#"+shortcut+"]",null,product,null,null,null,1,"INSTALLDIR",null,null,null,null);
+                          "[#"+launcherFile+"]",null,product,null,null,null,1,"INSTALLDIR",null,null,null,null);
         }
         static void State(Database db) {
             InstallTables.Create(db);
@@ -129,9 +130,11 @@ namespace BiinBuild {
             db.Insert("Directory","INSTALLDIR","UserPrograms","B"+kind.ToUpperInvariant()+"|"+folder);
             db.Insert("Feature","Application",null,product,product,0,1,"INSTALLDIR",8);
             string description=kind=="local" ? "在这台电脑上运行工作台和数据库。主机无需云服务器，电脑离线时仍可管理本地资料。" :
-                kind=="hub" ? "连接工作室授权的柏应管理服务。请先接入管理员指定的网络，准备好中台地址及管理账号。" :
+                kind=="hub" ? "使用管理员提供的专用 HTTPS 地址，连接柏应中台。" :
                               "使用工作室自己的云端工作台。准备好服务器的 HTTPS 地址与账号，换电脑也能访问同一份业务资料。";
-            string hint=kind=="local" ? "首次运行时按提示设置工作室名称和管理员账号。" : "首次运行时请先连接服务器，再登录账号。";
+            string hint=kind=="local" ? "首次运行时按提示设置工作室名称和管理员账号。" :
+                kind=="hub" ? "首次开通可粘贴一次性链接。已有账号请先连接服务器，再登录。" :
+                              "首次运行时请先连接服务器，再登录账号。";
             InstallTables.Interface(db,description,hint);
             InstallTables.Sequences(db);
             Payload(db);
@@ -140,18 +143,31 @@ namespace BiinBuild {
             using(var stream=File.OpenRead(f))
             using(var hash=SHA256.Create())return BitConverter.ToString(hash.ComputeHash(stream));
         }
+        static void VerifyShortcuts(Database db, string[] launcher) {
+            var links=db.Read("SELECT `Directory_`,`Name`,`Component_`,`Target`,`Icon_`,`IconIndex`,`WkDir` FROM `Shortcut`",7);
+            Check(links.Select(link=>link[0]).OrderBy(dir=>dir,StringComparer.Ordinal)
+                       .SequenceEqual(new[]{"DesktopFolder","ProgramMenuFolder"}),"Missing desktop or Start Menu shortcut");
+            string name="B"+kind.ToUpperInvariant()+"|"+product;
+            string target="[#"+launcher[0]+"]";
+            Check(links.All(link=>link[1]==name && link[2]==launcher[1] && link[3]==target &&
+                  link[4]=="" && link[5]=="" && link[6]=="INSTALLDIR"),"Incorrect shortcut launcher or icon");
+        }
         static void Verify(string msi) {
             Database.VerifyPackage(msi);
             using(var db=new Database(msi,false)) {
                 var p=db.Read("SELECT * FROM "+(char)96+"Property"+(char)96,2).ToDictionary(x=>x[0],x=>x[1]);
                 Check(p["ProductName"]==product && p["ProductVersion"]==version && p["ProductCode"]==Id("Product/"+version),"Property mismatch");
                 Check(p["UpgradeCode"]==Id("Upgrade")&&!p.ContainsKey("ALLUSERS"),"Upgrade mismatch");
-                Check(db.Read("SELECT * FROM "+(char)96+"Shortcut"+(char)96,5).Count==2,"Missing shortcuts");
+                Check(p["ARPPRODUCTICON"]=="Product.ico" && db.Read("SELECT `Name` FROM `Icon`",1)
+                      .Any(icon=>icon[0]=="Product.ico"),"Missing installed-app icon");
+                var rows=db.Read("SELECT * FROM "+(char)96+"File"+(char)96,8).OrderBy(x=>int.Parse(x[7])).ToArray();
+                var launcher=rows.SingleOrDefault(row=>row[1]==components[""] && row[2].EndsWith("|Biin.exe",StringComparison.Ordinal));
+                Check(launcher!=null,"Missing root launcher");
+                VerifyShortcuts(db,launcher);
                 db.ExportCabinet("verify.cab");
                 Check(Hash("verify.cab")==Hash("payload.cab"),"Cabinet mismatch");
                 Directory.CreateDirectory("unpack");
                 Run("expand.exe","-F:* verify.cab unpack");
-                var rows=db.Read("SELECT * FROM "+(char)96+"File"+(char)96,8).OrderBy(x=>int.Parse(x[7])).ToArray();
                 Check(rows.Length==paths.Count && Directory.GetFiles("unpack").Length==paths.Count,"File count mismatch");
                 int i=0;
                 foreach(var pair in paths) {

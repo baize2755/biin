@@ -4,6 +4,7 @@ const {pathToFileURL}=require('node:url');
 const {spawn}=require('node:child_process');
 const http=require('node:http');
 const {parse,verify,bridge,listen,rand,diagnostic,json,reader}=require('./connection.cjs');
+const {readName,setName,iconFor}=require('./branding.cjs');
 const root=path.dirname(__dirname),kind=fs.readFileSync(path.join(__dirname,'product.txt'),'utf8').trim();
 if(!['cloud','local','hub'].includes(kind))throw Error('Unknown installation');
 const windows=process.platform==='win32',tray=process.env.BIIN_TRAY==='1';
@@ -47,13 +48,14 @@ async function connect(input,save){
  try{
   const {profile,fragment}=parse(kind,input);
   client=await verify(profile);
-  next=await bridge(client);
+  next=await bridge(client,iconFor(kind));
   if(quitting){next.close();throw Error('stopped')}
   if(save){try{
    fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
    const tmp=pref+'.'+rand();
    fs.writeFileSync(tmp,JSON.stringify(profile),{mode:0o600,flag:'wx',flush:true});
    fs.renameSync(tmp,pref);
+   if(kind!=='hub'&&profile.label)setName(kind,profile.label);
   }catch{throw Object.assign(Error('服务器验证成功，但本机无法保存连接。请检查用户目录的写入权限和磁盘空间。'),{friendly:true})}
   }
   config=profile;
@@ -63,35 +65,37 @@ async function connect(input,save){
  finally{working=false}
 }
 async function remote(){
- let issue='';
+ let issue='',rewrite=false;
  if(fs.existsSync(pref)){
   try{
    const data=JSON.parse(fs.readFileSync(pref,'utf8'));
    if(data.kind!==kind)throw Error('kind');
    config=parse(kind,data).profile;
-  }catch{issue='旧连接无法识别，请核对地址后重新连接。'}
+   rewrite=kind==='hub'&&(data.address!==config.address||Object.keys(data).some(field=>!['kind','address'].includes(field)));
+  }catch{issue=kind==='hub'?'请重新连接，填写部署管理员提供的柏应 HTTPS 管理域名。':'旧连接无法识别，请核对地址后重新连接。'}
  }
  const assets={'/':['connect.html','text/html'],'/connect.js':['connect.js','text/javascript'],'/connect.css':['connect.css','text/css']};
  formServer=http.createServer(async(req,res)=>{
   if('http://'+req.headers.host!==formOrigin)return json(res,403,{});
-  const safe={'referrer-policy':'no-referrer','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
+  if(req.method==='GET'&&['/favicon.ico','/app-icon.png'].includes(req.url)){res.writeHead(200,{'content-type':'image/png','cache-control':'no-store','x-content-type-options':'nosniff'});return res.end(iconFor(kind))}
+  const safe={'referrer-policy':'no-referrer','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"};
   if(req.method==='GET'&&Object.hasOwn(assets,req.url)){
    const [f,type]=assets[req.url];
    res.writeHead(200,{...safe,'content-type':type+'; charset=utf-8'});res.end(fs.readFileSync(path.join(__dirname,f)));return
   }
   if(req.method!=='POST'||req.headers.origin!==formOrigin||req.headers['x-biin-window']!==key||req.headers['content-type']!=='application/json')return json(res,403,{});
   try{
-   if(req.url==='/info')return json(res,200,{kind,config,issue,connected:!!active});
+   if(req.url==='/info')return json(res,200,{kind,config,issue,brand:readName(kind),connected:!!active});
    if(req.url==='/connect'){
     const fields=await reader(req);
     const next=await connect(fields,true);issue='';
     return json(res,200,{next});
    }
    return json(res,404,{});
-  }catch(e){json(res,400,{error:diagnostic(e)})}
+  }catch(e){json(res,400,{error:diagnostic(e,kind)})}
  });
  formOrigin=await listen(formServer);
- if(config){try{return browse(await connect(config,false))}catch(e){issue=diagnostic(e)}}
+ if(config){try{return browse(await connect(config,rewrite))}catch(e){issue=diagnostic(e,kind)}}
  present('settings');
 }
 async function local(){
@@ -103,18 +107,15 @@ async function local(){
  process.env.LEDGER_DATA_DIR=base;process.env.LEDGER_PORT=new URL(origin).port;
  process.env.BIIN_INSTALLED_LOCAL='1';
  process.argv.push('--no-open');
- const workspace=await import(pathToFileURL(path.join(root,'start.mjs')).href);
+ await import(pathToFileURL(path.join(root,'start.mjs')).href);
  started=true;
- openLocal=()=>{
-  let initial=workspace.initialActivation;
-  if(initial){
-   const {DatabaseSync}=require('node:sqlite');
-   const db=new DatabaseSync(path.join(base,'data','filmledger.sqlite3'),{readOnly:true});
-   try{if(db.prepare("SELECT 1 FROM agency_accounts WHERE status='active' LIMIT 1").get())initial=''}finally{db.close()}
-  }
-  browse(origin+'/ledger/access/'+(initial?'#setup='+initial:''));
- };
- openLocal()
+ const entry=origin+'/ledger/access/';
+ openLocal=()=>browse(entry);
+ if(!tray&&process.argv.includes('--check-ui'))return openLocal();
+ const {reissue}=await import(pathToFileURL(path.join(root,'tools','setup-entry.mjs')).href);
+ const reply=await reissue(Number(new URL(origin).port),process.env.LEDGER_BRIDGE_TOKEN,origin).catch(()=>null);
+ if(reply?.status===201)browse(entry+'#setup='+reply.token);
+ else openLocal();
 }
 async function main(){
  process.once('SIGINT',()=>{if(kind!=='local')stop()});

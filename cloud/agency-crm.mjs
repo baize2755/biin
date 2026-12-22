@@ -157,7 +157,7 @@ function quoteLines(items) {
   return { items: results, amountCents };
 }
 
-export function createAgencyCRM({ store, saveOps, drive, now = Date.now }) {
+export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProjectWon }) {
   const db = store.sqlite;
   db.exec(SCHEMA);
   let queue = Promise.resolve();
@@ -661,6 +661,9 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now }) {
     const at = timestamp();
     const next = { ...opportunity, categoryId:project.categoryId||opportunity.categoryId||'', stage: 'won', probability: 100, projectId, lossReason: '', closedAt: at, updatedAt: at };
     commit(actor, 'mark_won', opportunity.id, () => saveOpportunityRow(next));
+    // Only a fresh transition reaches here. A retried win returns the original
+    // link above without spending another model request.
+    onProjectWon?.(actor, projectId);
     return result(opportunity.id, { projectId, project: projectSummary(project), ledgerRevision: store.revision() });
   }
 

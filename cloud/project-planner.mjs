@@ -74,7 +74,7 @@ function local(input,partners,context){
  const full=candidates.find(c=>c.id==='tvc'&&input.categoryId==='tvc'&&c.s.priceCents>0&&(!input.cap||c.s.priceCents<=input.cap)&&!overlapping(c.p,input.start,input.end));
  const missing=[],chosen=new Map(),used=new Set();
  let remain=input.cap||Infinity;
- const days=Number(context.match(/(?:拍摄|跟拍|驻场|拍)\s*(\d{1,2})\s*天/)?.[1])||1;
+ const days=input.scheduledDays||Number(context.match(/(?:拍摄|跟拍|驻场|拍)\s*(\d{1,2})\s*天/)?.[1])||1;
  const consider=(c,need)=>{
   const qty=c.s.unit==='天'&&['cam','dir','prod','light','monitor'].includes(need.role)?Math.min(days,duration(input.start,input.end)):1;
   const amount=qty*c.s.priceCents;
@@ -147,6 +147,32 @@ const prompt='你是广告制作执行制片。只输出一个 JSON 对象。输
 function candidateProfile(p){
  return {code:p.code,name:p.name,city:p.city,headline:p.headline,shareBusy:!!p.shareBusy,busy:p.shareBusy?p.busy:[],version:p.version,
   services:p.services.map(s=>({id:s.id,parentId:s.parentId,tier:s.tier,name:s.name,unit:s.unit,group:s.group,priceCents:s.priceCents,scope:s.scope}))};
+}
+// The assessment already has a read-only, signed snapshot. Keep partner data
+// local and derive real prices from the same service matcher as manual planning.
+export function teamFromAssessment({state,project,overview,start,end,scheduledDays,capCents}){
+ if(!state?.connected||state.capabilities?.order!==true||!state.me?.code||!capCents)return null;
+ const brief=[...overview.roles,overview.summary,...overview.steps].join('\n').slice(0,4000);
+ const name=clean(project.name,100),categoryId=categoryById(project.categoryId)?.id||'';
+ const context=name+'\n'+brief;
+ const input={projectId:project.id,name,categoryId,brief,start,end,capCents,files:[],mode:'draft',allowAI:false,
+  origin:state.origin,code:state.me.code};
+ const needs=required(input,context);
+ const candidates=state.members.filter(m=>m.available&&m.code!==state.me.code&&m.services?.some(s=>s.priceCents>0));
+ const ranked=candidates.map(p=>{
+  const matches=needs.filter(n=>p.services.some(s=>s.priceCents>0&&s.priceCents<=capCents&&
+   (n.services.includes(s.parentId||s.id)||s.name.includes(n.name)))).length;
+  return {p,matches};
+ });
+ const partners=ranked.sort((a,b)=>b.matches-a.matches).slice(0,24).map(x=>candidateProfile(x.p));
+ if(!partners.length)return null;
+ const plan=local({...input,cap:capCents,scheduledDays},partners,context);
+ const warnings=ranked.length>24?['本次按所需能力优先比较 24 家工作室，可在组队时调整范围。']:[];
+ return {input:{...input,codes:partners.map(p=>p.code)},result:{...plan,summary:overview.summary,steps:overview.steps,
+  schemaVersion:PLAN_SCHEMA_VERSION,partners,warnings,source:'豆包建议 · 本地报价匹配',amountCents:totalQuotes(plan,partners)}};
+}
+function totalQuotes(plan,partners){
+ return plan.orders.reduce((sum,o)=>sum+o.lines.reduce((s,l)=>s+l.qty*partners.find(p=>p.code===o.code).services.find(a=>a.id===l.id).priceCents,0),0);
 }
 export async function planProject({body,store,drive,opc,actor,ask,readMaterial,analyzed}){
  if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅工作室管理员可以制定协作方案。',403);
@@ -232,7 +258,7 @@ export async function planProject({body,store,drive,opc,actor,ask,readMaterial,a
    if(aiError)warnings.push(aiError.includes('本地参考')?aiError:aiError+' 当前为本地参考方案。');
  }
  if(!plan)plan=local(input,partners,context);
- const amount=plan.orders.reduce((sum,o)=>sum+o.lines.reduce((s,l)=>s+l.qty*partners.find(p=>p.code===o.code).services.find(a=>a.id===l.id).priceCents,0),0);
+ const amount=totalQuotes(plan,partners);
  if(input.cap&&amount>input.cap)warnings.push('本次试算超出预算 '+money(amount-input.cap)+'。请调整清单后再发送。');
  return {...plan,schemaVersion:PLAN_SCHEMA_VERSION,partners,warnings:uniq(warnings),source,amountCents:amount,...(aiError?{aiError}:{})};
 }

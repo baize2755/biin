@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Payload,
     [Parameter(Mandatory=$true)][string]$Output,
     [string]$IconPath='',
-    [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')][string]$Version='3.5.0'
+    [ValidatePattern('^\d{1,3}\.\d{1,3}\.\d{1,5}$')][string]$Version='3.6.0'
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -13,10 +13,10 @@ $release=[version]$Version
 if($release.Major -gt 255 -or $release.Minor -gt 255 -or $release.Build -gt 65534 -or $release.ToString(3) -ne $Version){throw 'Invalid MSI version'}
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $compiler)){throw '.NET Framework 4.8 and Windows x64 required.'}
-$name=@{cloud='柏策云端';hub='柏应管理端';local='柏策本地'}[$Kind]
+$name=@{cloud='独立工作台云端';hub='柏应管理端';local='独立工作台本地版'}[$Kind]
 $folder=@{cloud='BiinCloud';hub='BiinHub';local='BiinLocal'}[$Kind]
 $src=(Resolve-Path -LiteralPath $Payload).Path
-if(!$IconPath){$IconPath=Join-Path $PSScriptRoot '..\..\build\baice-icon.png'}
+if(!$IconPath){$IconPath=Join-Path $PSScriptRoot ('..\..\build\'+$(if($Kind -eq 'hub'){'hub-icon.png'}else{'baice-icon.png'}))}
 $icon=(Resolve-Path -LiteralPath $IconPath).Path
 $file=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 $parent=[IO.Path]::GetDirectoryName($file)

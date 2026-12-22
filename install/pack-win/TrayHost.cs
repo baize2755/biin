@@ -47,6 +47,10 @@ namespace Biin {
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
         readonly Icon artwork;
+        Icon customArtwork;
+        readonly ToolStripItem openItem;
+        string displayName=Product.Name, lastBrand="";
+        DateTime brandCheck=DateTime.MinValue, iconWrite=DateTime.MinValue;
         bool stopping;
         int shutdownTicks;
         public Runner(EventWaitHandle openSignal) {
@@ -56,7 +60,7 @@ namespace Biin {
             string script = Path.Combine(folder, "install", "launch.cjs");
             if (!File.Exists(node) || !File.Exists(script)) throw new FileNotFoundException();
             artwork = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            menu.Items.Add("打开" + Product.Name, null, (s,e) => Send("open"));
+            openItem=menu.Items.Add("打开" + Product.Name, null, (s,e) => Send("open"));
             if (Product.Id != "local")
                 menu.Items.Add("切换服务器", null, (s,e) => Send("settings"));
             menu.Items.Add(new ToolStripSeparator());
@@ -65,6 +69,7 @@ namespace Biin {
             icon.Text = Product.Name;
             icon.ContextMenuStrip = menu;
             icon.DoubleClick += (s,e) => Send("open");
+            UpdateBrand();
             var config = new ProcessStartInfo {
                 FileName = node, Arguments = "install/launch.cjs", WorkingDirectory = folder,
                 UseShellExecute = false, CreateNoWindow = true,
@@ -98,18 +103,38 @@ namespace Biin {
             } catch (InvalidOperationException) { }
               catch (IOException) { }
         }
+        void UpdateBrand() {
+            if(Product.Id=="hub" || stopping || DateTime.UtcNow < brandCheck) return;
+            brandCheck=DateTime.UtcNow.AddSeconds(2);
+            string d=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".biin-desktop",Product.Id);
+            try {
+                string nameFile=Path.Combine(d,"brand-name.txt");
+                string brand=File.Exists(nameFile)&&new FileInfo(nameFile).Length<=256?File.ReadAllText(nameFile,Encoding.UTF8).Trim():"";
+                if(brand.Length>40||Array.Exists(brand.ToCharArray(),Char.IsControl))brand="";
+                if(brand!=lastBrand){lastBrand=brand;displayName=String.IsNullOrEmpty(brand)?Product.Name:brand;icon.Text=displayName;openItem.Text="打开"+displayName;}
+                string ico=Path.Combine(d,"brand.ico");
+                DateTime write=File.Exists(ico)?File.GetLastWriteTimeUtc(ico):DateTime.MinValue;
+                if(write!=iconWrite){
+                    Icon next=null;
+                    if(write!=DateTime.MinValue&&new FileInfo(ico).Length<=1048598)using(var stream=File.OpenRead(ico))using(var custom=new Icon(stream)){next=(Icon)custom.Clone();}
+                    icon.Icon=next??artwork;
+                    if(customArtwork!=null)customArtwork.Dispose();customArtwork=next;iconWrite=write;
+                }
+            } catch(IOException){} catch(UnauthorizedAccessException){} catch(ArgumentException){}
+        }
         void Quit() {
             if (stopping) return;
             if (MessageBox.Show("请先保存正在编辑的内容。退出后可双击桌面图标再次打开。",
-                "退出" + Product.Name + "？",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,
+                "退出" + displayName + "？",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             Send("quit");
             stopping = true;
             try { worker.StandardInput.Close(); } catch(IOException) { }
-            icon.Text = Product.Name + " · 正在退出";
+            icon.Text = displayName + " · 正在退出";
             menu.Enabled = false;
         }
         void OnTick(object sender, EventArgs args) {
+            UpdateBrand();
             if (worker.HasExited) {
                 poll.Stop();
                 icon.Visible = false;
@@ -131,6 +156,7 @@ namespace Biin {
                 icon.Dispose();
                 menu.Dispose();
                 artwork.Dispose();
+                if(customArtwork!=null)customArtwork.Dispose();
                 worker.Dispose();
             }
             base.Dispose(disposing);

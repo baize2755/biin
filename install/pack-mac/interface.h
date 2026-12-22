@@ -18,6 +18,7 @@ typedef unsigned long NSApplicationTerminateReply;
 enum { NSTerminateNow = 1, NSTerminateLater = 2, NSUTF8StringEncoding = 4 };
 #define NSVariableStatusItemLength (-1.0)
 @class NSString, NSNotification, NSMenuItem, NSFileHandle;
+extern NSString *NSHomeDirectory(void);
 extern NSString * const NSTaskDidTerminateNotification;
 __attribute__((objc_root_class))
 @interface NSObject { Class isa; }
@@ -29,8 +30,11 @@ __attribute__((objc_root_class))
 - (BOOL)boolValue;
 @end
 @interface NSString : NSObject
++ (NSString*)stringWithContentsOfFile:(NSString*)file encoding:(unsigned long)encoding error:(id*)err;
 - (id)dataUsingEncoding:(unsigned long)encoding;
 - (NSString*)stringByAppendingPathComponent:(NSString*)component;
+- (unsigned long)length;
+- (BOOL)isEqualToString:(NSString*)other;
 @end
 @interface NSApplication : NSObject
 + (NSApplication*)sharedApplication;
@@ -49,6 +53,7 @@ __attribute__((objc_root_class))
 @interface NSMenuItem : NSObject
 + (NSMenuItem*)separatorItem;
 - (void)setTarget:(id)target;
+- (void)setTitle:(NSString*)title;
 @end
 @interface NSMenu : NSObject
 - (id)initWithTitle:(NSString*)title;

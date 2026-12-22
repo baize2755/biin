@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { promisify, types } from 'node:util';
 import { OWNER } from '../desktop/store.mjs';
 
 const scryptAsync = promisify(scrypt);
@@ -8,6 +8,9 @@ const HASH_LENGTH = 64;
 const MAX_KDF_CONCURRENCY = 3;
 const DEFAULT_ACTIVATION_TTL = 48 * 60 * 60 * 1000;
 const DEFAULT_SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_SETUP_LINK_TTL = 30 * 60 * 1000;
+const DEFAULT_SETUP_SESSION_TTL = 15 * 60 * 1000;
+const FIRST_RUN_ACTOR = 'system-first-run';
 const ATTEMPT_WINDOW = 15 * 60 * 1000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,63}$/;
@@ -103,6 +106,18 @@ const SCHEMA = `
     id TEXT PRIMARY KEY NOT NULL, actor_id TEXT NOT NULL, account_id TEXT NOT NULL, action TEXT NOT NULL, at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS agency_account_audit_time ON agency_account_audit(at);
+  CREATE TABLE IF NOT EXISTS agency_first_owner_setup (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    link_hash TEXT,
+    link_expires_at INTEGER,
+    session_hash TEXT,
+    session_expires_at INTEGER,
+    completed_at INTEGER,
+    CHECK ((link_hash IS NULL) = (link_expires_at IS NULL)),
+    CHECK ((session_hash IS NULL) = (session_expires_at IS NULL)),
+    CHECK (link_hash IS NULL OR session_hash IS NULL),
+    CHECK (completed_at IS NULL OR (link_hash IS NULL AND session_hash IS NULL))
+  );
 `;
 
 const fail = (message, status = 400, extra = {}) => { throw Object.assign(new Error(message), { status, ...extra }); };
@@ -200,12 +215,16 @@ function passwordIsValid(password) {
 }
 function credentialError() { fail('账号名或密码不正确。', 401); }
 function activationError() { fail('邀请链接无效、已使用或已过期，请联系管理员重新发放。', 400); }
+function setupError() { fail('开通凭证无效、已使用或已过期，请联系部署方重新领取。', 410); }
 
 export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = DEFAULT_ACTIVATION_TTL,
-  sessionTtlMs = DEFAULT_SESSION_TTL } = {}) {
+  sessionTtlMs = DEFAULT_SESSION_TTL, setupLinkTtlMs = DEFAULT_SETUP_LINK_TTL,
+  setupSessionTtlMs = DEFAULT_SETUP_SESSION_TTL } = {}) {
   if (!store?.sqlite) throw new TypeError('Agency accounts need the local ledger store.');
-  if (!Number.isSafeInteger(activationTtlMs) || activationTtlMs < 1000 ||
-      !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs < 1000) throw new TypeError('Invalid account lifetime.');
+  const lifetimes = [activationTtlMs, sessionTtlMs, setupLinkTtlMs, setupSessionTtlMs];
+  if (lifetimes.some(lifetime => !Number.isSafeInteger(lifetime) || lifetime < 1000)) {
+    throw new TypeError('Invalid account lifetime.');
+  }
   const db = store.sqlite;
   db.exec(SCHEMA);
   if(!db.prepare('PRAGMA table_info(agency_accounts)').all().some(c=>c.name==='assigned_projects')){
@@ -304,9 +323,33 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
       createdAt: account.createdAt, updatedAt: account.updatedAt };
   }
 
-  function isWorkspaceOwner(id){
-    const row=db.prepare("SELECT account_id FROM agency_account_audit WHERE actor_id='system-first-run' AND action='invite' ORDER BY at LIMIT 1").get();
-    return row ? row.account_id===id : byId(id)?.username==='admin';
+  function firstOwnerId() {
+    return db.prepare("SELECT account_id FROM agency_account_audit WHERE actor_id=? AND action='invite' ORDER BY at LIMIT 1")
+      .get(FIRST_RUN_ACTOR)?.account_id;
+  }
+
+  function isWorkspaceOwner(id) {
+    const ownerId = firstOwnerId();
+    return ownerId ? ownerId === id : byId(id)?.username === 'admin';
+  }
+
+  function isUnactivatedFirstOwner(id) {
+    return firstOwnerId() === id && !db.prepare("SELECT 1 FROM agency_account_audit WHERE account_id=? AND action='activate' LIMIT 1")
+      .get(id);
+  }
+
+  // An empty ID means a new account may be created. A legacy first-run invitation
+  // may reserve an account ID, but only before any account has been activated.
+  function availableSetupOwnerId() {
+    if (db.prepare('SELECT 1 FROM agency_first_owner_setup WHERE completed_at IS NOT NULL').get() ||
+        db.prepare("SELECT 1 FROM agency_account_audit WHERE action='activate' LIMIT 1").get()) return null;
+    const ownerId = firstOwnerId();
+    const rows = db.prepare('SELECT * FROM agency_accounts LIMIT 2').all();
+    if (!rows.length) return ownerId ? null : '';
+    if (rows.length !== 1 || rows[0].id !== ownerId) return null;
+    const owner = decodeAccount(rows[0]);
+    return owner.username === 'admin' && owner.status === 'pending' && owner.passwordHash === null &&
+      owner.roles.length === 1 && owner.roles[0] === 'admin' && !Object.keys(owner.overrides).length ? ownerId : null;
   }
   function actorFor(account) {
     const supplierIds = liveIds(account.supplierIds, 'supplier');
@@ -463,6 +506,12 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     finally { activeKdfs--; }
   }
 
+  async function encodePassword(password) {
+    const salt = randomBytes(16);
+    const hash = await derive(password, salt);
+    return currentPassFormat + salt.toString('base64url') + '$' + hash.toString('base64url');
+  }
+
   function parsedPasswordHash(encoded) {
     if (typeof encoded !== 'string' || !encoded.startsWith(currentPassFormat)) return null;
     const pieces = encoded.slice(currentPassFormat.length).split('$');
@@ -497,7 +546,7 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     });
   }
 
-  async function activate(input, { ip, firstOwnerName } = {}) {
+  async function activate(input, { ip } = {}) {
     const epoch = now();
     const key = hashSecret('activate-network', networkKey(ip));
     bumpAttempts([{ key, limit: 40 }], epoch);
@@ -506,28 +555,118 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     const digest = hashSecret('activate', raw);
     const lookup = instant => db.prepare("SELECT a.id FROM agency_account_activations t JOIN agency_accounts a ON a.id=t.account_id "
       + "WHERE t.token_hash=? AND t.expires_at>? AND a.status='pending'").get(digest, instant);
-    if (!lookup(epoch)) activationError();
+    const invitation = lookup(epoch);
+    if (!invitation || isUnactivatedFirstOwner(invitation.id)) activationError();
     if (!passwordIsValid(input?.password)) fail('密码须包含 12–128 个字符，不能包含空字符。');
-    const salt = randomBytes(16);
-    const hash = await derive(input.password, salt);
-    const encoded = currentPassFormat + salt.toString('base64url') + '$' + hash.toString('base64url');
+    const encoded = await encodePassword(input.password);
     return transaction(() => {
       const at = now();
       const invitation = lookup(at);
-      if (!invitation) activationError();
+      if (!invitation || isUnactivatedFirstOwner(invitation.id)) activationError();
       const id = invitation.id;
-      if(firstOwnerName!==undefined){
-        const username=accountUsername(firstOwnerName);
-        if(!isWorkspaceOwner(id)||db.prepare("SELECT 1 FROM agency_account_audit WHERE action='activate' LIMIT 1").get())activationError();
-        if(byUsername(username)&&byUsername(username).id!==id)fail('该账号名已被占用。',409);
-        db.prepare('UPDATE agency_accounts SET username=? WHERE id=?').run(username,id);
-      }
       db.prepare("UPDATE agency_accounts SET status='active',password_hash=?,auth_generation=auth_generation+1,updated_at=? WHERE id=?")
         .run(encoded,stamp(at),id);
       revokeInvitations(id);
       revokeSessions(id);
       audit(id,id,'activate',at);
       return createSession(byId(id),at);
+    });
+  }
+
+  function issueSetup() {
+    return transaction(() => {
+      const ownerId = availableSetupOwnerId();
+      if (ownerId === null) fail('工作台已有账号或已开通，请使用现有账号登录。', 409);
+      if (ownerId) revokeInvitations(ownerId);
+
+      const token = newToken();
+      const expiresAt = now() + setupLinkTtlMs;
+      db.prepare('INSERT INTO agency_first_owner_setup(id,link_hash,link_expires_at) VALUES(1,?,?) '
+        + 'ON CONFLICT(id) DO UPDATE SET link_hash=excluded.link_hash,link_expires_at=excluded.link_expires_at, '
+        + 'session_hash=NULL,session_expires_at=NULL').run(hashSecret('setup-link', token), expiresAt);
+      return { token, expiresAt: stamp(expiresAt) };
+    });
+  }
+
+  function exchangeSetup(linkToken, { ip } = {}) {
+    bumpAttempts([{ key: hashSecret('setup-exchange-network', networkKey(ip)), limit: 40 }], now());
+    if (!validToken(linkToken)) setupError();
+    const digest = hashSecret('setup-link', linkToken);
+    return transaction(() => {
+      const at = now();
+      const link = db.prepare('SELECT 1 FROM agency_first_owner_setup WHERE link_hash=? AND link_expires_at>?')
+        .get(digest, at);
+      if (!link || availableSetupOwnerId() === null) setupError();
+
+      const token = newToken();
+      const expiresAt = at + setupSessionTtlMs;
+      db.prepare('UPDATE agency_first_owner_setup SET link_hash=NULL,link_expires_at=NULL, '
+        + 'session_hash=?,session_expires_at=? WHERE id=1').run(hashSecret('setup-session', token), expiresAt);
+      return { token, expiresAt: stamp(expiresAt) };
+    });
+  }
+
+  function setupSessionRow(token, at) {
+    if (!validToken(token)) return null;
+    return db.prepare('SELECT session_expires_at FROM agency_first_owner_setup WHERE session_hash=? AND session_expires_at>?')
+      .get(hashSecret('setup-session', token), at) || null;
+  }
+
+  function setupSession(token) {
+    const session = setupSessionRow(token, now());
+    if (!session || availableSetupOwnerId() === null) return null;
+    return { expiresAt: stamp(session.session_expires_at) };
+  }
+
+  async function completeSetup(input, { token, ip, initializeWorkspace } = {}) {
+    bumpAttempts([{ key: hashSecret('setup-complete-network', networkKey(ip)), limit: 40 }], now());
+    if (!setupSession(token)) setupError();
+    if (initializeWorkspace !== undefined && (typeof initializeWorkspace !== 'function' || types.isAsyncFunction(initializeWorkspace))) {
+      throw new TypeError('Workspace setup initializer must be synchronous.');
+    }
+
+    const username = accountUsername(input?.username ?? 'admin');
+    const password = input?.password;
+    if (!passwordIsValid(password) || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+      fail('新管理员密码应为 12–128 位，包含英文字母和数字。');
+    }
+    const brand = typeof input?.brand === 'string' ? input.brand.trim() : '';
+    const month = input?.month;
+    if (!/^.{1,40}$/u.test(brand) || /[\x00-\x1f\x7f]/.test(input.brand) ||
+        typeof month !== 'string' || !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) {
+      fail('请填写工作室名称并选择启用月份。');
+    }
+    const encoded = await encodePassword(password);
+    return transaction(() => {
+      const at = now();
+      if (!setupSessionRow(token, at)) setupError();
+      const reservedOwnerId = availableSetupOwnerId();
+      if (reservedOwnerId === null) setupError();
+
+      const initialized = initializeWorkspace?.({ brand, month });
+      if (typeof initialized?.then === 'function') {
+        if (types.isPromise(initialized)) initialized.catch(() => {});
+        throw new TypeError('Workspace setup initializer must be synchronous.');
+      }
+
+      const id = reservedOwnerId || 'agency-user-' + randomUUID();
+      const time = stamp(at);
+      const displayName = '工作室管理员';
+      if (reservedOwnerId) {
+        db.prepare("UPDATE agency_accounts SET username=?,display_name=?,status='active',password_hash=?, "
+          + 'auth_generation=auth_generation+1,updated_at=? WHERE id=?').run(username, displayName, encoded, time, id);
+        revokeInvitations(id);
+        revokeSessions(id);
+      } else {
+        db.prepare('INSERT INTO agency_accounts(id,username,display_name,roles,overrides,supplier_ids,client_ids, '
+          + 'status,password_hash,created_at,updated_at) '
+          + "VALUES(?,?,?,'[\"admin\"]','{}','[]','[]','active',?,?,?)").run(id, username, displayName, encoded, time, time);
+        audit(FIRST_RUN_ACTOR, id, 'invite', at);
+      }
+      db.prepare('UPDATE agency_first_owner_setup SET session_hash=NULL,session_expires_at=NULL,completed_at=? WHERE id=1')
+        .run(at);
+      audit(id, id, 'activate', at);
+      return createSession(byId(id), at);
     });
   }
 
@@ -553,5 +692,11 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     });
   }
 
-  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner };
+  // Queue workers must observe suspension and permission changes after login.
+  function currentActor(id) {
+    const account = byId(id);
+    return account?.status === 'active' ? actorFor(account) : null;
+  }
+  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner, currentActor,
+    issueSetup, exchangeSetup, setupSession, completeSetup };
 }

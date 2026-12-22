@@ -1,4 +1,7 @@
-// The network holds published cards and bilateral work orders only. No local CRM imports.
+// Only explicitly shared business terms are sent here. No local ledger or address book imports.
+import {checkOrderBankRef, cleanFinance, finance, financeSchema, financeTasks} from './finance.mjs';
+import {partnership,cleanPartnership} from './partnerships.mjs';
+import {createProviders} from './providers.mjs';
 import {randomBytes, randomInt, createPublicKey, verify} from 'node:crypto';
 import {createControl} from './control.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -165,6 +168,7 @@ export function openHub(directory,config={}) {
   mkdirSync(directory,{recursive:true,mode:0o700});
   const db=new DatabaseSync(path.join(directory,'baoying.sqlite3'));
   db.exec(schema);
+  db.exec(financeSchema);
   const get=(query,...args)=>db.prepare(query).get(...args);
   const run=(query,...args)=>db.prepare(query).run(...args);
   const all=(query,...args)=>db.prepare(query).all(...args);
@@ -209,6 +213,7 @@ export function openHub(directory,config={}) {
   function disable(code) {
     if(!member(memberCode(code)))fail('找不到这个工作室。',404);
     run('UPDATE members SET pub=NULL,revoked=1 WHERE code=?',code);
+    run("UPDATE by_grants SET qcc=0,doubao=0,scenes='[]',revision=revision+1 WHERE code=?",code);
     run('UPDATE by_permissions SET suspended=0 WHERE code=?',code);
     run('DELETE FROM invites WHERE (issuer=? OR restore=? OR claimed=?)',code,code,code);
     audit(code,'revoke',{});
@@ -255,7 +260,20 @@ export function openHub(directory,config={}) {
       });
     const orders=all('SELECT data FROM orders WHERE client=? OR supplier=? ORDER BY updated DESC',code,code).map(r=>JSON.parse(r.data));
     const active=JSON.parse(me.profile);
-    return {connected:true,origin,me:compact?{code,portfolio:[],shareBusy:!!active.shareBusy,busy:active.busy||[]}:active,members,orders,canInvite:!!me.admin,capabilities:permissions(code)};
+    const partnershipTasks=[];
+    if(compact&&get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='partnerships'")){
+      for(const row of all("SELECT p.data FROM partnership_readers r JOIN partnerships p ON p.id=r.id WHERE r.code=? AND p.status IN ('inviting','active') ORDER BY p.updated DESC",code)){
+        const p=JSON.parse(row.data);
+        const owed=p.expenses.reduce((sum,e)=>sum+(e.parts.find(r=>r.code===code&&r.state==='due')?.amountCents||0),0);
+        const labels=[];
+        if(p.current===code)labels.push('请选择项目份额');
+        if(owed)labels.push('共担待支付 ¥'+(owed/100).toFixed(2));
+        if(p.owner===code&&p.expenses.some(e=>!e.financeId&&e.parts.some(r=>r.state==='paid')))labels.push('核实分摊款');
+        if(p.owner===code&&p.expenses.some(e=>!e.financeId&&e.invoice==='pending'))labels.push('待补票');
+        if(labels.length)partnershipTasks.push({id:p.id,title:p.title,label:labels.join(' · ')});
+      }
+    }
+    return {connected:true,origin,...(compact?{partnershipTasks,financeTasks:financeTasks(db,code)}:{}),me:compact?{code,portfolio:[],shareBusy:!!active.shareBusy,busy:active.busy||[]}:active,members,orders,canInvite:!!me.admin,capabilities:permissions(code)};
   }
   function insertOrder(code,x) {
     if(code===x.to)fail('请选择另一家工作室。');
@@ -285,6 +303,7 @@ export function openHub(directory,config={}) {
     const record=get('SELECT data FROM orders WHERE id=? AND (client=? OR supplier=?)',x.id,code,code);
     if(!record)fail('无此委托。',404);
     const order=advance(JSON.parse(record.data),x,code);
+    if(x.action==='pay')checkOrderBankRef(db,code,x.ref);
     if(x.action==='costSubmit'&&x.source)
       run('INSERT INTO cost_originals(order_id,proposal,content) VALUES(?,?,?)',x.id,x.requestId,Buffer.from(x.source.base64,'base64'));
     // Never include the file contents in the main snapshot. Retain only the live proposal and the last approved sheet.
@@ -308,7 +327,7 @@ export function openHub(directory,config={}) {
   function process(op,envelope) {
     checkSign(origin,op,envelope);
     const {publicKey:pub,nonce}=envelope;
-    const x=clean(op,envelope.data);
+    const x=op==='finance'?cleanFinance(envelope.data):op==='partnerships'?cleanPartnership(envelope.data):clean(op,envelope.data);
     checkMediaOrigin(origin,x);
     return commit(()=>{
       run('DELETE FROM nonces WHERE expiry<?',Date.now());
@@ -318,6 +337,8 @@ export function openHub(directory,config={}) {
       const {code}=actor;
       allowed(code);
       const caps=permissions(code);
+      if(op==='finance')return finance(db,code,x);
+      if(op==='partnerships')return partnership(db,code,x);
       if(op==='order'&&!caps.order)fail('运营方暂停了该工作室的发单权限。',403);
       if(op==='profile'&&!caps.publish)fail('运营方暂停了该工作室的名片编辑权限。',403);
       if(op==='action'&&['accept','quote'].includes(x.action)&&!caps.receive)fail('运营方暂停了该工作室的接单权限。',403);
@@ -369,7 +390,7 @@ export function openHub(directory,config={}) {
     });
   }
   function authenticate(op,envelope) {
-    if(!['releases/list','releases/file'].includes(op))fail('无效的授权请求。',403);
+    if(!['releases/list','releases/file','providers'].includes(op))fail('无效的授权请求。',403);
     checkSign(origin,op,envelope);
     const {publicKey:pub,nonce}=envelope;
     return commit(()=>{
@@ -383,6 +404,7 @@ export function openHub(directory,config={}) {
   }
   const hub={
     origin,db,process,directory,authenticate,
+    providers:createProviders({db,directory,commit,audit,member,allowed,query:config.query,chat:config.chat}),
     invite:options=>commit(()=>invitation(options)),
     revoke:code=>commit(()=>disable(code)),
     cancelInvites:()=>commit(()=>{
@@ -409,13 +431,13 @@ export function hubServer(hub) {
     try{
       if(req.method==='GET'&&req.url==='/health')return reply(res,200,{ok:true});
       if(req.url==='/admin'||req.url.startsWith('/admin/')||req.url.startsWith('/v1/releases/'))return await hub.handleControl(req,res,(status,data)=>reply(res,status,data));
-      if(req.method!=='POST'||!/^\/v1\/(join|state|profile|order|action|cost|costFile|disconnect|invite)$/.test(req.url))fail('请在自己的工作台使用协作功能。',404);
+      if(req.method!=='POST'||!/^\/v1\/(join|state|profile|order|action|cost|costFile|disconnect|invite|partnerships|finance|providers)$/.test(req.url))fail('请在自己的工作台使用协作功能。',404);
       if(req.headers.origin||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']||''))fail('需要服务器端 JSON 请求。',415);
       const ip=req.socket.remoteAddress,now=Math.floor(Date.now()/60000);
       let meter=window.get(ip);
       if(!meter||meter.minute!==now){meter={count:0,minute:now};window.set(ip,meter);}
       if(++meter.count>2400)fail('网络繁忙，请稍后再试。',429);
-      const op=req.url.slice(4),max=op==='cost'?12*1024*1024:['profile','state','order','action'].includes(op)?1_048_576:65_536;
+      const op=req.url.slice(4),max=['cost','providers','finance'].includes(op)?12*1024*1024:['profile','state','order','action'].includes(op)?1_048_576:65_536;
       if(Number(req.headers['content-length'])>max)fail('提交内容过大。',413);
       let length=0;
       const parts=[];
@@ -426,6 +448,10 @@ export function hubServer(hub) {
       }
       let body;
       try{body=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{fail('请求格式错误。');}
+      if(op==='providers'){
+        const code=hub.authenticate(op,body);
+        return reply(res,200,await hub.providers.serve(code,body.data));
+      }
       reply(res,200,hub.process(op,body));
     }catch(e){
       if(res.destroyed)return;if(res.headersSent)return res.destroy();

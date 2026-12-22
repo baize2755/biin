@@ -2,9 +2,39 @@ import {generateKeyPairSync,createPrivateKey,createPublicKey,createHash,randomUU
 import path from 'node:path';
 import fs from 'node:fs';
 import {pipeline} from 'node:stream/promises';
-import {platforms,hubOnly,goodVersion,compare,fingerprint,readBundle,reject,signRecord,digest,maxPackage,validateRecord} from '../lib/update-format.mjs';
+import {platforms,hubOnly,goodVersion,compare,fingerprint,harmonyStoreUrl,readBundle,reject,signRecord,digest,maxPackage,validateRecord} from '../lib/update-format.mjs';
 import {ownerOnly} from '../cloud/windows-private.mjs';
 const MB=1024*1024;
+function isHarmonyContainer(peek,ext,size){
+ const tailStart=Math.max(0,size-65557),tail=peek(tailStart,size-tailStart);
+ let end=-1;
+ for(let i=tail.length-22;i>=0;i--){
+  if(tail.readUInt32LE(i)===0x06054b50&&i+22+tail.readUInt16LE(i+20)===tail.length){end=i;break}
+ }
+ if(end<0||tail.readUInt16LE(end+4)||tail.readUInt16LE(end+6))return false;
+ const count=tail.readUInt16LE(end+10),length=tail.readUInt32LE(end+12),start=tail.readUInt32LE(end+16);
+ if(!count||count!==tail.readUInt16LE(end+8)||length>16*MB||start+length!==tailStart+end)return false;
+ const directory=peek(start,length),names=new Set();
+ let cursor=0;
+ for(let i=0;i<count;i++){
+  if(cursor+46>directory.length||directory.readUInt32LE(cursor)!==0x02014b50)return false;
+  const nameLength=directory.readUInt16LE(cursor+28);
+  const next=cursor+46+nameLength+directory.readUInt16LE(cursor+30)+directory.readUInt16LE(cursor+32);
+  if(!nameLength||next>directory.length||(directory.readUInt16LE(cursor+8)&1)!==0)return false;
+  const name=directory.toString('utf8',cursor+46,cursor+46+nameLength);
+  if(/^[\/]|[\\\x00]/.test(name)||name.split('/').includes('..')||names.has(name))return false;
+  names.add(name);cursor=next;
+ }
+ if(cursor!==length)return false;
+ if(ext==='app')return names.has('pack.info')&&[...names].some(name=>/^[^/]+\.hap$/.test(name));
+ if(!names.has('module.json')||start<32)return false;
+ // HAP sign-block layout from OpenHarmony's hapsigner. The footer is a format
+ // check only. DevEco/the target distribution channel still verifies the signature.
+ const footer=peek(start-32,32),blocks=footer.readUInt32LE(0),bytes=footer.readBigUInt64LE(4);
+ const magic=footer.toString('ascii',12,28),version=footer.readUInt32LE(28);
+ return blocks>0&&bytes>32n&&bytes<=BigInt(start)&&
+  (version<3?magic==='HAP Sig Block 42':magic==='<hap sign block>');
+}
 function checkContainer(file,ext,size){
  const fd=fs.openSync(file,'r');
  try{
@@ -21,6 +51,7 @@ function checkContainer(file,ext,size){
   else if(ext==='msi')valid=peek(0,8).toString('hex')==='d0cf11e0a1b11ae1';
   else if(ext==='pkg')valid=peek(0,4).toString()==='xar!';
   else if(ext==='dmg')valid=peek(size-512,4).toString()==='koly';
+  else if(ext==='hap'||ext==='app')valid=peek(0,4).toString('hex')==='504b0304'&&isHarmonyContainer(peek,ext,size);
   else valid=peek(0,4).toString('hex')==='504b0304';
   if(!valid)reject('安装包格式与所选平台不符。');
  }finally{fs.closeSync(fd)}
@@ -35,6 +66,7 @@ function urlOf(value,platform){
  if(platform==='workspace')reject('工作台必须使用 .bup 文件发布。');
  let u;try{u=new URL(value)}catch{reject('请输入有效的 HTTPS 地址。')}
  if(u.protocol!=='https:'||u.username||u.password||u.href.length>1800||Array.from(u.searchParams.keys()).some(k=>/^(access_token|token|signature|x-amz-signature|password|key)$/i.test(k)))reject('请使用不包含账号、口令或临时凭证的 HTTPS 地址。');
+ if(platform==='harmony'&&!harmonyStoreUrl(u.href))reject('请使用华为 AppGallery 官方应用详情链接。');
  return u.href;
 }
 export function createReleases({hub,directory}){
@@ -82,7 +114,7 @@ export function createReleases({hub,directory}){
   const {types:permitted,group}=platforms[platform],ext=url?'url':(query.get('name')||'').split('.').pop().toLowerCase();
   const expected=(query.get('sha256')||'').trim().toLowerCase();
   const externalDesktop=url&&group!=='mobile';
-  if((expected||externalDesktop)&&!/^[a-f0-9]{64}$/.test(expected))reject('请填写安装包文件的完整 SHA-256。');
+  if((expected||externalDesktop||!url&&platform==='harmony')&&!/^[a-f0-9]{64}$/.test(expected))reject('请填写安装包文件的完整 SHA-256。');
   if(url&&!externalDesktop&&expected)reject('应用商店链接无需填写文件摘要。');
   if(!url&&!permitted.includes(ext))reject('此平台要求 .'+permitted.join(' 或 .')+' 安装包。');
   check(read(),platform,version);

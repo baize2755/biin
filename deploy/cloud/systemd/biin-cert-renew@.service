@@ -1,0 +1,11 @@
+[Unit]
+Description=BIIN certificate renewal for %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/biin-cert-renew/%i.conf
+ExecStart=/usr/local/sbin/biin-renew-tls renew %i ${BIIN_CERT_CONFIG} ${BIIN_CERT_WORK} ${BIIN_CERT_LOGS} ${BIIN_CERT_LINEAGE} ${BIIN_CERT_REGION}
+TimeoutStartSec=45min
+UMask=0077

@@ -4,12 +4,13 @@ import {taxReview,reconciliations,adServiceFee,mergeReview,taxWorkbook} from '..
 import './tax-desk.css';
 import {TaxPortals} from './TaxPortals';
 import InvoiceRecon from './InvoiceRecon';
+import PartnershipTax from './PartnershipTax';
 type Row=Record<string,any>;
 type Props={
  records:Row[];calc:Row;month:string;settings:Row;notify:(message:string)=>void;
  onOpen?:(kind:string,seed?:Row)=>void;onEdit?:(row:Row)=>void;
  onBill?:(id:string)=>void;onNavigate?:(page:string)=>void;
- canConfigure?:boolean;canWrite?:boolean;mutate?:(ops:Row[],reason?:string)=>Promise<boolean>;
+ canConfigure?:boolean;canLink?:boolean;canWrite?:boolean;mutate?:(ops:Row[],reason?:string)=>Promise<boolean>;
 };
 const amount=(n:number|null|undefined)=>n==null?'—':(n/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const tabs=[['issues','查漏补缺'],['compare','账实核对'],['quarter','季度汇总'],['ad','文化事业建设费']];
@@ -24,7 +25,7 @@ function AdFee(){
   <p>此处仅供试算，切换标签时清空。请查 <a href="https://fgk.chinatax.gov.cn/zcfgk/c102416/c5194625/content.html" target="_blank" rel="noreferrer">计费范围</a> 与 <a href="https://fgk.chinatax.gov.cn/zcfgk/c102416/c5238338/content.html" target="_blank" rel="noreferrer">2025–2027 年减征政策</a>。不写入账本。</p>
  </div>
 }
-export default function TaxDesk({records,calc,month,settings,canConfigure,notify,onOpen,onEdit,onBill,onNavigate,canWrite=false,mutate}:Props){
+export default function TaxDesk({records,calc,month,settings,canConfigure,canLink,notify,onOpen,onEdit,onBill,onNavigate,canWrite=false,mutate}:Props){
  const data=useMemo(()=>taxReview(records,calc,month),[records,calc,month]);
  const saved=JSON.stringify(data.review);
  const [fields,setFields]=useState<Row>(()=>({...data.review}));
@@ -81,6 +82,7 @@ export default function TaxDesk({records,calc,month,settings,canConfigure,notify
    <button className="txd-main" type="button" onClick={exportBook} disabled={!data.monthActive||errors} title="包含当期核对值、发票、报销等 9 张表，不包含身份证、银行卡或附件"><Download size={16}/>导出核对底稿</button></div>
    <TaxPortals city={settings.city||''} onConfigure={canConfigure&&onOpen?()=>onOpen('settings'):undefined}/>
    {data.monthActive&&<InvoiceRecon records={records} month={month} calc={calc} disabled={readOnly} mutate={mutate} notify={notify} onEdit={onEdit} onBill={onBill}/>}
+   {canLink&&window.filmledger?.opc&&<PartnershipTax records={records}/>}
    <div className="txd-tabs">{tabs.map(([k,title])=><button key={k} type="button" aria-expanded={expanded===k} onClick={()=>setExpanded(expanded===k?'':k)}>
     {title}{k==='issues'&&<b className={data.issues.length?'txd-warn':''}>{data.issues.length}</b>}
     {k==='compare'&&<b className={differences?'txd-warn':''}>{differences?differences+' 项差额':matched+'/6'}</b>}<ChevronDown size={14}/>

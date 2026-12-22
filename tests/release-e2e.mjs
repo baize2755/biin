@@ -13,7 +13,9 @@ import {signedBytes,readInvite} from '../network/protocol.mjs';
 import {remote} from '../cloud/opc-network.mjs';
 import {packProgram,digest,validateRecord} from '../lib/update-format.mjs';
 import {VERSION} from '../lib/ledger.mjs';
+import {writeZip} from '../desktop/archive.mjs';
 import {restore} from '../tools/safecopy.mjs';
+import { issueFirstOwner, waitForWorkspace } from './first-owner-fixture.cjs';
 const source=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'ota-qa-')),company=path.join(root,'company');
 const home=process.env.TEST_WORKSPACE_DIR||source;
@@ -24,12 +26,29 @@ const headers={};let csrf,child;
 async function ask(base,p,body,expected=200){
  const binary=Buffer.isBuffer(body);
  const res=await fetch(base+p,{method:body===undefined?'GET':'POST',headers:{origin:base,...(headers[base]?{cookie:headers[base]}:{}),...(csrf&&base===origin?{'x-baoying-csrf':csrf}:{}),'content-type':binary?'application/octet-stream':'application/json'},body:binary?body:body!==undefined?JSON.stringify(body):undefined});
- const cookie=res.headers.get('set-cookie');if(cookie)headers[base]=cookie.split(';')[0];
+ const cookies=res.headers.getSetCookie();
+ const cookie=cookies.find(line=>/^[^=]+=[^;]+;/.test(line))||cookies[0];
+ if(cookie)headers[base]=cookie.split(';')[0];
  let data=await res.json();assert.equal(res.status,expected,p.split('?')[0]+' '+res.status+' '+(data.error||''));return data;
 }
 const post=(p,body,status)=>ask(workspace,'/ledger/api/'+p,body,status);
 const list=()=>post('updates/status');
 const publish=(platform,version,name,bytes,expected,url='',sha256='')=>ask(origin,'/admin/releases/publish?'+new URLSearchParams({platform,version,name,notes:'虚构网络版本联调',url,sha256}),bytes,expected);
+function harmonyFixtures(){
+ const sourceFile=path.join(root,'unsigned-fixture.hap');
+ const moduleInfo=Buffer.from(JSON.stringify({app:{bundleName:'com.biin.workspace',versionName:'1.0.0'}}));
+ writeZip(sourceFile,[{name:'module.json',bytes:moduleInfo},{name:'fixture.bin',bytes:Buffer.alloc(9*1024*1024)}]);
+ const unsigned=fs.readFileSync(sourceFile),end=unsigned.length-22,central=unsigned.readUInt32LE(end+16);
+ // A synthetic sign-block shape tests archive screening. It is not an installable HAP.
+ const footer=Buffer.alloc(35),tail=Buffer.from(unsigned.subarray(central));
+ footer.writeUInt32LE(1,3);footer.writeBigUInt64LE(BigInt(footer.length),7);
+ footer.write('<hap sign block>',15);footer.writeUInt32LE(3,31);
+ tail.writeUInt32LE(central+footer.length,tail.length-6);
+ const hap=Buffer.concat([unsigned.subarray(0,central),footer,tail]);
+ const packed=path.join(root,'fixture.app');
+ writeZip(packed,[{name:'pack.info',bytes:Buffer.from('{}')},{name:'entry-default.hap',bytes:hap}]);
+ return {unsigned,hap,app:fs.readFileSync(packed)};
+}
 async function channels(){
  const empty=Buffer.alloc(0),zip=Buffer.from([80,75,3,4,1,2,3,4]),msi=Buffer.from('d0cf11e0a1b11ae1','hex'),pkg=Buffer.from('xar!sample');
  const exe=Buffer.alloc(2*1024*1024+23);
@@ -45,7 +64,15 @@ async function channels(){
  await publish('macos-cloud','1.0.0','',empty,200,'https://example.invalid/demo.pkg',digest(pkg));
  await publish('windows-hub','1.0.0','fixture.zip',zip);
  await publish('macos-hub','1.0.0','fixture.pkg',pkg);
- await publish('harmony','1.0.0','fixture.hap',zip);
+ const harmony=harmonyFixtures();
+ await publish('harmony','1.0.0','fixture.hap',harmony.hap,400);
+ await publish('harmony','1.0.0','fixture.hap',zip,400,'',digest(zip));
+ await publish('harmony','1.0.0','fixture.hap',harmony.unsigned,400,'',digest(harmony.unsigned));
+ await publish('harmony','1.0.0','fixture.hap',harmony.hap,409,'',digest(zip));
+ await publish('harmony','1.0.0','fixture.hap',harmony.hap,200,'',digest(harmony.hap));
+ await publish('harmony','1.1.0','fixture.app',harmony.app,200,'',digest(harmony.app));
+ await publish('harmony','1.2.0','',empty,400,'https://appgallery.huawei.com.example.invalid/app/C123456');
+ await publish('harmony','1.2.0','',empty,200,'https://appgallery.huawei.com/#/app/C123456');
  const admin=await ask(origin,'/admin/releases/list'),hubPackage=admin.items.find(m=>m.platform==='macos-hub');
  const ownerURL=origin+'/admin/releases/download?id='+hubPackage.id;
  assert.equal((await fetch(ownerURL)).status,401);
@@ -73,6 +100,26 @@ async function channels(){
   await post('updates/install',{id:item.id,password,confirm:true,sha256:item.sha256},409);
   const dl=await fetch(workspace+'/ledger/api/updates/download?id='+item.id,{headers:{cookie:headers[workspace]}});
   assert.equal(dl.status,200);assert.deepEqual(Buffer.from(await dl.arrayBuffer()),exe);
+  const native=await post('updates/harmony/status');
+  assert.equal(native.trusted,true);assert.equal(native.items.length,3);
+  assert.ok(native.items.every(row=>row.platform==='harmony'));
+  const selected=native.items.find(row=>row.name.endsWith('.hap'));
+  const download=workspace+'/ledger/api/updates/harmony/download?id=';
+  assert.equal((await fetch(download+selected.id+'&offset=0')).status,401);
+  const auth={headers:{cookie:headers[workspace]}};
+  assert.equal((await fetch(download+item.id+'&offset=0',auth)).status,404);
+  assert.equal((await fetch(download+selected.id+'&offset=3',auth)).status,400);
+  const chunkSize=8*1024*1024;
+  const chunks=[];
+  for(let offset=0;offset<harmony.hap.length;offset+=chunkSize){
+   const response=await fetch(download+selected.id+'&offset='+offset,auth);
+   assert.equal(response.status,200);
+   chunks.push(Buffer.from(await response.arrayBuffer()));
+  }
+  assert.deepEqual(Buffer.concat(chunks),harmony.hap);
+  assert.equal(digest(Buffer.concat(chunks)),selected.sha256);
+  await ask(origin,'/admin/releases/withdraw',{id:selected.id});
+  assert.equal((await fetch(download+selected.id+'&offset=0',auth)).status,404);
  }
  console.log('Desktop and mobile channels, HTTPS and SHA-256, owner-only administration packages, old catalog and multichunk downloads checked');
 }
@@ -90,12 +137,9 @@ const fake=(v,bad=false)=>{
 async function start(){
  const env={...process.env,BAICE_PUBLIC_ORIGIN:'',BAICE_DISABLE_OTA:'',AI_INTERNAL_URL:'',LEDGER_DATA_DIR:company,LEDGER_PORT:'19491'};
  child=spawn(process.execPath,['start.mjs','--no-open'],{cwd:home,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
- let output='';child.stdout.on('data',b=>{output+=b});child.stderr.on('data',b=>console.error(String(b).slice(0,220)));
- for(let k=0;k<180;k++){
-  if(output.includes('/ledger/access/'))return output.match(/#setup=([\w-]+)/)?.[1]||'';
-  if(child.exitCode!=null)break;await wait(120)
- }
- throw Error('工作台未启动')
+ child.stdout.resume();
+ child.stderr.on('data',b=>console.error(String(b).slice(0,220)));
+ await waitForWorkspace(workspace,child);
 }
 async function stop(){
  if(!child||child.exitCode!==null||child.signalCode!==null)return;
@@ -114,8 +158,10 @@ try{
  server.listen(19492,'127.0.0.1');await once(server,'listening');
  let ticket=hub.issueSetup().split('#setup=')[1];
  const auth=await ask(origin,'/admin/setup',{ticket,password});csrf=auth.csrf;
- const token=await start();
- await ask(workspace,'/ledger/auth/activate',{username:'admin',token,password,month:'2026-12',brand:'测试工作室'});
+ await start();
+ const token=await issueFirstOwner(workspace,{dataDirectory:company});
+ await ask(workspace,'/ledger/auth/setup',{token});
+ await ask(workspace,'/ledger/auth/setup/complete',{username:'admin',password,month:'2026-12',brand:'测试工作室'});
  const j=await post('opc/join',{name:'测试工作室',city:'杭州',invitation:hub.invite({admin:false})});assert(j.connected);
  const startData=await post('data');
  await post('data',{revision:startData.revision,ops:[{action:'save',record:{id:'fixture-project',kind:'project',name:'本机升级验证项目',contract:1000,rate:6,status:'制作中',budget:200,categoryId:'tvc'}}]});
@@ -152,7 +198,8 @@ try{
  await verifyFile();console.log('3.2 fixture attachment bytes preserved');assert.equal((await post('assistant/status')).mode,'agent_plan');assert.equal((await post('drive/project?projectId=fixture-project')).project.id,'fixture-project');
  restore({archive:status.archive,password,destination:path.join(root,'restored')});
  console.log('upgrade '+v+' passed, encrypted restore OK');
- await stop();assert.equal(await start(),'');
+ await stop();await start();
+ assert.equal(await issueFirstOwner(workspace,{dataDirectory:company,expectedStatus:409}),undefined);
  await ask(workspace,'/ledger/auth/login',{username:'admin',password});assert.equal((await list()).current,v);
  await publish('workspace',v2,'bad-start.bup',fake(v2,true));
  await change((await list()).items.find(x=>x.version===v2),v,false);

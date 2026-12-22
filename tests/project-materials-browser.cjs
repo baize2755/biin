@@ -1,22 +1,22 @@
 // Requires a built workspace, Chrome and Playwright. Uses its own temporary studio and no external network.
 const {chromium}=require("playwright"),cp=require('node:child_process'),fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const { firstOwnerPage } = require('./first-owner-fixture.cjs');
 const scratch=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'baice-materials-'));
 const root=path.resolve(process.env.APPCHECK||'./'),port=Number(process.env.MATERIALS_TEST_PORT||19539),local='http://127.0.0.1:'+port+'/ledger/';
 let child,b,page;
 const password='Baice!'+require('node:crypto').randomBytes(15).toString('hex');
-const start=async()=>new Promise((resolve,reject)=>{
- let output='';child=cp.spawn((fs.existsSync(path.resolve(root,'runtime/node.exe'))?path.resolve(root,'runtime/node.exe'):process.execPath),['start.mjs','--no-open'],{cwd:root,env:{...process.env,AI_INTERNAL_URL:'',BAICE_PUBLIC_ORIGIN:'',BAICE_LEAD_ARK_KEY:'',BAICE_LEAD_ARK_MODEL:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:scratch},stdio:['ignore','pipe','pipe']});
- const timer=setTimeout(()=>reject(Error('等待工作台启动超时')),20000);
- child.once('error',reject);
- child.once('close',c=>{clearTimeout(timer);reject(Error('工作台退出 '+c))});
- child.stdout.on('data',d=>{output+=d;const m=output.match(/http:\/\/127\.0\.0\.1:\d+\/ledger\/access\/(?:#setup=[A-Za-z0-9_-]+)?\s/);if(m){clearTimeout(timer);resolve(m[0].trim())}});
-});
+const start=()=>{
+ child=cp.spawn((fs.existsSync(path.resolve(root,'runtime/node.exe'))?path.resolve(root,'runtime/node.exe'):process.execPath),['start.mjs','--no-open'],{cwd:root,env:{...process.env,AI_INTERNAL_URL:'',BAICE_PUBLIC_ORIGIN:'',BAICE_LEAD_ARK_KEY:'',BAICE_LEAD_ARK_MODEL:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:scratch},stdio:['ignore','pipe','pipe']});
+ child.stdout.resume();
+ child.stderr.resume();
+ return firstOwnerPage(port,scratch,child);
+};
 (async()=>{try{
  const link=await start();assert.ok(link.startsWith(local+'access/#setup='));
  b=await chromium.launch({channel:'chrome',headless:true,downloadsPath:scratch});page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(9000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message.slice(0,300)));
  assert.equal((await fetch(local+'api/drive/state')).status,401);
- await page.goto(link);await page.locator('[name=brand]').fill('柏策');await page.locator('[name=month]').fill('2026-11');await page.locator('[name=password]').fill(password);await page.locator('#go').click();
+ await page.goto(link);await page.locator('[name=brand]').fill('柏策');await page.locator('[name=month]').fill('2026-11');await page.locator('[name=password]').fill(password);await page.locator('[name=confirmPassword]').fill(password);await page.locator('#go').click();
  await page.locator('.bw-home .ac-mini').waitFor();
  const nav=name=>page.locator('.sidebar nav').getByText(name,{exact:true}).click();
  const btn=name=>page.getByRole('button',{name,exact:true}).first().click();

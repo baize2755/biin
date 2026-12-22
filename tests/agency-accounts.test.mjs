@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createAgencyAccounts, effectiveAgencyPermissions } from '../cloud/agency-accounts.mjs';
-import { LocalStore } from '../desktop/store.mjs';
+import { LocalStore, OWNER } from '../desktop/store.mjs';
 
 const codeRoot = fileURLToPath(new URL('..', import.meta.url));
 const xiaoBaiAdmin = { Authorization: 'Bearer qa-xiaobai-admin' };
@@ -209,6 +209,74 @@ test('过期激活和登录会话不能使用，账库中不保存原始令牌�
   assert.ok(storedSession.token_hash !== active.sessionToken);
   epoch += 3001;
   assert.equal(service.authenticate(active.sessionToken), null);
+});
+
+test('旧版待开通所有者保留账号身份，普通邀请和已经开通账号的重置仍然有效', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'baicework-account-upgrade-qa-'));
+  const store = new LocalStore(directory);
+  t.after(() => { store.close(); fs.rmSync(directory, { force: true, recursive: true }); });
+  const previous = createAgencyAccounts({ store });
+  const bootstrap = { id: 'system-first-run', source: 'bootstrap', role: 'admin' };
+  const reserved = previous.command(bootstrap, { action: 'invite', ...actorOptions('admin', ['admin']) });
+  store.sqlite.exec('DROP TABLE agency_first_owner_setup');
+  const service = createAgencyAccounts({ store });
+
+  const oldActivation = { token: reserved.activationToken, password: samplePassword };
+  await assert.rejects(service.activate(oldActivation), { status: 400 });
+  const link = service.issueSetup();
+  const legacyInvitation = store.sqlite.prepare('SELECT 1 FROM agency_account_activations WHERE account_id=?');
+  assert.equal(legacyInvitation.get(reserved.account.id), undefined);
+  const setup = service.exchangeSetup(link.token);
+  const owner = await service.completeSetup({
+    username: 'qa-first-owner', password: samplePassword, brand: '测试工作室', month: '2026-12',
+  }, { token: setup.token });
+  assert.equal(owner.actor.id, reserved.account.id);
+  assert.equal(owner.actor.username, 'qa-first-owner');
+  assert.equal(owner.actor.isWorkspaceOwner, true);
+
+  const invite = service.command(owner.actor, { action: 'invite', ...actorOptions('qa-member', ['sales']) });
+  const member = await service.activate({ token: invite.activationToken, password: samplePassword });
+  assert.equal(member.actor.id, invite.account.id);
+  assert.equal(member.actor.isWorkspaceOwner, false);
+  const reset = service.command(owner.actor, { action: 'reset', id: owner.actor.id });
+  assert.throws(() => service.issueSetup(), { status: 409 });
+  const restored = await service.activate({ token: reset.activationToken, password: secondPassword });
+  assert.equal(restored.actor.id, owner.actor.id);
+  assert.equal(restored.actor.isWorkspaceOwner, true);
+});
+
+test('首位所有者的账套配置写入失败会整体回滚，还可用原开通会话重试', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'baicework-account-setup-rollback-qa-'));
+  const store = new LocalStore(directory);
+  t.after(() => { store.close(); fs.rmSync(directory, { force: true, recursive: true }); });
+  const service = createAgencyAccounts({ store });
+  const setup = service.exchangeSetup(service.issueSetup().token);
+  const fields = { username: 'qa-first-owner', password: samplePassword, brand: '联调工作室', month: '2026-12' };
+  const failure = new Error('QA initializer failed after writing settings');
+  function writeSettings({ brand, month }) {
+    const record = { id: 'settings', kind: 'settings', workspaceName: brand, startDate: month + '-01' };
+    store.sqlite.prepare('INSERT INTO ledger_records(owner,id,kind,data,updated) VALUES(?,?,?,?,?)')
+      .run(OWNER, record.id, record.kind, JSON.stringify(record), fields.month + '-01T00:00:00.000Z');
+    store.sqlite.prepare('INSERT INTO ledger_meta(owner,revision) VALUES(?,1)').run(OWNER);
+  }
+
+  await assert.rejects(service.completeSetup(fields, {
+    token: setup.token,
+    initializeWorkspace(settings) { writeSettings(settings); throw failure; },
+  }), failure);
+  assert.deepEqual(store.snapshot().records, []);
+  assert.equal(store.revision(), 0);
+  assert.equal(store.sqlite.prepare('SELECT 1 FROM agency_accounts LIMIT 1').get(), undefined);
+  assert.equal(store.sqlite.prepare('SELECT 1 FROM agency_account_sessions LIMIT 1').get(), undefined);
+  assert.deepEqual(service.setupSession(setup.token), { expiresAt: setup.expiresAt });
+
+  const owner = await service.completeSetup(fields, { token: setup.token, initializeWorkspace: writeSettings });
+  assert.equal(service.authenticate(owner.sessionToken)?.id, owner.actor.id);
+  assert.equal(service.setupSession(setup.token), null);
+  assert.equal(store.revision(), 1);
+  assert.deepEqual(store.snapshot().records, [{
+    id: 'settings', kind: 'settings', workspaceName: fields.brand, startDate: fields.month + '-01',
+  }]);
 });
 
 test('邀请管理员设置密码，角色和组织绑定持久化，退出、重置和撤销都失效旧会话', async t => {

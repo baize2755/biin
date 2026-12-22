@@ -1,15 +1,19 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>连接服务器 · BIIN</title><link rel="stylesheet" href="/connect.css"><script defer src="/connect.js"></script></head>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>连接服务器 · BIIN</title><link rel="icon" type="image/png" href="/app-icon.png"><link rel="stylesheet" href="/connect.css"><script defer src="/connect.js"></script></head>
 <body><main>
-<section class="splash"><div class="brand"><svg viewBox="0 0 44 44" width="40" height="40" aria-hidden="true"><path d="M6 35V10L21 4L37 11V18L21 12L13 15V27L22 31L31 27V23L21 27L16 25V20L30 15L38 18V32L22 39Z" fill="currentColor"/></svg><span id="logo">BIIN</span></div>
+<section class="splash"><div class="brand"><img src="/app-icon.png" width="40" height="40" alt=""><span id="logo">独立工作台</span></div>
 <div class="intro"><small id="eyebrow">工作室 · 云端</small><h2 id="headline">换一台电脑，<br>继续手头的工作。</h2><p id="sub">客户、项目、账务和云盘资料，<br>都保存在你的工作室服务器上。</p></div>
 <svg class="scene" viewBox="0 0 660 290" aria-hidden="true"><g id="lines" fill="none"></g></svg><footer>BIIN 　/　 3.5.0</footer></section>
-<section class="content"><form id="form"><span class="step">01　连接服务器　　<span>02　账号登录</span></span>
-<h1 id="title">连接工作室</h1><p id="hint">请使用部署完成后拿到的 HTTPS 地址或首次开通链接。</p>
-<label for="label" id="lab">工作室名称 <em>本机备注，选填</em></label><input id="label" maxlength="40" placeholder="例如，北双" autocomplete="off">
-<label for="address">服务器地址</label><input required type="url" id="address" placeholder="https://你的域名 或 https://IP:端口" autocomplete="off" spellcheck="false">
-<button type="button" id="loop" hidden>使用已建立的本机私有隧道</button>
-<details id="more"><summary>自签 IP 证书</summary><label for="pin">SHA-256 指纹</label><textarea id="pin" rows="2" spellcheck="false" placeholder="粘贴服务器部署时显示的 64 位证书指纹"></textarea><p>请从受信任的管理终端独立核对，证书变更时须重新填写。正式域名通常无需此项。</p></details>
+<section class="content"><form id="form">
+<h1 id="title">连接工作室</h1><p id="hint">使用部署管理员提供的 HTTPS 域名。验证后即可用已有工作台账号登录。</p>
+<label for="address" id="address-label">工作台地址</label>
+<input required type="text" inputmode="url" id="address" maxlength="1600" placeholder="例如 work.example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hint">
+<label for="label" id="lab">工作室名称 <em>本机专属应用名称，选填</em></label><input id="label" maxlength="40" placeholder="输入你的工作室名称" autocomplete="off">
+<div class="connection-help">
+<details id="first-use"><summary>首次开通</summary><p id="first-use-help">请向部署管理员领取一次性的工作台开通链接，将完整链接粘贴到工作台地址，包括 <code>/ledger/access/#setup=…</code>。连接后按提示设置首位管理员账号。</p></details>
+<details id="more"><summary id="pin-title">自签 IPv4 证书</summary><p id="pin-help">如暂用自签证书，请输入完整的 HTTPS IPv4 地址，并从受信任的部署终端独立核对证书指纹。切换到正式域名后会使用标准证书校验。</p><label for="pin">SHA-256 指纹</label><textarea id="pin" rows="2" spellcheck="false" placeholder="粘贴 64 位十六进制证书指纹" aria-describedby="pin-help"></textarea></details>
+</div>
+<div role="status" id="status"></div>
 <div role="alert" id="error"></div><button type="submit" id="go" disabled>验证并连接　→</button>
-<div class="foot"><label for="file" class="file">导入连接文件</label><input type="file" id="file" accept=".json,.biin" hidden><button type="button" id="clear">清空表单</button></div>
-<p class="note" id="note">验证成功后只记住连接信息。账号与密码在下一页输入。</p>
+<div class="foot"><button type="button" id="import" disabled>导入连接文件</button><input type="file" id="file" accept=".json,.biin" hidden><button type="button" id="clear" disabled>清空表单</button></div>
+<p class="note" id="note">应用会记住已验证的服务器地址。请在下一页输入账号和密码。</p>
 </form></section></main></body></html>

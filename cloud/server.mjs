@@ -3,8 +3,12 @@ import {createDriveNaming} from './drive-naming.mjs';
 import {tagAnalysis,backfillAnalysisTags} from './analysis-tags.mjs';
 import {createWebsite} from './website.mjs';
 import {recognizeStatement,statementAIReady} from './statements.mjs';
+import {projectAssessments} from './assessment-queue.mjs';
+import {workspaceServices} from './workspace-services.mjs';
 import {createOpcNetwork} from './opc-network.mjs';
 import {businessCases,businessResponse,projectPosition} from '../lib/business-view.mjs';
+import {projectContractAmounts} from '../lib/project-addons.mjs';
+import {detailsKeys,disclosureValues,moneyFields,textFields} from '../lib/project-disclosure.mjs';
 import {createProjectService} from './project-service.mjs';
 import {createProjectProvider} from './project-documents.mjs';
 import {attachmentInfo,previewPdfPage} from './file-preview.mjs';
@@ -20,7 +24,7 @@ import * as filesRoute from '../desktop/files-route.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
 import {contractServices} from '../desktop/contract-service.mjs';
 import {contractTotals} from '../lib/contracts.mjs';
-import {DEFAULTS,VERSION} from '../lib/ledger.mjs';
+import {calculate,DEFAULTS,money,validateRecord,VERSION} from '../lib/ledger.mjs';
 import {DEFAULT_RULES,validateRules,reminderSnapshot,businessNodes} from './reminders.mjs';
 import {createAssistantTasks} from './assistant-tasks.mjs';
 import {createReceiptService} from './receipts.mjs';
@@ -29,7 +33,7 @@ import {createExternalReimbursements,externalBodyLimit,externalRecognitionBodyLi
 import {createReimbursementBank} from './reimbursement-bank.mjs';
 import {createExternalReceiptOCR} from './external-receipt-ocr.mjs';
 import {workspaceRequest,bindWorkspaceActor,dialogue} from './workspace-ai.mjs';
-import {initWorkspaceAI,workspaceAIStatus,manageWorkspaceAI,workspaceProjects,workspaceReceipts,workspaceContacts,workspaceContractAI} from './workspace-ai.mjs';
+import {askWorkspaceAI,workspaceConnectionId,initWorkspaceAI,workspaceAIStatus,manageWorkspaceAI,workspaceProjects,workspaceReceipts,workspaceContacts,workspaceContractAI} from './workspace-ai.mjs';
 import {AISettings} from '../desktop/doubao.mjs';
 import {createContractProvider,cloudContractAI} from './contract-provider.mjs';
 import {createReceiptProvider} from './receipt-provider.mjs';
@@ -59,12 +63,12 @@ const saveRecord=async record=>{const res=await dataRoute.POST(request('/api/dat
 const saveOps=async(ops,revision,reason='',reimbursementCommand='',externalAdoption)=>{const response=await dataRoute.POST(request('/api/data','POST',{revision,ops,reason}),reimbursementCommand,externalAdoption);const body=await response.json();if(!response.ok)throw fail(body.error,response.status);autoBackup();updateSharedPlan(ops);return body;};
 let extraReferences=()=>[];
 const drive=createDrive({store,root,extraReferences:()=>extraReferences()});
-const crm=createAgencyCRM({store,saveOps,drive});
+const crm=createAgencyCRM({store,saveOps,drive,onProjectWon:(actor,id)=>assessments?.afterSave(actor,id,'won')});
 const operations=createAgencyOperations({store});
 const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
 
-const opc=createOpcNetwork({store,root,bridgeToken,drive,analyzed:(actor,input)=>analyzed(actor,input)});
+const opc=createOpcNetwork({store,root,bridgeToken,drive,saveOps,exclusive,analyzed:(actor,input)=>analyzed(actor,input)});
 const website=createWebsite({store,root,drive,opc});
 let publishTimer;
 function updateSharedPlan(ops){
@@ -92,7 +96,9 @@ async function workspaceAPI(req,res,p,u,actor){
  try{
   const api=p.startsWith('/api/');
   if(api){
-   if(!studioAdmin(actor))throw fail('仅限本工作室的公司管理员',403);
+   const harmonyRead=standalone&&req.method==='GET'&&p.startsWith('/api/updates/harmony/')&&localActor(actor)&&
+    ['project.read','sales.read','finance.read','accounts.manage'].some(permission=>has(actor,permission));
+   if(!harmonyRead&&!studioAdmin(actor))throw fail('仅限本工作室的公司管理员',403);
    if(!['GET','HEAD'].includes(req.method))requireLocalOrigin(req);
   }else if(!['GET','HEAD'].includes(req.method))throw fail('不支持此请求',405);
   if(p==='/api/drive/naming'){
@@ -174,22 +180,29 @@ async function workspaceAPI(req,res,p,u,actor){
  }
 }
 const installedLocal=standalone&&process.env.BIIN_INSTALLED_LOCAL==='1'&&!process.env.BAICE_PUBLIC_ORIGIN;
-const firstOwner={source:'bootstrap',role:'admin',id:'system-first-run'};
-function prepareFirstOwner(){
- if(!standalone)return '';
- const rows=store.sqlite.prepare('SELECT id,status,username FROM agency_accounts').all();
- if(rows.length===0)return accounts.command(firstOwner,{action:'invite',username:'admin',displayName:'工作室管理员',roles:['admin']}).activationToken;
- if(rows.length===1&&rows[0].status==='pending'&&rows[0].username==='admin'&&!store.sqlite.prepare("SELECT 1 FROM agency_account_audit WHERE action='activate' LIMIT 1").get())
-  return accounts.command(firstOwner,{action:'reset',id:rows[0].id}).activationToken;
- return '';
+function writeFirstOwnerSettings({brand,month}){
+ const db=store.sqlite;
+ // This runs inside the same SQLite transaction as the account and login session.
+ if(db.prepare('SELECT 1 FROM ledger_records WHERE owner=? LIMIT 1').get(OWNER))return false;
+ const record={...DEFAULTS,id:'settings',kind:'settings',workspaceName:brand,name:brand,startDate:month+'-01'};
+ const errors=validateRecord(record,[record]);
+ if(errors.length)throw fail(errors.join('。'));
+ const now=new Date().toISOString(),data=JSON.stringify(record);
+ db.prepare('INSERT INTO ledger_meta(owner,revision,token) VALUES(?,1,?) ON CONFLICT(owner) DO UPDATE SET revision=revision+1,token=excluded.token')
+  .run(OWNER,crypto.randomUUID());
+ db.prepare('INSERT INTO ledger_records(owner,id,kind,data,updated) VALUES(?,?,?,?,?)')
+  .run(OWNER,record.id,record.kind,data,now);
+ db.prepare('INSERT INTO ledger_audit(id,owner,at,action,record_id,before,after) VALUES(?,?,?,?,?,NULL,?)')
+  .run(crypto.randomUUID(),OWNER,now,'create',record.id,data);
+ return true;
 }
-export let initialActivation=prepareFirstOwner();
 const agencyPortal=createAgencySupplierPortal({store,operations});
 const safeStorage=cloudSecretStorage(bridgeToken);
+const services=workspaceServices({store,root,safe:safeStorage,opc});
 if(standalone)initWorkspaceAI(root,safeStorage,id=>{
  const row=store.sqlite.prepare("SELECT roles FROM agency_accounts WHERE id=? AND status='active'").get(id);
  return !!row&&accounts.isWorkspaceOwner(id)&&JSON.parse(row.roles).includes('admin');
-});
+},services);
 const driveNaming=standalone?createDriveNaming({drive,store,safe:safeStorage}):null;
 const analyzed=(actor,input)=>driveNaming?.onAnalyzed(actor,input);
 const projectProvider=createProjectProvider(ai,{bridgeToken});
@@ -198,20 +211,27 @@ const recognizeContact=createContactRecognition(ai);
 const billingBridge=createReceiptProvider(ai,{bridgeToken});
 const receiptProvider=standalone?workspaceReceipts():billingBridge;
 const receipts=createReceiptService({store,analyzed,bridge:receiptProvider});
-const assistantTasks=createAssistantTasks({root,safe:safeStorage,checkFile:(id,kind,usage)=>{
+function canAssess(actor){
+ const current=actor?.source==='local'&&accounts.currentActor(actor.id);
+ return !!(current?.isWorkspaceOwner&&studioAdmin(current)&&has(current,'project.read')&&has(current,'sales.read')&&has(current,'finance.write'));
+}
+const assistantTasks=createAssistantTasks({canAssess,root,safe:safeStorage,checkFile:(id,kind,usage)=>{
  if(kind==='receipt'){
   if(!store.sqlite.prepare('SELECT 1 FROM ledger_uploads WHERE owner=? AND id=?').get(OWNER,id))throw fail('附件已失效，请重新上传。',409);
  }else if(usage==='组队分析资料'){
   if(!store.sqlite.prepare('SELECT 1 FROM drive_files WHERE id=? AND trash=0').get(id)&&
      !store.sqlite.prepare('SELECT 1 FROM ledger_uploads WHERE owner=? AND id=?').get(OWNER,id))throw fail('项目资料已移除，请重新选择。',409);
  }else drive.describe(id)
-},run:(kind,input,actor,signal)=>workspaceRequest(async()=>{
+},saveAssessment:(job,result,actor)=>assessments.publish(job,result,actor),run:(kind,input,actor,signal,id)=>workspaceRequest(async()=>{
  bindWorkspaceActor(actor);
  if(!workspaceAIStatus().configured)throw fail('请在公司与设置核对本工作室的豆包连接。',409);
+ if(kind==='assessment')return assessments.run(input,actor,signal,id);
  if(kind==='receipt')return receipts.recognize(input,{headers:{},actor:actor.id});
  const {planProject}=await import('./project-planner.mjs');
  return planProject({body:input,actor,drive,store,opc,analyzed});
 },signal)});
+const assessments=standalone?projectAssessments({store,opc,tasks:assistantTasks,connection:workspaceConnectionId,ask:askWorkspaceAI,
+ allowed:canAssess}):null;
 extraReferences=()=>[...assistantTasks.fileReferences(),...opc.worksReferences()];
 const bank=createReimbursementBank(root);
 const reimbursements=createReimbursementService({store,saveOps,bank});
@@ -233,14 +253,15 @@ async function authorize(req){
  const who=await res.json();if(!['admin','companion'].includes(who.role))throw fail('无账务权限',403);return who;
 }
 const sessionCookie=standalone?'baice_'+crypto.createHash('sha256').update(bridgeToken).digest('hex').slice(0,14):'baicework_session';
+const setupCookie='baice_setup_'+sessionCookie.slice('baice_'.length);
 const baseLegacyPermissions=['sales.read','sales.write','project.read','project.write','procurement.read','procurement.write','delivery.read','delivery.write','finance.read','finance.write'];
 const legacyAdminPermissions=[...baseLegacyPermissions,'accounts.manage','sales.approve','procurement.approve','delivery.approve','settings.manage'];
-function localSession(req){
+function localSession(req,name=sessionCookie){
  const header=req.headers.cookie||'';
  if(header.length>8192)throw fail('登录已过期，请重新登录。',401);
- const entries=header.split(';').map(value=>value.trim()).filter(value=>value.startsWith(sessionCookie+'='));
+ const entries=header.split(';').map(value=>value.trim()).filter(value=>value.startsWith(name+'='));
  if(!entries.length)return {present:false,token:null};
- const raw=entries.length===1?entries[0].slice(sessionCookie.length+1):'';
+ const raw=entries.length===1?entries[0].slice(name.length+1):'';
  return {present:true,token:/^[A-Za-z\d_-]{16,256}$/.test(raw)?raw:null};
 }
 async function requestActor(req){
@@ -274,9 +295,73 @@ function cookieHeader(req,token='',expiresAt=null,origin){
  const age=token?Math.max(1,Math.floor((new Date(expiresAt).getTime()-Date.now())/1000)):0;
  return sessionCookie+'='+token+'; Path=/ledger; HttpOnly; SameSite=Lax; Max-Age='+(Number.isFinite(age)?age:0)+(secure?'; Secure':'');
 }
+const loopbackHost=req=>'127.0.0.1:'+req.socket.localPort;
+const fromLocalControl=req=>req.socket.remoteAddress==='127.0.0.1'&&req.headers.host===loopbackHost(req);
+function requireSetupTransport(req){
+ const publicOrigin=process.env.BAICE_PUBLIC_ORIGIN;
+ if(publicOrigin){
+  if(req.headers.host!==new URL(publicOrigin).host||(!req.socket.encrypted&&
+    (req.socket.remoteAddress!=='127.0.0.1'||forwardedProtocol(req)!=='https')))
+   throw fail('请通过配置的 HTTPS 工作台地址开通。',403);
+  return publicOrigin;
+ }
+ if(!fromLocalControl(req))throw fail('请通过当前电脑的工作台地址开通。',403);
+ return 'http://'+loopbackHost(req);
+}
+function setupCookieHeader(origin,token='',expiresAt=null){
+ const age=token?Math.max(1,Math.ceil((Date.parse(expiresAt)-Date.now())/1000)):0;
+ return setupCookie+'='+token+'; Path=/ledger/auth/setup; HttpOnly; SameSite=Strict; Max-Age='+age+
+  (origin.startsWith('https:')?'; Secure':'');
+}
+function authRequestContext(req){
+ const direct=req.socket.remoteAddress;
+ const fromGateway=direct==='127.0.0.1'&&process.env.BAICE_PUBLIC_ORIGIN&&forwardedProtocol(req)==='https';
+ return {ip:fromGateway&&isIP(req.headers['x-real-ip']||'')?req.headers['x-real-ip']:direct||'unknown'};
+}
+async function handleSetup(req,res,path,headers){
+ const origin=requireSetupTransport(req);
+ const setup=path==='/auth/setup';
+ if(setup&&req.method==='GET'){
+  const session=accounts.setupSession(localSession(req,setupCookie).token);
+  return send(res,session?{active:true,...session}:{active:false},200,headers);
+ }
+ if(req.method!=='POST')return send(res,{error:'请使用提交方式操作。'},405,{...headers,allow:setup?'GET, POST':'POST'});
+ if(req.headers.origin!==origin)throw fail('请在原工作台页面开通。',403);
+ if(!/^application\/json(?:\s*;|$)/i.test(String(req.headers['content-type']||'')))throw fail('请使用 JSON 提交。',415);
+ const body=await bodyJSON(req,16*1024);
+ const context=authRequestContext(req);
+ if(setup){
+  const {token,expiresAt}=accounts.exchangeSetup(body.token,context);
+  return send(res,{active:true,expiresAt},200,{...headers,'set-cookie':setupCookieHeader(origin,token,expiresAt)});
+ }
+ let wroteSettings=false;
+ const result=await accounts.completeSetup(body,{...context,token:localSession(req,setupCookie).token,
+  initializeWorkspace:settings=>{wroteSettings=writeFirstOwnerSettings(settings)}});
+ if(wroteSettings)autoBackup();
+ return send(res,{authenticated:true,actor:publicActor(result.actor)},200,{...headers,
+  'set-cookie':[cookieHeader(req,result.sessionToken,result.expiresAt,new URL(origin)),setupCookieHeader(origin)]});
+}
+async function reissueSetup(req,res,u){
+ if(!standalone||!fromLocalControl(req)||u.search||Object.keys(req.headers).some(name=>
+  ['origin','cookie','referer','forwarded','x-real-ip','sec-fetch-site'].includes(name)||name.startsWith('x-forwarded-')))
+  return send(res,{error:'Not found'},404);
+ if(req.method!=='POST')return send(res,{error:'Method not allowed'},405,{allow:'POST'});
+ if(!secureEqual(req.headers.authorization,'Bearer '+bridgeToken))return send(res,{error:'Unauthorized'},401);
+ try{
+  const body=await bodyJSON(req,1024);
+  if(Object.hasOwn(body,'origin')&&body.origin!==(process.env.BAICE_PUBLIC_ORIGIN||'http://'+loopbackHost(req)))
+   return send(res,{error:'工作台地址与运行配置不一致。'},400);
+  return send(res,accounts.issueSetup(),201);
+ }catch(error){
+  const status=error?.status;
+  return status===409?send(res,{error:error.message},409):
+   send(res,{error:'未能签发开通链接。'},status===400||status===413?status:500);
+ }
+}
 async function handleLocalAuth(req,res,path){
  const headers={'x-robots-tag':'noindex, nofollow, noarchive'};
  try{
+  if(standalone&&['/auth/setup','/auth/setup/complete'].includes(path))return await handleSetup(req,res,path,headers);
   if(path==='/auth/me')return req.method==='GET'
    ?send(res,{authenticated:true,actor:publicActor(await requestActor(req))},200,headers)
    :send(res,{error:'此登录接口仅接受读取。'},405,{...headers,allow:'GET'});
@@ -290,21 +375,8 @@ async function handleLocalAuth(req,res,path){
    if(token)await accounts.logout(token);
    return send(res,{ok:true},200,{...headers,'set-cookie':cookieHeader(req,'',null,origin)});
   }
-  const direct=req.socket.remoteAddress;
-  const fromGateway=direct==='127.0.0.1'&&process.env.BAICE_PUBLIC_ORIGIN&&forwardedProtocol(req)==='https';
-  const requestContext={ip:fromGateway&&isIP(req.headers['x-real-ip']||'')?req.headers['x-real-ip']:direct||'unknown'};
-  const isFirst=standalone&&path==='/auth/activate'&&!!initialActivation&&secureEqual(body.token,initialActivation);
-  if(isFirst&&(!/^.{1,40}$/u.test(String(body.brand||'').trim())||!/^20\d\d-(0[1-9]|1[0-2])$/.test(body.month||'')))throw fail('请填写工作室名称并选择启用月份');
-  if(isFirst){
-   if(typeof body.password!=='string'||!/[A-Za-z]/.test(body.password)||!/[0-9]/.test(body.password)||body.password.length<12||body.password.length>128)throw fail('新管理员密码应为 12–128 位，包含英文字母和数字。');
-   if(typeof body.brand!=='string'||/[\x00-\x1f\x7f]/.test(body.brand))throw fail('请填写有效的工作室名称。');
-   requestContext.firstOwnerName=body.username??'admin';
-  }
+  const requestContext=authRequestContext(req);
   const result=path==='/auth/login' ? await accounts.login(body,requestContext) : await accounts.activate(body,requestContext);
-  if(isFirst){
-   initialActivation='';
-   if(!store.snapshot().records.length)await exclusive(()=>saveRecord({...DEFAULTS,id:'settings',kind:'settings',workspaceName:body.brand.trim(),name:body.brand.trim(),startDate:body.month+'-01'}));
-  }
   return send(res,{authenticated:true,actor:publicActor(result.actor)},200,{...headers,
    'set-cookie':cookieHeader(req,result.sessionToken,result.expiresAt,origin)});
  }catch(error){
@@ -456,9 +528,10 @@ async function handleExternal(req,res,p){
 import {isIP} from 'node:net';
 async function route(req,res){
  const u=new URL(req.url,'http://filmledger.local');
+ if(u.pathname==='/ledger/internal/setup/reissue')return reissueSetup(req,res,u);
  if(standalone){
-  const host=process.env.BAICE_PUBLIC_ORIGIN?new URL(process.env.BAICE_PUBLIC_ORIGIN).host:'127.0.0.1:'+process.env.LEDGER_PORT;
-  const localManagement=req.socket.remoteAddress==='127.0.0.1'&&req.headers.host==='127.0.0.1:'+process.env.LEDGER_PORT;
+  const host=process.env.BAICE_PUBLIC_ORIGIN?new URL(process.env.BAICE_PUBLIC_ORIGIN).host:loopbackHost(req);
+  const localManagement=fromLocalControl(req);
   if(req.headers.host!==host&&!localManagement)throw fail('请使用配置的工作台地址',403);
   if(localManagement)delete req.headers['x-forwarded-proto'];
   if(!process.env.BAICE_PUBLIC_ORIGIN)delete req.headers['x-forwarded-proto'];
@@ -477,7 +550,7 @@ async function route(req,res){
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
  if(p===externalPath.slice(0,-1)||p.startsWith(externalPath))return handleExternal(req,res,p);
- if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
+ if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['joint-finance','project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
  if(p.startsWith('/internal/')){
   if(req.method!=='GET'||!secureEqual((req.headers.authorization||'').replace(/^Bearer /,''),bridgeToken))throw fail('Unauthorized',401);
   const records=store.snapshot().records;
@@ -493,16 +566,66 @@ async function route(req,res){
   if(req.method!=='GET'&&req.headers.origin){let origin;try{origin=new URL(req.headers.origin)}catch{throw fail('不允许跨站写入',403)}if(origin.host!==req.headers.host)throw fail('不允许跨站写入',403)}
   const actor=await requestActor(req);
   if(standalone)bindWorkspaceActor(actor);
+  if(p==='/api/mobile/overview'){
+   if(req.method!=='GET')throw fail('经营概况仅支持读取。',405);
+   if(!localActor(actor)||!has(actor,'finance.read'))throw fail('没有查看经营数据的权限。',403);
+   const month=u.searchParams.get('month')||'';
+   if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))throw fail('请选择有效的核算月份。');
+   const snapshot=store.snapshot();
+   const result=calculate(snapshot.records,month);
+   const receivable=result.projects.filter(project=>project.ar>0).map(project=>({
+    id:'ar-'+project.id,target:project.id,title:project.name,detail:'应收余额 ¥'+money(project.ar),kind:'receivable'
+   }));
+   const issues=result.issues.filter(issue=>['error','warn'].includes(issue.level)).map((issue,index)=>({
+    id:'issue-'+index,title:issue.text,detail:'月结核对 · '+month,kind:'issue'
+   }));
+   return send(res,{month,metrics:{receivable:result.balance.receivable,revenue:result.pl.revenue,
+    grossProfit:result.pl.grossProfit,bank:result.balance.bank},items:[...receivable,...issues]});
+  }
   if(p==='/api/project-planner'||/^\/api\/(assistant|drive|website|opening|calendar|leads|updates)\//.test(p))return workspaceAPI(req,res,p,u,actor);
   if(p.startsWith('/api/opc/')){
    if(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'settings.manage')||!has(actor,'accounts.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'))throw fail('仅限本工作室的公司管理员',403);
    if(!['GET','POST'].includes(req.method))throw fail('不支持此请求',405);
+   if(p==='/api/opc/disclosure'){
+    if(req.method!=='GET')throw fail('共享预览仅支持读取。',405);
+    const projectId=u.searchParams.get('projectId');
+    const {records}=store.snapshot();
+    if(!projectId||!records.some(record=>record.kind==='project'&&record.id===projectId))throw fail('没有找到该项目。',404);
+    const details=disclosureValues(records,projectId,detailsKeys);
+    const fields=detailsKeys.filter(key=>Object.hasOwn(details,key)).map(key=>({
+     key,label:textFields[key]||moneyFields[key],value:details[key],amount:Object.hasOwn(moneyFields,key)
+    }));
+    return send(res,{fields,month:details.month||''});
+   }
    if(req.method==='POST'){
     requireLocalOrigin(req);
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);
    }
-   const body=req.method==='GET'?{}:await bodyJSON(req,p.endsWith('/profile')?1048576:65536);
-   try{return send(res,await opc.handle({method:req.method,path:p.slice(4),body,actor}))}
+   const joint=p==='/api/opc/finance';
+   if(joint&&(!has(actor,'finance.write')||!has(actor,'project.read')))throw fail('需项目查看和财务记账权限。',403);
+   const body=req.method==='GET'?{}:await bodyJSON(req,joint?6*1024*1024:p.endsWith('/profile')?1048576:65536);
+   try{
+    if(p==='/api/opc/assessment'){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      if(!assessments)throw fail('请在独立工作台使用项目评估。',403);
+      return send(res,assessments.handle(actor,body));
+    }
+    if(['/api/opc/providers','/api/opc/company','/api/opc/budget'].includes(p)){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      if(p==='/api/opc/providers'){
+        if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号管理服务连接。',403);
+        return send(res,await services.manage(body));
+      }
+      if(p==='/api/opc/company'){
+        if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号使用企业查询。',403);
+        return send(res,await services.company(body));
+      }
+      if(!has(actor,'project.read')||!has(actor,'sales.read'))throw fail('查看和修改项目预算需要项目及商务读取权限。',403);
+      if(!['read','save'].includes(body?.action)&&(!standalone||!accounts.isWorkspaceOwner(actor.id)))throw fail('请使用独立工作台主账号分析预算。',403);
+      return send(res,await services.budget(body));
+    }
+    return send(res,await opc.handle({method:req.method,path:p.slice(4),body,actor}));
+   }
    catch(e){const status=e.status>=400&&e.status<=599?e.status:503;return send(res,{error:status<500?e.message:'暂时无法连接协作网络，工作台其他功能可以正常使用。'},status)}
   }
   if(localActor(actor)){
@@ -531,9 +654,14 @@ async function route(req,res){
    return send(res,{revision:store.revision(),...businessResponse(businessCases(snapshot.records),u.searchParams)});
   }
   if(p==='/api/projects/position'&&req.method==='GET'){
-   const position=projectPosition(store.snapshot().records,u.searchParams.get('id'),new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'}));
+   const projectId=u.searchParams.get('id');
+   const records=store.snapshot().records;
+   const asOf=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'});
+   const position=projectPosition(records,projectId,asOf);
    if(!position)throw fail('项目不存在',404);
-   const network=studioAdmin(actor)?opc.cachedBudget(position.projectId||u.searchParams.get('id')):null;
+   const {addons,...amounts}=projectContractAmounts(records,asOf).get(projectId);
+   position.contractAmounts={...amounts,addons:[...addons].map(([id,detail])=>({id,...detail}))};
+   const network=studioAdmin(actor)?opc.cachedBudget(projectId):null;
    const addition=(network?.committed||0)+(network?.extras||0);
    return send(res,addition?{...position,budget:position.budget+addition,available:position.available+addition,networkBudgetCents:addition,budgetLabel:position.budgetLabel+'（含委托）'}:position);
   }
@@ -641,8 +769,19 @@ async function route(req,res){
      }
      inspectLedgerWrite(actor,body);
     }
+    const created=[];
+    if(assessments&&body?.importing!==true&&Array.isArray(body?.ops)&&body.ops.length<=100&&actor.isWorkspaceOwner){
+     for(const {action,record} of body.ops.filter(Boolean)){
+      if(action==='save'&&record?.kind==='project'&&typeof record.id==='string'&&
+        !store.sqlite.prepare('SELECT 1 FROM ledger_records WHERE owner=? AND id=?').get(OWNER,record.id))created.push(record.id);
+     }
+    }
     const response=await dataRoute[req.method](request(p+u.search,req.method,body));
-    if(response.ok&&req.method==='POST'){autoBackup();updateSharedPlan(body?.ops)}return sendResponse(res,response);
+    if(response.ok&&req.method==='POST'){
+     autoBackup();updateSharedPlan(body?.ops);
+     for(const id of created)assessments.afterSave(actor,id,'created');
+    }
+    return sendResponse(res,response);
    }
    if(p==='/api/files'&&req.method==='POST'){const f=await multipart(req);const response=await filesRoute.POST(new Request('http://filmledger.local/api/files',{method:'POST',headers:{'oai-authenticated-user-id':OWNER},body:f}));if(response.ok)autoBackup();return sendResponse(res,response)}
    if(p==='/api/rules'){

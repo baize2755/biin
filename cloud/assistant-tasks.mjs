@@ -14,7 +14,7 @@ function message(e){
 }
 // Each workbench keeps its own encrypted short-lived snapshots. Jobs run only
 // from interactive requests, never replay model calls on restart.
-export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
+export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile,saveAssessment,canAssess=()=>false}){
  const directory=path.join(root,'assistant-tasks');
  const jobs=new Map(),waiting=[],workers=new Map();
  let closed=false,loaded=false;
@@ -64,9 +64,12 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
    const ctrl=new AbortController();ctrl.kind=kind;workers.set(id,ctrl);
    async function processJob(){
     set(j,{status:'running',startedAt:clock()});
-    const result=await run(kind,structuredClone(j.input),actor,ctrl.signal);
+    const result=await run(kind,structuredClone(j.input),actor,ctrl.signal,id);
     const current=jobs.get(id);
     if(closed||ctrl.signal.aborted||current?.status!=='running')return;
+    // Re-check cancellation and ownership before publishing a result. No await
+    // between this guard and the atomic SQLite write.
+    if(kind==='assessment')saveAssessment(current,result,actor);
     const fallback=kind==='planner'&&result?.source!=='豆包';
     set(current,{source:result?.source,status:fallback?'failed':'done',result,seen:false,error:fallback?(result.aiError||'未得到可用的豆包方案，已保留本地参考。'):''});
    }
@@ -117,13 +120,16 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
   }
   return refs
  }
- function handle(actor,body){
+ function handle(actor,body,internal=false){
   if(closed)fail('工作台正在停止。',409);
   if(!actor?.id||actor.source!=='local'||!(actor.isWorkspaceOwner??(actor.username==='admin'))||!actor.roles?.includes('admin'))fail('仅主账号可读取识别任务。',403);
   init();prune();
   const {action,id,kind,input,draft}=body;
   const owned=()=>[...jobs.values()].filter(j=>j.owner===actor.id);
-  if(action==='list')return {tasks:owned().sort((a,b)=>b.createdAt-a.createdAt).map(({owner,input,result,draft,...rest})=>({...rest,position:rest.status==='queued'?waiting.filter(x=>x.kind===rest.kind).findIndex(x=>x.id===rest.id)+1:0}))};
+  if(action==='list'){
+   const assessments=canAssess(actor);
+   return {tasks:owned().filter(j=>j.kind!=='assessment'||assessments).sort((a,b)=>b.createdAt-a.createdAt).map(({owner,input,result,draft,...rest})=>({...rest,position:rest.status==='queued'?waiting.filter(x=>x.kind===rest.kind).findIndex(x=>x.id===rest.id)+1:0}))};
+  }
   if(action==='saved'){
    if(typeof body.recordId!=='string'||!body.recordId)fail('缺少业务编号。');
    for(const x of owned())if(x.kind==='receipt'&&x.input.recordId===body.recordId)remove(x.id);
@@ -131,13 +137,13 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
   }
   if(!validId(id))fail('任务编号无效。');
   const job=jobs.get(id);
-  if(job&&job.owner!==actor.id)fail('此任务不可用。',404);
+  if(job&&(job.owner!==actor.id||job.kind==='assessment'&&!canAssess(actor)))fail('此任务不可用。',404);
   if(action==='start'){
    if(job){
     if(job.kind!==kind||JSON.stringify(input)!==JSON.stringify(job.input))fail('任务内容发生变化，请重新提交。',409);
     return {id}
    }
-   if(!object(input)||!['planner','receipt'].includes(kind)||!object(draft??{}))fail('请检查任务内容。');
+   if(!object(input)||!(['planner','receipt'].includes(kind)||internal&&kind==='assessment')||!object(draft??{}))fail('请检查任务内容。');
    if(Buffer.byteLength(JSON.stringify(input))>128*1024)fail('本次资料过多，请分批处理。',413);
    if(kind==='planner'&&(input.mode!=='draft'||input.allowAI!==true))fail('后台仅支持生成草稿。');
    if(kind==='receipt'&&(input.kind!=='entry'||!validId(input.fileId)||!input.recordId||draft?.initial?.id!==input.recordId||draft?.initial?.kind!=='entry'))fail('请核对业务附件和草稿。');
@@ -145,7 +151,7 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
    if(rows.filter(live).length>=15)fail('队列已满，请等一项任务完成再试。',429);
    if(rows.length>=80)fail('已保存 80 份草稿，请先移除不再需要的任务。',409);
    validateFiles(kind,input,draft);
-   persist({id,kind,title:String(body.title||'').trim().slice(0,145),owner:actor.id,input,draft,status:'queued',seen:false,createdAt:clock(),updatedAt:clock()});
+   persist({id,kind,...(kind==='assessment'?{projectId:input.projectId}:{}),title:String(body.title||'').trim().slice(0,145),owner:actor.id,input,draft,status:'queued',seen:false,createdAt:clock(),updatedAt:clock()});
    waiting.push({id,actor,kind});setImmediate(drain);
    return {id}
   }
@@ -166,5 +172,10 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile}){
   for(const job of jobs.values())if(live(job))stop(job,'已停用豆包连接。请重新连接后重试。');
  }
  function shutdown(){closed=true;for(const w of workers.values())w.abort()}
- return {handle,stopAll,shutdown,fileReferences};
+ function startAssessment(actor,title,input){
+  if(!canAssess(actor))fail('没有项目评估权限。',403);
+  const id=randomUUID();
+  return handle(actor,{action:'start',kind:'assessment',id,title,input},true);
+ }
+ return {handle:(actor,body)=>handle(actor,body),startAssessment,stopAll,shutdown,fileReferences};
 }

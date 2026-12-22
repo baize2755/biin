@@ -1,3 +1,4 @@
+import {CompanyField,CompanyLookup} from './CompanyServices';
 import {AssetAccess} from "./AssetButton";
 import SmartLead,{Materials,type LeadMaterial,type LeadValues} from "./SmartLead";
 import {categoryName} from "../lib/categories.mjs";
@@ -13,6 +14,7 @@ export type Lead={
 };
 type Crm={
   leads?:Lead[];
+  brands?:{name:string;clientId:string}[];
   clients:{id:string;name:string;ledgerMissing?:boolean}[];
   people:{id:string;clientId:string;name:string;phone?:string}[];
 };
@@ -77,6 +79,7 @@ function LeadModal({lead,mode,change,close,props}:{lead?:Lead;mode:Mode;change:(
     }
   }
   const companies=crm.clients.filter(client=>!client.ledgerMissing);
+  const localBrands=(crm.brands||[]).map(b=>({brand:b.name,company:companies.find(c=>c.id===b.clientId)?.name||""}));
   const exact=companies.filter(c=>clean(c.name)===clean(company));
   const [clientId,setClientId]=useState(exact.length===1?exact[0].id:"");
   const candidates=crm.people.filter(p=>p.clientId===clientId);
@@ -108,9 +111,10 @@ function LeadModal({lead,mode,change,close,props}:{lead?:Lead;mode:Mode;change:(
         <CategoryField className="acrm-full" value={categoryId} onChange={v=>setManual('categoryId',v)}/>
         <label className="acrm-field">联系人<input value={person} maxLength={140} onChange={e=>setManual('person',e.target.value)} placeholder="姓名或称呼"/></label>
         <label className="acrm-field">联系方式<input value={contact} maxLength={140} onChange={e=>setManual('contact',e.target.value)} placeholder="微信、电话或邮箱"/></label>
-        <label className="acrm-field">客户或品牌<input value={company} list="acrm-company" maxLength={160} onChange={e=>setManual('company',e.target.value)} placeholder="暂不知道可留空"/>
-          <datalist id="acrm-company">{companies.map(c=><option value={c.name} key={c.id}/>)}</datalist>
-        </label>
+        <CompanyField className="acrm-field" caption="客户或品牌" lookup={{scene:"search",keyword:company,localNames:companies.map(c=>c.name),localBrands,onPick:c=>setManual("company",c.name)}}>
+          <input value={company} list="acrm-company" maxLength={160} onChange={e=>setManual('company',e.target.value)} placeholder="暂不知道可留空"/>
+        </CompanyField>
+        <datalist id="acrm-company">{companies.map(c=><option value={c.name} key={c.id}/>)}</datalist>
         <label className="acrm-field">预估金额（元）<input name="expected" type="number" min={0} step="0.01" max="10000000000" placeholder="可后补" value={expected} onChange={e=>setManual('expected',e.target.value)}/></label>
         {duplicate.length>0&&<div className="acrm-full acrm-lead-warn">有同联系方式或姓名相同的在跟线索 · {duplicate.slice(0,2).map(l=>l.title).join("、")}。请确认这是新需求。</div>}
         <div className="acrm-field acrm-full"><span>来源</span><div className="acrm-choices">{SOURCES.map(s=><button key={s} type="button" aria-pressed={source===s} onClick={()=>setManual('source',source===s?'':s)}>{s}</button>)}</div></div>
@@ -126,8 +130,13 @@ function LeadModal({lead,mode,change,close,props}:{lead?:Lead;mode:Mode;change:(
       {mode==="promote"&&lead&&<div className="acrm-fields">
         <label className="acrm-field acrm-full">商机名称 *<input name="title" defaultValue={lead.title} required maxLength={160}/></label>
         <CategoryField className="acrm-full" value={categoryId} onChange={setCategory}/>
-        <label className="acrm-field acrm-full">客户公司 *<select value={clientId} required={!canMaintain} onChange={e=>{setClientId(e.target.value);setPersonId("")}}><option value="">{canMaintain?"新建或关联账本客户":"请选择客户"}</option>{companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-        {!clientId&&canMaintain&&<label className="acrm-field acrm-full">客户公司全称 *<input required value={company} onChange={e=>setCompany(e.target.value)} maxLength={160}/><small>确认后同步建立客户档案及账本往来方。已有同名客户请在上方选择。</small></label>}
+        <CompanyField className="acrm-field acrm-full" caption="客户公司 *" lookup={clientId?{scene:"search",keyword:companies.find(c=>c.id===clientId)?.name,localNames:companies.map(c=>c.name),localBrands}:undefined}>
+          <select value={clientId} required={!canMaintain} onChange={e=>{setClientId(e.target.value);setPersonId("")}}><option value="">{canMaintain?"新建或关联账本客户":"请选择客户"}</option>{companies.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+        </CompanyField>
+        {!clientId&&canMaintain&&<CompanyField className="acrm-field acrm-full" caption="客户公司全称 *" hint="确认后同步建立客户档案及账本往来方。已有同名客户请在上方选择。"
+          lookup={{scene:"search",keyword:company,localNames:companies.map(c=>c.name),localBrands,onPick:c=>setManual("company",c.name)}}>
+          <input required value={company} onChange={e=>setCompany(e.target.value)} maxLength={160}/>
+        </CompanyField>}
         {candidates.length>0&&<label className="acrm-field acrm-full">关联已有联系人<select value={personId} onChange={e=>setPersonId(e.target.value)}><option value="">暂不关联</option>{candidates.map(p=><option key={p.id} value={p.id}>{[p.name,p.phone].filter(Boolean).join(" · ")}</option>)}</select></label>}
         {existing.length>0&&!personId&&<small className="acrm-full">已有同名联系人，核对后可在上面直接选择。</small>}
         {canMaintain&&lead.person&&!personId&&!existing.length&&<label className="acrm-full acrm-lead-check"><input type="checkbox" name="createPerson" defaultChecked/>将 {lead.person} 和联系方式加入客户档案</label>}
@@ -135,7 +144,7 @@ function LeadModal({lead,mode,change,close,props}:{lead?:Lead;mode:Mode;change:(
         <NextDate today={today} initial={lead.followUpDate}/>
         <p className="acrm-form-note acrm-full">需求、类别、预估金额和已有跟进记录将一并带入。完成后可准备报价，批准赢单后再立项。</p>
       </div>}
-      {mode==="detail"&&lead&&<><ContactHistory lead={lead}/>{access&&canWrite&&lead.status==='open'&&<section className="sl-advice"><b>先推演这条需求怎么做</b><p>把标题、备注和预算带入项目总览。联系人与原件不会自动转发，确认前不会创建项目或向伙伴发送消息。</p><div className="sl-actions"><button type="button" onClick={()=>{
+      {mode==="detail"&&lead&&<><ContactHistory lead={lead}/><CompanyLookup scene="search" keyword={lead.company} localNames={companies.map(c=>c.name)} localBrands={localBrands}/>{access&&canWrite&&lead.status==='open'&&<section className="sl-advice"><b>先推演这条需求怎么做</b><p>把标题、备注和预算带入项目总览。联系人与原件不会自动转发，确认前不会创建项目或向伙伴发送消息。</p><div className="sl-actions"><button type="button" onClick={()=>{
    close();window.dispatchEvent(new CustomEvent('open-project-planner',{detail:{name:lead.title,brief:lead.notes,categoryId:lead.categoryId,budget:lead.expectedCents?lead.expectedCents/100:0}}))
   }}>打开项目总览</button></div></section>}<div className="acrm-actions">
         {lead.opportunityId&&<button className="acrm-button acrm-primary" type="button" onClick={()=>jump(lead.opportunityId!)}>打开商机 <ArrowUpRight size={15}/></button>}

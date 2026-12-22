@@ -7,7 +7,7 @@ import {partnerBudget,hasCommitment,canSubmitSheet} from '../lib/partner-budget.
 export {partnerBudget};
 type Order=Record<string,any>;
 export type Sheet={requestId:string,revision:number,mode:'extra'|'included',totalCents:number,rows:{name:string,vendor:string,amountCents:number}[],note:string,at:string,original?:{name:string,size:number,hash:string}};
-type Panel={orders:Order[];me?:{code:string};connected:boolean;budgets:Record<string,any>;at?:string;stale?:boolean;cardError?:string;created?:number;error?:string;pending?:boolean;reload?:()=>void};
+type Panel={orders:Order[];financeTasks?:{id:string;title:string;label:string;kind:string}[];partnershipTasks?:{id:string;title:string;label:string}[];me?:{code:string};connected:boolean;budgets:Record<string,any>;at?:string;stale?:boolean;cardError?:string;created?:number;error?:string;pending?:boolean;reload?:()=>void};
 const empty=():Panel=>({connected:false,budgets:{},orders:[]});
 const api=(path:string,payload?:Record<string,unknown>)=>(window as any).filmledger.opc('/'+path,payload);
 const amount=(y:number)=>'¥'+y.toLocaleString('zh-CN',{minimumFractionDigits:Number.isInteger(y)?0:2,maximumFractionDigits:2});
@@ -39,7 +39,7 @@ export function usePartnerData(enabled:boolean,onCreated:()=>unknown){
       if(data.created||incoming&&last!==incoming)void latest.current();
       last=incoming;
     }
-    const hash=JSON.stringify([data.me,data.budgets,data.orders,data.stale,data.cardError]);
+    const hash=JSON.stringify([data.me,data.budgets,data.orders,data.partnershipTasks,data.financeTasks,data.stale,data.cardError]);
     if(lastKnown!==hash){lastKnown=hash;set(data)}
     else set(s=>s.at!==data.at?{...s,at:data.at}:s);
    }catch(e){

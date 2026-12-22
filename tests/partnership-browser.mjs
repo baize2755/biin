@@ -1,0 +1,214 @@
+// npm run build:workspace && node --test tests/partnership-browser.mjs
+// The full HTTPS workbench and signed hub run on loopback. Only Doubao is simulated.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {once} from 'node:events';
+import {mkdtempSync,rmSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
+import {chromium} from 'playwright';
+import {openHub,hubServer} from '../network/hub.mjs';
+import {readInvite,signedBytes} from '../network/protocol.mjs';
+import {firstOwnerFixture,firstOwnerForm} from './first-owner-https-fixture.mjs';
+
+const click=(scope,name)=>scope.getByRole('button',{name,exact:true}).click();
+const label=(scope,name)=>scope.getByLabel(name,{exact:true});
+const see=(scope,text)=>scope.getByText(text,{exact:true}).first().waitFor();
+
+test('项目详情 · 立项自动评估、重评和赢单自动填入预算，流水关联不重复入账，伙伴隔离原始票据', {timeout:70000},async t=>{
+ const app=await firstOwnerFixture(t);
+ if(!app)return;
+ const directory=mkdtempSync(join(tmpdir(),'biin-partnership-browser-'));
+ const chatRequests=[],errors=[];
+ let hub;
+ const server=hubServer(new Proxy({}, {get:(_,key)=>hub[key]}));
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(async()=>{
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+  hub?.close();
+  rmSync(directory,{recursive:true,force:true,maxRetries:3});
+ });
+ const origin='http://127.0.0.1:'+server.address().port;
+ const proposal={summary:'合成预算依据',budgetCents:1500000,stages:[{name:'布景',bps:3500},{name:'拍摄',bps:6500}]};
+ const overview={summary:'先核对舞台交付计划',roles:['摄影指导'],steps:['勘景','验收'],risks:['场地安全']};
+ hub=openHub(directory,{origin,chat:async({messages,responseFormat})=>{
+  chatRequests.push(JSON.stringify(messages));
+  if(responseFormat?.json_schema?.name==='biin_project_assessment_v1'){
+   return {text:JSON.stringify({budget:{...proposal,stages:[{name:'舞美',bps:4500},{name:'执行',bps:5500}]},
+    overview:{...overview,summary:overview.summary+chatRequests.length}})};
+  }
+  return {text:JSON.stringify({...proposal,summary:'补充说明后的预算'})};
+ }});
+ const keys=generateKeyPairSync('ed25519');
+ const publicKey=keys.publicKey.export({format:'der',type:'spki'}).toString('base64url');
+ const other=(op,data)=>{
+  const packet={publicKey,time:Date.now(),nonce:randomUUID(),data};
+  const signature=sign(null,signedBytes(origin,op,packet),keys.privateKey).toString('base64url');
+  return hub.process(op,{...packet,signature});
+ };
+ const b=other('join',{name:'合成伙伴',ticket:readInvite(hub.invite()).ticket}).me.code;
+ other('profile',{...other('state',{}).me,available:true,
+  services:[{id:'dop',name:'摄影指导',group:'制作',unit:'天',priceCents:120000}]});
+ const executablePath=process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
+ const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:1440,height:960}});
+ page.setDefaultTimeout(5500);
+ page.on('pageerror',e=>errors.push(e.message));
+ try{await page.goto(app.origin+'/ledger/access/#setup='+await app.issue())}catch{throw Error('工作台私密开通页不可用')}
+ for(const [field,value] of Object.entries({...firstOwnerForm,confirmPassword:firstOwnerForm.password})){
+  await page.locator('input[name="'+field+'"]').fill(value);
+ }
+ await click(page,'创建工作台');
+ await page.locator('.bw-home').waitFor();
+ const opc=(path,body)=>page.evaluate(([p,b])=>window.filmledger.opc(p,b),[path,body]);
+ const {me}=await opc('/join',{invitation:hub.invite(),name:'合成甲方'});
+ hub.providers.admin({action:'save',provider:'doubao',key:randomBytes(24).toString('hex')},'fixture');
+ const grant=(revision,quota)=>hub.providers.admin({action:'grant',code:me.code,doubao:quota,qcc:0,scenes:[],revision},'fixture');
+ grant(0,3);
+ await opc('/providers',{action:'source',provider:'doubao',source:'hub',confirmed:true});
+ const data=body=>page.evaluate(payload=>window.filmledger.request({route:'/api/data',method:payload?'POST':'GET',body:payload}),body);
+ const project={id:'local-project',kind:'project',name:'合成舞台项目',code:'P001',contract:30000,budget:10000,rate:6,status:'制作中'};
+ const supplier={id:'test-supplier',kind:'contact',name:'合成供应商',role:'供应商'};
+ const bill={id:'ledger-local',kind:'entry',projectId:project.id,contactId:supplier.id,doc:'DOC-LOCAL',type:'vendor_ap',
+  date:'2026-04-20',amount:'1060.01',vat:'60.01',rate:6,invoice:'00000000000000012345',evidence:'齐全'};
+ const write=await data({revision:(await data()).body.revision,ops:[supplier,project,bill].map(record=>({action:'save',record}))});
+ assert.ok(write.status===200,write.body.error);
+ const baseline=(await data()).body;
+ await page.reload();
+ await click(page,'项目管理');
+ const card=page.locator('.bw-card').filter({has:page.locator('.project-card'),hasText:project.name});
+ await card.locator('.project-card').click();
+ const reviewPanel=page.locator('.pa-review');
+ await see(reviewPanel,overview.summary+'1');
+ assert.equal(chatRequests.length,1);
+ assert.ok(!chatRequests[0].includes(bill.invoice));
+ await reviewPanel.getByText(/组队建议.*合成伙伴/).waitFor();
+ await click(reviewPanel,'智能组队');
+ const planner=page.getByRole('dialog',{name:'项目总览',exact:true});
+ await planner.locator('.gv-order').getByText(/合成伙伴/).first().waitFor();
+ await click(planner,'关闭项目总览');
+ await planner.waitFor({state:'hidden'});
+ assert.equal(hub.db.prepare('SELECT count(*) AS n FROM orders').get().n,0);
+ assert.equal(chatRequests.length,1);
+ const budget=page.locator('.pt-project');
+ await budget.locator(':scope > summary').click();
+ await see(budget,proposal.summary);
+ assert.equal(await label(budget,'共担预算上限（元）').inputValue(),'10000');
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
+ await click(reviewPanel,'编辑总览');
+ await reviewPanel.getByRole('textbox',{name:/项目思路/}).fill('人工补充执行说明');
+ await click(reviewPanel,'保存总览');
+ await see(reviewPanel,'人工补充执行说明');
+ await budget.getByText('补充说明，单独试算预算',{exact:true}).click();
+ await budget.locator('textarea').fill('使用影棚并准备两套布景。');
+ await click(budget,'按说明试算');
+ await see(budget,'补充说明后的预算');
+ assert.equal(chatRequests.length,2);
+ assert.ok(chatRequests[1].includes('使用影棚'));
+ assert.ok(!chatRequests[1].includes(bill.invoice));
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
+ await click(budget,'采用建议并替换当前分项');
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
+ assert.equal(await label(budget,'共担预算上限（元）').inputValue(),'10000');
+ await click(budget,'保存项目预算');
+ await budget.getByText(/已保存项目预算 V2/).waitFor();
+ await click(page,'关闭项目详情');
+ await click(card,'重新评估该项目');
+ await card.locator('.project-card').click();
+ await see(reviewPanel,'人工补充执行说明');
+ await reviewPanel.getByText('查看豆包建议',{exact:true}).click();
+ await see(reviewPanel,overview.summary+'3');
+ assert.equal(chatRequests.length,3);
+ await budget.locator(':scope > summary').click();
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
+ grant(1,0);
+ await budget.getByText('补充说明，单独试算预算',{exact:true}).click();
+ await click(budget,'按说明试算');
+ await budget.getByRole('alert').waitFor();
+ assert.equal(chatRequests.length,3);
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
+ await click(budget,'带入项目合伙');
+ const panel=page.locator('[data-biin-panel=partnerships]');
+ assert.equal(await label(panel,'费用分项 1').inputValue(),'布景');
+ await click(panel,'下一步 · 邀请合伙人');
+ await label(panel,'对外项目名称').fill('合成对外简称');
+ await panel.getByRole('combobox',{name:'按顺序添加伙伴'}).selectOption(b);
+ await panel.getByRole('checkbox').check();
+ await click(panel,'发起项目合伙');
+ await see(panel,'合成对外简称');
+ const [offer]=other('partnerships',{action:'list'}).items;
+ assert.ok(!JSON.stringify(offer).includes(proposal.summary));
+ assert.deepEqual(offer.stages,proposal.stages);
+ other('partnerships',{action:'claim',bps:1250,riskAccepted:true,requestId:randomUUID(),version:offer.version,id:offer.id});
+ await click(panel,'更新列表');
+ await panel.getByText('录入共同开支',{exact:true}).click();
+ const pick=panel.getByRole('combobox',{name:'关联本项目费用流水'});
+ await pick.selectOption('entry-'+bill.id);
+ assert.equal(await label(panel,'含税总额（元）').inputValue(),bill.amount);
+ assert.equal(await label(panel,'已含税额（元）').inputValue(),bill.vat);
+ assert.equal(await panel.getByRole('combobox',{name:'发票状态'}).inputValue(),'received');
+ await label(panel,'对外费用名称').fill('合成场租');
+ await click(panel,'核对分摊');
+ await click(panel,'确认分摊');
+ await panel.getByText('打开流水',{exact:true}).waitFor();
+ const [partner]=other('partnerships',{action:'list'}).items;
+ assert.equal(partner.expenses[0].taxCents,6001);
+ for(const privateValue of [bill.id,bill.doc,bill.invoice,supplier.name]){
+  assert.ok(!JSON.stringify(partner).includes(privateValue));
+ }
+ await panel.getByText('录入共同开支',{exact:true}).click();
+ assert.equal(await pick.locator('option').count(),1);
+ await click(panel,'打开流水');
+ const dialog=page.getByRole('dialog',{name:'记一笔业务',exact:true});
+ await dialog.waitFor();
+ assert.equal(await label(dialog,'含税金额 / 实际收付额').inputValue(),bill.amount);
+ assert.deepEqual((await data()).body.records,baseline.records);
+ await page.keyboard.press('Escape');
+ await dialog.waitFor({state:'hidden'});
+ await click(page,'税务与月结');
+ await page.getByRole('button',{name:/合伙对账/}).click();
+ await page.locator('.txd-profit-project summary').click();
+ const review=await page.locator('.txd-profit').innerText();
+ assert.ok(review.includes(bill.invoice)&&review.includes(bill.doc)&&review.includes('60.01'));
+ // A won opportunity can order one new analysis, never a repeated billable request on remount.
+ grant(2,4);
+ const title='线索转为试算项目';
+ const crm=command=>page.evaluate(async input=>{
+  const agency=window.filmledger.agency;
+  const state=await agency.overview();
+  return input?agency.command({...input,revision:state.revision}):state;
+ },command);
+ const lead=await crm({action:'save_lead',title,person:'合成联系人',contact:'person@example.invalid',notes:'设计四个虚拟舞台'});
+ const opp=await crm({action:'convert_lead',id:lead.id,company:'合成客户'});
+ const quote=await crm({action:'save_quote',opportunityId:opp.id,title:'合成报价',items:[{service:'拍摄',quantity:2,unit:'天',unitPriceCents:1125000}]});
+ await crm({action:'submit_quote',id:quote.id});
+ await crm({action:'approve_quote',id:quote.id});
+ await click(page,'商务与客户');
+ await click(page,'打开商机 '+title);
+ await click(page,'赢单并立项');
+ assert.equal(await page.getByRole('checkbox',{name:'立项后请豆包分析项目预算'}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'确认赢单'}).count(),0);
+ await see(reviewPanel,overview.summary+'4');
+ await budget.locator(':scope > summary').click();
+ await see(budget,proposal.summary);
+ assert.equal(chatRequests.length,4);
+ assert.ok(chatRequests[3].includes('设计四个虚拟舞台')&&!chatRequests[3].includes('person@example.invalid'));
+ assert.equal(await label(budget,'预计项目收入（元）').inputValue(),'22500');
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
+ await label(budget,'费用分项 1').fill('布景');
+ await click(budget,'保存项目预算');
+ await budget.getByText(/已保存项目预算 V2/).waitFor();
+ const won=(await crm()).opportunities.find(row=>row.id===opp.id);
+ const saved=await opc('/budget',{action:'read',projectId:won.projectId});
+ assert.equal(saved.budgetCents,proposal.budgetCents);
+ await click(page,'返回商机跟进');
+ await click(page,'打开商机 '+title);
+ await budget.locator(':scope > summary').click();
+ assert.equal(await label(budget,'费用分项 1').inputValue(),'布景');
+ assert.equal(chatRequests.length,4);
+ assert.deepEqual(errors,[]);
+});

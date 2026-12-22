@@ -1,0 +1,96 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#101725"
+    },
+    {
+      "name": "canvas",
+      "value": "#101725"
+    },
+    {
+      "name": "surface",
+      "value": "#192237"
+    },
+    {
+      "name": "input_surface",
+      "value": "#24314A"
+    },
+    {
+      "name": "accent_container",
+      "value": "#29365E"
+    },
+    {
+      "name": "accent",
+      "value": "#BDCBFF"
+    },
+    {
+      "name": "text_primary",
+      "value": "#EFF3FE"
+    },
+    {
+      "name": "text_secondary",
+      "value": "#BFCEE7"
+    },
+    {
+      "name": "warning_surface",
+      "value": "#392F1C"
+    },
+    {
+      "name": "warning_text",
+      "value": "#E2C481"
+    },
+    {
+      "name": "contract_line",
+      "value": "#354662"
+    },
+    {
+      "name": "contract_danger",
+      "value": "#FFA8A3"
+    },
+    {
+      "name": "contract_danger_surface",
+      "value": "#432624"
+    },
+    {
+      "name": "contract_success_surface",
+      "value": "#28345C"
+    },
+    {
+      "name": "contract_action",
+      "value": "#465AA8"
+    },
+    {
+      "name": "contract_on_action",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "schedule_shoot",
+      "value": "#F29183"
+    },
+    {
+      "name": "schedule_delivery",
+      "value": "#C7BBFA"
+    },
+    {
+      "name": "schedule_preparation",
+      "value": "#F0C879"
+    },
+    {
+      "name": "schedule_post",
+      "value": "#AAC6FF"
+    },
+    {
+      "name": "action",
+      "value": "#465AA8"
+    },
+    {
+      "name": "on_action",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "divider",
+      "value": "#354662"
+    }
+  ]
+}

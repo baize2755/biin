@@ -2,7 +2,8 @@
 const get=id=>document.getElementById(id),key=location.hash.slice(1);
 history.replaceState(null,'','/');
 const show=(id,s)=>get(id).textContent=s;
-let current;
+const ipv4=/^(?:\d{1,3}\.){3}\d{1,3}$/;
+let current,brand='',savedIpPin=false;
 for(let i=0;i<48;i++){
  const line=document.createElementNS('http://www.w3.org/2000/svg','path');
  line.setAttribute('d','M -30 '+(90+3*i)+' C 138 '+(260+4*i)+' 338 '+(245-i*3)+' 490 '+(120-i*2)+' S 640 '+(60+i*4)+' 712 '+(15+i*3));
@@ -14,39 +15,74 @@ async function post(path,v){
  if(!res.ok)throw Error(data.error||'窗口已过期，请从应用托盘重新打开。');
  return data;
 }
+function feedback(error='',status=''){
+ show('error',error);show('status',status);
+}
+function setSubmitting(value){
+ for(const id of ['go','clear','import'])get(id).disabled=value;
+ for(const id of ['address','label','pin'])get(id).readOnly=value;
+}
+function addressHost(address){
+ try{return new URL(address.includes('://')?address:'https://'+address).hostname}catch{return ''}
+}
+function displayName(){
+ if(current!=='hub'){show('logo',get('label').value.trim()||brand||'独立工作台');document.title=(get('label').value.trim()||brand||'独立工作台')+' · 连接服务器'}
+}
 function fill(v){
  for(const id of ['address','label','pin'])get(id).value=v?.[id]||'';
- get('more').open=!!v?.pin;show('error','');
+ savedIpPin=!!v?.pin&&ipv4.test(addressHost(v.address));
+ get('first-use').open=false;get('more').open=!!v?.pin;
+ displayName();feedback();show('go','验证并连接　→');
 }
 post('/info',{}).then(v=>{
- current=v.kind;
+ current=v.kind;brand=v.brand||'';
  const hub=current==='hub';
  if(hub){
-  document.body.classList.add('hub');show('eyebrow','柏应 · 私有管理');show('logo','柏应　/　BIIN');
+  document.body.classList.add('hub');show('eyebrow','柏应 · 运营管理');show('logo','柏应　/　BIIN');
   get('headline').replaceChildren('管理协作网络，',document.createElement('br'),'掌握每次发布。');
   show('sub','仅限平台管理员使用。工作室成员请打开自己的工作台。');
-  show('title','连接柏应中台');show('hint','填写管理端 HTTPS 地址或开通链接。使用私有中台时，先建立管理员 SSH 隧道。');
-  show('lab','中台备注（选填）');get('label').placeholder='例如，运营中台';get('loop').hidden=false;
- }else show('logo','柏策　/　BIIN');
+  show('title','连接柏应运营中台');show('hint','首次开通请粘贴私密链接。已有运营账号，填写一次管理域名即可。');
+  show('address-label','管理域名或开通链接');get('address').placeholder='例如 admin.example.com';
+  show('first-use-help','首次开通时，将一次性链接完整粘贴到上方，包括 /admin/#setup=…，连接后按页面提示操作。');
+  get('more').hidden=true;get('lab').hidden=true;get('label').hidden=true;
+  show('note','应用只记住验证通过的管理域名。开通后直接使用原运营账号和密码登录。');
+ }
  document.title=get('title').textContent+' · BIIN';
  if(v.connected)show('note','切换成功后，当前客户端与原服务器的连接会关闭。请先保存未提交的内容。');
- fill(v.config);show('error',v.issue);get('go').disabled=false;get('address').focus()
+ const config=v.config;
+ fill({...config,label:brand||config?.label});feedback(v.issue);setSubmitting(false);get('address').focus();
 }).catch(e=>show('error',e.message));
-get('loop').onclick=()=>fill({label:'柏应私有中台',address:'http://127.0.0.1:8790/admin/'});
+get('label').oninput=displayName;
+get('pin').oninput=()=>{savedIpPin=false};
 get('clear').onclick=()=>{fill(null);get('address').focus()};
+get('import').onclick=()=>get('file').click();
 get('file').onchange=async e=>{
  try{const file=e.target.files[0];if(!file)return;if(file.size>4096)throw Error();
   const v=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
-  if(v.kind!==current||typeof v.address!=='string'||v.address.includes('#')||Object.keys(v).some(k=>!['kind','address','label','pin'].includes(k)))throw Error();
-  fill(v);show('error','请核对地址和来源，确认是自己的服务器后再连接。');
- }catch{show('error','文件格式或应用类型不符，请选择对应的连接文件。')}finally{e.target.value=''}
+  if(v.kind!==current||typeof v.address!=='string'||v.address.includes('#')||Object.keys(v).some(k=>!['kind','address','label','pin'].includes(k))||[v.label,v.pin].some(x=>x!==undefined&&typeof x!=='string'))throw Error();
+  if(get('go').disabled)return;
+  fill(v);feedback('','已导入连接信息，请核对地址和来源后再连接。');get('address').focus();
+ }catch{feedback('文件格式或应用类型不符，请选择对应的连接文件。')}finally{e.target.value=''}
 };
 get('form').onsubmit=async e=>{
- e.preventDefault();show('error','');get('go').disabled=true;show('go','正在核验服务器…');
+ e.preventDefault();
+ if(!current||get('go').disabled)return;
+ feedback();setSubmitting(true);show('go','正在核验服务器…');
  try{
-  const v=await post('/connect',{address:get('address').value,label:get('label').value,pin:get('pin').value});
+  const address=get('address').value.trim(),host=addressHost(address);
+  if(current==='hub'&&address.includes('#'))get('address').value=address.split('#')[0];
+  let pin=get('more').hidden?'':get('pin').value.trim();
+  if(current==='cloud'&&pin&&savedIpPin&&host.includes('.')&&!ipv4.test(host)){
+   // A saved IPv4 fingerprint does not apply when switching to a DNS name.
+   pin='';get('pin').value='';savedIpPin=false;get('more').open=false;
+  }
+  const v=await post('/connect',{address,label:get('label').value,pin});
   const u=new URL(v.next);
   if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||u.pathname!=='/.open')throw Error('入口无效。');
   get('address').value='';location.replace(u.href);
- }catch(e){show('error',e.message);get('more').open=get('more').open||e.message.includes('证书');get('go').disabled=false;show('go','重新验证　→')}
+ }catch(e){
+  feedback(e.message);
+  if(!get('more').hidden&&(get('pin').value||ipv4.test(addressHost(get('address').value.trim()))&&e.message.includes('证书')))get('more').open=true;
+  setSubmitting(false);show('go','重新验证　→');
+ }
 };

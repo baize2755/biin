@@ -1,3 +1,4 @@
+import { firstOwnerPage } from './first-owner-fixture.cjs';
 import {createAssistantTasks} from '../cloud/assistant-tasks.mjs';
 import { openHub, hubServer } from '../network/hub.mjs';
 
@@ -11,7 +12,7 @@ const shots=process.env.PLANNER_SCREENSHOTS==='1';
 if(shots)console.log('测试截图和临时账套',here);
 const require=createRequire(new URL('../package.json',import.meta.url));
 const { chromium }=require('playwright');
-const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
+const browser=process.env.BROWSER_EXECUTABLE?await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true}):await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
 const processes=[],pages=[],errors=[];
 const hub=openHub(path.join(scratch,'hub'),{origin:'http://127.0.0.1:18670'});
 const server=hubServer(hub);server.listen(18670,'127.0.0.1');await once(server,'listening');
@@ -22,12 +23,9 @@ async function api(page,route,body){
 async function setup(port,name){
  const child=spawn(process.execPath,['start.mjs','--no-open'],{windowsHide:true,cwd:root,env:{...process.env,ARK_API_KEY:'',BAICE_ARK_KEY:'',BAICE_ARK_MODEL:'',BAICE_PUBLIC_ORIGIN:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:path.join(scratch,String(port))}});
  processes.push(child);
- const link=await new Promise((resolve,reject)=>{
-  let output='';child.stdout.setEncoding('utf8');child.stdout.on('data',d=>{output+=d;const m=output.match(/http:[^\s]+\/access\/#setup=[^\s]+/);if(m)resolve(m[0])});
-  child.stderr.on('data',d=>{const err=d.toString();if(!err.includes('ExperimentalWarning'))console.log(err.slice(0,500))});
-  child.once('exit',()=>reject(Error('服务启动失败')));
-  setTimeout(()=>reject(Error('服务启动超时')),12000).unref()
- });
+ child.stdout.resume();
+ child.stderr.on('data',d=>{const err=d.toString();if(!err.includes('ExperimentalWarning'))console.log(err.slice(0,500))});
+ const link=await firstOwnerPage(port,path.join(scratch,String(port)),child);
  const p=await browser.newPage({viewport:{width:1380,height:940}});
  p.port=port;pages.push(p);p.setDefaultTimeout(12000);
  p.on('pageerror',e=>{console.log('page error',e.message);errors.push(e.message)});
@@ -36,7 +34,9 @@ async function setup(port,name){
  await p.goto(link);
  await p.fill('input[name=brand]',name);
  assert.match(await p.locator('input[name=month]').inputValue(),/^\d{4}-\d{2}$/);
- await p.fill('input[name=password]',randomBytes(20).toString('hex')+'Q.');
+ const password=randomBytes(20).toString('hex')+'Q.';
+ await p.fill('input[name=password]',password);
+ await p.fill('input[name=confirmPassword]',password);
 
  await p.click('#go');await p.waitForURL(/\/ledger\/(#.*)?$/);
  const state=await api(p,'opc/join',{name,city:'杭州',invitation:hub.invite({admin:false})});

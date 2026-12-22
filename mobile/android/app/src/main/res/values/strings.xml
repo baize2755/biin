@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">柏应工作台</string>
+    <string name="invalid_workspace">请输入有效的 HTTPS 域名，可带端口。</string>
+</resources>
