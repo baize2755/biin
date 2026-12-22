@@ -8,10 +8,10 @@
 - 合入后复跑 434 项全量和原 6 个浏览器流程均通过。恢复双客户端测试，业务程序与 BIIN-024 一致。已通过隔离 Git 索引核对源码可恢复至原 main 的 `v3.5.1`。本轮仅合并源码，客户端安装和服务器部署按各自回执跟踪。
 
 - [BIIN-024](../tasks/BIIN-024.md) 3.6.0 业务基线 [`905e305`](https://github.com/baize2755/biin/tree/905e3050bb56fabe5cc0d9921775b43ecb9f973d)，分支 `feat/BIIN-024-joint-finance`。[资金与收益](https://github.com/baize2755/biin/blob/905e3050bb56fabe5cc0d9921775b43ecb9f973d/docs/BIIN-024-资金与收益.md) 前置到项目详情。共同付款按份额筹集，发起方审批伙伴报销，垫付差额抵扣，委托包干与另约实报分开，各方确认本地凭证。全量 433 项、原浏览器 6 流程、专项、移动浏览器 13 项、鸿蒙 359 + 24 项通过。Android 调试构建通过，待鸿蒙和 iOS 原生构建、各平台真机与真实供应商验收。
-- [东京测试站最新升级稿](../deploy/cloud/ChatGPT-Work-BIIN-024-Tokyo-Upgrade.md) 已锁定 BIIN-024 版本。独立复取 GitHub，核对 167 个程序文件。隔离启动两个服务及 HTTPS 网关，33 项入口与资源核验通过。待 ChatGPT Work 实机执行和回执，保留原账号、业务数据及 443 Xray。尚未远程部署、未合并 main、未正式发布。
+- [东京测试站主线 v3.6.0 升级稿](../deploy/cloud/ChatGPT-Work-Tokyo-v3.6.0-Main-Upgrade.md) 固定合并提交 `983651e`。与旧 BIIN-024 程序逐字节一致，已装同一程序只验收。隔离环境核对 167 个程序文件、两套 HTTPS 网关 33 项及合成备份恢复。见 [BIIN-026](../tasks/BIIN-026.md)，待 ChatGPT Work 实机执行与回执。
 
 - [BIIN-023](../tasks/BIIN-023.md) 上一轮研发候选 [`e8ed362`](https://github.com/baize2755/biin/tree/e8ed362ff6619856df2dfd3d63775656d9a7d116)，分支 `feat/BIIN-023-project-autoplan`。独立主账号连接豆包后立项自动入队，卡片重评更新总览、预算及组队建议，保留人工修改。企业名右侧按用途核查，展示可配置的参考单价。工作台仍为 3.6.0 研发候选。422 项全量、6 个原浏览器流程、13 项移动浏览器回归及专项通过。真实供应商计费、鸿蒙原生构建与真机待验。
-- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京升级请使用 BIIN-024。
+- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京升级请使用 BIIN-026 的主线版本执行稿。
 
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支从 `b972736` 派生，其早期 3.5.2 工作区供历史复验。新开发请核对 [主线交接](https://github.com/baize2755/biin/blob/main/docs/CODEX_HANDOFF.md)。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
@@ -111,5 +111,6 @@
 | BIIN-023 立项自动评估 | Merged | [源码及验收](../tasks/BIIN-023.md) 随 3.6.0 合入 |
 | BIIN-024 资金与收益 | Merged | [多端实现和升级稿](../tasks/BIIN-024.md)，现网验收另记 |
 | BIIN-025 稳定主线与研发流程 | Merged | [3.6.0 合并及恢复点](../tasks/BIIN-025.md) |
+| BIIN-026 东京测试站主线升级交接 | Review | [主线 v3.6.0 执行稿与隔离验证](../tasks/BIIN-026.md)，待实机回执 |
 
 具体进度以仓库分支/PR、工单和实际回执为准。待办不代表尚未有对应旧版业务实现，也不承诺发布日期。

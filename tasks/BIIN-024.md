@@ -39,6 +39,8 @@
 
 ## GitHub 交接和东京执行稿
 
+原执行稿保留历史供比对。当前东京站使用 [BIIN-026 主线 v3.6.0](BIIN-026.md) 的执行稿。
+
 [候选源代码](https://github.com/baize2755/biin/tree/905e3050bb56fabe5cc0d9921775b43ecb9f973d) · [使用说明与分账案例](https://github.com/baize2755/biin/blob/905e3050bb56fabe5cc0d9921775b43ecb9f973d/docs/BIIN-024-资金与收益.md) · [ChatGPT Work 升级执行稿](../deploy/cloud/ChatGPT-Work-BIIN-024-Tokyo-Upgrade.md)
 
 - GitHub 已回读分支 `feat/BIIN-024-joint-finance`，提交 `905e3050bb56fabe5cc0d9921775b43ecb9f973d`，tree `43da4cd6930186f4d6cd71219f013bc866e52741`。
