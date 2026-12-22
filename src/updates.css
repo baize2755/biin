@@ -3,3 +3,39 @@
 .up32 .up32-bar,.up32 .up32-row{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:12px 0}.up32-row>div,.up32-bar>div{flex:1;min-width:180px}
 .up32 .up32-row{border-top:1px solid #e1ebe7}.up32 .up32-verify{padding:16px;background:#f1f6f3;border-radius:13px;margin:15px 0}.up32 .up32-in p{color:#557069;line-height:1.6;white-space:pre-wrap;margin:4px 0}.up32 .up32-in p[role=alert]{color:#a03720}.up32 .up32-in h3{font-size:15px;margin:18px 0 10px}.up32 small{color:#60766f;word-break:break-word}
 .up32 .up32-in :is(button,input,a){font:inherit;font-size:13px;background:white;border:1px solid #cbded6;border-radius:9px;padding:8px 12px;color:#125848;margin:5px 7px 5px 0;text-decoration:none;max-width:100%}.up32 .up32-in input{width:min(300px,100%)}.up32 .up32-in button{cursor:pointer}.up32 .up32-in .up32-primary{color:#fff;background:#096c60}.up32 .up32-in button:disabled{opacity:.5;cursor:default}
+/* Workspace archives and the owner-only server migration panel */
+.bkp{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;line-height:1.6;overflow-wrap:anywhere}
+.bkp .bkp-row,.bkp .bkp-actions,.bkp h2,.bkp strong,.bkp summary{display:flex;align-items:center;gap:8px}
+.bkp .bkp-row,.bkp .bkp-actions{flex-wrap:wrap;gap:10px 14px}
+.bkp .bkp-row{justify-content:space-between}
+.bkp .bkp-row>div{flex:1 1 300px;min-width:0}
+.bkp .bkp-row .button,.bkp .bkp-actions .button{font-size:13px;min-height:40px}
+.bkp h2 svg,.bkp .bkp-ready strong,.bkp bdi{color:#075f53}
+.bkp .bkp-ready,.bkp .bkp-progress,.bkp .bkp-form{padding:14px 16px;border-radius:11px;background:#f2f7f5}
+.bkp .bkp-progress{font-variant-numeric:tabular-nums;color:#49635e}
+.bkp .bkp-progress strong,.bkp .bkp-progress b{font-size:14px;color:#163e36}
+.bkp .bkp-progress progress{display:block;width:100%;height:8px;border:0;border-radius:8px;margin:10px 0;background:#dce8e4;accent-color:#096c60}
+.bkp progress::-webkit-progress-bar{background:#dce8e4;border-radius:8px}
+.bkp progress::-webkit-progress-value{background:#096c60;border-radius:8px}
+.bkp .bkp-form,.bkp .bkp-maintenance section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.bkp .bkp-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.bkp .bkp-fields label{display:grid;gap:5px;font-weight:550;min-width:0}
+.bkp .bkp-fields input{font:inherit;font-weight:400;min-width:0;min-height:42px;width:100%;background:#fff;color:#163b33;border:1px solid #bacfc8;border-radius:8px;padding:8px 11px}
+.bkp .bkp-form p svg{vertical-align:text-bottom;margin-right:6px}
+.baice-shell .bkp p[role=alert]{color:#983716}
+.bkp .bkp-maintenance{border-top:1px solid #e3ebe8;padding-top:10px}
+.bkp .bkp-maintenance summary{font-size:13px;color:#52665f;width:max-content;max-width:100%;min-height:34px;cursor:pointer;list-style:none}
+.bkp .bkp-maintenance summary::-webkit-details-marker{display:none}
+.bkp .bkp-maintenance[open]>summary svg:last-child{transform:rotate(90deg)}
+.bkp .bkp-maintenance section{margin-top:10px}
+.bkp .bkp-maintenance ol{margin:0;padding-left:1.5em;line-height:1.9;color:#465e56}
+.bkp .bkp-maintenance bdi{font-weight:650}
+.bkp .bkp-form.bkp-switch{background:#fff6ec}
+.bkp .bkp-switch p{color:#803b17}
+.baice-shell .bkp .bkp-switch .button.primary{background:#923d19;border-color:#923d19}
+@media(max-width:660px){
+ .bkp .bkp-row .button,.bkp .bkp-actions .button{flex:1 1 auto;min-height:44px}
+ .bkp .bkp-fields input{font-size:16px}
+ .bkp .bkp-ready,.bkp .bkp-progress,.bkp .bkp-form{padding:12px}
+ .bkp .bkp-maintenance summary{min-height:40px}
+}

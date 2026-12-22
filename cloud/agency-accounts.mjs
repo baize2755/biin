@@ -522,6 +522,22 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     return salt.length === 16 && hash.length === HASH_LENGTH ? { salt, hash } : null;
   }
 
+  // Repeat the login check without minting another long-lived browser session.
+  async function verifyMaintenance(actor,password,ip,action) {
+    const row=byId(actor.id);
+    if(!row||row.status!=='active'||!isWorkspaceOwner(row.id))credentialError();
+    const key=hashSecret('maintenance-owner',row.id);
+    bumpAttempts([{key,limit:8},{key:hashSecret('maintenance-network',networkKey(ip)),limit:40}],now());
+    const stored=parsedPasswordHash(row.passwordHash);
+    if(!stored||!passwordIsValid(password))credentialError();
+    const check=await derive(password,stored.salt);
+    const current=byId(actor.id);
+    if(!timingSafeEqual(check,stored.hash)||current?.status!=='active'||
+      current.authGeneration!==row.authGeneration||current.passwordHash!==row.passwordHash)credentialError();
+    db.prepare('DELETE FROM agency_account_attempts WHERE attempt_hash=?').run(key);
+    audit(actor.id,actor.id,action==='backup'?'backup_request':'migration_request',now());
+  }
+
   async function login(input, { ip } = {}) {
     const username = normalizedUsername(input?.username);
     const usernameOk = USERNAME_PATTERN.test(username);
@@ -697,6 +713,6 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     const account = byId(id);
     return account?.status === 'active' ? actorFor(account) : null;
   }
-  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner, currentActor,
+  return { read: list, list, command, login, activate, authenticate, logout, isWorkspaceOwner, currentActor, verifyMaintenance,
     issueSetup, exchangeSetup, setupSession, completeSetup };
 }

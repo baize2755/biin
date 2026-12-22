@@ -13,9 +13,10 @@ export class LocalStore{
  async batch(statements){this.sqlite.exec('BEGIN IMMEDIATE');try{const result=statements.map(s=>({success:true,meta:{changes:Number(this.sqlite.prepare(s.sql).run(...s.args).changes)}}));this.sqlite.exec('COMMIT');return result}catch(e){this.sqlite.exec('ROLLBACK');throw e;}}
  filePath(key){if(!new RegExp('^'+OWNER+'/[a-f0-9-]{36}$').test(key))throw Error('附件编号无效');return path.join(this.attachments,key.split('/')[1]);}
  bucket(){const self=this;return {async put(key,stream){const file=self.filePath(key),tmp=file+'.part';try{fs.writeFileSync(tmp,Buffer.from(await new Response(stream).arrayBuffer()),{mode:0o600});const fd=fs.openSync(tmp,'r+');try{fs.fsyncSync(fd)}finally{fs.closeSync(fd)}fs.renameSync(tmp,file)}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}},async get(key){const f=self.filePath(key);return fs.existsSync(f)?{body:fs.readFileSync(f)}:null},async delete(key){const f=self.filePath(key);if(fs.existsSync(f))fs.unlinkSync(f)}};}
- snapshot(){return {records:this.sqlite.prepare('SELECT id,kind,data FROM ledger_records WHERE owner=? ORDER BY id').all(OWNER).map(x=>({...JSON.parse(x.data),id:x.id,kind:x.kind})),uploads:this.sqlite.prepare('SELECT * FROM ledger_uploads WHERE owner=? ORDER BY id').all(OWNER),audit:this.sqlite.prepare('SELECT * FROM ledger_audit WHERE owner=? ORDER BY at,id').all(OWNER)};}
+ snapshot(){return ledgerSnapshot(this.sqlite);}
  revision(){return this.sqlite.prepare('SELECT revision FROM ledger_meta WHERE owner=?').get(OWNER)?.revision||0;}
  checkpoint(){this.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE)');}
  close(){this.checkpoint();this.sqlite.close();}
 }
 export function initializeStore(directory){const store=new LocalStore(directory);env.DB=store;env.BUCKET=store.bucket();return store;}
+export function ledgerSnapshot(sqlite){return {records:sqlite.prepare('SELECT id,kind,data FROM ledger_records WHERE owner=? ORDER BY id').all(OWNER).map(x=>({...JSON.parse(x.data),id:x.id,kind:x.kind})),uploads:sqlite.prepare('SELECT * FROM ledger_uploads WHERE owner=? ORDER BY id').all(OWNER),audit:sqlite.prepare('SELECT * FROM ledger_audit WHERE owner=? ORDER BY at,id').all(OWNER)};}

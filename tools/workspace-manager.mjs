@@ -109,9 +109,9 @@ export async function manage(root,original){
    console.error('未切换到新版本，失败步骤 '+phase);
    if(paused&&!quitting)await run(previous);
    else if(!quitting&&live&&!live.closed)live.worker.postMessage({type:'update-result',last:loadJSON(report)||{status:'failed',version:m.record.version,note:'版本自检未通过。'}});
-  }finally{m.password=null;busy=false;if(quitting)await stop(live).catch(()=>{})}
+  }finally{m.password=null;busy=false;if(quitting)await stop(live).catch(()=>{process.exitCode=1})}
  }
- const quit=async()=>{if(quitting)return;quitting=true;if(!busy)await stop(live).catch(()=>{});if(process.connected)process.disconnect();};
+ const quit=async()=>{if(quitting)return;quitting=true;if(!busy)await stop(live).catch(()=>{process.exitCode=1});if(process.connected)process.disconnect();};
  process.on('SIGINT',quit);process.on('SIGTERM',quit);
  await run(current);
 }

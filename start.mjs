@@ -26,6 +26,9 @@ if(!multi){
  const personal=await personalEnv(process.cwd());
  if(mine&&personal)process.env.ARK_API_KEY=personal;
 }else if(!mine)delete process.env.ARK_API_KEY;
+if(process.platform==='linux'&&base==='/var/lib/biin-opc/data'&&fs.existsSync('/etc/biin-opc/transfer.hold')){
+ throw Error('本机处于工作台迁移保护中。请核实唯一写入节点后由运维解除保护。');
+}
 const fresh=!fs.existsSync(base);
 fs.mkdirSync(base,{recursive:true,mode:0o700});
 if(fresh)ownerOnly(base,true);
