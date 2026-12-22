@@ -1,3 +1,4 @@
+import {guideDetail} from './guide-capture-details.mjs';
 // npm run build:workspace && node --test tests/partnership-browser.mjs
 // Independent signed workspaces and real OPC HTTPS. No third-party credentials.
 import assert from 'node:assert/strict';
@@ -46,7 +47,7 @@ test('资金与收益 · 项目卡、共同预付、伙伴垫付与银行往来'
  const executablePath=process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
  const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
  t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:960}});
+ const page=await browser.newPage({deviceScaleFactor:process.env.BIIN_GUIDE_CAPTURE==='1'?1.5:1,viewport:{width:1440,height:960}});
  page.setDefaultTimeout(5500);
  page.on('pageerror',e=>errors.push(e.message));
  try{await page.goto(app.origin+'/ledger/access/#setup='+await app.issue())}catch{throw Error('工作台私密开通页不可用')}
@@ -73,6 +74,7 @@ test('资金与收益 · 项目卡、共同预付、伙伴垫付与银行往来'
  await page.locator('.project-card').filter({hasText:project.name}).first().click();
  const highlight=page.locator('.jf-panel');
  await see(highlight,'我的预计利润');
+ await guideDetail(highlight,'profit','查看明细','查看明细','查看预计利润、待收待付和每一笔资金明细。');
  await click(highlight,'查看明细');
  const panel=page.locator('[data-biin-panel=finance]');
  await click(panel,'设置收款公户');
@@ -80,6 +82,7 @@ test('资金与收益 · 项目卡、共同预付、伙伴垫付与银行往来'
  await label(panel,'开户行').fill('合成测试行');
  await label(panel,'对公账号').fill('000000000000');
  await click(panel,'保存收款与授权');
+ await guideDetail(panel,'funding','发起共同付款','发起共同付款','填写这笔钱的用途、金额和供应商，逐项核对后再发布。');
  await click(panel,'发起共同付款');
  await label(panel,'费用名称').fill('布景定金');
  await label(panel,'含税金额（元）').fill('8000');
@@ -96,6 +99,8 @@ test('资金与收益 · 项目卡、共同预付、伙伴垫付与银行往来'
  assert.equal((await read()).prepaidCents,800000);
  assert.equal((await read()).costCents,0);
  remote({action:'submit',kind:'claim',title:'垫付场租',reason:'场地搭建',supplier:'合成公司',amountCents:200000,ref:'TEST-C',evidence:'合成凭据'});
+ if(process.env.BIIN_GUIDE_CAPTURE==='1')await click(panel,'刷新资金');
+ await guideDetail(panel,'partnerExpense','审批通过','审批通过','核实垫付凭证和发票归属后，再确认审批。');
  await page.setViewportSize({width:360,height:800});
  await click(panel,'刷新资金');
  await click(panel,'审批通过');

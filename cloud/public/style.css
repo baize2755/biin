@@ -2767,6 +2767,68 @@ dialog.pm-dialog{width:min(1140px,96vw);overscroll-behavior:contain}
 }
 @media(prefers-reduced-motion:reduce){.og34 *{transition:none!important}}
 
+/* Keep figure geometry identical in the workspace, public reader and printed handbook. */
+.og34, .og34 *{box-sizing:border-box}
+.og34 :where(input,button,select){font:inherit}
+.og34 :is(button,a,summary):focus-visible{outline:3px solid #567ad5;outline-offset:2px}
+.og34 .gm-top,.og34 .gm-top>span,.og34 .gm-top>div,.og34 .gm-top a,.og34 .gm-top .gm-share{display:flex;align-items:center;gap:9px}
+.og34 .gm-top{justify-content:space-between;flex-wrap:wrap;margin:0 0 14px;font-size:14px;font-weight:620}
+.og34 .gm-top .gm-sub{font-size:13px;color:var(--g-muted);font-weight:450;border-left:1px solid #bdcfcc;padding-left:10px}
+.og34 .gm-top a,.og34 .gm-top .gm-share,.og34 .gm-copy{border-radius:9px;padding:9px 13px;font-size:13px;font-weight:570;line-height:1.5;gap:6px;text-decoration:none;min-height:40px}
+.og34 .gm-top a{background:#fff;border:1px solid #ccdcd9;color:#26494c}
+.og34 .gm-top .gm-share,.og34 .gm-copy{background:#125e56;color:#fff}
+.og34 .gm-top .gm-share:hover,.og34 .gm-copy:hover{background:#07483f}
+.og34 .gm-top a:hover{border-color:#33746d}
+.og34 .gm-ai{display:inline-flex;gap:7px;font-size:14px;color:#fff3d7;font-weight:550;padding:5px 0}
+.og34 .gm-ai:hover{text-decoration:underline;text-underline-offset:4px}
+.og34 .gm-example{margin:20px 0 18px;padding:0;min-width:0;border-radius:12px;overflow:hidden;border:1px solid #d3dfde;background:#f7f9fc}
+.og34 .gm-enlarge{position:relative;display:block;width:100%;border-radius:0;cursor:zoom-in}
+.og34 .gm-enlarge:focus-visible{outline-offset:-3px}
+.og34 .gm-enlarge>svg{position:absolute;right:8px;bottom:8px;box-sizing:content-box;padding:6px;background:#fff;color:#344a5f;border-radius:7px;box-shadow:0 1px 5px #13344620}
+.og34 .gm-frame{width:100%;position:relative;overflow:hidden;display:block;border-radius:0}
+.og34 .gm-frame img{width:100%;height:auto;display:block;border-radius:0}
+.og34 .gm-pointer{display:block;position:absolute;width:8%;height:auto;aspect-ratio:1;pointer-events:none}
+.og34 .gm-pointer svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 2px #472a1e26)}
+.og34 .gm-example figcaption{display:flex;align-items:center;gap:6px 11px;font-size:13px;line-height:1.65;background:#fff6ed;color:#774127;padding:11px 14px;flex-wrap:wrap;border-top:1px solid #ebe2d8}
+.og34 .gm-example figcaption svg{color:#c4401d}
+.og34 .gm-example figcaption strong{color:#a33610;font-size:14px}
+.og34 .gm-example figcaption span{flex:1 1 245px}
+.og34 .gm-flow{display:flex;margin-top:18px;gap:10px;padding:24px;background:#f2f7f7;border-radius:13px;font-size:14px}
+.og34 .gm-flow div{display:flex;flex:1 1 0;gap:10px;align-items:center}
+.og34 .gm-flow div:last-child{flex:.86}
+.og34 .gm-flow div span{flex:1;text-align:center;border:1px solid #d6e3e3;padding:12px 7px;border-radius:9px;color:#22564f;background:white;font-weight:560}
+.og34 .gm-flow svg{color:#6e8e8c}
+.og34 .gm-dialog{margin:auto;padding:20px;border-radius:18px;border:0;color:#173334;background:#fff;width:min(1220px,95vw);max-width:96vw;max-height:92dvh;text-align:left}
+.og34 .gm-dialog::backdrop{background:#071728a8}
+.og34 .gm-dialog>div{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px;gap:8px}
+.og34 .gm-dialog>div button{padding:7px;border-radius:100%;background:#edf4f5}
+.og34 .gm-dialog>section{overflow:auto}
+.og34 .gm-dialog .gm-frame{min-width:800px}
+.og34 .gm-dialog p{font-weight:400;color:var(--g-text);font-size:14px;line-height:1.75;margin:12px 0 0}
+.og34 .gm-share-box{width:min(440px,94vw);padding:24px}
+.og34 .gm-share-box fieldset{display:grid;gap:10px;border:0;padding:0;margin:17px 0;font-size:14px}
+.og34 .gm-share-box legend{font-size:12px;margin-bottom:8px;color:var(--g-muted)}
+.og34 .gm-share-box label{display:flex;align-items:center;gap:8px;margin:0;color:var(--g-ink);font-weight:500}
+.og34 .gm-share-box input[type=radio]{accent-color:#125e56;width:16px;height:16px;margin:0}
+.og34 .gm-url{padding:11px;border:1px solid var(--g-line);border-radius:10px;background:#f4f7f8;width:100%;font-size:13px;color:var(--g-text)}
+.og34 .gm-copy{margin-top:12px;width:100%;justify-content:center}
+.og34 .gm-dialog [role=status]{color:var(--g-accent)}
+.og34 .gm-dialog [role=status]:empty{display:none}
+@container og34 (max-width:570px){
+ .og34 .gm-top .gm-sub{display:none}
+ .og34 .gm-top a,.og34 .gm-top .gm-share{padding:8px}
+ .og34 .gm-top>span{font-size:13px}
+ .og34 .gm-top>span svg{display:none}
+ .og34 .gm-flow{flex-direction:column;padding:13px}
+ .og34 .gm-flow div{flex-direction:column}
+ .og34 .gm-flow div span{width:100%;padding:7px}
+ .og34 .gm-flow svg{transform:rotate(90deg)}
+ .og34 .gm-enlarge>svg{width:13px;height:13px;padding:3px;right:3px;bottom:3px}
+ .og34 .gm-dialog{padding:14px}
+}
+body.gm-public{margin:0;padding:32px 4vw 50px;background:#f3f6f7;color:#18343a;font-family:system-ui,'PingFang SC','Microsoft YaHei',sans-serif;font-size:15px;line-height:1.5}
+@media (max-width:580px){body.gm-public{padding:15px 12px 26px}}
+
 /* Keep the main destinations scrollable while the shortcut row stays in reach. */
 .app-shell .sidebar.ws34 {
  --rail-accent:#096b5d;

@@ -25,7 +25,14 @@ if(!app.requestSingleInstanceLock()){app.quit()}else{
  const exports=createLedgerExports({directory:path.join(userRoot,'data'),desktop:true});
  const owner={id:OWNER,source:'desktop',role:'admin'};
  store=initializeStore(path.join(userRoot,'data'));session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*','ws://*/*','wss://*/*','ftp://*/*']},(_details,callback)=>callback({cancel:true}));session.defaultSession.setPermissionRequestHandler((_wc,_perm,cb)=>cb(false));session.defaultSession.setPermissionCheckHandler(()=>false);
- protocol.handle('filmledger',async req=>{const u=new URL(req.url);if(u.host!=='app')return new Response('Not found',{status:404});const relative=decodeURIComponent(u.pathname);if(relative.includes('..')||relative.includes('\\'))return new Response('Invalid path',{status:400});const allowed=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/style.css','style.css']]);const file=allowed.get(relative);if(!file)return new Response('Not found',{status:404});return net.fetch(pathToFileURL(path.join(dir,'../renderer',file)).href);});
+ protocol.handle('filmledger',async req=>{const u=new URL(req.url);if(u.host!=='app')return new Response('Not found',{status:404});const relative=decodeURIComponent(u.pathname);if(relative.includes('..')||relative.includes('\\'))return new Response('Invalid path',{status:400});
+  if(relative.startsWith('/ledger/guide/')){
+   const {guideAsset}=await import('../cloud/guide.mjs');
+   const asset=await guideAsset(relative.slice('/ledger/guide/'.length));
+   if(!asset||!['image/png','application/pdf'].includes(asset.mime))return new Response('Not found',{status:404});
+   return net.fetch(asset.file.href);
+  }
+  const allowed=new Map([['/','index.html'],['/index.html','index.html'],['/app.js','app.js'],['/style.css','style.css']]);const file=allowed.get(relative);if(!file)return new Response('Not found',{status:404});return net.fetch(pathToFileURL(path.join(dir,'../renderer',file)).href);});
  const saveRecord=async record=>{const r=await dataRoute.POST(request('/api/data','POST',{revision:store.revision(),ops:[{action:'save',record}]}));const b=await r.json();if(!r.ok)throw Error(b.error);autoBackup();return b};
  const contracts=contractServices({register,store,root:userRoot,dialog,window:()=>win,safeStorage,saveBytes,saveRecord,autoBackup});
  await seedUpgrade(store,dir,saveRecord,contracts.putFile,userRoot);

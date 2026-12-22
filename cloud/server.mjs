@@ -1,3 +1,4 @@
+import {publicGuide} from './guide.mjs';
 import {createDrive} from './drive.mjs';
 import {createDriveNaming} from './drive-naming.mjs';
 import {tagAnalysis,backfillAnalysisTags} from './analysis-tags.mjs';
@@ -551,6 +552,7 @@ async function route(req,res){
   if(u.pathname==='/'&&req.method==='GET'&&!localSession(req).present)return send(res,Buffer.alloc(0),302,{location:'/ledger/access/'});
  }
  const p=u.pathname;
+ if(p==='/guide'||p.startsWith('/guide/'))return publicGuide(req,res,p);
  if(p.startsWith('/share/d/')||p.startsWith('/share/w/')||p.startsWith('/share/c/'))return workspaceAPI(req,res,p,u,null);
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
@@ -571,6 +573,8 @@ async function route(req,res){
   if(req.method!=='GET'&&req.headers.origin){let origin;try{origin=new URL(req.headers.origin)}catch{throw fail('不允许跨站写入',403)}if(origin.host!==req.headers.host)throw fail('不允许跨站写入',403)}
   const actor=await requestActor(req);
   if(standalone)bindWorkspaceActor(actor);
+  // Installed clients including iOS only accept direct same-origin API downloads.
+  if(p==='/api/guide/manual.pdf')return publicGuide(req,res,'/guide/manual.pdf');
   if(p==='/api/maintenance'||p.startsWith('/api/maintenance/')){
    if(!maintenance||!studioAdmin(actor)||!accounts.isWorkspaceOwner(actor.id)||scopedStaff(actor))throw fail('仅限本工作台主账号。',403);
    const origin=requireSetupTransport(req);

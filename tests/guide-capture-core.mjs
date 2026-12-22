@@ -1,0 +1,187 @@
+// Run explicitly after building the workspace, using an empty, local HTTPS fixture.
+// No deployed site, production account, external URL or user-provided storage is used.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {test} from 'node:test';
+import {chromium} from 'playwright';
+import {firstOwnerFixture, firstOwnerForm} from './first-owner-https-fixture.mjs';
+test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
+  const out=new URL('../cloud/public/guide/',import.meta.url);
+  const app=await firstOwnerFixture(t);
+  if(!app)return;
+  const executablePath=process.env.BROWSER_EXECUTABLE||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
+  const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1180,height:970},deviceScaleFactor:1.5,locale:'zh-CN'});
+  page.setDefaultTimeout(5000);
+  await page.route('**/*',route=>new URL(route.request().url()).origin===app.origin ? route.continue():route.abort());
+  const btn=(name,root=page)=>root.getByRole('button',{name,exact:true}).first();
+  const nav=name=>btn(name,page.locator('.sidebar')).click();
+  async function settle(){
+    await page.waitForLoadState('networkidle',{timeout:1250}).catch(()=>{});
+    await page.evaluate(()=>document.fonts.ready);
+    await page.waitForTimeout(100);
+  }
+  async function setup(){
+    try{await page.goto(app.origin+'/ledger/access/#setup='+await app.issue())}catch{throw Error('初始化临时工作台失败')}
+    const sample={...firstOwnerForm,brand:'样片工作室',confirmPassword:firstOwnerForm.password};
+    for(const [name,value] of Object.entries(sample))await page.locator('input[name="'+name+'"]').fill(value);
+    await btn('创建工作台').click();
+    await page.locator('.sidebar').waitFor();
+  }
+
+  const info={};
+  const clip=(y,height,x=224,width=936)=>({x,y,width,height});
+  const text=name=>page.getByText(name,{exact:true}).first();
+  const center=locator=>locator.evaluate(el=>el.scrollIntoView({block:'center'}));
+  async function capture(id,target,label,caption,bounds){
+    await target.waitFor();
+    await settle();
+    const area=typeof bounds==='function'?await bounds():bounds;
+    assert(!Object.hasOwn(info,id));
+    assert.equal(await target.isVisible(),true,id+' action hidden');
+    const box=await target.boundingBox();
+    const x=(box.x+box.width/2-area.x)/area.width*100;
+    const y=(box.y+box.height/2-area.y)/area.height*100;
+    assert(x>2&&x<98&&y>2&&y<98,id+' action outside capture');
+    // Catch credentials, the fixture owner and development origins before a screenshot can be published.
+    const privateText=await page.evaluate(({area,owner})=>{
+      const visible=rect=>rect.width>0&&rect.height>0&&rect.x<area.x+area.width&&
+        rect.y<area.y+area.height&&rect.bottom>area.y&&rect.right>area.x;
+      for(const el of document.body.querySelectorAll('input,textarea')){
+        if(!visible(el.getBoundingClientRect()))continue;
+        if((el.type==='password'&&el.value)||el.value===owner)return true;
+      }
+      const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+      while(walker.nextNode()){
+        const node=walker.currentNode;
+        if(!node.data.includes(owner)&&!/127\.0\.0\.1|localhost|#(?:setup|activate)=/.test(node.data))continue;
+        const range=new Range();
+        range.selectNodeContents(node);
+        if(visible(range.getBoundingClientRect()))return true;
+      }
+      return false;
+    },{area,owner:firstOwnerForm.username});
+    assert(!privateText,id+' contains private text');
+    const bytes=await page.screenshot({clip:area,animations:'disabled',caret:'hide'});
+    assert.equal(bytes.readUInt32BE(16),area.width*1.5,id+' width');
+    assert.equal(bytes.readUInt32BE(20),area.height*1.5,id+' height');
+    info[id]={x:Number(x.toFixed(2)),y:Number(y.toFixed(2)),label,caption,bytes};
+  }
+
+  await page.setViewportSize({width:830,height:720});
+  await page.goto(app.origin+'/ledger/access/');
+  await page.locator('input[name=username]').fill('');
+  await capture('login',btn('登录'),'登录','输入自己的账号和工作台密码，进入工作台。',clip(158,406,0,830));
+  await page.setViewportSize({width:1180,height:970});
+  await page.goto('about:blank');
+  await setup();
+  await capture('first',btn('记线索'),'记线索','客户刚发来需求，在首页就能记下来。',clip(76,276));
+  await capture('today',btn('新增日程'),'新增日程','把要跟进的事放进本周日历。',clip(542,240));
+  await btn('AI 任务').click();
+  await capture('queue',btn('已完成'),'已完成','在任务列表查看已经生成的结果。',clip(276,418,168,844));
+  await btn('关闭任务队列').click();
+
+
+  async function seed(){
+    const project={id:'p-guide-a',kind:'project',name:'气泡水广告片',code:'P001',status:'制作中',contactId:'c-guide-a',rate:6,budget:38000,contract:50000};
+    const customer={id:project.contactId,kind:'contact',name:'示例饮品',role:'客户'};
+    const companion={...project,id:'p-guide-b',name:'春日海报拍摄',code:'P002',budget:12000,contract:18000};
+    const supplier={id:'s-guide-a',kind:'contact',name:'样片灯光工作室',role:'供应商'};
+    const headers={Cookie:(await page.context().cookies(app.origin+'/ledger/api/data')).map(c=>c.name+'='+c.value).join('; ')};
+    const api='/ledger/api/data';
+    const current=await app.public(api,{headers});
+    assert.equal(current.status,200);
+    const updated=await app.public(api,{method:'POST',headers,body:{
+      revision:current.data.revision,ops:[customer,supplier,companion,project].map(record=>({action:'save',record}))
+    }});
+    assert.equal(updated.status,200);
+    await page.reload();
+    await page.locator('.sidebar').waitFor();
+  }
+  await seed();
+  await nav('商务与客户');
+  await capture('lead',btn('从材料识别'),'从材料识别','把聊天截图或客户需求书整理成一条线索。',clip(78,280));
+  await btn('从材料识别').click();
+  await capture('material',btn('上传材料'),'上传材料','选择截图或文档，也可以从云盘选择或粘贴聊天。',clip(86,306,212,756));
+  await page.getByLabel('客户或品牌').fill('示例映像');
+  await capture('qcc',btn('核查企业'),'核查企业','点客户名称右侧的小图标，选择核查用途。',clip(390,304,218,744));
+  await btn('取消').click();
+  await btn('客户档案').click();
+  await capture('clients',btn('新建客户'),'新建客户','先查重，没有对应档案时再添加客户。',clip(78,224));
+  await btn('采购协作').click();
+  await capture('procure',btn('登记报价'),'登记报价','选好当前项目，再逐家登记供应商的报价。',clip(78,366));
+  await btn('交付验收').click();
+  await capture('delivery',btn('登记交付物'),'登记交付物','为当前项目添加交付版本与预览链接。',clip(78,366));
+
+  await nav('项目管理');
+  await capture('project',btn('新建项目'),'新建项目','直接立项时，先填项目名称和客户。',clip(76,158));
+  await capture('send',btn('委托伙伴'),'委托伙伴','从项目进入协作网络，选择伙伴和服务。',clip(228,396));
+  await nav('全局日历');
+  await capture('calendar',btn('新增日程'),'新增日程','选择日期、类型和时间，安排工作。',clip(76,310));
+  await btn('日历大屏').click();
+  await capture('screen',btn('生成大屏链接'),'生成大屏链接','核对可见内容和有效期，再生成链接。',clip(364,394,144,892));
+  await btn('关闭日历弹窗').click();
+  await nav('合同中心');
+  await capture('contracts',btn('新建合同'),'新建合同','选择关联项目和签约角色，开始准备合同。',clip(168,408));
+  await nav('协作网络');
+  await capture('network',page.getByPlaceholder('粘贴运营方发来的完整邀请'),'邀请链接','粘贴运营方发来的完整邀请，核对公开名称后再加入。',clip(260,406));
+  await nav('工作云盘');
+  await capture('files',btn('上传文件'),'上传文件','从电脑选择资料，上传前先核对是否仅内部使用。',clip(78,268));
+  await btn('智能整理').click();
+  await capture('organize',btn('开始整理'),'开始整理','选择需要整理的文件范围，确认后再开始。',clip(268,342,206,768));
+  await btn('关闭智能整理').click();
+  await nav('账号与权限');
+  await capture('rights',btn('创建账号'),'创建账号','为同事创建独立账号并分配工作范围。',clip(78,206));
+
+  await nav('收支与报销');
+  await capture('income',btn('记一笔'),'记一笔','先选择业务类型，再填写收支和关联项目。',clip(78,318));
+  await btn('项目报销单').click();
+  await capture('expense',btn('新建报销单'),'新建报销单','选好项目和报销人，再逐笔添加费用。',clip(336,294,122,936));
+  await btn('关闭项目报销单').click();
+  await nav('发票与凭证');
+  await capture('invoices',btn('登记进项抵扣'),'登记进项抵扣','核对进项发票后，登记实际抵扣情况。',clip(78,336));
+  await nav('财务报表');
+  await capture('reports',btn('银行流水'),'银行流水','切换到银行流水页，查看当期银行收支。',clip(78,224));
+  await nav('合作方');
+  await capture('contacts',btn('登记合作方'),'登记合作方','登记客户或供应商，方便以后对账。',clip(78,390));
+  await nav('税务与月结');
+  await capture('close',page.getByRole('button',{name:/查漏补缺/}).first(),'查漏补缺','先查看缺项，再核对账实、准备月结。',clip(348,342));
+  await capture('portalTax',text('属地电子税务局'),'属地电子税务局','先设置税务登记地，确认后打开当地税务网站。',clip(78,270));
+  await nav('工资与劳务');
+  await capture('teamPay',btn('个人劳务'),'个人劳务','切换到个人劳务，区分外聘人员与本公司员工。',clip(78,226));
+  await nav('固定资产');
+  await capture('assets',btn('记录设备购置'),'记录设备购置','首次录入设备时，从购置业务开始。',clip(164,360));
+
+  await nav('公司与设置');
+  await capture('settings',text('旧账启用'),'旧账启用','在录入第一笔业务前接续已有余额。',clip(364,314));
+  await capture('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',clip(520,326));
+  await text('高级维护').click();
+  const migration=text('迁移到新服务器');
+  await center(migration);
+  await capture('migrate',text('高级维护'),'高级维护','展开迁移说明，先让运维配对新服务器。',async()=>clip(Math.round((await migration.boundingBox()).y)-144,360));
+  await text('高级维护').click();
+  await text('版本与升级').click();
+  await center(btn('检查更新'));
+  await capture('updates',btn('检查更新'),'检查更新','查看当前工作台版本和可用更新。',async()=>clip(Math.round((await btn('检查更新').boundingBox()).y)-104,274));
+  await text('版本与升级').click();
+  await text('豆包助手').click();
+  await center(btn('连接并保存'));
+  await capture('ai',btn('连接并保存'),'连接并保存','使用本工作台的豆包订阅时，在这里连接。',async()=>clip(Math.round((await btn('连接并保存').boundingBox()).y)-204,322));
+  await text('豆包助手').click();
+  await text('企业核验与服务来源').click();
+  const provider=page.getByLabel('企查查使用来源');
+  await center(provider);
+  await capture('services',provider,'使用来源','选用工作台自己的账号凭据或已获授权的中台服务。',async()=>clip(Math.round((await provider.boundingBox()).y)-146,322));
+  await text('企业核验与服务来源').click();
+  await text('门户网站').click();
+  await capture('portal',btn('预览'),'预览','发布前先检查客户将看到的内容。',clip(82,310));
+
+  fs.mkdirSync(out,{recursive:true});
+  for(const [id,item] of Object.entries(info)){
+    fs.writeFileSync(new URL(id+'.png',out),item.bytes);
+    delete item.bytes;
+  }
+  fs.writeFileSync(new URL('core.json',out),JSON.stringify(info,null,2)+'\n');
+  t.diagnostic('录制指南界面 '+Object.keys(info).length+' 张');
+});

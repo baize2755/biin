@@ -1,3 +1,4 @@
+import {guideDetail} from './guide-capture-details.mjs';
 // npm run build:workspace && node --test tests/partnership-browser.mjs
 // The full HTTPS workbench and signed hub run on loopback. Only Doubao is simulated.
 import assert from 'node:assert/strict';
@@ -55,7 +56,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  const executablePath=process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
  const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
  t.after(()=>browser.close());
- const page=await browser.newPage({viewport:{width:1440,height:960}});
+ const page=await browser.newPage({deviceScaleFactor:process.env.BIIN_GUIDE_CAPTURE==='1'?1.5:1,viewport:{width:1440,height:960}});
  page.setDefaultTimeout(5500);
  page.on('pageerror',e=>errors.push(e.message));
  try{await page.goto(app.origin+'/ledger/access/#setup='+await app.issue())}catch{throw Error('工作台私密开通页不可用')}
@@ -87,6 +88,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  assert.equal(chatRequests.length,1);
  assert.ok(!chatRequests[0].includes(bill.invoice));
  await reviewPanel.getByText(/组队建议.*合成伙伴/).waitFor();
+ await guideDetail(reviewPanel,'plan','智能组队','智能组队','查看分工建议，确认人选和报价后再发委托。');
  await click(reviewPanel,'智能组队');
  const planner=page.getByRole('dialog',{name:'项目总览',exact:true});
  await planner.locator('.gv-order').getByText(/合成伙伴/).first().waitFor();
@@ -99,6 +101,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  await see(budget,proposal.summary);
  assert.equal(await label(budget,'共担预算上限（元）').inputValue(),'10000');
  assert.equal(await label(budget,'费用分项 1').inputValue(),'舞美');
+ await guideDetail(budget,'cost',label(budget,'费用分项 1'),'费用分项','按实际制作安排修改分项，再核对预算合计。');
  await click(reviewPanel,'编辑总览');
  await reviewPanel.getByRole('textbox',{name:/项目思路/}).fill('人工补充执行说明');
  await click(reviewPanel,'保存总览');
@@ -117,6 +120,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  await click(budget,'保存项目预算');
  await budget.getByText(/已保存项目预算 V2/).waitFor();
  await click(page,'关闭项目详情');
+ await guideDetail(card,'assessment','重新评估该项目','重新评估该项目','需求变了就点这里，让豆包用最新资料生成新建议。');
  await click(card,'重新评估该项目');
  await card.locator('.project-card').click();
  await see(reviewPanel,'人工补充执行说明');
@@ -136,6 +140,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  assert.equal(await label(panel,'费用分项 1').inputValue(),'布景');
  await click(panel,'下一步 · 邀请合伙人');
  await label(panel,'对外项目名称').fill('合成对外简称');
+ await guideDetail(panel,'partnership',panel.getByRole('combobox',{name:'按顺序添加伙伴'}),'按顺序添加伙伴','先选最先收到邀请的人，再依次加入其他伙伴。');
  await panel.getByRole('combobox',{name:'按顺序添加伙伴'}).selectOption(b);
  await panel.getByRole('checkbox').check();
  await click(panel,'发起项目合伙');
@@ -189,6 +194,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  await crm({action:'approve_quote',id:quote.id});
  await click(page,'商务与客户');
  await click(page,'打开商机 '+title);
+ await guideDetail(page.locator('body'),'won',page.getByRole('button',{name:'赢单并立项',exact:true}),'赢单并立项','客户确认合作后点这里，把商机转成项目。');
  await click(page,'赢单并立项');
  assert.equal(await page.getByRole('checkbox',{name:'立项后请豆包分析项目预算'}).count(),0);
  assert.equal(await page.getByRole('button',{name:'确认赢单'}).count(),0);
