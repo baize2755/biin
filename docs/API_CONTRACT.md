@@ -2,6 +2,12 @@
 
 本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
 
+## BIIN-028 · 图解指南
+
+- 独立工作台 `GET` 或 `HEAD /ledger/guide/` 返回固定公开教程。`#intelligence` 等章节片段由浏览器处理。静态白名单仅含阅读页、脚本、样式、登记的 PNG 及 `manual.pdf`，不提供元数据 JSON、目录遍历或上传能力。阅读器自身禁用网络连接，不加载登录桥，不读取实例数据。无需开通令牌。
+- 登录后的工作台用 `GET /ledger/api/guide/manual.pdf` 直接下载同一文件，兼容客户端的同源 API 下载规则。未登录仍返回 401。匿名整本 PDF 入口是 `/ledger/guide/manual.pdf`。分享固定网址，单篇锚点只控制初始位置。保留原业务权限。
+- 详见 [BIIN-027 维护接口](../tasks/BIIN-027.md)。备份、导出与迁移均不属于公开指南路径。
+
 ## BIIN-024 研发增量 · 资金与收益
 
 - 公开前缀下的 `POST /ledger/api/opc/finance` 要求同源 JSON、工作室管理员和已有协作管理权限，另需 `project.read`、`finance.write`。服务健康能力为 `joint-finance`。工作台只在本地处理 `explain`、`bind` 和 `post`。本地入账核对本方项目、版本、凭证和账期。进入详情只读。

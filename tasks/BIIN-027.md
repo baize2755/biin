@@ -1,6 +1,6 @@
 # BIIN-027 · 后台备份与受控换机
 
-状态 **Review**。负责工作线 02 OPC、03 桌面、05 运维、06 验收，总控协调。基线 `origin/develop` @ `983651e220def0dee0f0879e539d1986fd7ef9fa`。独立分支 `feat/BIIN-027-backup-migration`，程序提交 [bb8c614](https://github.com/baize2755/biin/commit/bb8c6144ed17e46380f8c6046d4fa4942f880953)。继续沿用 3.6.0 版本字段，未发布新版本。见[用户和运维指引](../deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)。
+状态 **Accepted**。按用户要求和 [BIIN-028 图解指南](BIIN-028.md) 在同一分支完成验收。[合并回执](https://github.com/baize2755/biin/blob/chore/biin-cloud-handoff/tasks/BIIN-027.md)。负责工作线 02 OPC、03 桌面、05 运维、06 验收，总控协调。基线 `origin/develop` @ `983651e220def0dee0f0879e539d1986fd7ef9fa`。独立分支 `feat/BIIN-027-backup-migration`，程序提交 [bb8c614](https://github.com/baize2755/biin/commit/bb8c6144ed17e46380f8c6046d4fa4942f880953)。继续沿用 3.6.0 版本字段，未发布新版本。见[用户和运维指引](../deploy/cloud/ChatGPT-Work-BIIN-027-Backup-Migration.md)。
 
 ## 变更提案与结果
 
@@ -21,4 +21,4 @@ BROWSER_EXECUTABLE=/usr/bin/chromium BIIN_TEST_LARGE_BACKUP=1 \
 
 - 上述 3 个浏览器专项通过，含 HTTPS、刷新、原登录、桌面连接层和新目录恢复。最后一次 512 MiB 合成文件从点击重试至可下载 7.44 秒、下载完成 11.68 秒、恢复完成 15.11 秒。均为本机回环累计时间，不能外推公网表现。
 - 验证 WAL 中已提交数据、备份后继续记账、云盘和财务附件、配置解密、弱密码、越权、过期、并发、断点下载、容量不足、原件缺失和改变。迁移覆盖预同步期间的增删改、旧会话失效、目标冲突、构建不一致、校验失败、发起人不匹配、接管回执丢失、非特权双进程。另以临时回环 SSH 强制命令传输 16 MiB 合成文件，核实修改与原账号登录，启停通过隔离回调模拟。
-- 当前可进入评审。真实两机 systemd、真实域名和证书切换、断电恢复、独立运维安全复核、Windows/macOS 安装和设备验收仍待执行。正式切换前按指引核对可恢复备份、可接受停机窗口、唯一写入端及回退。无线上迁移、部署、合并或发布授权。既有站点和主线不变。
+- 真实两机 systemd、真实域名和证书切换、断电恢复、独立运维安全复核、Windows/macOS 安装和设备验收仍待执行。正式切换前按指引核对可恢复备份、可接受停机窗口、唯一写入端及回退。用户已授权随指南合入主线。服务器升级另交 ChatGPT Work 执行，不授权搬迁、上线发布或改动现网。

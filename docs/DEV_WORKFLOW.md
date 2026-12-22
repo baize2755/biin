@@ -68,6 +68,8 @@ git -C ../biin-wt-BIIN-023 rev-parse HEAD
 
 ## 5. 验证、合并、发布
 
+每次改动都按[指南维护步骤](使用指南维护.md)核对使用影响。用户可见变化在同一任务更新工作台图文、公开阅读器与 PDF，运行 `npm run guide:check` 和 `npm run test:guide`，在工单列出受影响章节和结果。纯内部变化说明原因。
+
 1. 实际运行指定单元和负向测试，再按真实 `package.json` 执行构建、类型检查与综合测试（例如 `npm run build:workspace`、`npm run typecheck`、`npm test`），环境不可用就记录阻塞，不把未测写成通过。
 2. QA 独立回归：代码差异、跨工作台、权限隔离、真机安装与连接、升级与恢复；范围参考 `TEST_PLAN.md`。禁止使用生产私密材料。
 3. 总控核验回执、test 状态和基线，报告通过/失败/未测，审查并在授权范围内合并、推送。

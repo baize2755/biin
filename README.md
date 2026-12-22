@@ -4,9 +4,11 @@
 
 为广告公司、制作工作室和独立创作者提供一套可独立运行的业务工作台。柏应负责跨工作室的委托、协作授权和运营管理。每家工作室自行命名，单独保存客户、项目、财务与文件。
 
+**[下载工作台图解指南 PDF](cloud/public/guide/manual.pdf)**　从第 3 页了解豆包怎样读需求、做预算、推荐组队和识别票据。工作台内打开「使用指南」，可搜索、放大看图、分享整本或当前篇。详见[指南使用与维护](docs/使用指南维护.md)。
+
 ## 开发者与产品总控
 
-`main` 保存已验收的源码，`develop` 集成下一版的任务。下载固定版本请使用 [v3.6.0](https://github.com/baize2755/biin/tree/v3.6.0)。[版本及恢复说明](tasks/BIIN-025.md) · [新对话交接](docs/CODEX_HANDOFF.md)
+`main` 保存已验收的源码，`develop` 集成下一版的任务。备份、换机和图解指南在原标签之后合入，部署这些功能需使用含本次变更的主线提交。下载原始固定版本请使用 [v3.6.0](https://github.com/baize2755/biin/tree/v3.6.0)。[版本及恢复说明](tasks/BIIN-025.md) · [新对话交接](docs/CODEX_HANDOFF.md)
 
 - [开发启动指南](docs/START_HERE.md) · [当前项目状态](docs/PROJECT_STATUS.md) · [长期开发规范](AGENTS.md)
 - [产品说明](docs/PRODUCT.md) · [技术架构](docs/ARCHITECTURE.md) · [API 契约](docs/API_CONTRACT.md) · [数据库](docs/DATABASE.md)
