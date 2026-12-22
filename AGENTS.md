@@ -6,6 +6,8 @@ Biin（柏应）是统一协作网络及独立广告工作台产品。柏应 Net
 
 ## 开始任务前
 
+此分支负责总控工单和运维回执。3.6.0 起研发从最新 `origin/develop` 开独立任务分支。已批准的验收版本经 PR 进入 `main`。先查 [交接记录](docs/CODEX_HANDOFF.md) 及 [当前主线规范](https://github.com/baize2755/biin/blob/main/AGENTS.md)。
+
 1. 仓库根目录核对 `git status --short --branch`、`git rev-parse HEAD`；明确任务号、负责人、基线 commit。不要把客户端版本当作服务运行版本。
 2. 优先读取 `README.md`、`docs/PRODUCT.md`、`docs/ARCHITECTURE.md`、`docs/PROJECT_STATUS.md`、`docs/RESPONSIBILITIES.md`、`docs/DEV_WORKFLOW.md`，再读相关业务说明、接口和测试。文档未建立、过期或与代码不符时先核实源码及实际状态。
 3. 采用任务级独立 Git worktree / branch，不直接修改 main；同一文件或共享协议不能并行无协调写入。先记录影响和验收标准，再实施必要变更。不覆盖其他未提交内容。

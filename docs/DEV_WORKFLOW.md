@@ -5,7 +5,7 @@
 ## 1. 对话和项目
 
 - **00 总控（现有 ChatGPT 对话）**：确认目标、写任务、安排工作线、协调共享接口、验收、请求发布授权、维护状态。仅在实测跨对话发送/读取能力可用时进行自动调度；失败时以仓库任务和回执为准，不声称自动共享记忆或自动发送成功。
-- **一个 biin Codex 项目**：打开同一个长期 Git 根目录，从核实的 main 基线开发，明确实际工作区和 commit，不能将每日临时目录当作唯一源码来源。
+- **一个 biin Codex 项目**：打开同一个长期 Git 根目录，从核实的 develop 基线开发，明确实际工作区和 commit，不能将每日临时目录当作唯一源码来源。
 - **六条工作线**：01 Network、02 OPC 工作台、03 桌面、04 移动端、05 运维发布、06 QA 安全（见 [分工](RESPONSIBILITIES.md)）。工作线是责任领域，不要求一个对话无限使用。互不重叠的任务可以分别创建对话。
 - 对话名示例：`[02 OPC] BIIN-023 增项金额`。上下文快满时先写交接，再开新对话并选择原任务 worktree，从原 commit 继续，不新建重复分支。
 
@@ -28,16 +28,21 @@
 
 ## 3. Git worktree 和分支
 
-优先用 Codex 实际支持的 Git Worktree 选项，从已核实的 main commit 起步，创建后核对分支及路径。如果 Codex 接口不可用，已授权建立的可写开发区中使用 Git。以下是示例，不是已执行命令：
+1. **任务分支**。从最新核实的 `origin/develop` 创建独立工作树，记录基线。功能、修复、文档及测试完成后经审查合入 `develop`。
+2. **研发集成**。`develop` 汇集下一版。核对与 `main` 的全部差异、测试结果和待验收范围。需要测试站验证时按授权部署固定提交，保存回执。
+3. **稳定主线**。在产品负责人验收并批准后，通过 PR 将验收提交合入 `main`，保留历史。记录合并提交、版本和源码标签。对照远端核实合并内容，再将主线合并点同步回 `develop`，保留其后续开发成果。
+4. **紧急修复**。针对在用版本的问题可从相应主线提交建立修复分支，验收后经 PR 回到 `main` 并同步至 `develop`。代码回退见 [BIIN-025](../tasks/BIIN-025.md)。部署及分发各自授权。
+
+在配置的工作树目录内创建任务工作区。以下示例中的任务号和路径按实际项目替换。
 
 ```powershell
 git status --short --branch
 git fetch origin
-git rev-parse origin/main
+git rev-parse origin/main origin/develop
 git branch --list
 git worktree list
 # 以下路径须改为已批准、可写的实际父目录
-git worktree add -b feat/BIIN-023-opc-additions ../biin-wt-BIIN-023 origin/main
+git worktree add -b feat/BIIN-023-opc-additions ../biin-wt-BIIN-023 origin/develop
 git -C ../biin-wt-BIIN-023 status --short --branch
 git -C ../biin-wt-BIIN-023 rev-parse HEAD
 ```
@@ -45,7 +50,7 @@ git -C ../biin-wt-BIIN-023 rev-parse HEAD
 - 分支：`feat/BIIN-xxx-主题`、`fix/BIIN-xxx-主题`、`docs/BIIN-xxx-主题`、`ops/BIIN-xxx-主题`、`test/BIIN-xxx-主题`。任务号总控唯一分配，紧急修复也建任务与回归，不在生产目录临时改代码。
 - 一个工作树负责一任务。从已验证 commit 创建；避免覆盖未提交文件，不擅自删除工作树、不强制 checkout、reset、rebase、clean、强推或修改仓库历史。合并后检查无未提交内容才安排清理。
 - 在独立分支形成可审查提交，先核对 `git diff`。外部仓库 PR、推送、合并遵循用户授权。敏感文件、真实数据及大体积安装包不进代码提交。
-- 合并前重新核对 main 与 base。共享字段、协议、数据库迁移或同一文件有冲突，通知总控决定串行、接口先行或联合分支；禁止自动覆盖冲突。
+- 合并前重新核对目标分支与任务基线。共享字段、协议、数据库迁移或同一文件有冲突，通知总控决定串行、接口先行或联合分支；禁止自动覆盖冲突。
 - Worktree 不等于运行时隔离；本地测试服务必须使用独立的数据目录、空闲端口和合成资料，例如先核实 `LEDGER_DATA_DIR`、`LEDGER_PORT`；默认数据目录可能指向真实经营数据，不可盲目启动。
 
 ## 4. 共享改动审批
