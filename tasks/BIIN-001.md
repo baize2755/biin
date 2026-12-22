@@ -1,6 +1,6 @@
 # BIIN-001｜统一开发体系与 3.5.2 基线
 
-- 状态：Review
+- 3.6.0 主线状态为 Merged。详见 [BIIN-025](BIIN-025.md) 和[总控验收记录](https://github.com/baize2755/biin/blob/chore/biin-cloud-handoff/tasks/BIIN-001.md)。下文为立项时的范围与历史记录。
 - 优先级：P0
 - 主责：00 总控 / 05 发布；06 QA；各工作线共同维护
 - 需求日期：2026-12-17
@@ -16,7 +16,7 @@
 - [x] GitHub 候选分支与远程树确认：sourced commit `cf1fa6a4fb43a8165d1724c8cae4e3ea1b85329c`，tree `de0a888cd48197139fce150f4f16977e43d5202a`；427 个跟踪文件 blob 核对一致。
 - [x] Codex Cloud 环境从独立传输分支恢复基线，普通推送远程候选分支成功；[草稿 PR #1](https://github.com/baize2755/biin/pull/1) 已创建（未合并）。
 - [x] 云端类型检查、362 项自动化测试（包含 OpenSSL）全部通过。
-- [ ] 全量浏览器 E2E：第一个流程定位器歧义阻断，见 [BIIN-006](BIIN-006.md)。
+- [x] [BIIN-006](BIIN-006.md) 已解决定位歧义，6 个浏览器流程通过。
 - [ ] 六条开发线的工作区与 Codex 项目实际绑定、主控跨对话调度测试（连接失败后待重试）。
 - [ ] 生产运行版本的可信健康检查（当前系统 SSL 信任阻断；生产未改动）。
 

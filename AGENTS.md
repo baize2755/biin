@@ -6,6 +6,8 @@ Biin（柏应）是统一协作网络及独立广告工作台产品。柏应 Net
 
 ## 开始任务前
 
+从 [总控交接](docs/CODEX_HANDOFF.md) 恢复上下文。`main` 为稳定源码，`develop` 为日常集成分支。新任务以最新核实的 `origin/develop` 为起点。按 [开发流程](docs/DEV_WORKFLOW.md) 管理任务、验收、版本标签和回退。生产部署、Gitee 同步、安装包与 OTA 另按授权执行。
+
 1. 仓库根目录核对 `git status --short --branch`、`git rev-parse HEAD`；明确任务号、负责人、基线 commit。不要把客户端版本当作服务运行版本。
 2. 优先读取 `README.md`、`docs/PRODUCT.md`、`docs/ARCHITECTURE.md`、`docs/PROJECT_STATUS.md`、`docs/RESPONSIBILITIES.md`、`docs/DEV_WORKFLOW.md`，再读相关业务说明、接口和测试。文档未建立、过期或与代码不符时先核实源码及实际状态。
 3. 采用任务级独立 Git worktree / branch，不直接修改 main；同一文件或共享协议不能并行无协调写入。先记录影响和验收标准，再实施必要变更。不覆盖其他未提交内容。
@@ -17,7 +19,7 @@ Biin（柏应）是统一协作网络及独立广告工作台产品。柏应 Net
 - `network/`：柏应独立服务、中台、发布与协议。管理员私有入口与工作室受控 `/v1/` 网络入口不同；保留身份校验、最小授权与现有约束。
 - `cloud/`、`src/`、`lib/`：工作台服务、UI、公共业务逻辑；`desktop/` 包含共享数据路由、账套、凭据、文档及适配层，不是纯桌面安装器目录。交叉修改按分工文档审查。
 - `install/`、`desktop/main.mjs`、`desktop/preload.cjs`：桌面连接、启动、系统集成和安装；云端连接版、本地运行版和柏应管理端含义不同。Logo/名称由实例配置决定。
-- 原生移动端当前不是此源码包中的应用目录；先确认目标和既有代码，经总控确认再建立平台目录。不把移动浏览器或下载入口宣称为已交付的原生 App。
+- `mobile/` 包含 Android、iOS 与鸿蒙客户端。移动网页回归、原生构建、实机安装和签名发行分别记录。
 - `deploy/`、`tools/`、`build/`、`docs/Doubao-*.md`：构建、维护、部署、Gitee 与豆包安装交接；`tests/`：回归及平台验证。
 - 不能将旧片场账本真实账套直接覆盖进 Biin。本产品尚未经过跨产品真实账套迁入验证，应另立迁移任务、演练与授权。
 
