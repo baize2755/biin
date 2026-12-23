@@ -2,6 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {randomBytes,randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {DatabaseSync} from 'node:sqlite';
+import {openHub,hubServer} from '../network/hub.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -79,6 +82,45 @@ async function importLedger(app,owner){
  return records.find(r=>r.kind==='project').id;
 }
 
+test('接入协作后下载重置备份，后台刷新空委托仍能确认重置并重新登录',{timeout:90000},async t=>{
+ const app=await firstOwnerFixture(t,{managed:true});if(!app)return;
+ const owner=await open(app);
+ let hub;
+ const server=hubServer({process:(op,message)=>hub.process(op,message)});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(()=>{server.closeAllConnections();server.close();hub?.close()});
+ hub=openHub(path.join(path.dirname(app.dataRoot),'hub'),{origin:'http://127.0.0.1:'+server.address().port});
+ const join=await app.public(base+'opc/join',post({name:'合成工作室',invitation:hub.invite()},owner));
+ assert.equal(join.status,200,join.data?.error);
+ const readOrders=()=>{
+  const db=new DatabaseSync(path.join(app.dataRoot,'data','filmledger.sqlite3'),{readOnly:true});
+  try{return JSON.parse(db.prepare("SELECT data FROM agency_calendar WHERE key='orders'").get().data)}
+  finally{db.close()}
+ };
+ const poll=async()=>{
+  const result=await app.public(base+'opc/partners',{headers:owner});
+  assert.equal(result.status,200,result.data?.error);
+  assert.equal(result.data.connected,true);
+ };
+ await poll();
+ const before=readOrders();
+ assert.deepEqual(before.orders,[]);
+ const backupId=await backup(app,owner,'reset');
+ assert.equal((await raw(app,desk+'/download/'+backupId,owner)).status,200);
+ // Same read as the global background poll while the owner types the password.
+ await poll();
+ const after=readOrders();
+ assert.notEqual(after.at,before.at);
+ assert.deepEqual({...after,at:before.at},before);
+ await cutover(app,await app.public(change,post({action:'reset',backupId,currentPassword,confirm:true},owner)));
+ assert.equal((await app.public(base+'data',{headers:owner})).status,401);
+ const headers=await login(app);
+ const fresh=await app.public(base+'data',{headers});
+ assert.equal(fresh.data.records.length,1);
+ assert.equal(fresh.data.records[0].workspaceName,firstOwnerForm.brand);
+ assert.equal((await app.public(base+'opc/partners',{headers})).data.connected,false);
+});
+
 test('重置必须由本次登录主账号完整下载保护备份，发现新数据则拒绝；重置后可再导入片场账本',{timeout:90000},async t=>{
  const app=await firstOwnerFixture(t,{managed:true});if(!app)return;
  const owner=await open(app),second=await login(app);
@@ -109,7 +151,10 @@ test('重置必须由本次登录主账号完整下载保护备份，发现新�
  const admin=cookie(await app.public('/ledger/auth/activate',post({token:invite.data.activationToken,password:'QA-other-owner-demo-123'})));
  assert.equal((await call(start,admin)).status,403);
  assert.equal((await call(reset,admin)).status,403);
- assert.equal((await call(reset)).status,409);
+ const changed=await call(reset);
+ assert.equal(changed.status,409);
+ assert.match(changed.data.error,/本次未清空数据.*重新备份/);
+ assert.equal((await app.public(base+'data',{headers:admin})).status,200);
  assert.equal((await call(start)).status,409);
  reset.backupId=await backup(app,owner,'reset');
  await raw(app,desk+'/download/'+reset.backupId,owner);
