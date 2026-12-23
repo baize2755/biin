@@ -136,6 +136,9 @@ private struct ConnectionRoot: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle("连接工作室")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { WorkspaceGuide(topic: .settings, client: nil) }
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -247,15 +250,22 @@ private struct WorkspaceShell: View {
     let endSession: (Bool) -> Void
 
     @State private var showingWeb = false
+    @State private var webTopic = GuideTopic.general
     @State private var showExitOptions = false
     @State private var showWebDialog = false
     @State private var promptValue = ""
 
-    private var client: NativeClient {
+    private var client: NativeClient { makeClient(web: false) }
+
+    private func makeClient(web: Bool) -> NativeClient {
         NativeClient(
             request: { action, payload in try await browser.request(action, payload: payload) },
-            open: open, session: browser.sessionEpoch,
-            available: !browser.presentationsProtected && !showingWeb && !closing
+            open: open, reveal: { action in
+                guard browser.isDashboard, !browser.presentationsProtected, !closing else { return }
+                webTopic = action.topic
+                showingWeb = true
+            }, session: browser.sessionEpoch,
+            available: !browser.presentationsProtected && (web == showingWeb) && !closing
         )
     }
 
@@ -351,6 +361,10 @@ private struct WorkspaceShell: View {
                         }
                     }
                     ToolbarItem(placement: .primaryAction) {
+                        WorkspaceGuide(topic: browser.isDashboard ? webTopic : .settings,
+                                       client: browser.isDashboard ? makeClient(web: true) : nil)
+                    }
+                    ToolbarItem(placement: .primaryAction) {
                         Menu {
                             if browser.isDashboard {
                                 Button { open(.quickEntry) } label: { Label("记一笔业务", systemImage: "square.and.pencil") }
@@ -397,6 +411,9 @@ private struct WorkspaceShell: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("我的")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) { WorkspaceGuide(topic: .profile, client: client) }
+            }
         }
     }
 
@@ -421,7 +438,10 @@ private struct WorkspaceShell: View {
     private func open(_ module: WorkspaceModule) {
         Task {
             await browser.open(module) {
-                if browser.isDashboard && !closing { showingWeb = true }
+                if browser.isDashboard && !closing {
+                    webTopic = module == .quickEntry ? .entry : GuideTopic(rawValue: module.rawValue) ?? .general
+                    showingWeb = true
+                }
             }
         }
     }

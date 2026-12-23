@@ -1,7 +1,6 @@
 package com.biin.workspace.android;
 
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -21,21 +20,19 @@ import java.util.List;
 
 @android.annotation.SuppressLint("ViewConstructor") // Programmatic panel, not inflated from an XML resource.
 final class FinancialOverview extends LinearLayout {
-    private final List<LinearLayout> primary = new ArrayList<>(), pairs = new ArrayList<>();
+    private final List<LinearLayout> pairs = new ArrayList<>();
     private final int gap;
-    private int minPrimary, minColumn;
+    private int minColumn;
 
-    FinancialOverview(MainActivity host, View month, JSONArray metrics, boolean hidden) {
+    FinancialOverview(MainActivity host, View heading, JSONArray metrics, boolean hidden) {
         super(host);
         gap = host.dp(16);
         setOrientation(VERTICAL);
         setPadding(host.dp(18), host.dp(6), host.dp(18), host.dp(18));
-        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TR_BL,
-                new int[]{host.getColor(R.color.home_tint), host.surface, host.surface});
-        surface.setCornerRadius(host.dp(22));
-        setBackground(surface);
-        addView(month);
+        setBackground(host.glass());
+        addView(heading);
 
+        boolean hasPrimary = false;
         LinearLayout pair = null;
         for (int i = 0; i < metrics.length(); i++) {
             JSONObject metric = metrics.optJSONObject(i);
@@ -44,21 +41,19 @@ final class FinancialOverview extends LinearLayout {
             String value = hidden ? OverviewPrivacy.MASK : metric.optString("value");
             boolean received = label.equals("本月客户实收");
             if (received || label.equals("本月供应商实付")) {
-                LinearLayout row = new LinearLayout(host);
-                row.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout row = host.column();
                 TextView name = host.text(label, 14, host.text, false);
                 name.setCompoundDrawablesRelativeWithIntrinsicBounds(received ? R.drawable.ic_received : R.drawable.ic_paid, 0, 0, 0);
                 name.setCompoundDrawablePadding(host.dp(4));
                 Amount amount = new Amount(host, value, 27, received ? host.getColor(R.color.received) : host.accent);
-                amount.setGravity(Gravity.END);
+                amount.setGravity(Gravity.START);
                 row.addView(name);
-                row.addView(amount, new LayoutParams(-1, -2));
-                minPrimary = Math.max(minPrimary, gap + width(name) + amount.minimum(23));
-                primary.add(row);
-                host.addBlock(this, row, 8, -2);
+                host.addBlock(row, amount, 2, -2);
+                host.addBlock(this, row, hasPrimary ? 12 : 8, -2);
+                hasPrimary = true;
                 continue;
             }
-            if (pair == null && !primary.isEmpty()) {
+            if (pair == null && hasPrimary) {
                 View rule = new View(host);
                 rule.setBackgroundColor(host.getColor(R.color.home_rule));
                 host.addBlock(this, rule, 16, 1);
@@ -86,11 +81,6 @@ final class FinancialOverview extends LinearLayout {
     // Decide from measured glyphs at the current font scale, not a device-width breakpoint.
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
         int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
-        boolean stack = available < minPrimary;
-        for (LinearLayout row : primary) {
-            row.setOrientation(stack ? VERTICAL : HORIZONTAL);
-            ((TextView) row.getChildAt(1)).setGravity(stack ? Gravity.START : Gravity.END);
-        }
         boolean single = available < minColumn * 2 + gap;
         for (LinearLayout pair : pairs) {
             pair.setOrientation(single ? VERTICAL : HORIZONTAL);

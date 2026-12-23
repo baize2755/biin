@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
@@ -917,6 +918,7 @@ struct JointFinance {
       Row() {
         LedgerBackButton({ tapEnabled: !this.busy, onBack: () => { this.back(); } })
         Text(TITLES[this.screen]).layoutWeight(1).fontSize(22).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        PageGuide({ topic: 'expenses' })
         if (this.screen === 'list' || this.screen === 'detail') {
           Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
             .enabled(!this.busy).onClick(() => { this.load(); })

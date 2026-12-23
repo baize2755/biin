@@ -72,12 +72,23 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await page.setViewportSize({width:830,height:720});
   await page.goto(app.origin+'/ledger/access/');
   await page.locator('input[name=username]').fill('');
-  await capture('login',btn('登录'),'登录','输入自己的账号和工作台密码，进入工作台。',clip(158,406,0,830));
+  await capture('login',btn('登录'),'登录','输入自己的账号和工作台密码，进入工作台。',clip(110,454,0,830));
   await page.setViewportSize({width:1180,height:970});
   await page.goto('about:blank');
   await setup();
   await capture('first',btn('记线索'),'记线索','客户刚发来需求，在首页就能记下来。',clip(76,370));
   await capture('morning',btn('隐藏首页金额'),'小眼睛','点小眼睛隐藏金额，点右上方天气可选择城市或使用当前位置。',clip(76,390));
+  await capture('star',btn('小星星操作提示'),'小星星','点右上角的小星星，查看当前页面的填写提示和注意事项。',clip(0,288));
+  if(process.env.BIIN_GUIDE_CAPTURE_HOME==='1'){
+    const manifest=new URL('core.json',out);
+    const current=JSON.parse(fs.readFileSync(manifest,'utf8'));
+    for(const [id,{bytes,...marker}] of Object.entries(info)){
+      fs.writeFileSync(new URL(id+'.png',out),bytes);
+      current[id]=marker;
+    }
+    fs.writeFileSync(manifest,JSON.stringify(current,null,2)+'\n');
+    return;
+  }
   await capture('today',btn('新增日程'),'新增日程','把要跟进的事放进本周日历。',async()=>clip(Math.round((await page.locator('.ac-mini').boundingBox()).y)-4,220));
   await btn('AI 任务').click();
   await capture('queue',btn('已完成'),'已完成','在任务列表查看已经生成的结果。',clip(276,418,168,844));

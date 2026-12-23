@@ -3,4 +3,5 @@
     <string name="invalid_workspace">请输入有效的 HTTPS 域名，可带端口。</string>
     <string name="date_field">%1$s\u2002%2$s</string>
     <string name="unscheduled">未安排</string>
+    <string name="guide_result">AI 建议 · 请核对后使用\n%1$s</string>
 </resources>

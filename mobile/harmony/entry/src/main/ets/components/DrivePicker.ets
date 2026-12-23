@@ -1,3 +1,4 @@
+import { PageGuide } from './PageGuide';
 import { Attachment, CloudClient } from '../services/CloudClient';
 import { appController as app } from '../services/AppController';
 import { adoptDriveFile, canUseDrive, loadDrive } from '../services/DriveService';
@@ -135,6 +136,7 @@ export struct DrivePicker {
     Column({space:10}) {
       Row({space:12}) {
         Text('从工作云盘选择').fontSize(22).fontWeight(FontWeight.Medium).layoutWeight(1).fontColor($r('app.color.text_primary'))
+        PageGuide({ topic: this.voucherOnly ? 'invoice' : 'drive' })
         Button('取消').height(44).fontSize(14).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
           .enabled(!this.progress).onClick((): void => { this.onClose(); })
       }.width('100%')

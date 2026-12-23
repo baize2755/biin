@@ -72,6 +72,7 @@ struct WorkspaceReply: Decodable {
     var places: [WeatherPlace]?
     var city, condition, label, asOf: String?
     var temperature: Int?
+    var canCreate, canEdit, canRecord, canContracts, canLifecycle: Bool?
 
     var dashboardAmounts: [WorkspaceField] {
         guard !metrics.isEmpty else { return [] }
@@ -147,6 +148,8 @@ struct WorkspaceLoadError: LocalizedError {
 struct NativeClient {
     let request: (String, [String: Any]) async throws -> WorkspaceReply
     let open: (WorkspaceModule) -> Void
+    // projectAction already opened a project-bound destination in WebKit.
+    let reveal: (ProjectOperation) -> Void
     let session: Int
     let available: Bool
 }
@@ -174,5 +177,84 @@ enum WorkspaceDates {
 
     static func time(_ date: Date) -> String {
         String(format: "%02d:%02d", calendar.component(.hour, from: date), calendar.component(.minute, from: date))
+    }
+}
+
+enum ProjectOperation: String, CaseIterable {
+    case create, edit, entry, contracts, lifecycle
+
+    func payload(for section: NativeSection, id: String, permissions page: WorkspaceReply) -> [String: String]? {
+        guard page.ok else { return nil }
+        if self == .create {
+            return section == .projects && page.canCreate == true ? ["operation": rawValue] : nil
+        }
+        guard section == .project, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let allowed: Bool?
+        switch self {
+        case .edit: allowed = page.canEdit
+        case .entry: allowed = page.canRecord
+        case .contracts: allowed = page.canContracts
+        case .lifecycle: allowed = page.canLifecycle
+        case .create: return nil
+        }
+        return allowed == true ? ["operation": rawValue, "id": id] : nil
+    }
+
+    var topic: GuideTopic {
+        switch self {
+        case .create, .edit: .projectForm
+        case .entry: .entry
+        case .contracts: .contracts
+        case .lifecycle: .lifecycle
+        }
+    }
+}
+
+/// This closed vocabulary is the only page context sent to the guide endpoint.
+enum GuideTopic: String, CaseIterable {
+    case overview, projects, project, projectForm, entry, contracts, lifecycle, calendar
+    case eventForm, leads, leadForm, entries, contacts, reimbursements, drive, tax, profile, settings, general
+
+    var guidance: (title: String, attention: String, steps: String) {
+        switch self {
+        case .overview:
+            ("总览", "先确认核算月份。实收和实付按资金流水统计，退款会相应扣减。", "点月份两侧的箭头切换，点月份回到本月。点小眼睛隐藏首页金额。")
+        case .projects:
+            ("项目", "先搜索项目名或编号，避免为同一工作重复建项。", "点项目看执行排期。获授权后，点右下角加号录入新项目。")
+        case .project:
+            ("项目详情", "先核对项目编号和客户，再查看合同与制作预算。", "点「全周期管理」安排节点。记业务前核对收付方向、日期和往来方。")
+        case .projectForm:
+            ("项目资料", "分清对客报价和内部制作预算。更改客户前先核对已有合同。", "填写易于辨认的项目名称，选择客户，按约定核对日期和金额，确认后再保存。")
+        case .entry:
+            ("记业务", "开票、确认收入和实际到账可能发生在不同日期。", "选业务类型，核对项目与往来方，再按原始凭证填写日期、金额和备注。")
+        case .contracts:
+            ("合同", "同一项目可能有多份合同。先核对签约双方与补充协议。", "查找合同编号，逐项核对签署日期、含税金额和收付节点。")
+        case .lifecycle:
+            ("全周期管理", "排期代表计划，交付完成后再登记实际完成情况。", "依次核对制作阶段、任务负责人和起止日期。遇到时间重叠，先确认资源安排。")
+        case .calendar:
+            ("工作日历", "跨天事项会出现在覆盖的每一天。排期按北京时间显示。", "点日期查看当天事项，点事项查看详情。获授权后可添加个人日程。")
+        case .eventForm:
+            ("个人日程", "占用档期的事项可能和现有安排冲突。", "填写标题和日期。同一天的事项可指定起止时间，结束时间须晚于开始时间。")
+        case .leads:
+            ("销售线索", "同一客户的多个需求可以分别跟进。先按公司或联系人查重。", "点右上角加号记录需求，补充客户与下次跟进日期。")
+        case .leadForm:
+            ("新增线索", "先记清客户要做什么。联系方式仅填写获准保存的信息。", "用一句话概括需求。公司和联系人可选填，需要提醒时再设置跟进日期。")
+        case .entries:
+            ("流水", "核对核算月份和业务日期，避免将同笔交易重复登记。", "搜索业务单号或往来方，点开记录核对金额、凭证和关联项目。")
+        case .contacts:
+            ("往来", "名称相似的公司可能是不同的收付款主体。", "按名称搜索，核对角色、联系人和已有交易后再选用。")
+        case .reimbursements:
+            ("项目报销", "已批准的报销可能仍待还款，先确认办理状态。", "点开报销单，核对项目、垫付人、费用明细和票据，再到完整工作台办理。")
+        case .drive:
+            ("工作云盘", "分享前先核对文件版本、授权范围及接收人。", "按名称查找资料，查看文件夹和类型。需要上传或下载时打开完整工作台。")
+        case .tax:
+            ("税务提醒", "登记完成只更新提醒状态。申报和缴款请在正式渠道办理。", "核对所属期、提醒日期和凭证，实际办妥后再登记。")
+        case .profile:
+            ("我的", "切换工作台或退出前先保存当前表单。", "按业务分类查找功能。在「本机」核对当前工作台，按需开启设备锁。")
+        case .settings:
+            ("工作台设置", "只连接工作室确认的 HTTPS 地址。不要向他人提供密码或密钥。", "核对域名和端口。连接异常时先向管理员确认地址与证书。")
+        case .general:
+            ("工作台", "打开记录后先核对名称、日期与办理状态。", "按页面提示填写必填项。保存结果不明确时，先刷新核对，再决定是否重试。")
+        }
     }
 }

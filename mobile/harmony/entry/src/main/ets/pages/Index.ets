@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { TodayAssistant } from '../components/TodayAssistant';
 import { amountPreferenceKey } from '../services/HomePreferences';
 import { HIDDEN_AMOUNT, homeText, homeMoneyWidth, stackHomeCash, stackHomeMetrics } from '../core/Today';
@@ -136,6 +137,7 @@ struct Index {
   @State formContract: string = '';
   @State formAddon:string='';
   @State projectInfoOpen:boolean=false;
+  @State private linkedContractsOpen: boolean = false;
   @State formStatus: string = '制作中';
   @State formCompletion: string = '';
   @State completionConfirmed: boolean = false;
@@ -185,6 +187,7 @@ struct Index {
   @State projectStatusFilter: string = '进行中';
   @State projectLimit: number = 60;
   @State detailId: string = '';
+  private detailScope: string = '';
   @State detailKind: string = '';
   @State detailSection: number = 0;
   @State editorStep: number = 0;
@@ -304,7 +307,7 @@ struct Index {
       this.editorOpcOrderId = ''; AppStorage.setOrCreate('opcEntrySeed', '');
       this.accountRoles = [];
       this.permissions = [];
-      this.businessRoot='';this.businessLinkId='';this.paths.clear(); this.detailHistory = []; this.detailId = ''; this.detailKind = ''; this.flowFiltersVisible = false; this.editorBaseline = '';
+      this.businessRoot='';this.businessLinkId='';this.paths.clear(); this.detailHistory = []; this.detailId = ''; this.detailScope = ''; this.detailKind = ''; this.flowFiltersVisible = false; this.editorBaseline = '';
       this.previewReturn = false; this.records = []; this.drafts = []; this.editorVisible = false; this.password = '';
       this.contactRecognizing = false; this.contactTextInput = ''; this.contactTextMessage = ''; this.contactTextConflicts = []; this.parsedContact = {}; this.deleteReason = '';
       this.originalJSON = ''; this.editingJSON = ''; this.scenarioVisible = false; this.quickVisible = false; this.formBankAccount = ''; this.formTaxId = ''; this.formContactPhone = ''; this.formEmail = ''; this.recognitionChoices = []; this.formAmount = ''; this.formInvoice = ''; this.formMemo = ''; this.attachments = [];
@@ -971,6 +974,65 @@ struct Index {
   canWriteFinance(): boolean {
     return this.canReadFinance() && this.permissions.includes('finance.write');
   }
+  canWriteProject(): boolean {
+    // Project records and entries both use POST /api/data.
+    return this.canWriteFinance() && !this.accountRoles.includes('employee') && !this.accountRoles.includes('contractor');
+  }
+  canViewLifecycle(): boolean {
+    return this.permissions.includes('project.read') || this.canReadFinance();
+  }
+  openProjectAction(action: string): void {
+    if (this.locked || !this.visible || !app.scope || this.busy || this.editorVisible || this.recognizing ||
+      this.quickBusy || this.contactRecognizing) {
+      return;
+    }
+    if (action === 'new') {
+      if (this.canWriteProject() && !this.detailId) {
+        this.openEditor('project');
+      }
+      return;
+    }
+    const row = this.currentRecord();
+    if (this.detailKind !== 'project' || this.detailScope !== app.scope || !this.detailId || text(row, 'id') !== this.detailId) {
+      return;
+    }
+    if (action === 'lifecycle' && this.canViewLifecycle()) {
+      this.openProjectLifecycle(this.detailId);
+    } else if (action === 'contracts' && this.canReadFinance()) {
+      this.openContracts(this.detailId);
+    } else if (action === 'edit' && this.canWriteProject()) {
+      this.openEditor('project', row);
+    } else if (action === 'entry' && this.canWriteProject()) {
+      this.openEditor('entry');
+      this.formProject = this.detailId;
+      this.formContact = text(row, 'contactId');
+      this.editorBaseline = this.editorValue();
+    }
+  }
+  workspaceGuideTopic(): string {
+    if (this.tab === 1) {
+      return 'projects';
+    }
+    if (this.tab === 2) {
+      return 'calendar';
+    }
+    if (this.tab === 3) {
+      return 'entries';
+    }
+    if (this.tab === 4) {
+      if (this.meSection === 'contacts') {
+        return 'contacts';
+      }
+      if (this.meSection === 'sync') {
+        return 'sync';
+      }
+      if (this.meSection === 'finance') {
+        return 'report';
+      }
+      return this.meSection ? 'settings' : 'profile';
+    }
+    return 'overview';
+  }
   canUseAiTasks(): boolean {
     return this.canUseCollaboration() && this.canWriteFinance() && this.permissions.includes('project.read') &&
       app.client.session.isWorkspaceOwner;
@@ -1371,7 +1433,7 @@ struct Index {
     const current = this.currentRecord();
     const id = text(current,'id');
     const scope = app.scope;
-    if (this.locked || this.busy || !id || this.detailKind !== 'project' || this.isPending(id)) return;
+    if (this.locked || this.busy || !this.canWriteProject() || !id || this.detailKind !== 'project' || this.isPending(id)) return;
     const previous = projectBucket(current);
     if ((next === '已归档' && previous !== '已完工') ||
         (next === '已完工' && previous === '已完工')) return;
@@ -1405,7 +1467,8 @@ struct Index {
   openRecord(record: DataRecord): void {
     if (this.locked || this.busy || !['project','entry','contact'].includes(text(record,'kind'))) return;
     if(this.detailId && this.detailId !== text(record,'id')) {const previous:DataRecord={'id':this.detailId,'kind':this.detailKind,'section':this.detailSection};this.detailHistory=this.detailHistory.concat([previous]);}
-    this.detailId = text(record,'id'); this.detailKind = text(record,'kind'); this.detailSection = 0;this.projectInfoOpen=false; this.message = '';if(!this.paths.getAllPathName().length)this.paths.pushPathByName('record','');try{this.detailScroller.scrollEdge(Edge.Top);}catch(_){}
+    this.detailScope = app.scope;
+    this.detailId = text(record,'id'); this.detailKind = text(record,'kind'); this.detailSection = 0;this.projectInfoOpen=false; this.linkedContractsOpen = false; this.message = '';if(!this.paths.getAllPathName().length)this.paths.pushPathByName('record','');try{this.detailScroller.scrollEdge(Edge.Top);}catch(_){}
   }
   closeRecord(): void { if(this.busy)return;const previous=this.detailHistory.pop();if(previous){this.detailId=text(previous,'id');this.detailKind=text(previous,'kind');this.detailSection=Number(previous['section'] || 0);}else{this.paths.clear();this.detailHistory=[];this.detailId='';this.detailKind='';}this.message=''; }
   detailTitle(): string { return this.detailKind === 'project' ? '项目详情' : this.detailKind === 'contact' ? '往来方资料' : '流水详情'; }
@@ -1490,8 +1553,10 @@ struct Index {
         Image($r('app.media.app_icon')).width(64).height(64).borderRadius(20).margin({ top: 36, bottom: 20 })
         Text($r('app.string.app_name')).fontSize(28).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).margin({ bottom: 10 })
-        Text('使用现有工作室账号登录')
-          .fontSize(16).fontColor($r('app.color.text_secondary')).margin({ bottom: 24 })
+        Row() {
+          Text('使用现有工作室账号登录').fontSize(16).fontColor($r('app.color.text_secondary'))
+          PageGuide({ signIn: true })
+        }.margin({ bottom: 14 })
         this.status()
         Column() {
           FormField({ label: '工作台地址', value: this.workspaceAddress, placeholder: 'https://工作室域名',
@@ -1853,12 +1918,16 @@ struct Index {
     Search({value:this.projectQuery,placeholder:'搜索项目名称或编号'}).height(48).textFont({size:15}).backgroundColor($r('app.color.input_surface')).borderRadius(14).onChange((value:string)=>{this.projectQuery=value;this.projectLimit=60;}).margin({bottom:12})
     Scroll(){Row({space:6}){ForEach(['全部项目','进行中','已完工','已归档'],(value:string)=>{Button(value).height(44).fontSize(13).padding({left:12,right:12}).backgroundColor(this.projectStatusFilter === value ? $r('app.color.accent_container') : Color.Transparent).fontColor(this.projectStatusFilter === value ? $r('app.color.accent') : $r('app.color.text_secondary')).onClick(()=>{this.projectStatusFilter=value;this.projectLimit=60;})},(value:string)=>value)}}.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).margin({bottom:16})
     ForEach(this.projects().slice(0,this.projectLimit),(r:DataRecord)=>{this.projectCard(r)},(r:DataRecord)=>text(r,'id')+':'+JSON.stringify(r))
-    if(!this.projects().length){LedgerEmpty({title:this.projectQuery ? '没有找到匹配项目' : '从一部新片开始',subtitle:this.projectQuery ? '试试项目名称或P编号。' : '点击下方新建项目，关联客户、预算与业务。'})}
+    if (!this.projects().length) {
+      LedgerEmpty({ title: this.projectQuery ? '没有找到匹配项目' : '暂无项目',
+        subtitle: this.projectQuery ? '试试项目名称或 P 编号。' :
+          this.canWriteProject() ? '点右下角的加号新建项目。' : '可尝试切换状态或核对账号权限。' })
+    }
     if(this.projects().length > this.projectLimit){Button('加载更多项目').height(44).width('100%').fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.projectLimit+=60;})}
   }
   @Builder
   flowFilterSheet() {
-    Scroll(){Column(){LedgerHeading({title:'筛选流水',subtitle:'选好条件后显示结果'});Text('业务分类').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8});Select(this.entryGroups()).value(this.pendingFlowGroup).width('100%').height(52).font({size:16}).onSelect((index:number)=>{this.pendingFlowGroup=this.entryGroups()[index].value as string;}).margin({bottom:24});FormDate({label:'业务月份',value:this.pendingFlowMonth,monthOnly:true,optional:true,onPick:()=>{this.selectDate('filterMonth');},onClear:()=>{this.pendingFlowMonth='';}});Row({space:12}){Button('重置').height(48).width(90).fontColor($r('app.color.accent')).backgroundColor($r('app.color.input_surface')).onClick(()=>{this.resetFlowFilters();});Button('显示结果').height(48).layoutWeight(1).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.applyFlowFilters();})}.width('100%')}.width('100%').padding({left:24,right:24,bottom:32}).backgroundColor($r('app.color.canvas'))}.width('100%').height('100%')
+    Scroll(){Column(){Row() { LedgerHeading({title:'筛选流水',subtitle:'选好条件后显示结果'}).layoutWeight(1); PageGuide({ topic: 'entries' }) }.width('100%');Text('业务分类').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8});Select(this.entryGroups()).value(this.pendingFlowGroup).width('100%').height(52).font({size:16}).onSelect((index:number)=>{this.pendingFlowGroup=this.entryGroups()[index].value as string;}).margin({bottom:24});FormDate({label:'业务月份',value:this.pendingFlowMonth,monthOnly:true,optional:true,onPick:()=>{this.selectDate('filterMonth');},onClear:()=>{this.pendingFlowMonth='';}});Row({space:12}){Button('重置').height(48).width(90).fontColor($r('app.color.accent')).backgroundColor($r('app.color.input_surface')).onClick(()=>{this.resetFlowFilters();});Button('显示结果').height(48).layoutWeight(1).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.applyFlowFilters();})}.width('100%')}.width('100%').padding({left:24,right:24,bottom:32}).backgroundColor($r('app.color.canvas'))}.width('100%').height('100%')
   }
   @Builder
   entriesView() {
@@ -2020,11 +2089,36 @@ struct Index {
     if(this.contacts().length > this.contactLimit){Button('加载更多往来方').height(44).width('100%').fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.contactLimit+=60;})}
   }
   @Builder
-  recordMenu() {Menu(){if(this.detailKind === 'project'){
-      if(projectBucket(this.currentRecord())==='进行中'){MenuItem({content:'完结项目'}).onClick(()=>{this.setProjectStatus('已完工');});}
-      if(projectBucket(this.currentRecord())==='已完工'){MenuItem({content:'归档项目'}).onClick(()=>{this.setProjectStatus('已归档');});}
-      if(projectBucket(this.currentRecord())==='已归档'){MenuItem({content:'恢复到已完工'}).onClick(()=>{this.setProjectStatus('已完工');});}
-      MenuItem({content:'分享项目摘要'}).onClick(()=>{this.shareCurrent();});MenuItem({content:'查看项目增项'}).onClick(()=>{this.detailSection=3;this.detailScroller.scrollEdge(Edge.Top);});MenuItem({content:'项目全周期管理'}).onClick(()=>{this.openProjectLifecycle(this.detailId);});if(this.canUseCollaboration()){MenuItem({content:'查看项目协作'}).onClick(()=>{this.openNetwork('',this.detailId);});}if(this.canWriteFinance()){MenuItem({content:'记项目业务'}).onClick(()=>{const id=this.detailId;const contact=text(this.currentRecord(),'contactId');this.openEditor('entry');this.formProject=id;this.formContact=contact;});}MenuItem({content:'查看项目合同'}).onClick(()=>{this.openContracts(this.detailId);})}if(this.detailKind === 'contact'){MenuItem({content:'分享补充资料'}).onClick(()=>{this.shareCurrent();})}if((this.detailKind === 'project' || (this.detailKind === 'entry' && this.canWriteFinance())) && !billIdForEntry(this.records,this.currentRecord())){MenuItem({content:this.detailKind === 'project' ? '删除项目' : '删除流水'}).enabled(!this.isPending(this.detailId)).onClick(()=>{this.prepareDelete();})}}}
+  recordMenu() {
+    Menu() {
+      if (this.detailKind === 'project') {
+        if (this.canWriteProject()) {
+          MenuItem({ content: '编辑' }).onClick(() => { this.openProjectAction('edit'); })
+          if (projectBucket(this.currentRecord()) === '进行中') {
+            MenuItem({ content: '完结项目' }).onClick(() => { this.setProjectStatus('已完工'); })
+          }
+          if (projectBucket(this.currentRecord()) === '已完工') {
+            MenuItem({ content: '归档项目' }).onClick(() => { this.setProjectStatus('已归档'); })
+          }
+          if (projectBucket(this.currentRecord()) === '已归档') {
+            MenuItem({ content: '恢复到已完工' }).onClick(() => { this.setProjectStatus('已完工'); })
+          }
+        }
+        MenuItem({ content: '分享项目摘要' }).onClick(() => { this.shareCurrent(); })
+        if (this.canUseCollaboration()) {
+          MenuItem({ content: '查看项目协作' }).onClick(() => { this.openNetwork('', this.detailId); })
+        }
+      }
+      if (this.detailKind === 'contact') {
+        MenuItem({ content: '分享补充资料' }).onClick(() => { this.shareCurrent(); })
+      }
+      if (((this.detailKind === 'project' && this.canWriteProject()) ||
+        (this.detailKind === 'entry' && this.canWriteFinance())) && !billIdForEntry(this.records, this.currentRecord())) {
+        MenuItem({ content: this.detailKind === 'project' ? '删除项目' : '删除流水' })
+          .enabled(!this.isPending(this.detailId)).onClick(() => { this.prepareDelete(); })
+      }
+    }
+  }
   @Builder
   businessList(projectId:string){
     BusinessWorkspace({projectId:projectId,onEntry:(group:DataRecord,type:string)=>{this.openBusinessEntry(group,type);},
@@ -2033,6 +2127,16 @@ struct Index {
   @Builder
   recordOverview() {
     if(this.detailKind==='project'){
+      if (this.canReadFinance()) {
+        Column() {
+          LedgerMenuRow({ title: this.linkedContractsOpen ? '收起关联合同' : '关联合同',
+            subtitle: this.detailContracts().length + ' 份 · 本机已同步',
+            onChoose: () => { this.linkedContractsOpen = !this.linkedContractsOpen; } })
+          if (this.linkedContractsOpen) {
+            this.recordDocuments()
+          }
+        }.width('100%').borderRadius(16).backgroundColor($r('app.color.surface')).clip(true).margin({ bottom: 16 })
+      }
       if (this.canUseCollaboration() && this.canWriteFinance() && this.permissions.includes('project.read')) {
         FinanceSummary({ projectId: this.detailId })
       }
@@ -2072,16 +2176,140 @@ struct Index {
     else{ForEach(this.detailContracts(),(row:DataRecord)=>{Column(){LedgerMenuRow({title:text(row,'name'),subtitle:(text(row,'addonId')?'增补合同 · ':'')+text(row,'status')+' · ¥'+this.recordMoney(row,'amount'),onChoose:()=>{this.openContracts(text(row,'projectId'),text(row,'addonId'),text(row,'id'));}})}.width('100%').borderRadius(18).clip(true).margin({bottom:12})},(row:DataRecord)=>text(row,'id')+':'+JSON.stringify(row));if(!this.detailContracts().length){LedgerEmpty({title:'还没有关联合同',subtitle:'合同管理中的记录会在这里按关联显示。'})}}
   }
   @Builder
+  recordGuide() {
+    PageGuide({ topic: this.detailKind === 'project' ?
+      (this.detailSection === 1 ? 'entries' : this.detailSection === 2 ? 'projectAddon' : 'project') :
+      this.detailKind === 'contact' ? 'contacts' : this.detailSection === 1 ? 'invoice' : 'entries' })
+  }
+  @Builder
+  recordSummary() {
+    Column({ space: 10 }) {
+      Text(this.detailKind === 'entry' ? this.typeTitle(text(this.currentRecord(), 'type')) : text(this.currentRecord(), 'name'))
+        .fontSize(25).lineHeight(35).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+      Text(this.detailKind === 'entry' ? text(this.currentRecord(), 'date') : this.detailKind === 'project' ?
+        (text(this.currentRecord(), 'code') || '编号待分配') + ' · ' + projectBucket(this.currentRecord()) + ' · ' +
+          projectStage(this.detailId, this.records) : text(this.currentRecord(), 'role'))
+        .fontSize(13).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+      if (this.detailKind === 'entry') {
+        Text('业务金额').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%').margin({ top: 10 })
+        Text('¥ ' + this.recordMoney(this.currentRecord(), 'amount')).maxLines(1).minFontSize('12vp').maxFontSize(30)
+          .heightAdaptivePolicy(TextHeightAdaptivePolicy.MIN_FONT_SIZE_FIRST)
+          .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
+      } else if (this.detailKind === 'project') {
+        if (this.canReadFinance()) {
+          Row() {
+            this.ProjectContractSummary(addonContractAmounts(this.records, this.detailId))
+          }.width('100%').margin({ top: 6 })
+          Text('制作预算 ' + this.projectBudgetValue(this.currentRecord())).fontSize(14).lineHeight(23)
+            .fontColor($r('app.color.text_secondary')).width('100%')
+        }
+        if (this.canViewLifecycle()) {
+          Button() {
+            Row({ space: 6 }) {
+              Text('全周期管理').fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1)
+                .fontColor($r('app.color.accent')).textAlign(TextAlign.Start)
+              Image($r('app.media.contract_forward')).width(18).height(18)
+            }.width('100%')
+          }.type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 12 })
+            .borderRadius(15).backgroundColor($r('app.color.surface')).enabled(!this.busy)
+            .accessibilityText('打开项目全周期管理').onClick(() => { this.openProjectAction('lifecycle'); })
+        }
+      }
+    }.width('100%').padding(20).borderRadius(22).margin({ bottom: 18 })
+      .linearGradient({ angle: 145, colors: [
+        [this.detailKind === 'project' ? $r('app.color.home_sky') : $r('app.color.surface'), 0],
+        [this.detailKind === 'project' ? $r('app.color.home_lilac') : $r('app.color.surface'), 0.48],
+        [this.detailKind === 'project' ? $r('app.color.home_mist') : $r('app.color.surface'), 1]
+      ] })
+  }
+  @Builder
+  recordActions() {
+    Row({ space: 8 }) {
+      if (this.detailKind === 'project') {
+        if (this.canReadFinance()) {
+          Button('合同').constraintSize({ minWidth: 70, minHeight: 48 }).fontSize(15).fontColor($r('app.color.accent'))
+            .backgroundColor(Color.Transparent).accessibilityText('查看本项目合同')
+            .onClick(() => { this.openProjectAction('contracts'); })
+        }
+        if (this.canWriteProject()) {
+          Button('记业务').constraintSize({ minHeight: 48 }).layoutWeight(1).fontSize(16)
+            .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+            .onClick(() => { this.openProjectAction('entry'); })
+        } else {
+          Text('只读').fontSize(14).layoutWeight(1).textAlign(TextAlign.Center).fontColor($r('app.color.text_secondary'))
+        }
+      } else {
+        Button(this.detailKind === 'entry' ?
+          (billIdForEntry(this.records, this.currentRecord()) ? '查看项目报销单' : '编辑流水') : '编辑资料')
+          .constraintSize({ minHeight: 48 }).layoutWeight(1).fontSize(16)
+          .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+          .onClick(() => { this.openEditor(this.detailKind, this.currentRecord()); })
+      }
+      if (this.detailKind !== 'entry' || this.canWriteFinance()) {
+        Button() {
+          Image($r('app.media.contract_more')).width(22).height(22)
+        }.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.recordMenu)
+          .accessibilityText(this.detailKind === 'project' ? '更多项目操作' : '更多记录操作')
+      }
+    }.width('calc(100% - 32vp)').constraintSize({ maxWidth: 728 }).padding(10).borderRadius(28)
+      .systemMaterial(this.navigationMaterial()).enabled(!this.busy).margin({ top: 8, bottom: 12 })
+  }
+  @Builder
   recordDestination(_name: string) {
-    NavDestination(){if(this.locked || !this.visible){Text('账本已锁定').fontSize(16)}else if(!text(this.currentRecord(),'id')){LedgerEmpty({title:'记录已更新',subtitle:'请返回列表刷新后查看。'})}else{Column(){Scroll(this.detailScroller){Column(){this.status();Column({space:12}){Text(this.detailKind === 'entry' ? this.typeTitle(text(this.currentRecord(),'type')) : text(this.currentRecord(),'name')).fontSize(25).lineHeight(35).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%');Text(this.detailKind === 'entry' ? text(this.currentRecord(),'date') : this.detailKind === 'project' ? text(this.currentRecord(),'code')+' · '+projectBucket(this.currentRecord())+' · '+projectStage(this.detailId,this.records) : text(this.currentRecord(),'role')).fontSize(13).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%');if(this.detailKind === 'entry'){Text('业务金额').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%').margin({top:10});Text('¥ '+this.recordMoney(this.currentRecord(),'amount')).fontSize(30).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%').wordBreak(WordBreak.BREAK_ALL)}else if(this.detailKind === 'project'){Row(){this.ProjectContractSummary(addonContractAmounts(this.records,this.detailId))}.width('100%');Text('制作预算 '+this.projectBudgetValue(this.currentRecord())).fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%')}}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:18});Row({space:8}){ForEach(this.detailKind === 'entry' ? ['概览','票据附件'] : this.detailKind==='project'?['概览','业务','合同','增项']:['概览','业务','合同'],(label:string,index:number)=>{Button(label).height(44).layoutWeight(1).fontSize(14).fontColor(this.detailSection === index ? $r('app.color.accent') : $r('app.color.text_secondary')).backgroundColor(this.detailSection === index ? $r('app.color.accent_container') : Color.Transparent).onClick(()=>{this.detailSection=index;})},(label:string)=>label)}.width('100%').margin({bottom:18});if(this.detailSection === 0){this.recordOverview()}else if(this.detailKind==='project'&&this.detailSection===3){
-      ProjectAddons({projectId:this.detailId,onContract:(addon:string,contract:string)=>{this.openContracts(this.detailId,addon,contract);},onEntry:(addon:string)=>{this.openAddonEntry(addon);}})
-    }else if(this.detailKind==='project'&&this.detailSection===1){this.businessList(this.detailId)}else if(this.detailKind !== 'entry' && this.detailSection === 1){ForEach(this.detailEntries(),(row:DataRecord)=>{this.entryRow(row)},(row:DataRecord)=>text(row,'id')+':'+JSON.stringify(row));if(!this.detailEntries().length){LedgerEmpty({title:'还没有关联业务',subtitle:'保存并关联到这里的流水会在此显示。'})}}else{this.recordDocuments()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').layoutWeight(1);if(this.detailKind !== 'entry' || this.canWriteFinance() || billIdForEntry(this.records,this.currentRecord())){Row({space:8}){if(this.detailKind === 'project'){Button('编辑').height(48).width(76).fontSize(15).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.openEditor('project',this.currentRecord());});Button('全周期管理').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.openProjectLifecycle(this.detailId);})}else{Button(this.detailKind === 'entry' ? (billIdForEntry(this.records,this.currentRecord()) ? '查看项目报销单' : '编辑流水') : '编辑资料').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.openEditor(this.detailKind,this.currentRecord());})}if(this.detailKind !== 'entry' || this.canWriteFinance()){Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.recordMenu).accessibilityText('更多记录操作')}}.width('calc(100% - 32vp)').constraintSize({maxWidth:728}).padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).enabled(!this.busy).margin({top:8,bottom:12})}}.width('100%').height('100%')}}.title(this.detailTitle()).backButtonIcon($r('app.media.contract_back'), '返回')
+    NavDestination() {
+      if (this.locked || !this.visible) {
+        Text('账本已锁定').fontSize(16)
+      } else if (!text(this.currentRecord(), 'id')) {
+        LedgerEmpty({ title: '记录已更新', subtitle: '请返回列表刷新后查看。' })
+      } else {
+        Column() {
+          Scroll(this.detailScroller) {
+            Column() {
+              this.status()
+              this.recordSummary()
+              Row({ space: 8 }) {
+                ForEach(this.detailKind === 'entry' ? ['概览', '票据附件'] :
+                  this.detailKind === 'project' ? ['概览', '业务', '增项'] : ['概览', '业务', '合同'],
+                  (label: string, index: number) => {
+                    Button(label).constraintSize({ minHeight: 44 }).layoutWeight(1).fontSize(14)
+                      .fontColor(this.detailSection === index ? $r('app.color.accent') : $r('app.color.text_secondary'))
+                      .backgroundColor(this.detailSection === index ? $r('app.color.accent_container') : Color.Transparent)
+                      .onClick(() => { this.detailSection = index; })
+                  }, (label: string) => label)
+              }.width('100%').margin({ bottom: 18 })
+              if (this.detailSection === 0) {
+                this.recordOverview()
+              } else if (this.detailKind === 'project' && this.detailSection === 2) {
+                ProjectAddons({ projectId: this.detailId,
+                  onContract: (addon: string, contract: string) => { this.openContracts(this.detailId, addon, contract); },
+                  onEntry: (addon: string) => { this.openAddonEntry(addon); } })
+              } else if (this.detailKind === 'project' && this.detailSection === 1) {
+                this.businessList(this.detailId)
+              } else if (this.detailKind !== 'entry' && this.detailSection === 1) {
+                ForEach(this.detailEntries(), (row: DataRecord) => {
+                  this.entryRow(row)
+                }, (row: DataRecord) => text(row, 'id') + ':' + JSON.stringify(row))
+                if (!this.detailEntries().length) {
+                  LedgerEmpty({ title: '还没有关联业务', subtitle: '保存并关联到这里的流水会在此显示。' })
+                }
+              } else {
+                this.recordDocuments()
+              }
+            }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: 8, bottom: 24 })
+              .alignItems(HorizontalAlign.Start)
+          }.width('100%').layoutWeight(1)
+          if (this.detailKind !== 'entry' || this.canWriteFinance() || billIdForEntry(this.records, this.currentRecord())) {
+            this.recordActions()
+          }
+        }.width('100%').height('100%')
+      }
+    }.title(this.detailTitle()).menus(this.recordGuide).backButtonIcon($r('app.media.contract_back'), '返回')
       .backgroundColor($r('app.color.canvas')).onBackPressed(() => { this.closeRecord(); return true; })
   }
   @Builder
   scenePicker() {
     Column({ space: 14 }) {
-      Row() { Text('选择真实业务场景').fontSize(21).fontWeight(FontWeight.Medium); Blank(); Button('关闭').onClick(() => { this.scenarioVisible = false; }) }.width('100%')
+      Row() { Text('选择真实业务场景').fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1); PageGuide({ topic: 'entry' }); Button('关闭').onClick(() => { this.scenarioVisible = false; }) }.width('100%')
       TextInput({ text: this.scenarioQuery, placeholder: '搜索全部 45 种业务，例如预付款、报销、抵扣' })
         .onChange((value: string) => { this.scenarioQuery = value; })
       Row({ space: 12 }) {
@@ -2118,7 +2346,10 @@ struct Index {
   @Builder
   quickContactSheet() {
     Column() {
-      Text('新建并选用往来方').fontSize(21).fontWeight(FontWeight.Medium).margin({ bottom: 18 })
+      Row() {
+        Text('新建并选用往来方').fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
+        PageGuide({ topic: 'contactsForm' })
+      }.width('100%').margin({ bottom: 12 })
       Scroll() {
         Column() {
           if (this.quickError) { Text(this.quickError).fontSize(13).fontColor($r('app.color.warning_text')).margin({ bottom: 14 }) }
@@ -2216,7 +2447,10 @@ struct Index {
   }
   @Builder
   recordEditor() {
-    Column(){Row({space:10}){LedgerBackButton({ tapEnabled: !this.busy && !this.recognizing && !this.contactRecognizing, onBack: () => { this.closeEditor(); } });Text((this.editingJSON ? '编辑' : '新建')+(this.editorKind === 'entry' ? '流水' : this.editorKind === 'project' ? '项目' : '往来方')).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);if(this.editingJSON || this.editorKind === 'contact' || this.hasRecognitionUndo){Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.editorMoreMenu).accessibilityText('更多表单操作')}}.width('100%').padding({left:12,right:16,top:12,bottom:10});Scroll(this.editorScroller){Column(){this.status();Row({space:6}){ForEach(this.steps(),(label:string,index:number)=>{Button(){Column({space:8}){Text(String(index+1)).fontSize(13).fontColor(index <= this.editorStep ? $r('app.color.accent') : $r('app.color.text_secondary')).width(26).height(26).textAlign(TextAlign.Center).borderRadius(13).backgroundColor(index <= this.editorStep ? $r('app.color.accent_container') : $r('app.color.input_surface'));Text(label).fontSize(13).lineHeight(22).fontColor(index === this.editorStep ? $r('app.color.text_primary') : $r('app.color.text_secondary'))}.width('100%')}.type(ButtonType.Normal).layoutWeight(1).constraintSize({minHeight:72}).padding({top:4,bottom:4}).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(index);})},(label:string)=>label)}.width('100%').margin({bottom:20});if(this.editorProblem){Text(this.editorProblem).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(14).backgroundColor($r('app.color.contract_danger_surface')).borderRadius(14).margin({bottom:16})}if(this.editorKind === 'entry'){if(this.editorStep === 0){this.entryBase()}else if(this.editorStep === 1){LedgerHeading({title:'关联业务资料',subtitle:'明确往来方和项目，后续对账更清楚'});Column(){this.selectContact()}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}else{this.entryDocuments()}}else if(this.editorKind === 'project'){this.projectEditor()}else{this.contactEditor()}this.deleteSection();Text('核对后保存；离线内容会保留为本机草稿。').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').margin({top:24,bottom:12})}.width('100%').padding({left:20,right:20,bottom:24}).alignItems(HorizontalAlign.Start).enabled(!this.busy)}.layoutWeight(1).width('100%').scrollBar(BarState.Auto);Row({space:10}){if(!this.editingJSON && this.editorStep > 0){Button('上一步').height(48).width(88).fontSize(14).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(this.editorStep-1);})}Button(this.busy ? '正在保存…' : this.editingJSON ? '保存修改' : this.editorStep < 2 ? '下一步' : '确认保存').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{if(this.editingJSON || this.editorStep === 2)this.saveEditor();else this.changeEditorStep(this.editorStep+1);})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+    Column(){Row({space:10}){LedgerBackButton({ tapEnabled: !this.busy && !this.recognizing && !this.contactRecognizing, onBack: () => { this.closeEditor(); } });Text((this.editingJSON ? '编辑' : '新建')+(this.editorKind === 'entry' ? '流水' : this.editorKind === 'project' ? '项目' : '往来方')).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);
+      PageGuide({ topic: this.editorKind === 'project' ? 'projectForm' :
+        this.editorKind === 'entry' ? (this.editorStep === 2 ? 'invoice' : 'entry') : 'contactsForm' })
+      if(this.editingJSON || this.editorKind === 'contact' || this.hasRecognitionUndo){Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.editorMoreMenu).accessibilityText('更多表单操作')}}.width('100%').padding({left:12,right:16,top:12,bottom:10});Scroll(this.editorScroller){Column(){this.status();Row({space:6}){ForEach(this.steps(),(label:string,index:number)=>{Button(){Column({space:8}){Text(String(index+1)).fontSize(13).fontColor(index <= this.editorStep ? $r('app.color.accent') : $r('app.color.text_secondary')).width(26).height(26).textAlign(TextAlign.Center).borderRadius(13).backgroundColor(index <= this.editorStep ? $r('app.color.accent_container') : $r('app.color.input_surface'));Text(label).fontSize(13).lineHeight(22).fontColor(index === this.editorStep ? $r('app.color.text_primary') : $r('app.color.text_secondary'))}.width('100%')}.type(ButtonType.Normal).layoutWeight(1).constraintSize({minHeight:72}).padding({top:4,bottom:4}).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(index);})},(label:string)=>label)}.width('100%').margin({bottom:20});if(this.editorProblem){Text(this.editorProblem).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(14).backgroundColor($r('app.color.contract_danger_surface')).borderRadius(14).margin({bottom:16})}if(this.editorKind === 'entry'){if(this.editorStep === 0){this.entryBase()}else if(this.editorStep === 1){LedgerHeading({title:'关联业务资料',subtitle:'明确往来方和项目，后续对账更清楚'});Column(){this.selectContact()}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}else{this.entryDocuments()}}else if(this.editorKind === 'project'){this.projectEditor()}else{this.contactEditor()}this.deleteSection();Text('核对后保存；离线内容会保留为本机草稿。').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').margin({top:24,bottom:12})}.width('100%').padding({left:20,right:20,bottom:24}).alignItems(HorizontalAlign.Start).enabled(!this.busy)}.layoutWeight(1).width('100%').scrollBar(BarState.Auto);Row({space:10}){if(!this.editingJSON && this.editorStep > 0){Button('上一步').height(48).width(88).fontSize(14).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(this.editorStep-1);})}Button(this.busy ? '正在保存…' : this.editingJSON ? '保存修改' : this.editorStep < 2 ? '下一步' : '确认保存').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{if(this.editingJSON || this.editorStep === 2)this.saveEditor();else this.changeEditorStep(this.editorStep+1);})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
   }
   navigationMaterial(): uiMaterial.ImmersiveMaterial {
     // ArkUI's material level is device-adaptive by definition. ADAPTIVE belongs
@@ -2235,43 +2469,53 @@ struct Index {
   @Builder
   pageContent(index: number) {
     Column() {
-      Scroll(index === 4 ? this.meScroller : undefined) {
-        Column() {
-          this.status()
-          if (index === 0) {
-            this.overview()
-          } else if (index === 1) {
-            this.projectsView()
-          } else if (index === 2) {
-            WorkspaceCalendar({ active: this.tab === 2, requestedDay: this.calendarDay, requestedEpoch: this.calendarEpoch,
-              onTax: (eventId: string) => { this.openTax(eventId); },
-              onOrders: () => { this.openNetwork(); }, onProject: (projectId: string) => { this.openProjectLifecycle(projectId); } })
-          } else if (index === 3) {
-            if (this.canReadFinance()) { this.entriesView() }
-            else { this.title('流水', '当前账号暂无流水查看权限') }
-          } else {
-            this.meView()
-          }
-        }.width('100%').constraintSize({ maxWidth: 760 })
-          .padding({ left: this.pageGutter(), right: this.pageGutter(), top: 8,
-            bottom: index === 1 || (index === 3 && this.canWriteFinance()) || (index === 4 && this.meSection === 'contacts') ? 24 : 128 })
-          .alignItems(HorizontalAlign.Start)
-      }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
-      if (index === 1 || (index === 3 && this.canWriteFinance()) || (index === 4 && this.meSection === 'contacts')) {
+      Stack({ alignContent: Alignment.BottomEnd }) {
+        Scroll(index === 4 ? this.meScroller : undefined) {
+          Column() {
+            this.status()
+            if (index === 0) {
+              this.overview()
+            } else if (index === 1) {
+              this.projectsView()
+            } else if (index === 2) {
+              WorkspaceCalendar({ active: this.tab === 2, requestedDay: this.calendarDay, requestedEpoch: this.calendarEpoch,
+                onTax: (eventId: string) => { this.openTax(eventId); },
+                onOrders: () => { this.openNetwork(); }, onProject: (projectId: string) => { this.openProjectLifecycle(projectId); } })
+            } else if (index === 3) {
+              if (this.canReadFinance()) { this.entriesView() }
+              else { this.title('流水', '当前账号暂无流水查看权限') }
+            } else {
+              this.meView()
+            }
+          }.width('100%').constraintSize({ maxWidth: 760 })
+            .padding({ left: this.pageGutter(), right: this.pageGutter(), top: 8,
+              bottom: index === 1 && this.canWriteProject() ? 178 :
+                ((index === 3 && this.canWriteFinance()) || (index === 4 && this.meSection === 'contacts') ? 24 : 128) })
+            .alignItems(HorizontalAlign.Start)
+        }.width('100%').height('100%').scrollBar(BarState.Auto)
+        if (index === 1 && this.canWriteProject()) {
+          Button({ type: ButtonType.Circle }) {
+            Image($r('app.media.project_add')).width(26).height(26).fillColor($r('app.color.contract_on_action'))
+          }.width(56).height(56).backgroundColor($r('app.color.contract_action'))
+            .shadow(ShadowStyle.OUTER_DEFAULT_SM).margin({ right: 20, bottom: 104 })
+            .enabled(!this.busy).accessibilityText('新建项目').onClick(() => { this.openProjectAction('new'); })
+        }
+      }.width('100%').constraintSize({ maxWidth: 760 }).layoutWeight(1)
+      if ((index === 3 && this.canWriteFinance()) || (index === 4 && this.meSection === 'contacts')) {
         Row() {
-          Button(index === 1 ? '新建项目' : index === 3 ? '记一笔' : '新建往来方')
+          Button(index === 3 ? '记一笔' : '新建往来方')
             .constraintSize({ minHeight: 50 }).width('100%').fontSize(16).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
             .enabled(!this.busy)
-            .onClick(() => { this.openEditor(index === 1 ? 'project' : index === 3 ? 'entry' : 'contact'); })
+            .onClick(() => { this.openEditor(index === 3 ? 'entry' : 'contact'); })
         }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: 10, bottom: 110 })
       }
     }.width('100%').height('100%')
       .linearGradient({ angle: 160, colors: [
         [$r('app.color.canvas'), 0],
-        [index === 0 ? $r('app.color.home_sky') : $r('app.color.canvas'), 0.08],
-        [index === 0 ? $r('app.color.home_lilac') : $r('app.color.canvas'), 0.19],
-        [index === 0 ? $r('app.color.home_mist') : $r('app.color.canvas'), 0.30],
+        [index === 0 || index === 1 ? $r('app.color.home_sky') : $r('app.color.canvas'), 0.08],
+        [index === 0 || index === 1 ? $r('app.color.home_lilac') : $r('app.color.canvas'), 0.19],
+        [index === 0 || index === 1 ? $r('app.color.home_mist') : $r('app.color.canvas'), 0.30],
         [$r('app.color.canvas'), 0.48]
       ] })
   }
@@ -2282,7 +2526,10 @@ struct Index {
         onChoose: (files: Attachment[]) => { if (files.length) this.captureReceipt(files[0]); } })
     } else {
       Column({ space: 14 }) {
-        LedgerHeading({ title: '添加发票', subtitle: '选择原件后，用豆包识别票号、金额和税额' })
+        Row() {
+          LedgerHeading({ title: '添加发票', subtitle: '选择原件后，用豆包识别票号、金额和税额' }).layoutWeight(1)
+          PageGuide({ topic: 'invoice' })
+        }.width('100%')
         Button('从手机上传').width('100%').height(48).fontColor($r('app.color.contract_on_action'))
           .backgroundColor($r('app.color.contract_action')).onClick(() => {
             this.receiptSourceVisible = false; this.startReceiptCapture();
@@ -2298,6 +2545,7 @@ struct Index {
       Column({ space: 12 }) {
         Row() {
           Text('AI 任务').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+          PageGuide({ topic: 'tasks' })
           Button() { Image($r('app.media.sync')).width(20).height(20) }
             .width(44).height(44).backgroundColor(Color.Transparent).accessibilityText('刷新 AI 任务')
             .onClick(() => { this.refreshTasks(); })
@@ -2338,6 +2586,7 @@ struct Index {
           (app.offline ? '本机加密缓存 · ' : '云端账套 · ') + this.updatedAt()).fontSize(12).lineHeight(19)
           .fontColor($r('app.color.text_secondary')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      PageGuide({ topic: this.workspaceGuideTopic() })
       if (this.canUseAiTasks() && this.taskBadge() > 0) {
         Button() {
           Row({ space: 4 }) {
@@ -2370,6 +2619,7 @@ struct Index {
                 LedgerBackButton({ label: '返回我的', onBack: () => { this.closeMeSection(); } })
                 Text(this.meSectionTitle()).fontSize(22).lineHeight(30).fontWeight(FontWeight.Medium)
                   .fontColor($r('app.color.text_primary')).layoutWeight(1)
+                PageGuide({ topic: this.workspaceGuideTopic() })
               }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 12, right: 20, top: 6, bottom: 6 })
             } else {
               this.workspaceToolbar()

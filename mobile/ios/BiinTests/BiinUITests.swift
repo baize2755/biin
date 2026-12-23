@@ -90,5 +90,40 @@ final class BiinUITests: XCTestCase {
         XCTAssertFalse(app.buttons["native-ask-today"].exists)
         XCTAssertFalse(app.staticTexts["经营情况"].exists)
     }
+
+    @MainActor
+    func testProjectActionsAndOptInGuidance() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "--projects-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let add = app.buttons["native-project-create"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        add.tap()
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts["create"].waitForExistence(timeout: 5))
+        app.alerts.firstMatch.buttons["返回"].tap()
+
+        let project = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "春日短片")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 5))
+        project.tap()
+        let guide = app.buttons["native-guide-project"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["native-project-lifecycle"].exists)
+        XCTAssertTrue(app.buttons["native-project-contracts"].exists)
+        XCTAssertTrue(app.buttons["native-project-more"].exists)
+        guide.tap()
+        let generate = app.buttons["native-guide-generate"]
+        XCTAssertTrue(generate.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "本周的交付节点")).firstMatch.exists)
+        if !generate.isHittable { app.swipeUp() }
+        generate.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "本周的交付节点"))
+            .firstMatch.waitForExistence(timeout: 5))
+        app.buttons["native-guide-close"].tap()
+        let entry = app.buttons["native-project-entry"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts["entry"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+    }
     #endif
 }

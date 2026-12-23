@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -1197,6 +1198,8 @@ struct Leads {
             onBack: () => { this.onBackPress(); } })
           Text(this.pageTitle()).fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
             .layoutWeight(1)
+          PageGuide({ topic: this.section === 'leads' ? (this.mode === 'list' || this.mode === 'detail' ? 'leads' : 'leadForm') :
+            this.section === 'clients' ? (this.commerceMode === 'form' ? 'contactsForm' : 'contacts') : 'network' })
           if (this.mode === 'list' && this.section === 'leads') {
             Button(this.loading ? '读取中' : '刷新', { buttonStyle: ButtonStyleMode.TEXTUAL })
               .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))

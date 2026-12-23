@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { addonContractAmounts } from '../core/ProjectAddons';
 import { util } from '@kit.ArkTS';
@@ -1142,6 +1143,7 @@ struct Partnerships {
       Row() {
         LedgerBackButton({ tapEnabled: !this.busy, onBack: () => { this.back(); } })
         Text(STEPS[this.screen]).fontSize(22).fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Medium).layoutWeight(1)
+        PageGuide({ topic: 'network' })
         if (['list', 'detail', 'budget'].includes(this.screen)) {
           Button('刷新').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).enabled(!this.busy)
             .onClick(() => {

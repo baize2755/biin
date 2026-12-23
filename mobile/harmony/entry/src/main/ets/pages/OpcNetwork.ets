@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
@@ -1272,6 +1273,7 @@ struct OpcNetwork {
       Row({ space: 10 }) {
         LedgerBackButton({ onBack: () => { this.back(); } })
         Text(this.heading()).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: 'network' })
         if (this.screen === 'dashboard' && this.active()) {
           Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
             .enabled(!this.busy).onClick(() => { this.load(); })
