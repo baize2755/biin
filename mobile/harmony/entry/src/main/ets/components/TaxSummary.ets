@@ -1,3 +1,4 @@
+import { homeText } from '../core/Today';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { checkedDashboard, taxEvents, taxTeaser, TAX_API } from '../core/TaxReminders';
@@ -5,6 +6,7 @@ import { LedgerStatus } from './LedgerUI';
 
 @Component
 export struct TaxSummary {
+  @Prop masked: boolean = false;
   @Prop @Watch('refresh') active: boolean = false;
   @Prop @Watch('refresh') refreshKey: number = 0;
   @StorageLink('locked') @Watch('refresh') private locked: boolean = true;
@@ -75,7 +77,7 @@ export struct TaxSummary {
                 LedgerStatus({ label: String(this.count) + ' 项待核对', tone: this.urgent ? 'danger' : 'warning' })
               }
             }.width('100%')
-            Text(this.label || '正在核对工作室日程…').fontSize(14).lineHeight(22).textAlign(TextAlign.Start)
+            Text(homeText(this.label || '正在核对工作室日程…', this.masked)).fontSize(14).lineHeight(22).textAlign(TextAlign.Start)
               .fontColor(this.urgent ? $r('app.color.contract_danger') : $r('app.color.text_secondary')).width('100%')
           }.layoutWeight(1)
           Image($r('app.media.contract_forward')).width(16).height(16).accessibilityLevel('no')

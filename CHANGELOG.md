@@ -1,5 +1,10 @@
 # BIIN 变更记录
 
+## BIIN-035 · 三端原生总览、今日简报与天气
+
+- 接续 [BIIN-030 原生候选](tasks/BIIN-030.md)。手机总览优先展示当月客户实收和供应商实付，记线索在经营情况下方。网页与手机都可隐藏首页金额，按权限查看日程和简报，主账号按需请求 AI 建议。
+- 天气支持手动选择或按需获取前台位置。坐标在本机匹配城市。使用 [MET Norway](https://api.met.no/weatherapi/locationforecast/2.0/documentation) 的 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 小时预报，温度取整并简译天气。详见[测试与回退](tasks/BIIN-035.md)。
+
 ## BIIN-034 · 修复确认重置时的误报
 
 - [重置工作台](tasks/BIIN-034.md) 在已接入协作的工作台中，自动刷新委托时即使内容不变也可能阻止重置。修复后只刷新同步时间可以继续确认，业务资料或账号等实际变化仍需重新备份。

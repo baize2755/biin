@@ -91,6 +91,58 @@
     {
       "name": "divider",
       "value": "#354662"
+    },
+    {
+      "name": "home_sky",
+      "value": "#1F2E50"
+    },
+    {
+      "name": "home_lilac",
+      "value": "#2C2951"
+    },
+    {
+      "name": "home_mist",
+      "value": "#15313F"
+    },
+    {
+      "name": "home_receipt",
+      "value": "#79DED6"
+    },
+    {
+      "name": "home_payment",
+      "value": "#B9BEFF"
+    },
+    {
+      "name": "home_receipt_surface",
+      "value": "#19323E"
+    },
+    {
+      "name": "home_payment_surface",
+      "value": "#292D4C"
+    },
+    {
+      "name": "home_sun",
+      "value": "#FFAF4B"
+    },
+    {
+      "name": "home_glow",
+      "value": "#FFDB85"
+    },
+    {
+      "name": "home_cloud",
+      "value": "#D9E7FF"
+    },
+    {
+      "name": "home_shadow",
+      "value": "#8FAADA"
+    },
+    {
+      "name": "home_rain",
+      "value": "#8ACFFF"
+    },
+    {
+      "name": "home_star",
+      "value": "#C5BAFF"
     }
   ]
 }

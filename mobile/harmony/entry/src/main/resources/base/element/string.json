@@ -17,6 +17,10 @@
       "value": "一键进入记账，卡片不展示账目金额"
     },
     {
+      "name": "weather_location_reason",
+      "value": "仅在使用工作台时，通过大致位置在本机匹配天气城市"
+    },
+    {
       "name": "biometric_reason",
       "value": "使用指纹或面容解锁工作台"
     },

@@ -1,3 +1,4 @@
+import {useHomeText} from './HomeAmounts';
 import {CalendarConflicts} from './CalendarConflicts';
 import React,{useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Sparkles,Tags,CalendarDays,CalendarPlus,Monitor,ChevronLeft,ChevronRight,ChevronDown,RefreshCw,ArrowUpRight,X,Clock3,ArrowRight,Plus,Copy,TriangleAlert,Trash2,GripVertical,Check,ExternalLink,FolderKanban} from 'lucide-react';
@@ -263,8 +264,9 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
  const involved=rows.filter(e=>rows.some(other=>timeOverlap(e,other))),days=dates.map(day=>({day,items:matches(day)}));
  const viewTitle=mode==='week'&&dates[0].slice(0,7)!==dates.at(-1)!.slice(0,7)
    ?short(dates[0])+' – '+short(dates[6]):key.slice(0,4)+' 年 '+Number(key.slice(5,7))+' 月';
+ const display=useHomeText();
  const line=(r:Row)=><button key={r.id} className={'ac-line '+(r.done?'ac-done':'')} data-kind={r.kind} onClick={()=>setEdit(r)}>
-   <span className="ac-dash"></span><span className="ac-line-copy"><small>{section(r)}　{period(r)}</small><strong title={titles(r)}>{mini&&r.shortName?r.shortName+' · '+r.title:titles(r)}</strong></span>
+   <span className="ac-dash"></span><span className="ac-line-copy"><small>{section(r)}　{period(r)}</small><strong title={display(titles(r))}>{display(mini&&r.shortName?r.shortName+' · '+r.title:titles(r))}</strong></span>
    {r.done?<Check size={15}/>:<ChevronRight size={15}/>}</button>;
  const nav=<div className="ac-controls">
   <button title="上一页" aria-label="上一页" className="ac-btn" onClick={()=>jump(-1)}><ChevronLeft size={15}/></button>

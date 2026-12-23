@@ -175,6 +175,8 @@ test('weather opt-in uses the selected city centre only, coalesces requests and 
  assert.ok(list.cities.includes('杭州'));
  assert.deepEqual(list.places.map(place=>place.city),list.cities);
  assert.deepEqual(list.places.find(p=>p.city==='杭州'),{city:'杭州',lat:30.27,lon:120.16});
+ assert.deepEqual(list.places.find(p=>p.city==='奥克兰'),{city:'奥克兰',lat:-36.85,lon:174.76});
+ assert.deepEqual(list.places.find(p=>p.city==='法兰克福'),{city:'法兰克福',lat:50.1,lon:8.68});
  assert.ok(list.places.every(p=>Number.isFinite(p.lat)&&Math.abs(p.lat)<=90&&Number.isFinite(p.lon)&&Math.abs(p.lon)<=180));
  for(const name of ['', '私人地址', '杭州&lon=1', 'https://example.invalid', '__proto__']){
   await assert.rejects(weather(name),{status:400});

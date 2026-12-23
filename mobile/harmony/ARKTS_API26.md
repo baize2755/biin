@@ -23,3 +23,9 @@ OpenHarmony 7.0 Beta1 的发行说明列出的公开 SDK 为 `26.0.0.25`。其 A
 4. 发出源码 ZIP 前运行 `node mobile/harmony/scripts/test-parity.mjs`，并解压核对本轮修复的 `.ets` 文件与固定 Git 提交一致。核对应用清单、打印 HAR 和 ZIP 的 SHA-256。原生编译记录需注明 SDK、目标模块及应用版本。
 
 Cloud 的 `npm run typecheck` 检查工作台 TypeScript。鸿蒙可移植回归检查共享 TypeScript、经适配的服务逻辑和接口。当前 Cloud 缺少 DevEco、Hvigor、OHPM、API 26 SDK 及设备工具，完整 `.ets` 编译和设备验收由官方工具链完成。
+
+## BIIN-035 今日总览核对
+
+- 天气入口使用 [Location Kit 单次定位](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/js-apis-geolocationmanager/) 和 [Ability Kit 权限检查](https://raw.githubusercontent.com/openharmony/docs/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/reference/apis-ability-kit/js-apis-abilityAccessCtrl.md)。仅声明前台大致位置权限。首次进入总览或手动选城市时不申请权限。点「使用当前位置」时才可显示授权弹窗，设备端以大圆距离选择 65 公里内的最近城市，原始坐标不出定位函数。撤回权限、关闭位置服务或匹配失败时可改为手动。验证清除天气、切换工作台和退出登录后不读取原账号选择。
+- 核对 [ArkUI Text](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ts-basic-components-text) 和 [UIContext 的 fp2px、px2vp](https://raw.githubusercontent.com/openharmony/docs/f0ad1cb3ccba07b0e15e70d33d53c74ed5d1b295/zh-cn/application-dev/reference/apis-arkui/arkts-apis-uicontext-uicontext.md)。在 320 vp、360 vp 与平板分屏核对收付、应收和账面等金额。负值、多位千分位、末尾为零和真零值须保留分位，大字号时切换为单列。检查日夜配色、减少动态效果、日程切换、从待办返回及底栏手势区。
+- 天气图形由 ArkUI 形状组件和显式动画组成，随可见范围和减少动态效果设置启停。实机需核对授权弹出、天气动画及深浅色字形。便携测试使用定位替身，无法替代 DevEco 26 构建或实机验证。

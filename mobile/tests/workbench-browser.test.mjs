@@ -792,6 +792,13 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
 
   await t.test('financial amounts, project detail, contracts, contacts, bills and files stay in their scopes', async () => {
     const overview = await native(page, 'overview', { month });
+    assert.deepEqual(overview.metrics.slice(0,2),[
+      {label:'本月客户实收',value:'¥5,200.36'},{label:'本月供应商实付',value:'¥0.00'}
+    ]);
+    assert.equal(overview.canWrite,true);
+    assert.match(overview.accountKey,/^[a-f0-9]{64}$/);
+    assert.ok(overview.projects.some(item=>item.title===project.name));
+    assert.equal(overview.ai,false);
     assert.equal(overview.metrics.find(metric => metric.label === '期末银行账面').value, '¥5,200.36');
     assert.equal((await native(page, 'projects')).items[0].title, project.name);
     const detail = await native(page, 'project', { id: project.id });
@@ -820,6 +827,18 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal(refreshed.items[0].note, lead.notes);
     await native(page, 'createLead', { ...lead, revision: refreshed.revision }, 409);
     assert.equal((await api('crm')).leads.length, 1);
+  });
+
+  await t.test('native lead saves refresh an already mounted overview and its daily brief', async () => {
+    await open(page, 'overview');
+    const footer = page.locator('.bw-home .bw-footer');
+    await footer.getByText(/待跟进线索 1/).waitFor();
+    const list = await native(page, 'leads');
+    const brief = page.waitForResponse(r => r.url().endsWith('/ledger/api/mobile/brief') && r.request().method() === 'GET' && r.ok());
+    await native(page, 'createLead', { title: '待核对的拍摄需求', company: '演示团队', notes: '确认内容',
+      requestId: randomUUID(), followUpDate: '2026-12-29', revision: list.revision });
+    await footer.getByText(/待跟进线索 2/).waitFor();
+    await brief;
   });
 
   await t.test('calendar writes preserve the personal revision and cross-device tax marking is reversible', async () => {
@@ -874,7 +893,12 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
       displayName: '测试销售', roles: ['sales'], clientIds: [], supplierIds: [], overrides: {} });
     authCookie(await studio.request('/ledger/auth/activate', { body: { token: invitation.activationToken, password: sales.password } }));
     const other = await signedIn(studio, phone, sales);
-    assert.deepEqual((await native(other.page, 'overview', { month })).metrics, []);
+    const restricted=await native(other.page, 'overview', { month });
+    assert.deepEqual(restricted.metrics, []);
+    assert.equal(restricted.canAsk,false);
+    assert.equal(restricted.agenda,undefined);
+    assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
+    await native(other.page,'brief',{},403);
     assert.equal((await native(other.page, 'leads')).items.length, 0);
     for (const action of ['entries', 'tax', 'contracts', 'reimbursements', 'drive', 'calendar']) {
       await native(other.page, action, { month }, 403);

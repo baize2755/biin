@@ -623,11 +623,11 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     }
     const overview = await api.workspaceGet(route);
     assert.equal(overview.month, '2026-12');
-    assert.deepEqual(overview.metrics, { receivable: 5300, revenue: 30000, grossProfit: 30000, bank: 26500 });
+    assert.deepEqual(overview.metrics, { customerReceived: 26500, supplierPaid: 0, receivable: 5300, revenue: 30000, grossProfit: 30000, bank: 26500 });
     assert.ok(overview.items.some(item => item.kind === 'receivable' && item.target === project.id && item.title === project.name));
     assert.ok(overview.items.some(item => item.kind === 'issue' && item.title.includes('税务参数尚未核实')));
     assert.deepEqual((await api.workspaceGet('/ledger/api/mobile/overview?month=2026-11')).metrics,
-      { receivable: 0, revenue: 0, grossProfit: 0, bank: 0 });
+      { customerReceived: 0, supplierPaid: 0, receivable: 0, revenue: 0, grossProfit: 0, bank: 0 });
     await assert.rejects(api.workspaceGet('/ledger/api/mobile/overview?month=2026-13'), { status: 400 });
     assert.equal((await exchange(route, { cookie: ownerCookie, body: {} })).status, 405);
   });
