@@ -1,7 +1,7 @@
 name: Verify iOS workspace candidate
 on:
   push:
-    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview]
+    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview, feat/BIIN-036-design-assistant]
     paths:
       - 'mobile/ios/**'
       - 'mobile/shared/**'
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: ${{ github.ref_name == 'feat/BIIN-035-overview' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ (github.ref_name == 'feat/BIIN-035-overview' || github.ref_name == 'feat/BIIN-036-design-assistant') && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -63,8 +63,42 @@ jobs:
             test "$(stat -f %z "$path")" -ge 200000
           done
           xcrun simctl terminate "$device" com.biin.workspace
+      - name: Capture BIIN-036 from the simulator fixture after each screen is ready
+        if: github.ref_name == 'feat/BIIN-036-design-assistant'
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/photos"
+          xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log"
+          xcrun simctl install "$device" "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app"
+          container=$(xcrun simctl get_app_container "$device" com.biin.workspace data)
+          marker="$container/Documents/biin-ready"
+          xcrun simctl ui "$device" appearance light
+          for screen in overview privacy projects project guide; do
+            rm -f "$marker"
+            extra=""
+            if [ "$screen" != overview ]; then extra="--$screen-sample"; fi
+            xcrun simctl launch --terminate-running-process "$device" com.biin.workspace --native-sample $extra -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+            for attempt in {1..90}; do
+              if [ -f "$marker" ] && [ "$(cat "$marker")" = "$screen" ]; then break; fi
+              sleep 1
+            done
+            if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$screen" ]; then
+              echo "::warning::No ready signal for $screen"
+              continue
+            fi
+            sleep 4
+            xcrun simctl io "$device" screenshot "$RUNNER_TEMP/photos/$screen.png"
+            if [ "$screen" = overview ]; then
+              xcrun simctl ui "$device" appearance dark
+              sleep 5
+              xcrun simctl io "$device" screenshot "$RUNNER_TEMP/photos/overview-dark.png"
+              xcrun simctl ui "$device" appearance light
+            fi
+          done
+          xcrun simctl terminate "$device" com.biin.workspace || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && github.ref_name == 'feat/BIIN-035-overview' }}
+        if: ${{ !cancelled() && (github.ref_name == 'feat/BIIN-035-overview' || github.ref_name == 'feat/BIIN-036-design-assistant') }}
         with:
           name: iPhone-overview
           path: ${{ runner.temp }}/photos/*.png

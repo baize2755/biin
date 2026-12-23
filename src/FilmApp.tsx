@@ -225,7 +225,46 @@ export default function FilmApp(){
 });setRevision(b.revision);}
  if(taskAccess&&ops.some(op=>op.action==='save'&&op.record?.kind==='project'))window.dispatchEvent(new Event('baice-tasks-change'));
  }return true;}catch(e:any){notify(e.message);return false;}finally{setSaving(false);busyRef.current=false;}}
- function open(kind:string,seed:Row={}){if(native&&!writeFinance){notify('当前账号没有录入财务资料的权限。');return;}setCaseRoot('');if(page==='entries'&&agencyBook&&kind==='entry')seed={...seed,projectId:agencyBook};let r:Row={kind,id:newId(),...seed};const doc='YW-'+month.replace('-','')+'-'+String(records.filter(x=>x.kind==='entry'||x.kind==='labor'||x.kind==='adjustment').length+1).padStart(4,'0');if(kind==='entry')r={date:today(month),doc,type:'sale_ar',amount:'',rate:settings.rate,vat:'',deductible:false,evidence:'待补',...r};if(kind==='project')r={code:'保存后自动分配',name:'',contract:'',rate:settings.rate,budget:'',status:'制作中',...r};if(kind==='contact')r={role:'客户',...r};if(kind==='employee')r={joinDate:today(month),resident:'居民个人',...r};if(kind==='payroll')r={month,payDate:'',gross:'',personalSocial:0,personalFund:0,special:0,otherDeduction:0,exempt:0,employerSocial:0,employerFund:0,relief:0,actualPit:'',...r};if(kind==='labor')r={date:today(month),doc,gross:'',invoiceVat:0,category:'项目',batch:month+'-连续摄影',actualPit:'',evidence:'待补',...r};if(kind==='asset')r={useDate:today(month),life:36,residual:0,...r};if(kind==='adjustment')r={date:today(month),doc,lines:[{account:'6602',debit:'',credit:''},{account:'2202',debit:'',credit:''}],...r};if(kind==='settings')r={...settings,id:'settings',kind};if(kind==='taxPeriod')r={month,adjustment:0,otherTaxes:0,priorLoss:'',vatSales:'',...records.find(x=>x.kind==='taxPeriod'&&x.month===month),...r,id:'tax-'+month};setModal(r);}
+ function open(kind:string,seed:Row={}){if(native&&!writeFinance){notify('当前账号没有录入财务资料的权限。');return;}setCaseRoot('');if(page==='entries'&&agencyBook&&kind==='entry'&&!seed.projectId)seed={...seed,projectId:agencyBook};let r:Row={kind,id:newId(),...seed};const doc='YW-'+month.replace('-','')+'-'+String(records.filter(x=>x.kind==='entry'||x.kind==='labor'||x.kind==='adjustment').length+1).padStart(4,'0');if(kind==='entry')r={date:today(month),doc,type:'sale_ar',amount:'',rate:settings.rate,vat:'',deductible:false,evidence:'待补',...r};if(kind==='project')r={code:'保存后自动分配',name:'',contract:'',rate:settings.rate,budget:'',status:'制作中',...r};if(kind==='contact')r={role:'客户',...r};if(kind==='employee')r={joinDate:today(month),resident:'居民个人',...r};if(kind==='payroll')r={month,payDate:'',gross:'',personalSocial:0,personalFund:0,special:0,otherDeduction:0,exempt:0,employerSocial:0,employerFund:0,relief:0,actualPit:'',...r};if(kind==='labor')r={date:today(month),doc,gross:'',invoiceVat:0,category:'项目',batch:month+'-连续摄影',actualPit:'',evidence:'待补',...r};if(kind==='asset')r={useDate:today(month),life:36,residual:0,...r};if(kind==='adjustment')r={date:today(month),doc,lines:[{account:'6602',debit:'',credit:''},{account:'2202',debit:'',credit:''}],...r};if(kind==='settings')r={...settings,id:'settings',kind};if(kind==='taxPeriod')r={month,adjustment:0,otherTaxes:0,priorLoss:'',vatSales:'',...records.find(x=>x.kind==='taxPeriod'&&x.month===month),...r,id:'tax-'+month};setModal(r);}
+ // The mobile bridge can only navigate. Use the current workspace's records,
+ // permission checks, draft protection and normal confirmation path.
+ useEffect(()=>{
+  if(!native||mode!=='real'||!identity?.id)return;
+  function openProjectAction(event:Event){
+   const {operation,id,actor}=(event as CustomEvent).detail||{};
+   if(actor!==identity?.id||!actor||!event.cancelable||saving||loading||syncError||busyRef.current||
+     modal||lifecycle||detail||importing||reimbursements||materialProject||!(window as any).BiinMobile?.canLeave())return;
+   const project=records.find(row=>row.kind==='project'&&row.id===id);
+   if(operation!=='create'&&!project){void load(true);return}
+   switch(operation){
+    case 'entry':
+     if(!writeFinance||!project)return;
+     navigate('projects');
+     open('entry',{projectId:project.id,contactId:project.contactId||''});
+     break;
+    case 'contracts':
+     if(!seeFinance||!project)return;
+     setContractProject(project.id);setContractRoute(null);navigate('contracts');
+     break;
+    case 'lifecycle':
+     if(!(seeProject||seeFinance)||!project)return;
+     navigate('projects');setLifecycle({projectId:project.id});
+     break;
+    case 'edit':
+     if(!writeFinance||!project)return;
+     navigate('projects');edit(project);
+     break;
+    case 'create':
+     if(!writeFinance)return;
+     navigate('projects');open('project');
+     break;
+    default:return;
+   }
+   event.preventDefault();
+  }
+  window.addEventListener('biin-open-project-action',openProjectAction);
+  return()=>window.removeEventListener('biin-open-project-action',openProjectAction);
+ });
  function openReimbursements(id=''){setModal(null);setReimbursements({id});}
  function edit(r:Row){setCaseRoot('');
   const linked=r.reimbursementId||records.find(bill=>bill.kind==='projectReimbursement'&&bill.payment?.entryId===r.id)?.id;
@@ -252,7 +291,7 @@ export default function FilmApp(){
  function reportExport(){const b=calc.balance;csv(`财务报表参考_${month}.csv`,['报表 / 项目','本月或期末（元）','本年累计（元）'],[['利润表','',''],...profitRows(calc.pl).map(([l,k]:any)=>[l,yuan(calc.pl[k]),yuan(calc.ytd[k])]),['资产负债表','',''],...balanceRows(b).map(([l,v]:any)=>[l,yuan(v),'']),['资产负债差额',yuan(b.diff),'']]);}
  const alerts=calc.issues.filter((i:Row)=>i.level!=='info');
  if(cloud&&(!identityReady||(native&&!canPage(page))))return <main className="baice-session-opening"><LoaderCircle size={19} className="spin"/>正在打开你的工作区</main>;
- return <CompanyAccess.Provider value={!!(canLink&&identity?.isWorkspaceOwner)}><AssetAccess.Provider value={canLink}><JointFinance records={formal} code={canLink&&writeFinance&&seeProject?partnerData?.me?.code||'':''} onPosted={()=>void load(true)}><div className={'app-shell'+(cloud?' baice-shell':'')+(native?' baice-native':'')+(page==='accounts'||page==='crm'?' baice-focus':'')}>
+ return <CompanyAccess.Provider value={!!(canLink&&identity?.isWorkspaceOwner)}><AssetAccess.Provider value={canLink}><JointFinance records={formal} code={canLink&&writeFinance&&seeProject?partnerData?.me?.code||'':''} onPosted={()=>void load(true)}><div data-biin-projects={native&&mode==='real'?'1':undefined} className={'app-shell'+(cloud?' baice-shell':'')+(native?' baice-native':'')+(page==='accounts'||page==='crm'?' baice-focus':'')}>
  <WorkspaceNavigation page={page} home={cloud?workspacePage:'overview'} titles={PAGE_TITLES}
   cloud={cloud} logo={canLink?logo?.url:undefined} name={cloud?(settings.workspaceName||'独立工作台'):'片场账本'}
   allowed={allowedPages} move={navigate} pending={canLink?pendingOrders(partnerData).length+(partnerData?.partnershipTasks?.length||0)+(partnerData?.financeTasks?.length||0):0}

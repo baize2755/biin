@@ -1,3 +1,4 @@
+import {createPageAssistant} from './page-assistant.mjs';
 import {createHomeBrief} from './home-brief.mjs';
 import {createWeather} from './home-weather.mjs';
 import {createTaxService} from './tax-reminders.mjs';
@@ -137,6 +138,7 @@ async function statementUpload(req,res,actor){
  return send(res,{...result,driveId});
 }
 const studioAdmin=actor=>!(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'accounts.manage')||!has(actor,'settings.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'));
+const pageAssistant=createPageAssistant({ask:askWorkspaceAI});
 const homeWeather=createWeather(),homeBrief=createHomeBrief({ask:askWorkspaceAI});
 let calendar,updates;
 async function workspaceAPI(req,res,p,u,actor){
@@ -701,6 +703,30 @@ async function route(req,res){
    }
    const body=req.method==='POST'?await bodyJSON(req,8192):null;
    return send(res,await taxService({actor,body,month:u.searchParams.get('month'),authenticate:()=>requestActor(req)}));
+  }
+  if(p==='/api/mobile/guide'){
+   if(!localActor(actor)||req.headers['sec-fetch-site']==='cross-site')throw fail('请从当前工作台查看。',403);
+   if(!['GET','POST'].includes(req.method))throw fail('仅支持读取和生成。',405);
+   const generate=req.method==='POST';
+   const eligible=a=>standalone&&a.isWorkspaceOwner&&studioAdmin(a)&&!scopedStaff(a)&&has(a,'project.read')&&workspaceAIStatus().available;
+   const connection=eligible(actor)?workspaceConnectionId():'';
+   let topic;
+   if(generate){
+    requireLocalOrigin(req);
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+    if(u.search)throw fail('请只提交页面主题。',400);
+    const body=await bodyJSON(req,128);
+    if(Object.keys(body).length!==1||!Object.hasOwn(body,'topic'))throw fail('请只提交页面主题。',400);
+    topic=body.topic;
+   }else{
+    if([...u.searchParams.keys()].length!==1)throw fail('请只选择一个页面主题。',400);
+    topic=u.searchParams.get('topic');
+   }
+   const verify=async()=>{
+    const current=await requestActor(req);
+    if(current.id!==actor.id||!eligible(current)||workspaceConnectionId()!==connection)throw fail('账号或服务已变化。',403);
+   };
+   return send(res,await pageAssistant({topic,owner:actor.id,connection,generate,verify}));
   }
   if(p==='/api/mobile/weather'||p==='/api/mobile/brief'){
    if(!localActor(actor)||!['project.read','finance.read','sales.read'].some(key=>has(actor,key))||

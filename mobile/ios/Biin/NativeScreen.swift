@@ -7,6 +7,9 @@ struct NativeScreen: View {
     var projectID = ""
     var reminderID = ""
     @State private var reply: WorkspaceReply?
+    @State private var operation: ProjectOperation?
+    @State private var operationIssue: String?
+    @State private var loadedSession: Int?
     @State private var failure: String?
     @State private var busy = false
     @State private var day = Date()
@@ -26,7 +29,7 @@ struct NativeScreen: View {
     }
 
     private var month: String { WorkspaceDates.month(selectedMonth) }
-    private var requestKey: String { "\(client.session)-\(client.available)-\(month)-\(needsRefresh)" }
+    private var requestKey: String { "\(projectID)-\(client.session)-\(client.available)-\(month)-\(needsRefresh)" }
     private var keyword: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -46,12 +49,38 @@ struct NativeScreen: View {
                 content
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let reply, loadedSession == client.session, client.available,
+               section == .projects || (section == .project && !projectID.isEmpty) {
+                ProjectControls(section: section, page: reply, perform: begin)
+            }
+        }
+        .disabled(operation != nil)
+        .overlay {
+            if operation != nil {
+                ProgressView("正在打开…")
+                    .padding().background(.regularMaterial, in: Capsule())
+            }
+        }
+        .alert("未能打开", isPresented: Binding(get: { operationIssue != nil },
+                                             set: { if !$0 { operationIssue = nil } })) {
+            Button("知道了") { operationIssue = nil }
+        } message: {
+            Text(operationIssue ?? "")
+        }
+        .task(id: operation) {
+            guard let operation else { return }
+            await openProjectAction(operation)
+        }
         .navigationTitle(section.title)
         .navigationBarTitleDisplayMode(section == .project || section == .overview ? .inline : .automatic)
         .environment(\.calendar, WorkspaceDates.calendar)
         .environment(\.timeZone, WorkspaceDates.calendar.timeZone)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                WorkspaceGuide(topic: GuideTopic(rawValue: section.rawValue) ?? .general,
+                               client: client, ready: reply != nil)
+                    .disabled(operation != nil)
                 if let reply, reply.canWrite && (section == .leads || section == .calendar) {
                     Button { editorOpen = true } label: {
                         Label(section == .calendar ? "新建个人日程" : "新增线索", systemImage: "plus")
@@ -74,6 +103,7 @@ struct NativeScreen: View {
                 } label: {
                     Label("更多操作", systemImage: "ellipsis.circle")
                 }
+                .disabled(operation != nil)
             }
         }
         .navigationDestination(isPresented: $editorOpen) {
@@ -86,6 +116,12 @@ struct NativeScreen: View {
                 }
             }
         }
+        #if DEBUG && targetEnvironment(simulator)
+        .task(id: reply != nil) {
+            guard reply != nil else { return }
+            await NativeTestWorkspace.signal(section == .overview && amountsHidden ? "privacy" : section.id)
+        }
+        #endif
         .task(id: requestKey) {
             guard client.available, !editorOpen else { return }
             await refresh()
@@ -113,11 +149,13 @@ struct NativeScreen: View {
                 }
                 if section == .project {
                     Section {
-                        Text(reply.title).font(.title2.bold())
-                        if !reply.subtitle.isEmpty { Text(reply.subtitle).foregroundStyle(.secondary) }
+                        ProjectSummary(page: reply) { begin(.lifecycle) }
+                            .listRowBackground(LinearGradient(
+                                colors: [Color(uiColor: .secondarySystemGroupedBackground),
+                                         Color.indigo.opacity(0.08)],
+                                startPoint: .bottomLeading, endPoint: .topTrailing))
                     }
-                }
-                if !reply.metrics.isEmpty {
+                } else if !reply.metrics.isEmpty {
                     MetricSummary(fields: reply.metrics)
                 }
             }
@@ -229,7 +267,33 @@ struct NativeScreen: View {
         }
     }
 
+    private func begin(_ action: ProjectOperation) {
+        guard operation == nil, client.available, loadedSession == client.session,
+              let reply, action.payload(for: section, id: projectID, permissions: reply) != nil else { return }
+        operation = action
+    }
+
+    private func openProjectAction(_ action: ProjectOperation) async {
+        defer { operation = nil }
+        guard let reply, let payload = action.payload(for: section, id: projectID, permissions: reply),
+              client.available, loadedSession == client.session else { return }
+        do {
+            let result = try await client.request("projectAction", payload)
+            try Task.checkCancellation()
+            if result.ok {
+                client.reveal(action)
+            } else {
+                operationIssue = result.error.isEmpty ? "请刷新项目，核对权限和工作台版本。" : result.error
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            operationIssue = "请从「我的」返回工作台当前页面，核对是否已打开，再决定是否重试。"
+        }
+    }
+
     private func refresh() async {
+        guard operation == nil else { return }
         let token = UUID()
         generation = token
         busy = true
@@ -243,6 +307,7 @@ struct NativeScreen: View {
             let next = try await client.request(section.id, payload)
             guard !Task.isCancelled, generation == token else { return }
             if next.ok {
+                loadedSession = client.session
                 if section == .overview {
                     // Resolve the account preference before publishing any amount to the first frame.
                     if let key = next.amountPreference {
@@ -250,6 +315,9 @@ struct NativeScreen: View {
                     } else if overviewSession != client.session {
                         amountsHidden = false
                     }
+                    #if DEBUG && targetEnvironment(simulator)
+                    if NativeTestWorkspace.scene == "privacy" { amountsHidden = true }
+                    #endif
                     overviewSession = client.session
                 }
                 reply = next
@@ -299,7 +367,7 @@ struct MonthSelector: View {
     }
 }
 
-private struct MetricSummary: View {
+struct MetricSummary: View {
     let fields: [WorkspaceField]
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -312,7 +380,7 @@ private struct MetricSummary: View {
                     Text(metric.label).font(.subheadline).foregroundStyle(.secondary)
                     Text(metric.value).font(.title3.weight(.semibold)).monospacedDigit()
                         .foregroundStyle(index == 0 ? Color.accentColor : Color.primary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1).minimumScaleFactor(0.3).allowsTightening(true)
                 }
                 .accessibilityElement(children: .combine)
             }
