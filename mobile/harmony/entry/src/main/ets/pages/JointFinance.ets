@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
@@ -913,52 +915,70 @@ struct JointFinance {
     }
   }
 
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ tapEnabled: !this.busy, onBack: () => { this.back(); } })
+      Text(TITLES[this.screen]).layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'expenses' })
+      if (this.screen === 'list' || this.screen === 'detail') {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(21)
+            .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .accessibilityText('刷新').enabled(!this.busy)
+          .onClick(() => { this.load(); })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row() {
-        LedgerBackButton({ tapEnabled: !this.busy, onBack: () => { this.back(); } })
-        Text(TITLES[this.screen]).layoutWeight(1).fontSize(22).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        PageGuide({ topic: 'expenses' })
-        if (this.screen === 'list' || this.screen === 'detail') {
-          Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-            .enabled(!this.busy).onClick(() => { this.load(); })
-        }
-      }.width('100%')
-      if (this.visible && !this.locked && this.scope) {
-        Scroll(this.scroll) {
-          Column({ space: 16 }) {
-            if (this.screen === 'list') {
-              this.listView()
-            } else if (this.screen === 'detail') {
-              this.detailView()
-            } else if (this.screen === 'line') {
-              this.lineView()
-            } else if (this.screen === 'settings') {
-              this.settingsView()
-            } else if (['claim', 'call'].includes(this.screen)) {
-              this.expenseView()
-            } else if (this.screen === 'invoice') {
-              this.invoiceView()
-            } else if (this.screen === 'recognize') {
-              LedgerHeading({ title: text(this.line, 'title'), subtitle: '验收确认 ' + amountText(this.line['amountCents']) })
-              FormNote({ label: '验收与结算依据', maxLength: 1000, value: text(this.draft, 'evidence'), placeholder: '验收日期与相应结算凭证',
-                onValueChange: (value: string) => { this.update('evidence', value); } })
-            } else if (['pay', 'vendorPaid'].includes(this.screen)) {
-              this.paymentView()
-            } else if (this.screen === 'post') {
-              this.postingView()
-            } else {
-              this.choicesView()
+      HdsNavigation() {
+        Column() {
+          if (this.visible && !this.locked && this.scope) {
+            Scroll(this.scroll) {
+              Column({ space: 16 }) {
+                if (this.screen === 'list') {
+                  this.listView()
+                } else if (this.screen === 'detail') {
+                  this.detailView()
+                } else if (this.screen === 'line') {
+                  this.lineView()
+                } else if (this.screen === 'settings') {
+                  this.settingsView()
+                } else if (['claim', 'call'].includes(this.screen)) {
+                  this.expenseView()
+                } else if (this.screen === 'invoice') {
+                  this.invoiceView()
+                } else if (this.screen === 'recognize') {
+                  LedgerHeading({ title: text(this.line, 'title'), subtitle: '验收确认 ' + amountText(this.line['amountCents']) })
+                  FormNote({ label: '验收与结算依据', maxLength: 1000, value: text(this.draft, 'evidence'), placeholder: '验收日期与相应结算凭证',
+                    onValueChange: (value: string) => { this.update('evidence', value); } })
+                } else if (['pay', 'vendorPaid'].includes(this.screen)) {
+                  this.paymentView()
+                } else if (this.screen === 'post') {
+                  this.postingView()
+                } else {
+                  this.choicesView()
+                }
+              }.width('100%').padding({ top: TITLE_BAR_HEIGHT + 16, bottom: 24 }).enabled(!this.busy)
+            }.width('100%').layoutWeight(1)
+            if (this.busy || this.message) {
+              Text(this.busy || this.message).fontSize(14).lineHeight(21).width('100%').margin({ bottom: 12 })
+                .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
             }
-          }.width('100%').padding({ top: 16, bottom: 24 }).enabled(!this.busy)
-        }.width('100%').layoutWeight(1)
-        if (this.busy || this.message) {
-          Text(this.busy || this.message).fontSize(14).lineHeight(21).width('100%').margin({ bottom: 12 })
-            .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
-        }
-        this.footer()
-      }
-    }.padding({ left: this.safeLeft + 20, right: this.safeRight + 20, top: this.safeTop + 8, bottom: this.safeBottom + 16 })
-      .width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+            this.footer()
+          }
+        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: 16 })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.scroll])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

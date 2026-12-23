@@ -415,7 +415,7 @@ test('项目卡片单次重评，AI 任务直达对应项目，不进入票据�
  assert.match(h.page.message,/工作台尚未升级/);
 });
 
-test('首页收付保留分位、负数和真零值，窄屏和大字改为独立行，旧服务不伪造收付值',async()=>{
+test('首页两笔收付按较长金额统一字号，窄屏和大字调整次级指标，保留分位、负数和缺失值',async()=>{
  const data=financeOverview();
  Object.assign(data.metrics,{customerReceived:26189000,supplierPaid:15174529,bank:0,receivable:-26189000});
  const h=harness({permissions:['finance.read'],workspaceGet:async()=>data});
@@ -426,17 +426,23 @@ test('首页收付保留分位、负数和真零值，窄屏和大字改为独�
  assert.equal(h.page.homeMetric('receivable'),'¥ -261,890.00');
  assert.equal(h.page.homeMetric('bank'),'¥ 0.00');
  h.page.homeInnerWidth=276;
- assert.equal(h.page.stackCash(),true);
+ h.page.moneyReady=true;
+ h.page.hideMoney=false;
+ h.page.homeScope=h.app.scope;
+ assert.equal(h.page.cashSize(),30);
  assert.equal(h.page.stackMetrics(),false);
  h.page.homeFontScale=1.6;
  assert.equal(h.page.stackMetrics(),true);
  h.page.homeInnerWidth=650;
- assert.equal(h.page.stackCash(),false);
+ assert.equal(h.page.cashSize(),30);
  assert.equal(h.page.stackMetrics(),false);
  data.metrics.customerReceived=Number.MAX_SAFE_INTEGER;
  assert.equal(h.page.homeMetric('customerReceived'),'¥ 90,071,992,547,409.91');
  h.page.homeInnerWidth=276;
- assert.equal(h.page.stackCash(),true);
+ assert.equal(h.page.cashSize(),20);
+ h.page.hideMoney=true;
+ assert.equal(h.page.cashSize(),30);
+ h.page.hideMoney=false;
  delete data.metrics.customerReceived;
  assert.equal(h.page.homeMetric('customerReceived'),'—');
  assert.equal(h.page.homeMetric('bank'),'¥ 0.00');
@@ -585,4 +591,24 @@ test('页头小星星跟随五个页签和我的子页面，项目底栏不重�
  assert.match(part('recordOverview','recordDocuments'),/linkedContractsOpen[\s\S]+recordDocuments/);
  assert.match(src,/Alignment.BottomEnd[\s\S]+index === 1 && this.canWriteProject\(\)[\s\S]+accessibilityText\('新建项目'\)/);
  assert.doesNotMatch(src,/Button\(index === 1 \? '新建项目'/);
+});
+
+test('切换主页面时标题与滚动控制器跟随当前页，返回我的恢复一级标题', () => {
+ const {page}=harness();
+ const names=['柏应工作台','项目','工作日历','流水','我的'];
+ const scrollers=new Set();
+ for (let i=0; i<names.length; i++) {
+  page.tab=i;
+  assert.equal(page.workspaceTitle(),names[i]);
+  assert.ok(page.tabScroller(i) instanceof FakeScroller);
+  scrollers.add(page.tabScroller(i));
+ }
+ assert.equal(scrollers.size,5);
+ page.meSection='sync';
+ assert.equal(page.workspaceTitle(),'同步与草稿');
+ page.tab=1;
+ assert.equal(page.workspaceTitle(),'项目');
+ page.meSection='';
+ page.tab=4;
+ assert.equal(page.workspaceTitle(),'我的');
 });

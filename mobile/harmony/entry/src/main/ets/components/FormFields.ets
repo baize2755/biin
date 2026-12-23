@@ -58,11 +58,11 @@ export struct FormDate {
       Text(this.label).fontSize(14).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%')
       Button({ type: ButtonType.Normal }) {
         Row({ space: 12 }) {
-          Image($r('app.media.nav_calendar')).width(20).height(20).accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.calendar')).fontSize(20).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
           Text(this.value || (this.monthOnly ? '全部月份' : '请选择日期')).fontSize(16).lineHeight(24)
             .fontColor(this.value ? $r('app.color.text_primary') : $r('app.color.text_secondary'))
             .layoutWeight(1).textAlign(TextAlign.Start)
-          Image($r('app.media.contract_forward')).width(16).height(16).accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }.width('100%')
       }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 16, right: 16, top: 14, bottom: 14 })
         .backgroundColor($r('app.color.input_surface')).borderRadius(12).onClick(() => { this.onPick(); })

@@ -1,10 +1,12 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { amountText, objectRecord, recordList, stringList, updateRecord } from '../core/Collaboration';
 import { pickedValue, pickerDate } from '../core/DateFields';
 import { checkedDashboard, taxDraft, taxEvents, taxIdentity, taxPath, taxPeriodProfile, taxRequest, taxStatus, TAX_API } from '../core/TaxReminders';
-import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerStatus } from '../components/LedgerUI';
+import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, statusInk } from '../components/LedgerUI';
 import { FormField } from '../components/FormFields';
 
 const SECTIONS: string[] = ['申报日程', '催票清单', '分析建议'];
@@ -98,6 +100,61 @@ struct TaxReminders {
       }
     }
     return events;
+  }
+
+  // The header always describes the live profile. A historical accounting
+  // month may have a different VAT identity, displayed below the section tabs.
+  private identityLabel(): string {
+    const type = text(this.profile(), 'vatType');
+    if (type === 'general') return '一般纳税人';
+    if (type === 'small') return '小规模纳税人';
+    return '纳税人身份待核对';
+  }
+
+  private cycleLabel(): string {
+    const profile = this.profile();
+    if (profile['vatType'] === 'general' || profile['vatType'] === 'small') {
+      if (profile['vatCycle'] === 'quarter') return '增值税按季申报';
+      if (profile['vatCycle'] === 'month') return '增值税按月申报';
+    }
+    return this.data['canConfigure'] === true ? '请在提醒设置中核对申报周期' : '请联系管理员核对申报周期';
+  }
+
+  private groupLabel(done: boolean): string {
+    return (done ? '已登记 ' : '待办 ') + taxEvents(this.data, done).length;
+  }
+
+  private switchGroup(): void {
+    if (this.busy || !this.valid(this.generation)) return;
+    this.completed = !this.completed;
+    this.limit = 6;
+    this.expanded = '';
+    this.pinned = '';
+  }
+
+  private eventTone(event: DataRecord): string {
+    if (event['done'] === true) return 'success';
+    const status = text(event, 'status');
+    if (status === 'overdue' || status === 'today') return 'danger';
+    return status === 'soon' ? 'warning' : 'neutral';
+  }
+
+  private eventContext(event: DataRecord): string {
+    const period = text(event, 'period');
+    const source = text(event, 'source');
+    return period && source ? period + ' · ' + source : period || source;
+  }
+
+  private eventLabel(event: DataRecord): string {
+    const detail = this.eventContext(event);
+    return text(event, 'title') + '，' + text(event, 'dueDate') + '，' + taxStatus(event) +
+      (detail ? '，' + detail : '') + (this.expanded === text(event, 'id') ? '，收起事项' : '，查看事项');
+  }
+
+  private toggleEvent(event: DataRecord): void {
+    if (this.busy || !this.valid(this.generation)) return;
+    const id = text(event, 'id');
+    this.expanded = this.expanded === id ? '' : id;
   }
 
   private invoices(): DataRecord[] {
@@ -378,55 +435,127 @@ struct TaxReminders {
   }
 
   @Builder
-  eventCard(event: DataRecord) {
-    Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        Text(text(event, 'dueDate')).fontSize(17).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
-        LedgerStatus({ label: taxStatus(event), tone: ['overdue', 'today'].includes(text(event, 'status')) ?
-          'danger' : text(event, 'status') === 'soon' ? 'warning' : '' })
-      }.width('100%')
-      Text(text(event, 'title')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
-      this.hint(text(event, 'period') + ' · ' + text(event, 'source'))
-      Button(this.expanded === text(event, 'id') ? '收起' : '查看事项').constraintSize({ minHeight: 44 })
-        .width('100%').backgroundColor($r('app.color.input_surface')).fontColor($r('app.color.accent'))
-        .onClick(() => { this.expanded = this.expanded === text(event, 'id') ? '' : text(event, 'id'); })
-      if (this.expanded === text(event, 'id')) {
-        this.hint(text(event, 'detail'))
-        if (this.data['canConfigure'] === true) {
-          this.primary(event['done'] === true ? '恢复待办' : '登记已核对', () => { this.confirmEvent(event, 'mark'); })
-          Row({ space: 8 }) {
-            Button('调整日期').constraintSize({ minHeight: 44 }).layoutWeight(1)
-              .backgroundColor(Color.Transparent).fontColor($r('app.color.accent')).onClick(() => { this.pick(event); })
-            if (objectRecord(this.profile()['dates'])[text(event, 'id')]) {
-              Button('恢复参考日').constraintSize({ minHeight: 44 }).layoutWeight(1)
-                .backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-                .onClick(() => { this.confirmEvent(event, 'date'); })
-            }
+  profileHeader() {
+    Row({ space: 12 }) {
+      Column({ space: 5 }) {
+        Text(this.identityLabel()).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          .width('100%').maxLines(1).minFontSize('15vp').maxFontSize(22)
+        Text(this.cycleLabel()).fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+        .accessibilityGroup(true).accessibilityText('当前纳税身份，' + this.identityLabel() + '，' + this.cycleLabel())
+      if (this.data['canConfigure'] === true) {
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.gearshape')).fontSize(17).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+            Text('提醒设置').fontColor($r('app.color.accent')).layoutWeight(1).maxLines(1).minFontSize('12vp').maxFontSize(15)
           }.width('100%')
-        }
+        }.width(86).constraintSize({ minHeight: 44 }).padding(0).backgroundColor(Color.Transparent)
+          .accessibilityText('提醒设置').onClick(() => { this.edit(true); })
       }
-    }.width('100%').padding(20).borderRadius(20).backgroundColor($r('app.color.surface'))
+    }.width('100%').margin({ top: 4 })
+  }
+
+  @Builder
+  sectionChoice(label: string, isSelected: () => boolean, choose: () => void) {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Column({ space: 9 }) {
+        Text(label).maxLines(1).minFontSize('13vp').maxFontSize(16).width('100%').textAlign(TextAlign.Center)
+          .fontWeight(isSelected() ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(isSelected() ? $r('app.color.accent') : $r('app.color.text_secondary'))
+        Row().width(24).height(3).borderRadius(2).backgroundColor(isSelected() ? $r('app.color.accent') : Color.Transparent)
+          .accessibilityLevel('no')
+      }.width('100%').alignItems(HorizontalAlign.Center)
+    }.layoutWeight(1).constraintSize({ minHeight: 48 }).padding({ top: 10, bottom: 5, left: 0, right: 0 })
+      .backgroundColor(Color.Transparent).accessibilityText(label).accessibilitySelected(isSelected()).onClick(choose)
+  }
+
+  @Builder
+  sections() {
+    Row() {
+      ForEach(SECTIONS, (label: string, index: number) => {
+        this.sectionChoice(label, (): boolean => this.section === index, () => { this.change(index); })
+      }, (label: string) => label)
+    }.width('100%')
+  }
+
+  @Builder
+  eventCard(event: DataRecord) {
+    Column() {
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+        Row({ space: 10 }) {
+          Column({ space: 7 }) {
+            Text(text(event, 'title')).fontSize(17).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary')).width('100%')
+            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+              Text(text(event, 'dueDate')).fontSize(14).fontColor($r('app.color.text_secondary')).margin({ right: 12 })
+              Text(taxStatus(event)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(statusInk(this.eventTone(event)))
+            }.width('100%')
+            if (this.eventContext(event)) {
+              Text(this.eventContext(event)).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+            }
+          }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+          SymbolGlyph(this.expanded === text(event, 'id') ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+            .fontSize(15).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+        }.width('100%').padding({ top: 18, bottom: 18 })
+      }.width('100%').constraintSize({ minHeight: 48 }).padding(0).backgroundColor(Color.Transparent)
+        .accessibilityGroup(true).accessibilityText(this.eventLabel(event)).onClick(() => { this.toggleEvent(event); })
+      if (this.expanded === text(event, 'id')) {
+        Column({ space: 12 }) {
+          this.hint(text(event, 'detail'))
+          if (this.data['canConfigure'] === true) {
+            this.primary(event['done'] === true ? '恢复待办' : '登记已核对', () => { this.confirmEvent(event, 'mark'); })
+            Row({ space: 8 }) {
+              Button('调整日期').constraintSize({ minHeight: 44 }).layoutWeight(1)
+                .backgroundColor(Color.Transparent).fontColor($r('app.color.accent')).onClick(() => { this.pick(event); })
+              if (objectRecord(this.profile()['dates'])[text(event, 'id')]) {
+                Button('恢复参考日').constraintSize({ minHeight: 44 }).layoutWeight(1)
+                  .backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
+                  .onClick(() => { this.confirmEvent(event, 'date'); })
+              }
+            }.width('100%')
+          }
+        }.width('100%').padding({ bottom: 16 })
+      }
+    }.width('100%')
   }
 
   @Builder
   timeline() {
-    Row({ space: 12 }) {
-      Text(this.completed ? '已登记' : '待办 ' + this.events().length).fontSize(19)
-        .fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Medium).layoutWeight(1)
-      Button(this.completed ? '返回待办' : '已登记 ' + taxEvents(this.data, true).length).constraintSize({ minHeight: 44 })
-        .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
-        .onClick(() => { this.completed = !this.completed; this.limit = 6; this.expanded = ''; this.pinned = ''; })
-    }.width('100%')
-    this.hint('今天 ' + text(this.data, 'today') + ' · 参考日按电子税务局通知核实。内部催票节点不代表法定期限。')
-    ForEach(this.events().slice(0, this.limit), (event: DataRecord) => {
-      this.eventCard(event)
-    }, (event: DataRecord) => JSON.stringify(event))
+    Column({ space: 8 }) {
+      Row({ space: 12 }) {
+        Text(this.groupLabel(this.completed)).fontWeight(FontWeight.Medium).layoutWeight(1)
+          .fontColor($r('app.color.text_primary')).maxLines(1).minFontSize('14vp').maxFontSize(20)
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 5 }) {
+            Text(this.groupLabel(!this.completed)).fontColor($r('app.color.accent')).textAlign(TextAlign.End)
+              .layoutWeight(1).maxLines(1).minFontSize('12vp').maxFontSize(15)
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(13).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+          }.width('100%')
+        }.width('44%').constraintSize({ minHeight: 44 }).padding(0).backgroundColor(Color.Transparent)
+          .accessibilityText('查看' + this.groupLabel(!this.completed) + '项').onClick(() => { this.switchGroup(); })
+      }.width('100%')
+      Row({ space: 6 }) {
+        SymbolGlyph($r('sys.symbol.calendar')).fontSize(15).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+        Text('今天 ' + text(this.data, 'today')).fontSize(14).fontColor($r('app.color.text_secondary')).layoutWeight(1)
+      }.width('100%')
+      Text('请按电子税务局通知核实参考日。内部催票节点不代表法定期限。')
+        .fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+    }.width('100%').alignItems(HorizontalAlign.Start)
     if (!this.events().length) {
       LedgerEmpty({ title: this.completed ? '暂无登记记录' : '暂无提醒', subtitle: '请按核定情况核对纳税身份与周期。' })
-    } else if (this.events().length > this.limit) {
-      Button('更多日程').width('100%').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-        .backgroundColor($r('app.color.surface')).onClick(() => { this.limit += 10; })
+    } else {
+      Column() {
+        ForEach(this.events().slice(0, this.limit), (event: DataRecord, index: number) => {
+          if (index > 0) {
+            Divider().color($r('app.color.contract_line'))
+          }
+          this.eventCard(event)
+        }, (event: DataRecord, index: number) => index + '-' + JSON.stringify(event))
+      }.width('100%').padding({ left: 18, right: 18 }).borderRadius(20).backgroundColor($r('app.color.surface'))
+      if (this.events().length > this.limit) {
+        Button('更多日程').width('100%').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
+          .backgroundColor(Color.Transparent).onClick(() => { this.limit += 10; })
+      }
     }
   }
 
@@ -455,11 +584,8 @@ struct TaxReminders {
     Row({ space: 8 }) {
       ForEach(['', 'missing', 'pending'], (key: string) => {
         if (key !== 'pending' || this.general()) {
-          Button(key === '' ? '全部' : key === 'missing' ? '待补' : '待确认').layoutWeight(1)
-            .constraintSize({ minHeight: 44 }).fontSize(14)
-            .fontColor(this.filter === key ? $r('app.color.accent') : $r('app.color.text_secondary'))
-            .backgroundColor(this.filter === key ? $r('app.color.accent_container') : $r('app.color.surface'))
-            .onClick(() => { this.filter = key; this.limit = 6; })
+          this.sectionChoice(key === '' ? '全部' : key === 'missing' ? '待补' : '待确认', (): boolean => this.filter === key,
+            () => { this.filter = key; this.limit = 6; })
         }
       }, (key: string) => 'filter-' + key + '-' + text(taxPeriodProfile(this.data), 'vatType'))
     }.width('100%')
@@ -506,68 +632,69 @@ struct TaxReminders {
     }
   }
 
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => {
+        if (!this.onBackPress()) {
+          this.getUIContext().getRouter().back();
+        }
+      } })
+      Text(this.editing ? '提醒设置' : '税务提醒').layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'tax' })
+      if (!this.editing) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(21)
+            .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .accessibilityText('刷新').enabled(!this.busy)
+          .onClick(() => { this.refresh(text(this.data, 'month')); })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row() {
-        LedgerBackButton({ onBack: () => {
-          if (!this.onBackPress()) {
-            this.getUIContext().getRouter().back();
-          }
-        } })
-        Text(this.editing ? '提醒设置' : '税务提醒').layoutWeight(1).fontSize(22)
-          .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        PageGuide({ topic: 'tax' })
-        if (!this.editing) {
-          Button('刷新').constraintSize({ minHeight: 44 }).backgroundColor(Color.Transparent)
-            .fontColor($r('app.color.accent')).enabled(!this.busy)
-            .onClick(() => { this.refresh(text(this.data, 'month')); })
-        }
-      }.width('100%')
-      if (this.visible && !this.locked && this.scope) {
-        Scroll(this.scroll) {
-          Column({ space: 14 }) {
-            if (this.editing) {
-              this.settings()
-            } else if (this.data['profile']) {
-              Row({ space: 8 }) {
-                Text('当前 · ' + taxIdentity(this.profile())).fontSize(15).fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.text_primary')).layoutWeight(1)
-                if (this.data['canConfigure'] === true) {
-                  Button('提醒设置').constraintSize({ minHeight: 44 }).fontSize(14)
-                    .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container'))
-                    .onClick(() => { this.edit(true); })
+      HdsNavigation() {
+        Column() {
+          if (this.visible && !this.locked && this.scope) {
+            Scroll(this.scroll) {
+              Column({ space: 14 }) {
+                if (this.editing) {
+                  this.settings()
+                } else if (this.data['profile']) {
+                  this.profileHeader()
+                  this.sections()
+                  if (this.section !== 0 && taxIdentity(taxPeriodProfile(this.data)) !== taxIdentity(this.profile())) {
+                    this.hint(text(this.data, 'month') + ' 适用 ' + taxIdentity(taxPeriodProfile(this.data)))
+                  }
+                  if (this.section === 0) {
+                    this.timeline()
+                  } else if (this.section === 1) {
+                    this.evidenceList()
+                  } else {
+                    this.advice()
+                  }
                 }
-              }.width('100%')
-              Row({ space: 6 }) {
-                ForEach(SECTIONS, (title: string, index: number) => {
-                  Button(title).layoutWeight(1).constraintSize({ minHeight: 44 }).fontSize(14)
-                    .fontColor(this.section === index ? $r('app.color.contract_on_action') : $r('app.color.text_secondary'))
-                    .backgroundColor(this.section === index ? $r('app.color.contract_action') : $r('app.color.surface'))
-                    .onClick(() => { this.change(index); })
-                }, (title: string) => title)
-              }.width('100%')
-              if (this.section !== 0 && taxIdentity(taxPeriodProfile(this.data)) !== taxIdentity(this.profile())) {
-                this.hint(text(this.data, 'month') + ' 适用 ' + taxIdentity(taxPeriodProfile(this.data)))
-              }
-              if (this.section === 0) {
-                this.timeline()
-              } else if (this.section === 1) {
-                this.evidenceList()
-              } else {
-                this.advice()
-              }
+              }.width('100%').padding({ top: TITLE_BAR_HEIGHT + 12, bottom: 20 }).enabled(!this.busy)
+            }.width('100%').layoutWeight(1)
+            if (this.busy || this.notice) {
+              Text(this.busy || this.notice).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 12 })
+                .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
             }
-          }.width('100%').padding({ top: 12, bottom: 20 }).enabled(!this.busy)
-        }.width('100%').layoutWeight(1)
-        if (this.busy || this.notice) {
-          Text(this.busy || this.notice).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 12 })
-            .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
-        }
-        if (this.editing) {
-          this.primary('保存提醒设置', () => { this.submit('configure'); })
-        }
-      }
-    }.padding({ left: this.leftInset + 20, right: this.rightInset + 20, top: this.topInset + 8,
-      bottom: this.bottomInset + 16 }).width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+            if (this.editing) {
+              this.primary('保存提醒设置', () => { this.submit('configure'); })
+            }
+          }
+        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: 16 })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.scroll])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ top: this.topInset, bottom: this.bottomInset, left: this.leftInset, right: this.rightInset })
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

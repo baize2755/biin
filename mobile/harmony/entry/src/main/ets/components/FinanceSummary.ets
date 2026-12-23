@@ -80,7 +80,7 @@ export struct FinanceSummary {
           if (this.books.length > 1) {
             Text(String(this.books.length) + ' 份协作').fontSize(13).fontColor($r('app.color.text_secondary'))
           }
-          Image($r('app.media.contract_forward')).width(16).height(16).margin({ left: 6 }).accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no').margin({ left: 6 })
         }.width('100%')
         if (this.books.length) {
           Text(financeHeadline(this.books[0]) + (this.books.length > 1 ? ' · ' + text(this.books[0], 'title') : ''))

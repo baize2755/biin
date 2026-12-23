@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { addonContractAmounts } from '../core/ProjectAddons';
@@ -1138,49 +1140,67 @@ struct Partnerships {
     }
   }
 
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ tapEnabled: !this.busy, onBack: () => { this.back(); } })
+      Text(STEPS[this.screen]).layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'network' })
+      if (['list', 'detail', 'budget'].includes(this.screen)) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(21)
+            .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .accessibilityText('刷新').enabled(!this.busy)
+          .onClick(() => {
+            if (this.screen === 'budget') this.reloadBudget();
+            else this.load(this.screen === 'detail' ? this.agreementId : '');
+          })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row() {
-        LedgerBackButton({ tapEnabled: !this.busy, onBack: () => { this.back(); } })
-        Text(STEPS[this.screen]).fontSize(22).fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Medium).layoutWeight(1)
-        PageGuide({ topic: 'network' })
-        if (['list', 'detail', 'budget'].includes(this.screen)) {
-          Button('刷新').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).enabled(!this.busy)
-            .onClick(() => {
-              if (this.screen === 'budget') this.reloadBudget();
-              else this.load(this.screen === 'detail' ? this.agreementId : '');
-            })
-        }
-      }.width('100%')
-      if (this.scope && !this.locked && this.visible) {
-        Scroll(this.scroller) {
-          Column({ space: 16 }) {
-            if (this.screen === 'list') {
-              this.agreementList()
-            } else if (this.screen === 'select') {
-              this.projectList()
-            } else if (this.screen === 'budget') {
-              this.budgetEditor()
-            } else if (this.screen === 'overview') {
-              this.overviewEditor()
-            } else if (this.screen === 'invite') {
-              this.invitation()
-            } else if (this.screen === 'detail' && text(this.item(), 'id')) {
-              this.detail()
-            } else if (this.screen === 'expense' || this.screen === 'invoice') {
-              this.costEditor()
-            } else if (this.screen === 'settle') {
-              this.finalEditor()
+      HdsNavigation() {
+        Column() {
+          if (this.scope && !this.locked && this.visible) {
+            Scroll(this.scroller) {
+              Column({ space: 16 }) {
+                if (this.screen === 'list') {
+                  this.agreementList()
+                } else if (this.screen === 'select') {
+                  this.projectList()
+                } else if (this.screen === 'budget') {
+                  this.budgetEditor()
+                } else if (this.screen === 'overview') {
+                  this.overviewEditor()
+                } else if (this.screen === 'invite') {
+                  this.invitation()
+                } else if (this.screen === 'detail' && text(this.item(), 'id')) {
+                  this.detail()
+                } else if (this.screen === 'expense' || this.screen === 'invoice') {
+                  this.costEditor()
+                } else if (this.screen === 'settle') {
+                  this.finalEditor()
+                }
+              }.width('100%').padding({ top: TITLE_BAR_HEIGHT + 14, bottom: 20 }).enabled(!this.busy)
+            }.layoutWeight(1).width('100%')
+            if (this.busy || this.feedback) {
+              Text(this.busy || this.feedback).width('100%').fontSize(14).lineHeight(22).margin({ bottom: 10 })
+                .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
             }
-          }.width('100%').padding({ top: 14, bottom: 20 }).enabled(!this.busy)
-        }.layoutWeight(1).width('100%')
-        if (this.busy || this.feedback) {
-          Text(this.busy || this.feedback).width('100%').fontSize(14).lineHeight(22).margin({ bottom: 10 })
-            .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
-        }
-        this.footer()
-      }
-    }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
-      .padding({ top: this.safeTop + 8, left: this.safeLeft + 20, right: this.safeRight + 20, bottom: this.safeBottom + 14 })
+            this.footer()
+          }
+        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: 14 })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.scroller])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

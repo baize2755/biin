@@ -1,7 +1,8 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 // API26 compile hotfix 20261110-r2
 import { LedgerBackButton } from '../components/LedgerUI';
-import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
@@ -61,7 +62,7 @@ struct AttachmentPreview {
     if (this.permitted()) { this.received = n; this.total = total; }
   };
   aboutToAppear(): void {
-    const params = router.getParams() as PreviewParams;
+    const params = this.getUIContext().getRouter().getParams() as PreviewParams;
     this.attachmentId = params && typeof params.id === 'string' ? params.id : '';
     this.driveOriginal = !!params && params.drive === true;
     this.name = params && params.name ? params.name : '附件';
@@ -210,63 +211,80 @@ struct AttachmentPreview {
     if (this.total > 0) return '下载原件 · ' + Math.floor(this.received * 100 / this.total) + '%';
     return this.received ? '已下载 ' + (this.received / 1048576).toFixed(1) + ' MB' : '正在连接原件';
   }
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.getUIContext().getRouter().back(); } })
+      Text('附件预览').maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ glass: true, topic: 'drive' })
+      Button(this.saving ? '保存中…' : '保存原件').fontSize(13).height(44).fontColor($r('app.color.accent')).padding({ left: 10, right: 10 }).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial()).enabled(this.active() && !this.saving).onClick(()=>{this.saveOriginal();})
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({space:10}) {
-        LedgerBackButton({ onBack: () => { router.back(); } })
-        Column({space:4}) {Text('附件预览').fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'));Text(this.name).fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).maxLines(2)}.alignItems(HorizontalAlign.Start).layoutWeight(1)
-        PageGuide({ topic: 'drive' })
-        Button(this.saving ? '保存中…' : '保存原件').fontSize(13).height(44).fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).enabled(this.active() && !this.saving).onClick(()=>{this.saveOriginal();})
-      }.width('100%').padding({left:12,right:16,top:10,bottom:12})
-      if (this.locked || !this.visible) {
-        Text('账本已锁定，请返回解锁').layoutWeight(1)
-      } else {
-        if (this.stage) {
-          Row({space:10}) { LoadingProgress().width(18).height(18); Text(this.progressLabel()).fontSize(13).fontColor($r('app.color.text_secondary')) }.width('100%').padding({left:16,bottom:8})
-          if ((this.stage === '下载原件' && this.total > 0) || (this.stage === '打开 PDF' && this.pdfProgress >= 0)) {
-            Progress({value:this.stage === '下载原件' ? Math.min(100,this.received * 100 / this.total) : this.pdfProgress,total:100,type:ProgressType.Linear}).width('92%').height(4).color($r('app.color.accent')).margin({bottom:8})
+      HdsNavigation() {
+        Column() {
+          if (!this.locked && this.visible && this.name) {
+            Text(this.name).fontSize(13).fontColor($r('app.color.text_secondary')).maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+              .padding({ left: 20, right: 20, top: 10, bottom: 10 })
           }
-        }
-        if (this.saveMessage) { Text(this.saveMessage).fontSize(13).width('100%').padding(12).fontColor($r('app.color.text_primary')) }
-        if (this.message) { Text(this.message).fontSize(13).lineHeight(21).width('100%').padding(14).fontColor($r('app.color.warning_text')) }
-        if (this.notice) { Text(this.notice).fontSize(12).lineHeight(18).width('100%').padding({ left: 16, right: 16, bottom: 10 }).fontColor($r('app.color.text_secondary')) }
-        if (!this.pageMode && this.canReadPages()) {
-          Button('按页看图片').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.showPage(1);})
-        }
-        if (this.pageMode) {
-          if (this.pageLoading) { Row({space:8}) {LoadingProgress().width(18).height(18);Text('正在读取第 '+this.requestedPage+' 页').fontSize(14)}.height(44) }
-          if (this.pageError) { Text(this.pageError).fontSize(14).fontColor($r('app.color.warning_text')).padding(12);Button('重新读取本页').height(44).onClick(()=>{this.showPage(this.requestedPage);}) }
-          if (this.pageImage) { Scroll() { Image(this.pageImage).width('100%').objectFit(ImageFit.Contain) }.width('100%').layoutWeight(1) }
-          if (this.pageCount > 0) {
-            Row({space:12}) {
-              Button('上一页').enabled(!this.pageLoading && this.pageIndex>1).height(44).onClick(()=>{this.showPage(this.pageIndex-1);})
-              Text(this.pageIndex+' / '+this.pageCount).fontSize(14).fontColor($r('app.color.text_secondary'))
-              Button('下一页').enabled(!this.pageLoading && this.pageIndex<this.pageCount).height(44).onClick(()=>{this.showPage(this.pageIndex+1);})
-            }.justifyContent(FlexAlign.Center).width('100%')
+          if (this.locked || !this.visible) {
+            Text('账本已锁定，请返回解锁').layoutWeight(1)
+          } else {
+            if (this.stage) {
+              Row({space:10}) { LoadingProgress().width(18).height(18); Text(this.progressLabel()).fontSize(13).fontColor($r('app.color.text_secondary')) }.width('100%').padding({left:16,bottom:8})
+              if ((this.stage === '下载原件' && this.total > 0) || (this.stage === '打开 PDF' && this.pdfProgress >= 0)) {
+                Progress({value:this.stage === '下载原件' ? Math.min(100,this.received * 100 / this.total) : this.pdfProgress,total:100,type:ProgressType.Linear}).width('92%').height(4).color($r('app.color.accent')).margin({bottom:8})
+              }
+            }
+            if (this.saveMessage) { Text(this.saveMessage).fontSize(13).width('100%').padding(12).fontColor($r('app.color.text_primary')) }
+            if (this.message) { Text(this.message).fontSize(13).lineHeight(21).width('100%').padding(14).fontColor($r('app.color.warning_text')) }
+            if (this.notice) { Text(this.notice).fontSize(12).lineHeight(18).width('100%').padding({ left: 16, right: 16, bottom: 10 }).fontColor($r('app.color.text_secondary')) }
+            if (!this.pageMode && this.canReadPages()) {
+              Button('按页看图片').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.showPage(1);})
+            }
+            if (this.pageMode) {
+              if (this.pageLoading) { Row({space:8}) {LoadingProgress().width(18).height(18);Text('正在读取第 '+this.requestedPage+' 页').fontSize(14)}.height(44) }
+              if (this.pageError) { Text(this.pageError).fontSize(14).fontColor($r('app.color.warning_text')).padding(12);Button('重新读取本页').height(44).onClick(()=>{this.showPage(this.requestedPage);}) }
+              if (this.pageImage) { Scroll() { Image(this.pageImage).width('100%').objectFit(ImageFit.Contain) }.width('100%').layoutWeight(1) }
+              if (this.pageCount > 0) {
+                Row({space:12}) {
+                  Button('上一页').enabled(!this.pageLoading && this.pageIndex>1).height(44).onClick(()=>{this.showPage(this.pageIndex-1);})
+                  Text(this.pageIndex+' / '+this.pageCount).fontSize(14).fontColor($r('app.color.text_secondary'))
+                  Button('下一页').enabled(!this.pageLoading && this.pageIndex<this.pageCount).height(44).onClick(()=>{this.showPage(this.pageIndex+1);})
+                }.justifyContent(FlexAlign.Center).width('100%')
+              }
+              Button('返回 PDF 预览').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent')).onClick(()=>{this.openPdfView();})
+            } else if (this.renderFailed) {
+              Button('重试预览').height(48).fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).onClick(()=>{this.retry();}).margin(16)
+            } else if (this.kind === 'pdf' && this.localPath) {
+              PdfView({ controller: this.pdf, pageLayout: pdfService.PageLayout.LAYOUT_SINGLE, isContinuous: true, showScroll: true, pageFit:pdfService.PageFit.FIT_WIDTH })
+                .width('100%').layoutWeight(1).onAppear(() => { this.loadPdf(); })
+            } else if (this.kind === 'docx' && this.localPath) {
+              Web({ src: $rawfile('attachment-viewer/index.html'), controller: this.controller })
+                .javaScriptAccess(true).domStorageAccess(false).fileAccess(true).onlineImageAccess(false)
+                .mixedMode(MixedMode.None).zoomAccess(true).width('100%').layoutWeight(1)
+                .onPageEnd(() => { this.webReady = true; this.loadDocx(); })
+                .onLoadIntercept((event) => {
+                  if (!event) return true;
+                  const url: string = event.data.getRequestUrl();
+                  return !(url === 'about:blank' || url.startsWith('resource://rawfile/attachment-viewer/') || (url.startsWith('file:///data/storage/') && url.includes('/resources/rawfile/attachment-viewer/')));
+                })
+            } else if (this.kind === 'image' && this.localPath) {
+              Scroll() { Image(fileUri.getUriFromPath(this.localPath)).width('100%').objectFit(ImageFit.Contain)
+                  .onComplete(()=>{if(this.active())this.stage='';}).onError(()=>{if(this.active())this.failRender('图片暂时无法显示，可以直接保存原件。');}) }.layoutWeight(1).width('100%')
+            } else if (this.kind === 'text') {
+              Scroll() { Text(this.content || '文档没有可显示的文字').fontColor($r('app.color.text_primary')).fontSize(15).lineHeight(27).copyOption(CopyOptions.LocalDevice).width('100%').padding(20) }.layoutWeight(1).width('100%')
+            }
           }
-          Button('返回 PDF 预览').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent')).onClick(()=>{this.openPdfView();})
-        } else if (this.renderFailed) {
-          Button('重试预览').height(48).fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).onClick(()=>{this.retry();}).margin(16)
-        } else if (this.kind === 'pdf' && this.localPath) {
-          PdfView({ controller: this.pdf, pageLayout: pdfService.PageLayout.LAYOUT_SINGLE, isContinuous: true, showScroll: true, pageFit:pdfService.PageFit.FIT_WIDTH })
-            .width('100%').layoutWeight(1).onAppear(() => { this.loadPdf(); })
-        } else if (this.kind === 'docx' && this.localPath) {
-          Web({ src: $rawfile('attachment-viewer/index.html'), controller: this.controller })
-            .javaScriptAccess(true).domStorageAccess(false).fileAccess(true).onlineImageAccess(false)
-            .mixedMode(MixedMode.None).zoomAccess(true).width('100%').layoutWeight(1)
-            .onPageEnd(() => { this.webReady = true; this.loadDocx(); })
-            .onLoadIntercept((event) => {
-              if (!event) return true;
-              const url: string = event.data.getRequestUrl();
-              return !(url === 'about:blank' || url.startsWith('resource://rawfile/attachment-viewer/') || (url.startsWith('file:///data/storage/') && url.includes('/resources/rawfile/attachment-viewer/')));
-            })
-        } else if (this.kind === 'image' && this.localPath) {
-          Scroll() { Image(fileUri.getUriFromPath(this.localPath)).width('100%').objectFit(ImageFit.Contain)
-              .onComplete(()=>{if(this.active())this.stage='';}).onError(()=>{if(this.active())this.failRender('图片暂时无法显示，可以直接保存原件。');}) }.layoutWeight(1).width('100%')
-        } else if (this.kind === 'text') {
-          Scroll() { Text(this.content || '文档没有可显示的文字').fontColor($r('app.color.text_primary')).fontSize(15).lineHeight(27).copyOption(CopyOptions.LocalDevice).width('100%').padding(20) }.layoutWeight(1).width('100%')
-        }
-      }
-    }.height('100%').width('100%').padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight }).backgroundColor($r('app.color.canvas'))
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), true))
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

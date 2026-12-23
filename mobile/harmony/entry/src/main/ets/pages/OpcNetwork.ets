@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
@@ -1010,7 +1012,7 @@ struct OpcNetwork {
           publicOnly: this.command !== 'costSubmit', onChoose: (files: Attachment[]) => { this.keepFiles(files); },
           onClose: () => { this.show(this.selection); } })
       }.layoutWeight(1).width('100%')
-    }.width('100%').layoutWeight(1).padding({ left: 20, right: 20 })
+    }.width('100%').layoutWeight(1).padding({ top: TITLE_BAR_HEIGHT + 12, left: 20, right: 20 })
   }
 
   @Builder
@@ -1268,48 +1270,68 @@ struct OpcNetwork {
     if (this.rowKey) { this.secondary('移除该项', () => { this.removeProfileRow(); }) }
   }
 
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.back(); } })
+      Text(this.heading()).layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'network' })
+      if (this.screen === 'dashboard' && this.active()) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(21)
+            .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .accessibilityText('刷新').enabled(!this.busy)
+          .onClick(() => { this.load(); })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({ space: 10 }) {
-        LedgerBackButton({ onBack: () => { this.back(); } })
-        Text(this.heading()).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: 'network' })
-        if (this.screen === 'dashboard' && this.active()) {
-          Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-            .enabled(!this.busy).onClick(() => { this.load(); })
-        }
-      }.width('100%').padding({ left: 12, right: 16, top: 10, bottom: 12 })
-      if (!this.active() || !this.visible) {
-        LedgerEmpty({ title: '协作工作台已锁定', subtitle: '请返回主页面解锁。' })
-      } else if (this.screen === 'files') {
-        this.chooseFilesView()
-      } else {
-        Scroll(this.body) {
-          Column({ space: 12 }) {
-            if (this.error) {
-              Text(this.error).width('100%').padding(12).borderRadius(12).fontSize(14).lineHeight(22)
-                .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.input_surface'))
-            }
-            if (this.message) { this.note(this.message) }
-            if (this.busy && this.network) { this.note(this.busy) }
-            if (this.network?.cardError) { this.note(this.network.cardError) }
-            if (this.network?.availabilityPending) { this.note('档期暂未更新到柏应，可稍后刷新。') }
-            if (this.screen === 'dashboard') { this.dashboard() }
-            if (this.screen === 'partner') {
-              this.profileFields(this.partner())
-              EnterpriseEntry({ scene: 'risk', lookupText: text(this.partner(), 'name') })
-              if (this.canOrder()) { this.primary('选择服务并发委托', true, () => { this.startOrder(); }) }
-            }
-            if (this.screen === 'order') { this.orderDetail() }
-            if (this.screen === 'create') { this.makeOrder() }
-            if (this.screen === 'review') { this.reviewOrderView() }
-            if (this.screen === 'action') { this.orderAction() }
-            if (this.screen === 'profile') { this.editProfile() }
-            if (this.screen === 'service' || this.screen === 'portfolio') { this.editProfileRow() }
-          }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, bottom: 28 })
-        }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
-      }
-    }.width('100%').height('100%').padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
-      .backgroundColor($r('app.color.canvas'))
+      HdsNavigation() {
+        Column() {
+          if (!this.active() || !this.visible) {
+            Column() {
+              LedgerEmpty({ title: '协作工作台已锁定', subtitle: '请返回主页面解锁。' })
+            }.width('100%').padding({ top: TITLE_BAR_HEIGHT })
+          } else if (this.screen === 'files') {
+            this.chooseFilesView()
+          } else {
+            Scroll(this.body) {
+              Column({ space: 12 }) {
+                if (this.error) {
+                  Text(this.error).width('100%').padding(12).borderRadius(12).fontSize(14).lineHeight(22)
+                    .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.input_surface'))
+                }
+                if (this.message) { this.note(this.message) }
+                if (this.busy && this.network) { this.note(this.busy) }
+                if (this.network?.cardError) { this.note(this.network.cardError) }
+                if (this.network?.availabilityPending) { this.note('档期暂未更新到柏应，可稍后刷新。') }
+                if (this.screen === 'dashboard') { this.dashboard() }
+                if (this.screen === 'partner') {
+                  this.profileFields(this.partner())
+                  EnterpriseEntry({ scene: 'risk', lookupText: text(this.partner(), 'name') })
+                  if (this.canOrder()) { this.primary('选择服务并发委托', true, () => { this.startOrder(); }) }
+                }
+                if (this.screen === 'order') { this.orderDetail() }
+                if (this.screen === 'create') { this.makeOrder() }
+                if (this.screen === 'review') { this.reviewOrderView() }
+                if (this.screen === 'action') { this.orderAction() }
+                if (this.screen === 'profile') { this.editProfile() }
+                if (this.screen === 'service' || this.screen === 'portfolio') { this.editProfileRow() }
+              }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: 28 })
+            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+          }
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.body])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

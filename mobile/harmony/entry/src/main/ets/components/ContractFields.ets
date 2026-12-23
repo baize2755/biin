@@ -81,7 +81,7 @@ export struct ContractPicker {
       Button() {
         Row({space:10}) {
           Text(this.value || '请选择').fontSize(16).lineHeight(24).fontColor(this.value ? $r('app.color.text_primary') : $r('app.color.text_secondary')).layoutWeight(1).textAlign(TextAlign.Start).maxLines(2)
-          Image($r('app.media.contract_forward')).width(16).height(16)
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }.width('100%')
       }.type(ButtonType.Normal).width('100%').constraintSize({minHeight:52}).padding(14).borderRadius(12).backgroundColor($r('app.color.input_surface')).accessibilityText(this.label+'，'+(this.value || '请选择')).onClick(()=>{this.onChoose();})
       if (this.error) {Text(this.error).fontSize(12).fontColor($r('app.color.contract_danger')).width('100%')}

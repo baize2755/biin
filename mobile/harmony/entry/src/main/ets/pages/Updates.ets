@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { appController as app } from '../services/AppController';
@@ -183,37 +185,52 @@ struct Updates {
     }.width('100%').padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
   }
 
+  private chromeScroll: Scroller = new Scroller();
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.getUIContext().getRouter().back(); } })
+      Text('鸿蒙版本与升级').maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ glass: true, topic: 'updates' })
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({ space: 12 }) {
-        LedgerBackButton({ onBack: () => { this.getUIContext().getRouter().back(); } })
-        Text('鸿蒙版本与升级').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: 'updates' })
-      }.width('100%').padding({ top: this.safeTop + 8, bottom: 8, left: this.safeLeft + 16, right: this.safeRight + 16 })
-      Scroll() {
-        Column({ space: 15 }) {
-          Column({ space: 12 }) {
-            LedgerHeading({ title: '当前版本', subtitle: this.installed || '暂时无法读取版本' })
-            Button('检查更新').enabled(!this.locked && !this.busy).width('100%').constraintSize({ minHeight: 48 })
-              .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).onClick(() => { this.check(); })
-            if (this.progress || this.message) {
-              Text(this.progress || this.message).fontSize(14).lineHeight(22).width('100%')
-                .fontColor(this.failure ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
-                .accessibilityDescription(this.progress || this.message)
-            }
-          }.width('100%').padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
-          if (this.latest) {
-            this.releaseCard(this.latest)
-          }
-          if (this.connected) {
-            Column({ space: 9 }) {
-              LedgerStatus({ label: this.trusted ? '已受信任的柏应发布源' : '等待管理员核对发布源', tone: this.trusted ? 'success' : 'warning' })
-              Text(this.origin).fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').copyOption(CopyOptions.LocalDevice)
-              Text(this.fingerprint).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary')).width('100%').copyOption(CopyOptions.LocalDevice)
-            }.width('100%').alignItems(HorizontalAlign.Start).padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
-          }
-        }.width('100%').padding({ left: this.safeLeft + 16, right: this.safeRight + 16, bottom: this.safeBottom + 24 })
-      }.layoutWeight(1).width('100%')
-    }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+      HdsNavigation() {
+        Column() {
+          Scroll(this.chromeScroll) {
+            Column({ space: 15 }) {
+              Column({ space: 12 }) {
+                LedgerHeading({ title: '当前版本', subtitle: this.installed || '暂时无法读取版本' })
+                Button('检查更新').enabled(!this.locked && !this.busy).width('100%').constraintSize({ minHeight: 48 })
+                  .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).onClick(() => { this.check(); })
+                if (this.progress || this.message) {
+                  Text(this.progress || this.message).fontSize(14).lineHeight(22).width('100%')
+                    .fontColor(this.failure ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
+                    .accessibilityDescription(this.progress || this.message)
+                }
+              }.width('100%').padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
+              if (this.latest) {
+                this.releaseCard(this.latest)
+              }
+              if (this.connected) {
+                Column({ space: 9 }) {
+                  LedgerStatus({ label: this.trusted ? '已受信任的柏应发布源' : '等待管理员核对发布源', tone: this.trusted ? 'success' : 'warning' })
+                  Text(this.origin).fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').copyOption(CopyOptions.LocalDevice)
+                  Text(this.fingerprint).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary')).width('100%').copyOption(CopyOptions.LocalDevice)
+                }.width('100%').alignItems(HorizontalAlign.Start).padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
+              }
+            }.width('100%').padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 24 })
+          }.layoutWeight(1).width('100%')
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.chromeScroll])
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

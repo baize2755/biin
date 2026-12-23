@@ -85,7 +85,7 @@ export struct WeatherGlyph {
         this.cloud()
       }
       if (this.condition === 'storm') {
-        Image($r('app.media.storm_bolt')).width(12).height(16).fillColor($r('app.color.home_sun')).offset({ y: 10 })
+        SymbolGlyph($r('sys.symbol.bolt_fill')).fontSize(16).fontColor([$r('app.color.home_sun')]).accessibilityLevel('no').offset({ y: 10 })
       } else if (this.condition === 'fog') {
         Column().width(33).height(3).borderRadius(2).backgroundColor($r('app.color.home_rain'))
           .offset({ x: -8 + this.phase * 6, y: 9 })

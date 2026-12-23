@@ -52,9 +52,12 @@ test('小星星覆盖各原生路由、详情、编辑与次级表单。固定�
     assert.match(read('ets/components/'+name+'.ets'),/PageGuide\(\{/,name);
   }
   const index=read('ets/pages/Index.ets');
-  assert.match(index,/menus\(this.recordGuide\)/);
-  assert.match(index,/PageGuide\(\{ topic: this.editorKind/);
-  assert.match(read('ets/pages/Contracts.ets'),/menus\(this.contractGuide\)/);
+  assert.match(index,/\.titleBar\(harmonyTitleBar\(\(\): void => this\.recordHeader\(\)\)\)/);
+  assert.match(index,/recordHeader\(\) \{[\s\S]*?this\.recordGuide\(\)/);
+  assert.match(index,/PageGuide\(\{ glass: true, topic: this.editorKind/);
+  const contract=read('ets/pages/Contracts.ets');
+  assert.match(contract,/HdsNavDestination\(\)[\s\S]*this\.destinationHeader\(name\)/);
+  assert.match(contract,/destinationHeader\(name: string\)[\s\S]*?PageGuide\(\{ glass: true, topic: 'contracts'/);
   assert.equal(pageTopic('projectAddon').key,'project');
   assert.equal(workspaceTopic('invoices'),'invoice');
   assert.equal(workspaceTopic('reports'),'report');

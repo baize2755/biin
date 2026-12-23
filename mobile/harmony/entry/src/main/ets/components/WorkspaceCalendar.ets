@@ -1,3 +1,4 @@
+import { glassButtonMaterial } from './HarmonyChrome';
 import { PageGuide } from './PageGuide';
 import { homeText } from '../core/Today';
 import { appController as app } from '../services/AppController';
@@ -361,7 +362,7 @@ export struct WorkspaceCalendar {
             Text(workspaceCalendarRange(event)).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Image($r('app.media.contract_forward')).width(16).height(16)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
       }.width('100%')
     }.width('100%').constraintSize({ minHeight:44 }).padding({ left:this.compact ? 2 : 12, right:12, top:10, bottom:10 })
       .backgroundColor(Color.Transparent)
@@ -384,7 +385,7 @@ export struct WorkspaceCalendar {
             Circle().width(4).height(4).fill(this.eventColor(event))
           }, (event: DataRecord) => JSON.stringify(event))
           if (this.dayEvents(date).length > 3) {
-            Text('+').fontSize(9).fontColor($r('app.color.text_secondary'))
+            SymbolGlyph($r('sys.symbol.plus')).fontSize(9).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
           }
         }.constraintSize({ minHeight:8 })
       }.width('100%').justifyContent(FlexAlign.Center)
@@ -412,12 +413,12 @@ export struct WorkspaceCalendar {
         .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
         .onClick(() => { this.select(chinaToday()); })
       Button({ type: ButtonType.Normal }) {
-        Image($r('app.media.contract_back')).width(18).height(18)
+        SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(18).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
       }.width(44).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
         .accessibilityText(this.mode() === 'week' ? '上一周' : '上个月')
         .onClick(() => { this.move(-1); })
       Button({ type: ButtonType.Normal }) {
-        Image($r('app.media.contract_forward')).width(18).height(18)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(18).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
       }.width(44).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
         .accessibilityText(this.mode() === 'week' ? '下一周' : '下个月')
         .onClick(() => { this.move(1); })
@@ -458,12 +459,12 @@ export struct WorkspaceCalendar {
         ForEach(['month','week','list'], (mode: string) => {
           Button({ type: ButtonType.Normal }) {
             Column() {
-              Text(mode === 'month' ? '月' : mode === 'week' ? '周' : '列表').fontSize(15)
+              Text(mode === 'month' ? '月' : mode === 'week' ? '周' : '列表').maxLines(1).minFontSize('13vp').maxFontSize(16)
                 .fontWeight(mode === this.viewMode ? FontWeight.Medium : FontWeight.Normal)
                 .fontColor(mode === this.viewMode ? $r('app.color.accent') : $r('app.color.text_secondary'))
                 .textAlign(TextAlign.Center).width('100%')
                 .padding({ top:10, bottom:8 })
-              Divider().width(26).strokeWidth(2)
+              Divider().width(24).strokeWidth(3)
                 .color(mode === this.viewMode ? $r('app.color.accent') : Color.Transparent)
             }.width('100%')
           }.layoutWeight(1).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
@@ -507,7 +508,7 @@ export struct WorkspaceCalendar {
       if (!this.compact) {
         Button({ type: ButtonType.Normal }) {
           Row({ space:6 }) {
-            Image($r('app.media.contract_filter')).width(18).height(18)
+            SymbolGlyph($r('sys.symbol.funnel')).fontSize(18).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
             Text(workspaceCalendarKind(this.kindFilter)).fontSize(14)
               .fontColor(this.kindFilter ? $r('app.color.accent') : $r('app.color.text_secondary'))
           }
@@ -664,23 +665,25 @@ export struct WorkspaceCalendar {
   build() {
     Column({ space:12 }) {
       Row({ space:8 }) {
-        Text(this.compact ? '工作排期' : '工作日历').fontSize(this.compact ? 19 : 26)
-          .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         if (this.compact) {
+          Text('工作排期').fontSize(19).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).layoutWeight(1)
           Button('全部排期').constraintSize({ minHeight:44 }).fontSize(14)
             .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
             .onClick(() => { this.onOpen(this.selectedDate); })
         } else {
+          Column() {
+            this.viewChooser()
+          }.layoutWeight(1)
           if (this.mayWrite()) {
-            Button('新增日程', { type: ButtonType.Normal }).constraintSize({ minHeight:48 })
-              .padding({ left:12, right:12, top:4, bottom:4 }).borderRadius(12)
-              .fontSize(14).fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
-              .enabled(!this.saving && !this.loading).onClick(() => { this.editPersonal(); })
+            Button({ type: ButtonType.Circle }) {
+              SymbolGlyph($r('sys.symbol.plus')).fontSize(21).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+            }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+              .accessibilityText('新增日程').enabled(!this.saving && !this.loading).onClick(() => { this.editPersonal(); })
           }
-          Button({ type: ButtonType.Normal }) {
-            Image($r('app.media.contract_more')).width(22).height(22)
-          }.width(44).constraintSize({ minHeight:44 }).padding(0).backgroundColor(Color.Transparent)
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+          }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
             .accessibilityText('更多日历操作').bindMenu(this.calendarMenu)
         }
       }.width('100%')
@@ -701,9 +704,6 @@ export struct WorkspaceCalendar {
           .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
       }
       if (this.loaded) {
-        if (!this.compact) {
-          this.viewChooser()
-        }
         Column({ space:4 }) {
           this.dateBar()
           this.dateGrid()

@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
@@ -436,48 +438,67 @@ struct EnterpriseChecks {
     }
   }
 
+  private scroller: Scroller = new Scroller();
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.clearSecrets(); this.getUIContext().getRouter().back(); } })
+      Text(this.settings ? '企业服务与授权' : '企业查询').layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: this.settings ? 'settings' : 'contacts' })
+      Button({ type: ButtonType.Circle }) {
+        SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(21)
+          .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+      }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+        .accessibilityText('刷新设置').enabled(!this.busy)
+        .onClick(() => { this.clearSecrets(); this.request({ action: 'status' }); })
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row() {
-        LedgerBackButton({ onBack: () => { this.clearSecrets(); this.getUIContext().getRouter().back(); } })
-        Text(this.settings ? '企业服务与授权' : '企业查询').fontSize(22).fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: this.settings ? 'settings' : 'contacts' })
-        Button('刷新设置').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-          .enabled(!this.busy).onClick(() => { this.clearSecrets(); this.request({ action: 'status' }); })
-      }.width('100%')
-      if (!this.locked && this.visible && this.scope) {
-        Scroll() {
-          Column({ space: 16 }) {
-            if (this.settings) {
-              this.settingsPanel()
-            } else {
-              this.queryForm()
+      HdsNavigation() {
+        Column() {
+          if (!this.locked && this.visible && this.scope) {
+            Scroll(this.scroller) {
+              Column({ space: 16 }) {
+                if (this.settings) {
+                  this.settingsPanel()
+                } else {
+                  this.queryForm()
+                }
+              }.padding({ top: TITLE_BAR_HEIGHT + 12, bottom: 20 }).width('100%').enabled(!this.busy)
+            }.layoutWeight(1).width('100%')
+            if (this.busy || this.feedback) {
+              Text(this.busy ? '正在处理…' : this.feedback).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 10 })
+                .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
             }
-          }.padding({ top: 12, bottom: 20 }).width('100%').enabled(!this.busy)
-        }.layoutWeight(1).width('100%')
-        if (this.busy || this.feedback) {
-          Text(this.busy ? '正在处理…' : this.feedback).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 10 })
-            .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
-        }
-        if (!this.settings && this.scene === 'fuzzy' && this.report['summary'] &&
-          (Number(this.report['pageIndex']) > 1 || this.canContinue())) {
-          this.note('第 ' + text(this.report, 'pageIndex') + ' 页 · 翻页前确认费用')
-          Row({ space: 10 }) {
-            Button('上一页').height(48).layoutWeight(1).enabled(!this.busy && Number(this.report['pageIndex']) > 1)
-              .backgroundColor($r('app.color.accent_container')).fontColor($r('app.color.accent'))
-              .onClick(() => { this.changePage(false); })
-            Button('下一页').height(48).layoutWeight(1).enabled(!this.busy && this.canContinue())
-              .backgroundColor($r('app.color.contract_action')).fontColor($r('app.color.contract_on_action'))
-              .onClick(() => { this.changePage(true); })
-          }.width('100%').margin({ top: 8 })
-        } else if (!this.settings) {
-          Button(this.report['summary'] ? '重新核对范围与费用' : '核对查询范围与费用').constraintSize({ minHeight: 48 }).width('100%')
-            .enabled(this.available() && this.keyword.trim().length >= 2 && !this.busy).backgroundColor($r('app.color.contract_action'))
-            .fontColor($r('app.color.contract_on_action')).onClick(() => { this.queryCompany(); })
-        }
-      }
-    }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
-      .padding({ top: this.safeTop + 8, left: this.safeLeft + 20, right: this.safeRight + 20, bottom: this.safeBottom + 14 })
+            if (!this.settings && this.scene === 'fuzzy' && this.report['summary'] &&
+              (Number(this.report['pageIndex']) > 1 || this.canContinue())) {
+              this.note('第 ' + text(this.report, 'pageIndex') + ' 页 · 翻页前确认费用')
+              Row({ space: 10 }) {
+                Button('上一页').height(48).layoutWeight(1).enabled(!this.busy && Number(this.report['pageIndex']) > 1)
+                  .backgroundColor($r('app.color.accent_container')).fontColor($r('app.color.accent'))
+                  .onClick(() => { this.changePage(false); })
+                Button('下一页').height(48).layoutWeight(1).enabled(!this.busy && this.canContinue())
+                  .backgroundColor($r('app.color.contract_action')).fontColor($r('app.color.contract_on_action'))
+                  .onClick(() => { this.changePage(true); })
+              }.width('100%').margin({ top: 8 })
+            } else if (!this.settings) {
+              Button(this.report['summary'] ? '重新核对范围与费用' : '核对查询范围与费用').constraintSize({ minHeight: 48 }).width('100%')
+                .enabled(this.available() && this.keyword.trim().length >= 2 && !this.busy).backgroundColor($r('app.color.contract_action'))
+                .fontColor($r('app.color.contract_on_action')).onClick(() => { this.queryCompany(); })
+            }
+          }
+        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: 14 })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.scroller])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

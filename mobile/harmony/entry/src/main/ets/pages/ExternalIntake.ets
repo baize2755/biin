@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -468,47 +470,63 @@ struct ExternalIntake {
     if (this.mode === 'create') return '生成填写链接';
     return '外部报销';
   }
+  private chromeScroll: Scroller = new Scroller();
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ tapEnabled: !this.actionProgress, onBack: () => { this.back(); } })
+      Text(this.pageTitle()).maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+        .fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'intake' })
+      if (this.mode === 'list' && !this.locked) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(20).fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial()).accessibilityText('刷新')
+          .enabled(!this.inboxLoading).onClick(() => { this.reload(); })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row() {
-        LedgerBackButton({ tapEnabled: !this.actionProgress, onBack: () => { this.back(); } })
-        Text(this.pageTitle()).fontSize(22).layoutWeight(1)
-          .fontColor($r('app.color.text_primary'))
-        PageGuide({ topic: 'intake' })
-        if (this.mode === 'list' && !this.locked) {
-          Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-            .enabled(!this.inboxLoading).onClick(() => { this.reload(); })
-        }
-      }.width('100%')
-      if (!this.locked && this.visible) {
-        Scroll() {
-          Column({space:10}) {
-            if (this.mode === 'list') { this.inbox() }
-            else if (this.mode === 'review') { this.review() }
-            else if (this.mode === 'create') { this.createForm() }
-            else {
-              LedgerHeading({title:'链接已生成',subtitle:this.labelOf(this.projectId) + ' · ' + this.hours + ' 小时有效'})
-              Text(this.url).copyOption(CopyOptions.LocalDevice).fontSize(15)
-                .fontColor($r('app.color.text_primary')).width('100%').padding(16)
-                .backgroundColor($r('app.color.surface')).borderRadius(14)
-            }
-          }.width('100%').alignItems(HorizontalAlign.Start).padding(20)
-        }.width('100%').layoutWeight(1)
-        Column({space:8}) {
-          if (this.message) {
-            Text(this.message).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+      HdsNavigation() {
+        Column() {
+          if (!this.locked && this.visible) {
+            Scroll(this.chromeScroll) {
+              Column({space:10}) {
+                if (this.mode === 'list') { this.inbox() }
+                else if (this.mode === 'review') { this.review() }
+                else if (this.mode === 'create') { this.createForm() }
+                else {
+                  LedgerHeading({title:'链接已生成',subtitle:this.labelOf(this.projectId) + ' · ' + this.hours + ' 小时有效'})
+                  Text(this.url).copyOption(CopyOptions.LocalDevice).fontSize(15)
+                    .fontColor($r('app.color.text_primary')).width('100%').padding(16)
+                    .backgroundColor($r('app.color.surface')).borderRadius(14)
+                }
+              }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 20 })
+            }.width('100%').layoutWeight(1)
+            Column({space:8}) {
+              if (this.message) {
+                Text(this.message).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+              }
+              Button(this.actionProgress ? this.actionProgress + '…' : this.primaryTitle())
+                .height(50).width('100%').fontSize(16).fontColor($r('app.color.contract_on_action'))
+                .backgroundColor($r('app.color.contract_action'))
+                .enabled(!this.actionProgress && (this.mode !== 'review' || (this.contactChoice === 'existing' ?
+                  !!this.contactId : this.contactChoice === 'new' && !!this.contactName.trim())))
+                .onClick(() => { this.performPrimaryAction(); })
+            }.padding({left:20,right:20,top:6,bottom:14}).width('100%')
+          } else if (this.locked) {
+            LedgerEmpty({title:'请先解锁账本',subtitle:'返回账本首页登录或解锁后，再打开外部报销。'}).margin({ top: TITLE_BAR_HEIGHT + 16 })
           }
-          Button(this.actionProgress ? this.actionProgress + '…' : this.primaryTitle())
-            .height(50).width('100%').fontSize(16).fontColor($r('app.color.contract_on_action'))
-            .backgroundColor($r('app.color.contract_action'))
-            .enabled(!this.actionProgress && (this.mode !== 'review' || (this.contactChoice === 'existing' ?
-              !!this.contactId : this.contactChoice === 'new' && !!this.contactName.trim())))
-            .onClick(() => { this.performPrimaryAction(); })
-        }.padding({left:20,right:20,top:6,bottom:14}).width('100%')
-      } else if (this.locked) {
-        LedgerEmpty({title:'请先解锁账本',subtitle:'返回账本首页登录或解锁后，再打开外部报销。'})
-      }
-    }.width('100%').height('100%').padding({top:this.topInset,bottom:this.bottomInset,left:this.leftInset,right:this.rightInset})
-      .backgroundColor($r('app.color.canvas'))
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.chromeScroll])
+    }.width('100%').height('100%')
+      .padding({ top: this.topInset, bottom: this.bottomInset, left: this.leftInset, right: this.rightInset })
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

@@ -357,7 +357,7 @@ export struct ProjectAddons {
                 Text(text(row,'requestedOn')+' · '+this.contracts(text(row,'id')).length+' 份增补合同').fontSize(12).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)
               }.layoutWeight(1)
               LedgerStatus({label:text(row,'status')})
-              Image($r('app.media.contract_forward')).width(14).height(14).rotate({angle:this.current===text(row,'id')?90:0})
+              SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no').rotate({angle:this.current===text(row,'id')?90:0})
             }.width('100%')
           }.type(ButtonType.Normal).padding(16).width('100%').backgroundColor(Color.Transparent)
             .onClick(()=>{this.current=this.current===text(row,'id')?'':text(row,'id');})

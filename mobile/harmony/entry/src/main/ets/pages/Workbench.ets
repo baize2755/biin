@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { workspaceTopic } from '../core/PageGuide';
 import { LedgerBackButton } from '../components/LedgerUI';
@@ -245,114 +247,126 @@ struct Workbench {
       }.width('100%')
     }.padding(24).width('100%')
   }
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ label: '返回', onBack: () => { this.requestBack(); } })
+      Text(getWorkspaceSection(this.section).title).maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ glass: true, topic: workspaceTopic(this.section) })
+      Button({ type: ButtonType.Circle }) { SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')}.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial()).bindMenu(this.toolsMenu).accessibilityText('工作台操作菜单')
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({space:10}) {
-        LedgerBackButton({ label: '返回', onBack: () => { this.requestBack(); } })
-        Text(getWorkspaceSection(this.section).title).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: workspaceTopic(this.section) })
-        Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.toolsMenu).accessibilityText('工作台操作菜单')
-      }.width('100%').padding({left:12,right:16,top:10,bottom:12})
-      if (this.downloadMessage && !this.locked && this.visible) {
-        Text(this.downloadMessage).width('100%').padding(12).fontSize(12).fontColor($r('app.color.text_secondary'))
-      }
-      Stack() {
-        if (this.webReady) {
-          Web({ src: this.sourceUrl, controller: this.controller, incognitoMode: true })
-            .javaScriptAccess(true).domStorageAccess(true).fileAccess(false).mixedMode(MixedMode.None)
-            .width('100%').height('100%').opacity(this.locked || !this.visible ? 0 : 1)
-            .enabled(!this.locked && this.visible && !this.loadError)
-            .onControllerAttached(() => { this.onAttached(); })
-            .onLoadIntercept((event) => { return event ? this.intercept(event.data.getRequestUrl()) : true; })
-            .onPageBegin((event) => {
-              if (event && this.active() && allowedDownloadUrl(this.origin, event.url)) { this.loading = true; this.loadError = ''; }
-            })
-            .onProgressChange((event) => { if (event) this.progress = event.newProgress; })
-            .onPageEnd((event) => {
-              if (event && this.active() && allowedDownloadUrl(this.origin, event.url)) this.checkRendered();
-            })
-            .onErrorReceive((event) => {
-              if (event && this.active() && event.request.isMainFrame() && event.request.getRequestUrl() !== 'about:blank') this.fail(webLoadError(event.error.getErrorCode()));
-            })
-            .onHttpErrorReceive((event) => {
-              if (event && this.active() && event.request.isMainFrame()) this.fail(webLoadError(event.response.getResponseCode()));
-            })
-            .onRenderExited(() => { this.fail('工作台渲染进程已退出，请重新连接'); })
-            .onShowFileSelector((event) => {
-              if (!event || !this.active()) return false;
-              const scope: string = app.scope;
-              const run: number = this.generation;
-              const view = new picker.DocumentViewPicker(getContext(this) as common.UIAbilityContext);
-              const maximum: number = Number(event.fileSelector.getMode()) === 1 ? 10 : 1;
-              view.select({ maxSelectNumber: maximum }).then((uris: string[]) => {
-                event.result.handleFileList(!this.active() || run !== this.generation || app.scope !== scope ? [] : uris);
-              }).catch(() => { event.result.handleFileList([]); });
-              return true;
-            })
-            .onAlert((event) => {
-              if (!event || !this.active()) return false;
-              const run: number = this.generation;
-              this.getUIContext().getPromptAction().showDialog({ title: '柏应工作台', message: event.message.slice(0, 1600),
-                buttons: [{ text: '知道了', color: $r('app.color.accent') }] }).then(() => {
-                  if (run === this.generation && this.active()) event.result.handleConfirm();
-                  else event.result.handleCancel();
+      HdsNavigation() {
+        Column() {
+          if (this.downloadMessage && !this.locked && this.visible) {
+            Text(this.downloadMessage).width('100%').padding(12).fontSize(12).fontColor($r('app.color.text_secondary'))
+          }
+          Stack() {
+            if (this.webReady) {
+              Web({ src: this.sourceUrl, controller: this.controller, incognitoMode: true })
+                .javaScriptAccess(true).domStorageAccess(true).fileAccess(false).mixedMode(MixedMode.None)
+                .width('100%').height('100%').opacity(this.locked || !this.visible ? 0 : 1)
+                .enabled(!this.locked && this.visible && !this.loadError)
+                .onControllerAttached(() => { this.onAttached(); })
+                .onLoadIntercept((event) => { return event ? this.intercept(event.data.getRequestUrl()) : true; })
+                .onPageBegin((event) => {
+                  if (event && this.active() && allowedDownloadUrl(this.origin, event.url)) { this.loading = true; this.loadError = ''; }
                 })
-                .catch(() => { event.result.handleCancel(); });
-              return true;
-            })
-            .onConfirm((event) => {
-              if (!event || !this.active()) return false;
-              const run: number = this.generation;
-              this.getUIContext().getPromptAction().showDialog({ title: '确认工作台操作', message: event.message.slice(0, 1600),
-                buttons: [{ text: '取消', color: $r('app.color.text_secondary') }, { text: '确认', color: $r('app.color.accent') }] })
-                .then((result) => {
-                  if (result.index === 1 && run === this.generation && this.active()) event.result.handleConfirm();
-                  else event.result.handleCancel();
+                .onProgressChange((event) => { if (event) this.progress = event.newProgress; })
+                .onPageEnd((event) => {
+                  if (event && this.active() && allowedDownloadUrl(this.origin, event.url)) this.checkRendered();
                 })
-                .catch(() => { event.result.handleCancel(); });
-              return true;
-            })
-            .onPrompt((event) => {
-              if (!event || !this.active()) return false;
-              this.cancelPrompt(); this.promptResult = event.result;
-              this.promptMessage = event.message.slice(0, 1600); this.promptText = event.value;
-              this.promptVisible = true; return true;
-            })
-        }
-        if (this.locked || !this.visible) {
-          Column({ space: 16 }) {
-            Image($r('app.media.app_icon')).width(64).height(64)
-            Text(this.locked ? '工作台已锁定，请返回解锁' : '柏应工作台').fontColor($r('app.color.text_primary'))
-            if (this.locked) { Button('返回账本').onClick(() => { router.back(); }) }
-          }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
-        } else if (this.loadError) {
-          Column({ space: 18 }) {
-            Text('工作台暂未打开').fontSize(23).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-            Text(this.loadError).fontSize(14).lineHeight(24).textAlign(TextAlign.Center).fontColor($r('app.color.text_secondary'))
-            Button('重新连接').height(48).width('100%').fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(() => { this.loadWorkbench(); })
-            if (this.section) {
-              Button('打开完整工作台').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openFullWorkbench(); })
+                .onErrorReceive((event) => {
+                  if (event && this.active() && event.request.isMainFrame() && event.request.getRequestUrl() !== 'about:blank') this.fail(webLoadError(event.error.getErrorCode()));
+                })
+                .onHttpErrorReceive((event) => {
+                  if (event && this.active() && event.request.isMainFrame()) this.fail(webLoadError(event.response.getResponseCode()));
+                })
+                .onRenderExited(() => { this.fail('工作台渲染进程已退出，请重新连接'); })
+                .onShowFileSelector((event) => {
+                  if (!event || !this.active()) return false;
+                  const scope: string = app.scope;
+                  const run: number = this.generation;
+                  const view = new picker.DocumentViewPicker(getContext(this) as common.UIAbilityContext);
+                  const maximum: number = Number(event.fileSelector.getMode()) === 1 ? 10 : 1;
+                  view.select({ maxSelectNumber: maximum }).then((uris: string[]) => {
+                    event.result.handleFileList(!this.active() || run !== this.generation || app.scope !== scope ? [] : uris);
+                  }).catch(() => { event.result.handleFileList([]); });
+                  return true;
+                })
+                .onAlert((event) => {
+                  if (!event || !this.active()) return false;
+                  const run: number = this.generation;
+                  this.getUIContext().getPromptAction().showDialog({ title: '柏应工作台', message: event.message.slice(0, 1600),
+                    buttons: [{ text: '知道了', color: $r('app.color.accent') }] }).then(() => {
+                      if (run === this.generation && this.active()) event.result.handleConfirm();
+                      else event.result.handleCancel();
+                    })
+                    .catch(() => { event.result.handleCancel(); });
+                  return true;
+                })
+                .onConfirm((event) => {
+                  if (!event || !this.active()) return false;
+                  const run: number = this.generation;
+                  this.getUIContext().getPromptAction().showDialog({ title: '确认工作台操作', message: event.message.slice(0, 1600),
+                    buttons: [{ text: '取消', color: $r('app.color.text_secondary') }, { text: '确认', color: $r('app.color.accent') }] })
+                    .then((result) => {
+                      if (result.index === 1 && run === this.generation && this.active()) event.result.handleConfirm();
+                      else event.result.handleCancel();
+                    })
+                    .catch(() => { event.result.handleCancel(); });
+                  return true;
+                })
+                .onPrompt((event) => {
+                  if (!event || !this.active()) return false;
+                  this.cancelPrompt(); this.promptResult = event.result;
+                  this.promptMessage = event.message.slice(0, 1600); this.promptText = event.value;
+                  this.promptVisible = true; return true;
+                })
             }
-            if (this.section === 'drive') {
-              Button('在浏览器中打开云盘').height(48).width('100%').fontSize(14)
-                .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
-                .onClick(() => { this.openBrowser(); })
-              Text('浏览器使用独立的登录状态。需要登录时，请用原账号登录后选择「工作云盘」。')
-                .fontSize(12).fontColor($r('app.color.text_secondary'))
-            } else if (!this.section) {
-              Button('在浏览器中打开').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openBrowser(); })
-              Text('浏览器使用自己的登录状态，需要时用原账号登录。').fontSize(12).fontColor($r('app.color.text_secondary'))
+            if (this.locked || !this.visible) {
+              Column({ space: 16 }) {
+                Image($r('app.media.app_icon')).width(64).height(64)
+                Text(this.locked ? '工作台已锁定，请返回解锁' : '柏应工作台').fontColor($r('app.color.text_primary'))
+                if (this.locked) { Button('返回账本').onClick(() => { router.back(); }) }
+              }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
+            } else if (this.loadError) {
+              Column({ space: 18 }) {
+                Text('工作台暂未打开').fontSize(23).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+                Text(this.loadError).fontSize(14).lineHeight(24).textAlign(TextAlign.Center).fontColor($r('app.color.text_secondary'))
+                Button('重新连接').height(48).width('100%').fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(() => { this.loadWorkbench(); })
+                if (this.section) {
+                  Button('打开完整工作台').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openFullWorkbench(); })
+                }
+                if (this.section === 'drive') {
+                  Button('在浏览器中打开云盘').height(48).width('100%').fontSize(14)
+                    .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
+                    .onClick(() => { this.openBrowser(); })
+                  Text('浏览器使用独立的登录状态。需要登录时，请用原账号登录后选择「工作云盘」。')
+                    .fontSize(12).fontColor($r('app.color.text_secondary'))
+                } else if (!this.section) {
+                  Button('在浏览器中打开').height(48).width('100%').fontSize(14).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.openBrowser(); })
+                  Text('浏览器使用自己的登录状态，需要时用原账号登录。').fontSize(12).fontColor($r('app.color.text_secondary'))
+                }
+              }.width('100%').height('100%').padding(28).justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
+            } else if (this.loading) {
+              Column({ space: 16 }) {
+                LoadingProgress().width(40).height(40)
+                Text(this.webReady ? '正在打开工作台… ' + this.progress + '%' : '正在准备安全会话…')
+                  .fontSize(14).fontColor($r('app.color.text_secondary'))
+              }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
             }
-          }.width('100%').height('100%').padding(28).justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
-        } else if (this.loading) {
-          Column({ space: 16 }) {
-            LoadingProgress().width(40).height(40)
-            Text(this.webReady ? '正在打开工作台… ' + this.progress + '%' : '正在准备安全会话…')
-              .fontSize(14).fontColor($r('app.color.text_secondary'))
-          }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
-        }
-      }.layoutWeight(1).width('100%')
-    }.width('100%').height('100%').padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight }).backgroundColor($r('app.color.canvas'))
+          }.layoutWeight(1).width('100%')
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), true))
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.promptVisible, this.promptSheet, { height: SheetSize.MEDIUM, showClose: false,
         onWillDismiss: (action: DismissSheetAction) => { this.cancelPrompt(); action.dismiss(); } })
   }

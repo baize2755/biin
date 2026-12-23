@@ -10,7 +10,7 @@ const file=path.join(__dirname,'../entry/src/main/ets/pages/ExternalIntake.ets')
 const source=fs.readFileSync(file,'utf8');
 const logic=source.split('  @Builder')[0]
   .replace(/^\s*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'').replace('struct ExternalIntake','export class ExternalIntake');
-const primary=source.slice(source.indexOf('  private primaryTitle('),source.indexOf('  build()'));
+const primary=source.slice(source.indexOf('  private primaryTitle('),source.indexOf('  private chromeScroll:'));
 const compiled=ts.transpileModule(logic+'\n'+primary+'\n}',{fileName:'ExternalIntake.ts',reportDiagnostics:true,
   compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
 assert.deepEqual(compiled.diagnostics,[]);

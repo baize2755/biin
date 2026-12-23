@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { LedgerBackButton } from '../components/LedgerUI';
 import { router } from '@kit.ArkUI';
@@ -198,15 +200,6 @@ struct ContractLabel {
   }
 
   @Builder
-  header() {
-    Row({space:10}) {
-      LedgerBackButton({ label: '返回合同详情', onBack: () => { this.goBack(); } })
-      Text('打印归档标签').fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-      PageGuide({ topic: 'contractLabel' })
-    }.width('100%').padding({left:12,right:20,top:8,bottom:10})
-  }
-
-  @Builder
   transportOption(name: string, key: PrinterTransport) {
     Button(name).layoutWeight(1).height(44).type(ButtonType.Normal).borderRadius(12).enabled(!this.activity)
       .fontColor(this.transport === key ? $r('app.color.accent') : $r('app.color.text_secondary'))
@@ -242,10 +235,10 @@ struct ContractLabel {
         Divider().color($r('app.color.contract_line'))
         Row({space:8}) {
           Text('打印份数').fontSize(15).fontColor($r('app.color.text_primary')).layoutWeight(1)
-          Button('−').width(44).height(44).enabled(!this.activity && this.copies > 1).accessibilityText('减少一张')
+          Button() { SymbolGlyph($r('sys.symbol.minus')).fontSize(18).fontColor([$r('app.color.accent')]).accessibilityLevel('no') }.width(44).height(44).padding(0).enabled(!this.activity && this.copies > 1).accessibilityText('减少一张')
             .fontColor($r('app.color.accent')).backgroundColor($r('app.color.input_surface')).onClick(() => { this.copies--; })
           Text(this.copies.toString()).fontSize(16).width(26).textAlign(TextAlign.Center).fontColor($r('app.color.text_primary'))
-          Button('+').width(44).height(44).enabled(!this.activity && this.copies < LABEL_COPY_LIMIT).accessibilityText('增加一张')
+          Button() { SymbolGlyph($r('sys.symbol.plus')).fontSize(18).fontColor([$r('app.color.accent')]).accessibilityLevel('no') }.width(44).height(44).padding(0).enabled(!this.activity && this.copies < LABEL_COPY_LIMIT).accessibilityText('增加一张')
             .fontColor($r('app.color.accent')).backgroundColor($r('app.color.input_surface')).onClick(() => { this.copies++; })
         }.width('100%')
       } else {
@@ -271,27 +264,45 @@ struct ContractLabel {
     }.width('100%').padding(18).backgroundColor($r('app.color.surface')).borderRadius(20)
   }
 
+  private chromeScroll: Scroller = new Scroller();
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+        LedgerBackButton({ label: '返回合同详情', onBack: () => { this.goBack(); } })
+        Text('打印归档标签').maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ glass: true, topic: 'contractLabel' })
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      this.header()
-      if (!this.permitted() || !this.visible) {
-        Text('请解锁后查看标签').fontSize(16).fontColor($r('app.color.text_secondary')).padding(24)
-      } else {
-        Scroll() {
-          Column({space:16}) {
-            this.previewCard()
-            if (this.previewText) { this.printerCard() }
-          }.width('100%').constraintSize({maxWidth:600}).padding({left:20,right:20,top:6,bottom:20})
-        }.width('100%').layoutWeight(1)
-        if (this.bitmap && this.connected) {
-          Row() {
-            Button('打印 ' + this.copies + ' 张').width('100%').height(50).fontSize(16).fontWeight(FontWeight.Medium)
-              .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
-              .enabled(!this.activity).onClick(() => { this.sendLabel(); })
-          }.width('100%').constraintSize({maxWidth:600}).padding({left:20,right:20,top:8,bottom:14})
-        }
-      }
-    }.width('100%').height('100%').alignItems(HorizontalAlign.Center).backgroundColor($r('app.color.canvas'))
-      .padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight})
+      HdsNavigation() {
+        Column() {
+          if (!this.permitted() || !this.visible) {
+            Text('请解锁后查看标签').fontSize(16).fontColor($r('app.color.text_secondary')).padding(24).margin({ top: TITLE_BAR_HEIGHT })
+          } else {
+            Scroll(this.chromeScroll) {
+              Column({space:16}) {
+                this.previewCard()
+                if (this.previewText) { this.printerCard() }
+              }.width('100%').constraintSize({maxWidth:600}).padding({left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 20})
+            }.width('100%').layoutWeight(1)
+            if (this.bitmap && this.connected) {
+              Row() {
+                Button('打印 ' + this.copies + ' 张').width('100%').height(50).fontSize(16).fontWeight(FontWeight.Medium)
+                  .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+                  .enabled(!this.activity).onClick(() => { this.sendLabel(); })
+              }.width('100%').constraintSize({maxWidth:600}).padding({left:20,right:20,top:8,bottom:14})
+            }
+          }
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.chromeScroll])
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

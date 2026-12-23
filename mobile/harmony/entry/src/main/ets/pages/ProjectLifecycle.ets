@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 // Native API26 project lifecycle. Recognition always uses the authenticated Doubao bridge.
 import { router, uiMaterial } from '@kit.ArkUI';
@@ -70,6 +72,9 @@ struct ProjectLifecycle {
   private context: common.UIAbilityContext | undefined = undefined;
   private dateOpen: boolean = false;
   private scroller: Scroller = new Scroller();
+  private overviewScrollers: Scroller[] = [new Scroller(), new Scroller(), new Scroller(), new Scroller()];
+  private assignedScroller: Scroller = new Scroller();
+
   aboutToAppear(): void {
     this.scope = app.scope;
     this.context = getContext(this) as common.UIAbilityContext;
@@ -481,7 +486,7 @@ struct ProjectLifecycle {
         this.item(text(d, 'title'), named(DOCUMENT_KEYS, DOCUMENT_NAMES, text(d, 'documentType')) + ' · V' + text(d, 'version') +
           (d['acceptedTotalCents'] === null ? '' : ' · ' + amountText(d, 'acceptedTotalCents')), 'document', d)
       }, (d: DataRecord) => text(d, 'id'));
-    Column(){LedgerInfoRow({label:'项目参考含税额',value:amountText(this.finance(),'quoteGrossCents')});LedgerInfoRow({label:'制作预算',value:amountText(this.finance(),'budgetCents')});LedgerInfoRow({label:'已入账成本',value:amountText(this.finance(),'actualCents')});LedgerInfoRow({label:'已批准未履行承诺',value:amountText(this.finance(),'committedCents')});LedgerInfoRow({label:'剩余未承诺估算',value:amountText(this.finance(),'etcCents')});Text('完工成本预测').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({top:18});Text(amountText(this.finance(),'forecastCents')).fontSize(30).lineHeight(42).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%');Text((numeric(this.finance(),'varianceCents')<0?'预计超预算 ':'预算剩余空间 ')+amountText(this.finance(),'varianceCents')).fontSize(14).lineHeight(24).fontColor($r('app.color.warning_text')).width('100%');Text('未归集实际成本 '+amountText(this.finance(),'unallocatedCents')+'。同一费用已入账但未核销承诺时，预测可能暂时重复，请先归集。').fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%').margin({top:12})}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:20});Row(){Text('预算与成本归集').fontSize(19).fontColor($r('app.color.text_primary')).layoutWeight(1);Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.costMenu)}.width('100%');ForEach(this.financeRows('lines'),(r:DataRecord)=>{this.item(text(r,'name'),'预算 '+amountText(r,'amountCents')+' · 实际 '+amountText(r,'actualCents'),'budget',r)},(r:DataRecord)=>text(r,'id')+JSON.stringify(r));ContractHeading({title:'成本承诺',subtitle:'草稿不进入预测；批准后按尚未核销的部分计入。'});ForEach(this.financeRows('commitments'),(r:DataRecord)=>{this.item(text(r,'name'),(text(r,'status')==='approved'?'已批准':text(r,'status')==='draft'?'草稿':'已取消')+' · '+amountText(r,'amountCents')+' · 待核销 '+amountText(r,'remainingCents'),'commitment',r)},(r:DataRecord)=>text(r,'id')+JSON.stringify(r));ForEach(recordArray(this.plan(),'allocations'),(a:DataRecord)=>{Row({space:10}){Text('已归集 '+amountText(a,'amountCents')).fontSize(14).lineHeight(24).fontColor($r('app.color.text_secondary')).layoutWeight(1);Button('撤销归集').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{const p:DataRecord={'id':text(a,'id')};this.immediate('removeAllocation',p);})}.width('100%').margin({top:8,bottom:8})},(a:DataRecord)=>text(a,'id'));if(!this.financeRows('lines').length){LedgerEmpty({title:'建立一份可跟踪的成本预算',subtitle:'先上传供应商成本表核对，再从费用菜单采用；也可手动增加费用行。'})}}
+    Column(){LedgerInfoRow({label:'项目参考含税额',value:amountText(this.finance(),'quoteGrossCents')});LedgerInfoRow({label:'制作预算',value:amountText(this.finance(),'budgetCents')});LedgerInfoRow({label:'已入账成本',value:amountText(this.finance(),'actualCents')});LedgerInfoRow({label:'已批准未履行承诺',value:amountText(this.finance(),'committedCents')});LedgerInfoRow({label:'剩余未承诺估算',value:amountText(this.finance(),'etcCents')});Text('完工成本预测').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({top:18});Text(amountText(this.finance(),'forecastCents')).fontSize(30).lineHeight(42).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%');Text((numeric(this.finance(),'varianceCents')<0?'预计超预算 ':'预算剩余空间 ')+amountText(this.finance(),'varianceCents')).fontSize(14).lineHeight(24).fontColor($r('app.color.warning_text')).width('100%');Text('未归集实际成本 '+amountText(this.finance(),'unallocatedCents')+'。同一费用已入账但未核销承诺时，预测可能暂时重复，请先归集。').fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%').margin({top:12})}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20).margin({bottom:20});Row(){Text('预算与成本归集').fontSize(19).fontColor($r('app.color.text_primary')).layoutWeight(1);Button(){SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.costMenu).accessibilityText('更多成本操作')}.width('100%');ForEach(this.financeRows('lines'),(r:DataRecord)=>{this.item(text(r,'name'),'预算 '+amountText(r,'amountCents')+' · 实际 '+amountText(r,'actualCents'),'budget',r)},(r:DataRecord)=>text(r,'id')+JSON.stringify(r));ContractHeading({title:'成本承诺',subtitle:'草稿不进入预测；批准后按尚未核销的部分计入。'});ForEach(this.financeRows('commitments'),(r:DataRecord)=>{this.item(text(r,'name'),(text(r,'status')==='approved'?'已批准':text(r,'status')==='draft'?'草稿':'已取消')+' · '+amountText(r,'amountCents')+' · 待核销 '+amountText(r,'remainingCents'),'commitment',r)},(r:DataRecord)=>text(r,'id')+JSON.stringify(r));ForEach(recordArray(this.plan(),'allocations'),(a:DataRecord)=>{Row({space:10}){Text('已归集 '+amountText(a,'amountCents')).fontSize(14).lineHeight(24).fontColor($r('app.color.text_secondary')).layoutWeight(1);Button('撤销归集').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{const p:DataRecord={'id':text(a,'id')};this.immediate('removeAllocation',p);})}.width('100%').margin({top:8,bottom:8})},(a:DataRecord)=>text(a,'id'));if(!this.financeRows('lines').length){LedgerEmpty({title:'建立一份可跟踪的成本预算',subtitle:'先上传供应商成本表核对，再从费用菜单采用；也可手动增加费用行。'})}}
   @Builder
   documentList(){
     if (this.jobs.length) {
@@ -622,13 +627,30 @@ struct ProjectLifecycle {
   }
 
   @Builder
-  content(index:number){Scroll(){Column(){this.notice();if(index!==3&&this.pendingJobs().length){
-      this.itemForJobs()
-    }
-    if(index===0){this.production()}else if(index===1){this.business()}else if(index===2){this.costs()}else{this.documentList()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:12,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').height('100%').scrollBar(BarState.Auto)}
+  content(index: number) {
+    Scroll(this.overviewScrollers[index]) {
+      Column() {
+        this.notice()
+        if (index !== 3 && this.pendingJobs().length) {
+          this.itemForJobs()
+        }
+        if (index === 0) {
+          this.production()
+        } else if (index === 1) {
+          this.business()
+        } else if (index === 2) {
+          this.costs()
+        } else {
+          this.documentList()
+        }
+      }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: 12, bottom: 24 })
+        .alignItems(HorizontalAlign.Start)
+    }.width('100%').height('100%').scrollBar(BarState.Auto)
+  }
+
   @Builder
   assignedOverview() {
-    Scroll() {
+    Scroll(this.assignedScroller) {
       Column({ space: 14 }) {
         this.notice()
         if (text(this.data, 'scope') === 'assigned') {
@@ -652,7 +674,7 @@ struct ProjectLifecycle {
             LedgerEmpty({ title: '可查看项目基本信息', subtitle: '查看制片排期需要项目负责人授权。' })
           }
         }
-      }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: 12, bottom: 24 })
+      }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 12, bottom: 24 })
         .alignItems(HorizontalAlign.Start)
     }.width('100%').layoutWeight(1)
   }
@@ -685,10 +707,127 @@ struct ProjectLifecycle {
     }
   }
 
-  build(){Column(){if(!this.active()){LedgerEmpty({title:'账本已锁定',subtitle:'解锁后继续查看项目。'})}else{Row({space:8}){LedgerBackButton({ onBack: () => { this.onBackPress(); } });Column({space:4}){Text(this.title()).fontSize(21).lineHeight(29).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).maxLines(2);Text(text(objectAt(this.data,'project'),'code')+(this.assigned()?'':' · 全周期管理')).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary'))}.layoutWeight(1).alignItems(HorizontalAlign.Start);PageGuide({ topic: 'lifecycle' });if (this.assigned()) {
-      Button('刷新').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
-        .enabled(!this.busy).onClick(() => { this.refresh(); })
-    } else {
-      Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.mainMenu).accessibilityText('更多项目管理操作')
-    }}.width('100%').padding({left:12,right:16,top:10,bottom:10});if(this.mode==='overview'&&this.assigned()){this.assignedOverview()}else if(this.mode==='overview'){Tabs({index:this.tab}){TabContent(){this.content(0)}.tabBar(this.tabStyle('制片排期'));TabContent(){this.content(1)}.tabBar(this.tabStyle('商务履约'));TabContent(){this.content(2)}.tabBar(this.tabStyle('报价费控'));TabContent(){this.content(3)}.tabBar(this.tabStyle('资料版本'))}.width('100%').layoutWeight(1).barHeight('auto').scrollable(false).onChange((index:number)=>{this.tab=index;if(index===3)this.pollJobs();})}else{Scroll(this.scroller){Column(){this.notice();if(this.mode==='review'){this.review()}else{this.detail()}}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:12,bottom:24}).alignItems(HorizontalAlign.Start)}.width('100%').layoutWeight(1)}if(this.assigned()){this.assignedActions()}else{Row(){if(this.mode==='overview'){Button(this.tab===0?'添加制片节点':this.tab===1?'新建履约节点':'导入资料').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.open(this.tab===0?'task':this.tab===1?'node':'import');})}else if(this.mode==='review'){Button('确认保存新版本').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(this.reviewOptions['confirmed']===true).onClick(()=>{this.confirmImport();})}else{Button(this.mode==='document'?'查看原件':'编辑资料').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{if(this.mode==='document')this.file(this.selected);else this.open(this.mode,this.selected);});if(this.mode==='task'||this.mode==='node'||this.mode==='document'){Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(48).backgroundColor(Color.Transparent).bindMenu(this.detailMenu)}}}.width('calc(100% - 32vp)').constraintSize({maxWidth:728}).padding(10).borderRadius(28).systemMaterial(this.material()).enabled(!this.busy).margin({top:8,bottom:12})}if(this.busy){Text('正在处理，请稍候；原件与已保存资料保留。').fontSize(12).fontColor($r('app.color.text_secondary')).margin({bottom:8})}}}.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight}).backgroundColor($r('app.color.canvas')).bindSheet($$this.sheet,this.editor,{height:SheetSize.LARGE,showClose:false,dragBar:true,backgroundColor:$r('app.color.canvas'),onWillDismiss:(action:DismissSheetAction)=>{this.closeSheet(action);}})}
+  private headerSubtitle(): string {
+    const code = text(objectAt(this.data, 'project'), 'code');
+    if (this.assigned()) return code;
+    return code ? code + ' · 全周期管理' : '全周期管理';
+  }
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.onBackPress(); } })
+      Column({ space: 2 }) {
+        Text(this.title()).minFontSize(14).maxFontSize(20).maxLines(1).lineHeight(24)
+          .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+        if (this.headerSubtitle()) {
+          Text(this.headerSubtitle()).fontSize(13).lineHeight(18).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_secondary'))
+        }
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      PageGuide({ glass: true, topic: 'lifecycle' })
+      if (this.assigned()) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(22)
+            .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial()).accessibilityText('刷新项目')
+          .enabled(!this.busy).onClick(() => { this.refresh(); })
+      } else {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .bindMenu(this.mainMenu).accessibilityText('更多项目管理操作')
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
+  @Builder
+  managementActions() {
+    Row() {
+      if (this.mode === 'overview') {
+        Button(this.tab === 0 ? '添加制片节点' : this.tab === 1 ? '新建履约节点' : '导入资料')
+          .height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action'))
+          .backgroundColor($r('app.color.contract_action'))
+          .onClick(() => { this.open(this.tab === 0 ? 'task' : this.tab === 1 ? 'node' : 'import'); })
+      } else if (this.mode === 'review') {
+        Button('确认保存新版本').height(50).layoutWeight(1).fontSize(16)
+          .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+          .enabled(this.reviewOptions['confirmed'] === true).onClick(() => { this.confirmImport(); })
+      } else {
+        Button(this.mode === 'document' ? '查看原件' : '编辑资料').height(50).layoutWeight(1).fontSize(16)
+          .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+          .onClick(() => {
+            if (this.mode === 'document') this.file(this.selected);
+            else this.open(this.mode, this.selected);
+          })
+        if (this.mode === 'task' || this.mode === 'node' || this.mode === 'document') {
+          Button() {
+            SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+          }.width(44).height(48).backgroundColor(Color.Transparent)
+            .bindMenu(this.detailMenu).accessibilityText('更多详情操作')
+        }
+      }
+    }.width('calc(100% - 32vp)').constraintSize({ maxWidth: 728 }).padding(10).borderRadius(28)
+      .systemMaterial(this.material()).enabled(!this.busy).margin({ top: 8, bottom: 12 })
+  }
+
+  build() {
+    Column() {
+      if (!this.active()) {
+        LedgerEmpty({ title: '账本已锁定', subtitle: '解锁后继续查看项目。' })
+      } else {
+        HdsNavigation() {
+          Column() {
+            if (this.mode === 'overview' && this.assigned()) {
+              this.assignedOverview()
+            } else if (this.mode === 'overview') {
+              Tabs({ index: this.tab }) {
+                TabContent() { this.content(0) }.tabBar(this.tabStyle('制片排期'))
+                TabContent() { this.content(1) }.tabBar(this.tabStyle('商务履约'))
+                TabContent() { this.content(2) }.tabBar(this.tabStyle('报价费控'))
+                TabContent() { this.content(3) }.tabBar(this.tabStyle('资料版本'))
+              }.width('100%').layoutWeight(1).barHeight('auto').scrollable(false)
+                .onChange((index: number) => {
+                  this.tab = index;
+                  if (index === 3) this.pollJobs();
+                })
+            } else {
+              Scroll(this.scroller) {
+                Column() {
+                  this.notice()
+                  if (this.mode === 'review') {
+                    this.review()
+                  } else {
+                    this.detail()
+                  }
+                }.width('100%').constraintSize({ maxWidth: 760 })
+                  .padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 12, bottom: 24 })
+                  .alignItems(HorizontalAlign.Start)
+              }.width('100%').layoutWeight(1)
+            }
+            if (this.assigned()) {
+              this.assignedActions()
+            } else {
+              this.managementActions()
+            }
+            if (this.busy) {
+              Text('正在处理，请稍候；原件与已保存资料保留。').fontSize(12)
+                .fontColor($r('app.color.text_secondary')).margin({ bottom: 8 })
+            }
+          }.width('100%').height('100%')
+        }.width('100%').height('100%').mode(NavigationMode.Stack)
+          .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+          .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), this.mode === 'overview' && !this.assigned()))
+          .bindToScrollable([this.mode === 'overview' ?
+            (this.assigned() ? this.assignedScroller : this.overviewScrollers[this.tab]) : this.scroller])
+      }
+    }.width('100%').height('100%')
+      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
+      .bindSheet($$this.sheet, this.editor, {
+        height: SheetSize.LARGE, showClose: false, dragBar: true, backgroundColor: $r('app.color.canvas'),
+        onWillDismiss: (action: DismissSheetAction) => { this.closeSheet(action); }
+      })
+  }
 }

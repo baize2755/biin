@@ -247,7 +247,7 @@ test('首页使用深浅色语义资源，仅声明使用期间位置权限',()=
   }
   assert.match(files[1],/!this\.reducedMotion/);
   assert.match(files[0],/maxLines\(1\).*minFontSize/);
-  assert.ok(files[0].indexOf('this.homeFinancePanel()')<files[0].indexOf("Button('＋ 记线索')"));
+  assert.ok(files[0].indexOf('this.homeFinancePanel()')<files[0].indexOf("Text('记线索')"));
 });
 
 test('总览金额遮挡同时处理财务待办、排期标题、读屏和税务提醒，保留日期与数量',()=>{

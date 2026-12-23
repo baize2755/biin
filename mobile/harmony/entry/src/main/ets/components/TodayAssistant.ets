@@ -392,9 +392,9 @@ export struct TodayAssistant {
   }
 
   build() {
-    Column({ space: 8 }) {
-      Row({ space: 10 }) {
-        Column({ space: 4 }) {
+    Column({ space: 12 }) {
+      Row({ space: 12 }) {
+        Column({ space: 6 }) {
           Text(scheduleDayLabel(this.today)).fontSize(13).fontColor($r('app.color.text_secondary'))
           Text(this.brief?.greeting || localGreeting()).fontSize(28).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
@@ -416,7 +416,7 @@ export struct TodayAssistant {
       }.width('100%')
       Row({ space: 7 }) {
         if (!this.brief?.canAsk) {
-          Image($r('app.media.today_spark')).width(21).height(21).fillColor($r('app.color.home_star')).accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.star_fill')).fontSize(21).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
         }
         Text(homeText(this.brief?.summary || this.briefError || '正在整理今天的安排…', this.masked))
           .fontSize(15).lineHeight(24).layoutWeight(1).fontColor($r('app.color.text_primary'))
@@ -431,7 +431,7 @@ export struct TodayAssistant {
           if (this.brief?.canAsk) {
             Button() {
               Row({ space: 5 }) {
-                Image($r('app.media.today_spark')).width(20).height(20).fillColor($r('app.color.home_star')).accessibilityLevel('no')
+                SymbolGlyph($r('sys.symbol.star_fill')).fontSize(20).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
                 Text(this.asking ? '正在整理…' : this.brief?.ai ? 'AI 更新' : 'AI 简报')
                   .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
               }
@@ -447,6 +447,6 @@ export struct TodayAssistant {
         Button('重新读取').constraintSize({ minHeight: 44 }).fontSize(14).fontColor($r('app.color.accent'))
           .backgroundColor(Color.Transparent).onClick(() => { this.loadBrief(false); })
       }
-    }.alignItems(HorizontalAlign.Start).width('100%').margin({ top: 8, bottom: 16 })
+    }.alignItems(HorizontalAlign.Start).width('100%').margin({ top: 8, bottom: 24 })
   }
 }
