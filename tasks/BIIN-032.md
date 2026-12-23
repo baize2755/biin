@@ -1,6 +1,6 @@
 # BIIN-032 · 自助整站搬家与重置工作台
 
-Review · BII-5 · 分支 feat/BIIN-032-workspace-wizard，基线 041deadf9d0a2a98a32c8a42b5974e94431963cf。02 工作台、03 共享服务、05 迁移、06 验收协作。
+Review · BII-5 · [草稿 PR #13](https://github.com/baize2755/biin/pull/13) 指向 develop。程序与图解提交 [b79f116](https://github.com/baize2755/biin/commit/b79f116273838df6dfeefd2f24a18ee71b7e3488)。分支 feat/BIIN-032-workspace-wizard，基线 041deadf9d0a2a98a32c8a42b5974e94431963cf。02 工作台、03 共享服务、05 迁移、06 验收协作。
 
 ## 变更提案
 
