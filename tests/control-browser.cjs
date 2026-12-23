@@ -45,6 +45,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
   await click('开通并登录');await p.locator('.by-graph').waitFor();await p.locator('#by-toast').waitFor({state:'hidden'});
   if(process.env.BY_OPS_SHOTS)await p.screenshot({path:path.resolve(process.env.BY_OPS_SHOTS,'guide-admin.png')});
   await click('工作室');await click('分配柏应号');
+  await p.getByText('仅限本机',{exact:true}).waitFor();
   await p.locator('input[name=code]').fill('822716');await click('生成一次性邀请');await p.locator('#by-secret').waitFor();
   await click('×');await p.locator('td').filter({hasText:'822716'}).first().waitFor();
   await click('管理');await p.locator('input[name=order]').uncheck();await click('保存权限');await p.locator('dialog').waitFor({state:'hidden'});

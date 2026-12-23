@@ -342,6 +342,9 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
       return reply(200,commit(()=>{
         const latest=session(req);
         if(!latest)unauthorized();
+        if(['invite','recover'].includes(body.action)&&hub.origin.startsWith('http:')&&
+           (req.headers['x-forwarded-proto']==='https'||req.headers.forwarded||req.headers['x-forwarded-host']))
+          fail('中台仍绑定本机。请先配置并核对公网 HTTPS 协作域名，再签发邀请。',409);
         return command(latest,body);
       }));
     }

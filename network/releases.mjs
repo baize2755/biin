@@ -84,16 +84,21 @@ export function createReleases({hub,directory}){
  }
  const read=()=>fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):[];
  const save=items=>{const tmp=index+'.'+randomUUID();fs.writeFileSync(tmp,JSON.stringify(items),{flag:'wx',mode:0o600,flush:true});fs.renameSync(tmp,index)};
- const list=(admin,v2=false)=>({
-  origin:hub.origin,publicKey:pub,fingerprint:fingerprint(pub),...(admin?{platforms}:{}),
+ function verified(row){
+  return validateRecord(row,pub,hub.legacyOrigin&&row.origin===hub.legacyOrigin?hub.legacyOrigin:hub.origin);
+ }
+ // Keep the original catalog intact. Only project verified entries to the second pinned identity.
+ const list=(admin,v2=false,origin=hub.origin)=>({
+  origin,publicKey:pub,fingerprint:fingerprint(pub),...(admin?{platforms}:{}),
   // Workspaces before 3.5 reject an entire list if a single unknown channel is present.
   items:read().filter(m=>admin||(!m.withdrawn&&!hubOnly(m.platform)&&
     (v2||['workspace','android','harmony','ios'].includes(m.platform))))
+    .map(m=>!hub.legacyOrigin||m.origin===origin?m:signRecord({...verified(m),origin},key))
  });
  async function ownerDownload(id,res){
   const row=read().find(m=>m.id===id&&!m.url&&!m.withdrawn);
   if(!row)reject('未找到可下载版本。',404);
-  validateRecord(row,pub,hub.origin);
+  verified(row);
   const file=path.join(dir,row.id);
   const h=createHash('sha256');
   for await(const buf of fs.createReadStream(file))h.update(buf);
@@ -161,14 +166,14 @@ export function createReleases({hub,directory}){
    }
    if(req.method!=='POST'||!['/v1/releases/list','/v1/releases/file'].includes(p))reject('没有此入口。',404);
    const envelope=await json(req);
-   const code=await hub.authenticate(p.slice(4),envelope);
+   const code=await hub.authenticate(p.slice(4),envelope,req);
    if(!code)reject('请先加入柏应。',403);
    init();
-   if(p.endsWith('/list'))return reply(200,list(false,envelope.data?.catalog===2));
+   if(p.endsWith('/list'))return reply(200,list(false,envelope.data?.catalog===2,hub.requestOrigin?.(req)));
    const {id,offset}=envelope.data||{};
    const row=read().find(x=>x.id===id&&!x.withdrawn&&!x.url&&!hubOnly(x.platform));
    if(!row)reject('版本不存在或已被撤回。',404);
-   validateRecord(row,pub,hub.origin);
+   verified(row);
    if(!Number.isSafeInteger(offset)||offset<0||offset>=row.size)reject('下载位置无效。');
    const b=Buffer.alloc(Math.min(2*MB,row.size-offset)),fd=fs.openSync(path.join(dir,row.id),'r');
    let n;try{n=fs.readSync(fd,b,0,b.length,offset)}finally{fs.closeSync(fd)}

@@ -8,6 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
 import {createServer} from 'node:http';
+import {isIP} from 'node:net';
 import {clean,digest,fail,memberCode,number,obj,signedBytes,validateOrigin,checkMediaOrigin} from './protocol.mjs';
 
 const randomTicket=()=>randomBytes(32).toString('base64url');
@@ -177,8 +178,22 @@ export function openHub(directory,config={}) {
     try{const result=fn();db.exec('COMMIT');return result;}
     catch(e){db.exec('ROLLBACK');throw e;}
   }
+  // Only an explicit, one-time deployment can add a public identity to a local hub.
+  // A browser Host or proxy header must never choose the origin used in invitations.
+  let legacyOrigin,bind;
   const origin=commit(()=>{
     const previous=get("SELECT value FROM config WHERE key='origin'")?.value;
+    const pinned=get("SELECT value FROM config WHERE key='public_origin'")?.value;
+    if(pinned||config.bindLocal&&previous?.startsWith('http:')){
+      const target=new URL(validateOrigin(pinned||config.origin));
+      if(!previous||!validateOrigin(previous).startsWith('http:')||target.protocol!=='https:'||
+         isIP(target.hostname)||!target.hostname.includes('.')||/\.(localhost|local|internal)$|\.$/.test(target.hostname)||
+         pinned&&config.origin&&pinned!==config.origin)
+        fail('公网协作地址与原绑定不符，请核对中台数据目录与 HTTPS 协作域名。');
+      legacyOrigin=previous;
+      bind=!pinned;
+      return target.origin;
+    }
     if(previous&&config.origin&&config.origin!==previous)fail('当前网络已绑定另一个站点，请核对数据目录及站点根地址。');
     if(!previous&&!config.origin)fail('请先初始化网络，设置站点根地址。');
     const entry=validateOrigin(previous||config.origin);
@@ -324,8 +339,15 @@ export function openHub(directory,config={}) {
     run('UPDATE orders SET data=? WHERE id=?',JSON.stringify(order),id);
     audit(code,'project-progress',{id});
   }
-  function process(op,envelope) {
-    checkSign(origin,op,envelope);
+  function requestOrigin(req){
+    // Direct calls by existing local studios keep their original signed identity.
+    if(legacyOrigin&&req?.socket.remoteAddress==='127.0.0.1'&&req.headers.host===new URL(legacyOrigin).host&&
+       !req.headers['x-forwarded-proto']&&!req.headers['x-real-ip']&&!req.headers.forwarded)return legacyOrigin;
+    return origin;
+  }
+  function process(op,envelope,req) {
+    const target=requestOrigin(req);
+    checkSign(target,op,envelope);
     const {publicKey:pub,nonce}=envelope;
     const x=op==='finance'?cleanFinance(envelope.data):op==='partnerships'?cleanPartnership(envelope.data):clean(op,envelope.data);
     checkMediaOrigin(origin,x);
@@ -385,13 +407,14 @@ export function openHub(directory,config={}) {
         }
       }
       const data=snapshot(code,op==='state'&&!!x.compact);
+      data.origin=target;
       if(invitationCode)data.invitation=invitationCode;
       return data;
     });
   }
-  function authenticate(op,envelope) {
+  function authenticate(op,envelope,req) {
     if(!['releases/list','releases/file','providers'].includes(op))fail('无效的授权请求。',403);
-    checkSign(origin,op,envelope);
+    checkSign(requestOrigin(req),op,envelope);
     const {publicKey:pub,nonce}=envelope;
     return commit(()=>{
       const actor=get('SELECT code FROM members WHERE pub=? AND revoked=0',pub);
@@ -403,7 +426,7 @@ export function openHub(directory,config={}) {
     });
   }
   const hub={
-    origin,db,process,directory,authenticate,
+    origin,legacyOrigin,requestOrigin,db,process,directory,authenticate,
     providers:createProviders({db,directory,commit,audit,member,allowed,query:config.query,chat:config.chat}),
     invite:options=>commit(()=>invitation(options)),
     revoke:code=>commit(()=>disable(code)),
@@ -415,11 +438,15 @@ export function openHub(directory,config={}) {
     close:()=>db.close()
   };
   const control=createControl({hub,get,all,run,commit,audit,invitation,disable,member,permissions});
+  if(bind)commit(()=>{
+    run("INSERT INTO config VALUES ('public_origin',?)",origin);
+    audit('operator','bind-public',{});
+  });
   return Object.assign(hub,control);
 }
 
 export function hubServer(hub) {
-  const window=new Map();
+  const window=new Map(),instance=randomBytes(12).toString('hex');
   function reply(res,status,data) {
     const payload=Buffer.from(JSON.stringify(data));
     res.writeHead(status,{'content-type':'application/json; charset=utf-8','content-length':payload.length,
@@ -429,6 +456,8 @@ export function hubServer(hub) {
   }
   const server=createServer({maxHeaderSize:8192},async(req,res)=>{
     try{
+      // Ephemeral routing diagnostic. No persistent identifier or invitation is exposed.
+      if(['/health','/v1/join','/admin/session'].includes(req.url))res.setHeader('x-biin-instance',instance);
       if(req.method==='GET'&&req.url==='/health')return reply(res,200,{ok:true});
       if(req.url==='/admin'||req.url.startsWith('/admin/')||req.url.startsWith('/v1/releases/'))return await hub.handleControl(req,res,(status,data)=>reply(res,status,data));
       if(req.method!=='POST'||!/^\/v1\/(join|state|profile|order|action|cost|costFile|disconnect|invite|partnerships|finance|providers)$/.test(req.url))fail('请在自己的工作台使用协作功能。',404);
@@ -449,10 +478,10 @@ export function hubServer(hub) {
       let body;
       try{body=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{fail('请求格式错误。');}
       if(op==='providers'){
-        const code=hub.authenticate(op,body);
+        const code=hub.authenticate(op,body,req);
         return reply(res,200,await hub.providers.serve(code,body.data));
       }
-      reply(res,200,hub.process(op,body));
+      reply(res,200,hub.process(op,body,req));
     }catch(e){
       if(res.destroyed)return;if(res.headersSent)return res.destroy();
       const status=Number.isInteger(e.status)?e.status:500;
