@@ -1,4 +1,8 @@
-# BIIN 项目状态｜2026-12-23
+# BIIN 项目状态｜2026-12-24
+
+## BIIN-037 · 安卓正式签名包
+
+- [安卓 0.3.2（302）](../dist/mobile/README.md) · [同步清单](../dist/mobile/manifest.json) · [签名验收](../tasks/BIIN-037.md)。沿用 BIIN-036 应用源码。首个正式签名与旧调试签名不同。本次交付限 GitHub 安卓包，Gitee、网站与真机安装另行核验。
 
 ## BIIN-036 · 统一设计、小星星和移动项目
 
