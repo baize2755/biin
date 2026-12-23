@@ -67,3 +67,14 @@ node --test mobile/tests/workbench-browser.test.mjs
 ```
 
 浏览器测试覆盖手机与平板布局、登录、线索、增项后的合同金额、报销、凭证原件、云盘、AI 队列、协作邀请、合伙、企业查询、税务设置与催票、凭据表单保护和权限拒绝。Android 安装与 iOS WKWebView、系统文件选择和打印的行为需用各自平台重复验证。
+
+装有 Swift 6.2 的 Mac 或 Linux 可再检查 iOS 与 Android 是否读取同一份数据。用固定日期触发跨年排期，在临时目录运行两项 Swift 验证。
+
+```sh
+out=$(mktemp -d)
+swiftc mobile/ios/Biin/WorkspaceAddress.swift mobile/tests/ios-workspace-address.swift -o "$out/address"
+"$out/address"
+node mobile/android/tests/fixtures.mjs mobile/shared/workspace.js 2026-12-30 "$out/mobile.json"
+swiftc mobile/ios/Biin/WorkspaceModule.swift mobile/ios/Biin/NativeWorkspace.swift mobile/tests/ios-native-replies.swift -o "$out/replies"
+"$out/replies" < "$out/mobile.json"
+```
