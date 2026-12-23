@@ -72,6 +72,24 @@ jobs:
           echo "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+      - name: Fetch the pinned Robolectric test runtime
+        run: |
+          set -euo pipefail
+          jar=android-all-instrumented-15-robolectric-12650502-i7.jar
+          path=org/robolectric/android-all-instrumented/15-robolectric-12650502-i7/$jar
+          curl -fsSL --retry 2 --max-time 180 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$RUNNER_TEMP/$jar" ||
+            curl -fsSL --retry 2 --max-time 180 "https://repo.maven.apache.org/maven2/$path" -o "$RUNNER_TEMP/$jar"
+          echo "87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7  $RUNNER_TEMP/$jar" | sha512sum -c -
+          cat > "$RUNNER_TEMP/robolectric.gradle" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              def repos = settings.dependencyResolutionManagement.repositories
+              def sdk = repos.flatDir { dirs System.getenv('RUNNER_TEMP') }
+              repos.exclusiveContent {
+                  forRepositories(sdk)
+                  filter { includeModule 'org.robolectric', 'android-all-instrumented' }
+              }
+          }
+          GRADLE
       - name: Test and build without signing keys
         working-directory: mobile/android
         run: |
@@ -82,7 +100,7 @@ jobs:
           for suite in WorkspaceDatesTest AndroidWorkspaceOriginTest; do
             java -cp app/build/plain "com.biin.workspace.android.$suite"
           done
-          gradle --no-daemon --max-workers=3 -I tests/host.gradle -Pandroid.useAndroidX=true :app:testReleaseUnitTest
+          gradle --no-daemon --max-workers=3 -I "$RUNNER_TEMP/robolectric.gradle" -I tests/host.gradle -Pandroid.useAndroidX=true :app:testReleaseUnitTest
           gradle --no-daemon --max-workers=3 :app:assembleRelease :app:lintRelease
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           zipalign -c -P 16 4 "$apk"
