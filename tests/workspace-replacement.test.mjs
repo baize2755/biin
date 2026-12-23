@@ -93,6 +93,62 @@ test('全站校验忽略登录和自动备份，但非主账号、额外账户�
  assert.throws(stamp,{status:409});
 });
 
+test('重置按日历键核对内容，刷新委托时间和物理行顺序不影响备份与最终复验',async t=>{
+ const x=await fixture(t);
+ const state={me:{code:'studio'},orders:[{id:'order1',from:'studio',to:'vendor',status:'accepted',title:'样片',version:1}]};
+ rememberCalendarOrders(x.store,state);
+ const put=x.db.prepare('INSERT OR REPLACE INTO agency_calendar(key,data) VALUES(?,?)');
+ const personal={version:1,items:[{id:'a',title:'审片'}]};
+ put.run('personal',JSON.stringify(personal));
+ const read=()=>x.db.prepare("SELECT data FROM agency_calendar WHERE key='orders'").get().data;
+ const keys=()=>x.db.prepare('SELECT key FROM agency_calendar ORDER BY rowid').all().map(row=>row.key);
+ const job=x.stage('reset');
+ const before=read();
+ assert.deepEqual(keys(),['orders','personal']);
+ put.run('orders',before);
+ assert.deepEqual(keys(),['personal','orders']);
+ const stamp=()=>targetStamp(x.root,'reset',x.owner);
+ assert.equal(stamp(),job.stamp);
+ const order=JSON.parse(before);
+ const refreshed={...order,at:'2001-01-01T00:00:00.000Z'};
+ put.run('orders',JSON.stringify(refreshed));
+ assert.notEqual(read(),before);
+ await prepareReplacement(job);
+ rememberCalendarOrders(x.store,state);
+ await verifyWorkspaceSwap(x.root,job);
+ // The sync time remains available to the calendar. A real change after
+ // preparation must block even the final supervisor check.
+ assert.notEqual(JSON.parse(read()).at,refreshed.at);
+ for(const altered of [
+  {...order,meCode:'other'}, {...order,orders:[]},
+  {...order,orders:[{...order.orders[0],version:2}]},
+  {...order,orders:[{...order.orders[0],at:'actual-order-field'}]},
+  {...order,added:true}, {...order,at:'invalid'}, {...order,at:null}, null
+ ]){
+  put.run('orders',JSON.stringify(altered));
+  await assert.rejects(verifyWorkspaceSwap(x.root,job),{status:409});
+ }
+ put.run('orders',before);
+ put.run('personal',JSON.stringify({...personal,items:[]}));
+ await assert.rejects(verifyWorkspaceSwap(x.root,job),{status:409});
+ put.run('personal',JSON.stringify(personal));
+ await verifyWorkspaceSwap(x.root,job);
+});
+
+test('非标准委托缓存逐字节参与保护，不把异常值折叠为正常同步',async t=>{
+ const x=await fixture(t);
+ rememberCalendarOrders(x.store,{me:{code:'studio'},orders:[]});
+ const stamp=()=>targetStamp(x.root,'reset',x.owner);
+ const expected=stamp();
+ const put=x.db.prepare("UPDATE agency_calendar SET data=? WHERE key='orders'");
+ for(const raw of ['{','{"at":"x"}','{"orders":[],"meCode":"other","meCode":"studio","at":"2026-01-01T00:00:00.000Z"}']){
+  put.run(raw);
+  assert.notEqual(stamp(),expected);
+ }
+ put.run('{"orders":[],"meCode":"studio","at":"2026-01-01T00:00:00.000Z"}');
+ assert.equal(stamp(),expected);
+});
+
 test('重置后仅原主账号可登录，保留工作台名称与本机发布信任，允许首次导入两类备份',async t=>{
  const x=await fixture(t);
  x.invite();
