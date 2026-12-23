@@ -25,6 +25,18 @@ struct WorkspaceItem: Decodable, Identifiable {
     }
 }
 
+/// Sanitize the actual text before SwiftUI and VoiceOver receive it. Calendar dates and
+/// project numbers remain readable. Financial fields are masked independently of format.
+enum OverviewPrivacy {
+    static let mask = "••••"
+
+    static func text(_ value: String, hidden: Bool) -> String {
+        guard hidden else { return value }
+        let amount = #"[-−]?(?:[¥￥$]|人民币)\s*[-−]?[0-9][0-9,，]*(?:\.[0-9]+)?(?:\s*[万亿]?元)?|[-−]?[0-9][0-9,，]*(?:\.[0-9]+)?\s*[万亿]?元|[-−]?[0-9][0-9,，]*\.[0-9]{2}(?![0-9])"#
+        return value.replacingOccurrences(of: amount, with: mask, options: .regularExpression)
+    }
+}
+
 struct WeatherPlace: Decodable {
     let city: String
     let lat, lon: Double
@@ -73,10 +85,13 @@ struct WorkspaceReply: Decodable {
         }
     }
 
-    var weatherPreference: String? {
+    private var validAccount: String? {
         guard let key = accountKey, key.utf8.count == 64, key.allSatisfy({ $0.isHexDigit }) else { return nil }
-        return "biin.weather.city." + key
+        return key
     }
+
+    var weatherPreference: String? { validAccount.map { "biin.weather.city." + $0 } }
+    var amountPreference: String? { validAccount.map { "biin.overview.hideAmounts." + $0 } }
 }
 
 enum NativeSection: String, Identifiable {

@@ -67,7 +67,14 @@ final class BiinUITests: XCTestCase {
         app.launch()
         let ask = app.buttons["native-ask-today"]
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "78,912,345,678,901.01")).firstMatch.exists)
+        let amount = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "78,912,345,678,901.01")).firstMatch
+        let eye = app.buttons["native-overview-privacy"]
+        XCTAssertTrue(amount.exists)
+        XCTAssertTrue(eye.waitForExistence(timeout: 5))
+        eye.tap()
+        XCTAssertTrue(amount.waitForNonExistence(timeout: 5))
+        eye.tap()
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
         ask.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "准备时间")).firstMatch.waitForExistence(timeout: 5))
         app.buttons["native-weather"].tap()

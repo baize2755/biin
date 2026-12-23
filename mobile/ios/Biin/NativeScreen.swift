@@ -13,6 +13,8 @@ struct NativeScreen: View {
     @State private var search = ""
     @State private var editorOpen = false
     @State private var leadSaved = false
+    @State private var amountsHidden = false
+    @State private var overviewSession: Int?
     @State private var generation = UUID()
     @State private var needsRefresh = false
     @State private var showAllReminders = false
@@ -30,9 +32,14 @@ struct NativeScreen: View {
     var body: some View {
         Group {
             if section == .overview, let reply {
-                OverviewScreen(client: client, reply: reply, selectedMonth: $selectedMonth, leadSaved: $leadSaved,
-                               createLead: { leadSaved = false; editorOpen = true }, reload: { needsRefresh.toggle() })
-                    .id(generation)
+                if overviewSession == client.session {
+                    OverviewScreen(client: client, reply: reply, selectedMonth: $selectedMonth, leadSaved: $leadSaved,
+                                   amountsHidden: $amountsHidden, createLead: { leadSaved = false; editorOpen = true },
+                                   reload: { needsRefresh.toggle() })
+                        .id(generation)
+                } else {
+                    ProgressView()
+                }
             } else if section.hasSearch {
                 content.searchable(text: $search, prompt: "搜索\(section.title)")
             } else {
@@ -236,6 +243,15 @@ struct NativeScreen: View {
             let next = try await client.request(section.id, payload)
             guard !Task.isCancelled, generation == token else { return }
             if next.ok {
+                if section == .overview {
+                    // Resolve the account preference before publishing any amount to the first frame.
+                    if let key = next.amountPreference {
+                        amountsHidden = UserDefaults.standard.bool(forKey: key)
+                    } else if overviewSession != client.session {
+                        amountsHidden = false
+                    }
+                    overviewSession = client.session
+                }
                 reply = next
             } else {
                 failure = next.error.isEmpty ? "请核对账号权限和工作台版本。" : next.error
@@ -307,6 +323,7 @@ private struct MetricSummary: View {
 
 struct WorkspaceRow: View {
     let item: WorkspaceItem
+    var hideAmounts = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -315,16 +332,16 @@ struct WorkspaceRow: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
             layout {
-                Text(item.title).font(.headline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                Text(OverviewPrivacy.text(item.title, hidden: hideAmounts)).font(.headline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
                 if !item.amount.isEmpty {
-                    Text(item.amount).font(.headline).monospacedDigit().foregroundStyle(Color.accentColor)
+                    Text(hideAmounts ? OverviewPrivacy.mask : item.amount).font(.headline).monospacedDigit().foregroundStyle(Color.accentColor)
                 }
             }
             if !item.subtitle.isEmpty {
-                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                Text(OverviewPrivacy.text(item.subtitle, hidden: hideAmounts)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             if !item.period.isEmpty || !item.status.isEmpty {
-                Text([item.period, item.status].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([item.period, OverviewPrivacy.text(item.status, hidden: hideAmounts)].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }

@@ -6,6 +6,7 @@ struct OverviewScreen: View {
     let reply: WorkspaceReply
     @Binding var selectedMonth: Date
     @Binding var leadSaved: Bool
+    @Binding var amountsHidden: Bool
     let createLead: () -> Void
     let reload: () async -> Void
     @State private var expanded = false
@@ -14,11 +15,17 @@ struct OverviewScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                TodayHeader(client: client, reply: reply)
+                TodayHeader(client: client, reply: reply, hideAmounts: amountsHidden)
                 if !reply.metrics.isEmpty || reply.canWrite {
                     VStack(spacing: 14) {
                         if !reply.metrics.isEmpty {
-                            FinancialOverview(fields: reply.dashboardAmounts, selected: $selectedMonth)
+                            FinancialOverview(fields: reply.dashboardAmounts, selected: $selectedMonth,
+                                              hidden: amountsHidden) {
+                                amountsHidden.toggle()
+                                if let key = reply.amountPreference {
+                                    UserDefaults.standard.set(amountsHidden, forKey: key)
+                                }
+                            }
                         }
                         if reply.canWrite {
                             Button(action: createLead) {
@@ -146,7 +153,7 @@ struct OverviewScreen: View {
                 if section == .calendar {
                     Capsule().fill(Color.accentColor).frame(width: 3, height: 38)
                 }
-                WorkspaceRow(item: item)
+                WorkspaceRow(item: item, hideAmounts: amountsHidden)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }
             .frame(minHeight: 48)
@@ -179,6 +186,8 @@ struct OverviewScreen: View {
 private struct FinancialOverview: View {
     let fields: [WorkspaceField]
     @Binding var selected: Date
+    let hidden: Bool
+    let toggle: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
 
@@ -232,7 +241,19 @@ private struct FinancialOverview: View {
     }
 
     private var heading: some View {
-        Text("经营情况").font(.headline).accessibilityAddTraits(.isHeader)
+        HStack(spacing: 0) {
+            Text("经营情况").font(.headline).accessibilityAddTraits(.isHeader)
+            Button(action: toggle) {
+                Image(systemName: hidden ? "eye.slash" : "eye")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("native-overview-privacy")
+            .accessibilityLabel(hidden ? "显示首页金额" : "隐藏首页金额")
+        }
     }
 
     private func primary(_ entry: WorkspaceField, receipt: Bool) -> some View {
@@ -263,7 +284,7 @@ private struct FinancialOverview: View {
     }
 
     private func amount(_ value: String, primary: Bool) -> some View {
-        Text(value)
+        Text(hidden ? OverviewPrivacy.mask : value)
             .font(primary ? .title.weight(.bold) : .body.weight(.semibold))
             .monospacedDigit()
             .lineLimit(1)

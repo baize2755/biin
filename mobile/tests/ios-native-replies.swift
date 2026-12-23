@@ -43,9 +43,14 @@ enum NativeReplyTests {
         let invalid = WeatherPlace(city: "无效", lat: 91, lon: 32)
         precondition(WeatherPlace.closest(in: [invalid]) { _ in 0 } == nil)
         precondition(home.weatherPreference != nil)
+        precondition(home.amountPreference != nil && home.amountPreference != home.weatherPreference)
+        let note = "P027 · 应收余额 ¥42,000.00，差额 -56.29 元，预算 ￥32000。"
+        precondition(OverviewPrivacy.text(note, hidden: true) == "P027 · 应收余额 ••••，差额 ••••，预算 ••••。")
+        precondition(OverviewPrivacy.text(note, hidden: false) == note)
         var alternate = home
         alternate.accountKey = String(repeating: "0", count: 64)
         precondition(alternate.weatherPreference != home.weatherPreference)
+        precondition(alternate.amountPreference != home.amountPreference)
         alternate.accountKey = "invalid"
         precondition(alternate.weatherPreference == nil)
 

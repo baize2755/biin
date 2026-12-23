@@ -5,6 +5,7 @@ import CoreLocation
 struct TodayHeader: View {
     let client: NativeClient
     let reply: WorkspaceReply
+    let hideAmounts: Bool
     @State private var brief: WorkspaceReply?
     @State private var ask = false
     @State private var failed = false
@@ -20,7 +21,7 @@ struct TodayHeader: View {
                 WeatherButton(client: client, page: reply)
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(brief?.summary ?? reply.summary ?? "今天的工作安排可以在日历中查看。")
+                Text(OverviewPrivacy.text(brief?.summary ?? reply.summary ?? "今天的工作安排可以在日历中查看。", hidden: hideAmounts))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineSpacing(4)
