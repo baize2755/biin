@@ -4,10 +4,13 @@
 
 ## 当前交接与多端协作
 
-- [BIIN-034](../tasks/BIIN-034.md) 已经 [PR #15](https://github.com/baize2755/biin/pull/15) 和 [PR #16](https://github.com/baize2755/biin/pull/16) 合并，main 与 develop 均为 [4f43f6f](https://github.com/baize2755/biin/commit/4f43f6fb7be67af2837dc77980505a3039cdda64)。修复委托同步导致的重置误报。真实变更仍阻止清空。主线 538 项通过。
-- [东京工作台 ChatGPT Work 升级单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-034-OPC-Main.md) 适用于已核实的 BIIN-033 实例。仅更新一个工作台模块。尚未部署，禁止用真实重置验收。
+- [BIIN-035](../tasks/BIIN-035.md) · Merged · [PR #17](https://github.com/baize2755/biin/pull/17) 引入总览与原生候选，[PR #18](https://github.com/baize2755/biin/pull/18) 校正天气目录，[PR #19](https://github.com/baize2755/biin/pull/19) 合入 [main b8af8e3](https://github.com/baize2755/biin/commit/b8af8e3378c5d95a8eacbd79c53c6fadfc7a9936)。develop 已快进到相同提交。
+- 鸿蒙 0.4.3、iOS 与 Android 0.3.1、网页总览新增收付重点、隐藏金额、今日简报和前台定位天气。主线 548 项通过。尚未部署或正式发布。历史东京升级单仅匹配当时的提交。
 
 ### 历史交接
+
+- [BIIN-034](../tasks/BIIN-034.md) 已经 [PR #15](https://github.com/baize2755/biin/pull/15) 和 [PR #16](https://github.com/baize2755/biin/pull/16) 合并，main 与 develop 均为 [4f43f6f](https://github.com/baize2755/biin/commit/4f43f6fb7be67af2837dc77980505a3039cdda64)。修复委托同步导致的重置误报。真实变更仍阻止清空。主线 538 项通过。
+- [东京工作台 ChatGPT Work 升级单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-034-OPC-Main.md) 适用于已核实的 BIIN-033 实例。仅更新一个工作台模块。尚未部署，禁止用真实重置验收。
 
 - [BIIN-032](../tasks/BIIN-032.md) 与 [BIIN-033](../tasks/BIIN-033.md) · Merged · [PR #13](https://github.com/baize2755/biin/pull/13) 合入 develop，[PR #14](https://github.com/baize2755/biin/pull/14) 合入 [main 8fdf0d8](https://github.com/baize2755/biin/commit/8fdf0d87c3fc9d0b807c8c9e203931eac5578cf4)，develop 已同步。高级维护增加从旧站安装空白服务器、整站文件搬迁与重置，保留两类备份导入。主线 535 项通过，同树浏览器 13 个流程通过。实际部署待回执。
 - **BIIN-033 历史 [ChatGPT Work 执行单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-033-OPC-Main.md)**。只更新现有 OPC 程序和启动组件，保留数据及其他服务。未执行服务器部署、导入、重置、配对、迁移或客户端发布。

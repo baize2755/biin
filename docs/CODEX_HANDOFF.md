@@ -34,7 +34,9 @@ npm --version
 
 ## 云端复验
 
-[BIIN-034](../tasks/BIIN-034.md) 已修复委托缓存刷新导致的确认重置误报。main 与 develop 均为 `4f43f6f`，主线 538 项通过。东京工作台按 [ChatGPT Work 升级单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-034-OPC-Main.md) 先核对原程序，禁止在实机执行重置验收。尚未部署，等待脱敏回执。
+[BIIN-035](../tasks/BIIN-035.md) 已将原生候选和多端总览合入主线。main 与 develop 同为 `b8af8e3`，工作台 548 项通过。图解指南 62 页。未部署或发布，请按主线实际提交另行核验目标站与客户端。
+
+历史 [BIIN-034](../tasks/BIIN-034.md) 已修复委托缓存刷新导致的确认重置误报。main 与 develop 均为 `4f43f6f`，主线 538 项通过。东京工作台按 [ChatGPT Work 升级单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-034-OPC-Main.md) 先核对原程序，禁止在实机执行重置验收。尚未部署，等待脱敏回执。
 
 历史 [BIIN-032](../tasks/BIIN-032.md) 和 [BIIN-033](../tasks/BIIN-033.md) 合并点为 `8fdf0d8`，主线 535 项通过。[原 ChatGPT Work 执行单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-033-OPC-Main.md) 保留供追溯。
 
