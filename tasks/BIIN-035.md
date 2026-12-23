@@ -36,7 +36,9 @@
 | 移动端与工作台 | node --test mobile/tests/workbench-browser.test.mjs 共 20 项通过，含三个隔离工作室的协作、保存刷新、受限账号、冲突保护 |
 | 鸿蒙 0.4.3（403） | test-parity 377 项、HTTPS 契约 25 项和 91 个源文件 Record 键名检查通过。本环境没有 DevEco、Hvigor 和厂商打印 HAR，未构建 HAP |
 | Android 0.3.1（301） | SDK 35、JDK 21、Gradle 8.11.1，assembleDebug、lintDebug、Robolectric 35 项、地址 36 项和日期 17 项通过。Lint 保留 3 条旧兼容性与 WebView 提示。核对调试 APK 签名以及包内共享脚本，验看手机、窄屏、金额隐藏、深色和大字体样例 |
-| iOS 0.3.1（4） | Swift 6.2 解析真机和模拟器条件分支，41 项地址校验及 18 份跨端响应解码通过。Xcode 结果另见下文 |
+| iOS 0.3.1（4） | Swift 6.2 解析真机和模拟器条件分支，41 项地址校验及 18 份跨端响应解码通过。Xcode 构建和 3 项界面测试通过，详见下文 |
+
+[iPhone 模拟器运行记录](https://github.com/baize2755/biin/actions/runs/51329279475) 对应 `753b3a6`，与本轮集成的 iOS 和共享桥接源码逐字节一致。Xcode 26.3、iPhone 17 Pro 模拟器上验证了连接地址拦截、五栏导航、项目与线索、超长金额小眼睛、简报、天气切换和受限用户界面，3 项全部通过。该次浅色与超大金额截图有效，深色首次截图过早。[截图复验](https://github.com/baize2755/biin/actions/runs/51331648167) 改为在已打开的页面切换外观并等待渲染。工程当前 Swift 5 语言模式下，Xcode 提示定位代理在未来 Swift 6 模式下需复核主线程隔离，另有既有 WebKit 异步建议与未使用 AppIntents 的提示。没有验证真实定位弹窗与硬件精度。
 
 导出鸿蒙源码 216 个文件、iOS 与 Android 源码 79 个文件，回读比对 Git 文件内容一致。Android 调试 APK 的 SHA-256 为 `c6e63c584846444ea2cd0e6a18089cf81a5103b7b0d54856e9236582526da80b`。
 
