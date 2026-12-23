@@ -1,16 +1,17 @@
 # BIIN 技术架构与开发边界
 
-来源：3.5.2 源码包静态核对。现有后端/OTA 版本 3.5.0，桌面发行号 3.5.2；不将本文件当作线上部署状态证明。
+架构从 3.5.2 源码包起按工单维护。工作台版本字段沿用 3.6.0。线上部署和各客户端发行以对应回执为准。
 
 ## 逻辑拓扑
 
 ```text
-普通 OPC 浏览器 / Windows / macOS
+普通 OPC 浏览器 / Windows / macOS / 鸿蒙 / Android / iOS
     -> 本地宿主或 HTTPS 工作台网关
     -> cloud/server.mjs (/ledger/)
        -> SQLite + 附件、独立工作室账号/权限
        -> 收支合同/CRM/项目/云盘/门户
        -> 后端 Agent Plan（用户授权材料，统一配置）
+       -> cloud/home-weather.mjs -> MET Norway（仅查询目录中选定城市的中心坐标）
        -> cloud/opc-network.mjs -> 签名 /v1/* 请求
                                       |
                                       v
@@ -23,6 +24,10 @@
 柏应是独立服务、各 OPC 账套是独立服务+数据目录。成员不需要运行中台。网络端不直接读取成员私有 SQLite。跨组织的共享内容既有授权也可能被网络数据库保存，不能笼统宣称“全部数据不出本机”。
 
 ## 代码与技术栈
+
+- [移动端](../mobile/README.md) 使用原生导航、总览、列表、详情与表单。鸿蒙 ArkTS 由 `CloudClient` 读取同源工作台接口。iOS SwiftUI 和 Android Views 通过 `mobile/shared/workspace.js` 复用应用内的工作台会话。WKWebView 和 WebView 承载登录与复杂编辑，原生端接收按操作限定的数据。见[移动端契约](API_CONTRACT.md)。
+- `cloud/home-brief.mjs` 根据工作台已有的授权数据生成当日摘要。只有主账号主动申请 AI 建议时才使用既有工作台 AI 通道，向模型提供时段与分类计数。服务器在内存中短暂缓存已核验的建议。
+- `cloud/home-weather.mjs` 提供城市目录与小时预报。前台位置由鸿蒙、iOS、Android 或浏览器在本机匹配为城市。工作台接收城市名，设备坐标不进入工作台请求。客户端独立保存天气模式或城市名、首页金额显示选择。金额开关只控制首页呈现，财务读取权限仍由服务端校验。
 
 - `src/`: React 19 + TypeScript。使用 lucide-react、CSS；`build/build-renderer.mjs` 构建，`cloud/build-cloud.mjs` 生成 Web 运行资源。对源代码修改需重新构建并核对生成产物。`cloud/public/` 同时含访问页、合作页、客户门户及生成的应用资源，不能全部视为可覆盖的产物。
 - `lib/`: 共用业务计算、标识、流程状态、税务准备以及项目规划格式（含 `ledger.mjs`, `project-addons.mjs`, `project-share.mjs`, `partner-budget.mjs`, `plan-schema.mjs`, `update-format.mjs`）。跨域变更先列出服务/UI/协议依赖。
@@ -42,14 +47,14 @@
 3. AI 配置服务端密钥、文件及模型处理授权，接口返回不包含密钥。3.5.2 固定 Agent Plan 兼容路由及模型（`desktop/ark-chat.mjs`）；外发前校验结果，不自动签订单。
 4. 公共协议/数据库变更：先写接口契约及迁移测试，协议保持向后兼容；绝不通过重装替代迁移。OTA 发行签名、安装器 SHA-256、TLS 叶证书指纹、SSH 主机指纹四者不可混用。
 
-## 推荐工作线（流程设计，不声称 UI 已创建）
+## 工作线与联审范围
 
 | 工作线 | 通常代码范围 | 必须联审 |
 |---|---|---|
 | HUB | network/，协议及运营中台测试 | protocol ⇄ cloud/opc-network.mjs, lib/project-share.mjs |
 | WORKSPACE | src/, cloud/, lib/, desktop/ 的业务存储适配 | 共用账务、账号、云盘接口与数据库 |
 | DESKTOP | install/, desktop/main.mjs/preload.cjs、安装客户端测试 | TLS、首次启动、品牌、升级、数据目录 |
-| MOBILE | 先定义移动 API 与原生工程规划；当前无原生工程 | 工作台 API、权限、媒体上传、版本渠道 |
+| MOBILE | mobile/harmony、mobile/android、mobile/ios、mobile/shared、mobile/tests | 工作台 API、权限、媒体上传、版本渠道 |
 | OPS | deploy/, tools/, build/, release 文档与发行流水线 | 网关、发布协议、签名、备份/恢复 |
 | QA | tests/, 验收清单、安全测试 | 独立验证上述所有变更 |
 

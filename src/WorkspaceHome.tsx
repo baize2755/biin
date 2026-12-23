@@ -1,12 +1,15 @@
+import {HomeAmountsHidden,useHomePrivacy,useHomeText} from './HomeAmounts';
 import {taxDashboard,taxToday} from '../lib/tax-reminders.mjs';
 import {useOpenFunds} from './JointFinance';
 import React,{useEffect,useRef,useState} from 'react';
-import {ArrowRight,CalendarDays,UserRoundPlus,Plus,FolderOpen,ArrowUpRight,Check,Wallet,Handshake,ChevronRight,Settings2,RefreshCw} from 'lucide-react';
+import {ArrowRight,CalendarDays,UserRoundPlus,Plus,FolderOpen,ArrowDownLeft,ArrowUpRight,Check,Wallet,Handshake,ChevronRight,Settings2,RefreshCw} from 'lucide-react';
 import {pendingLabel,pendingOrders,compareInbox} from '../lib/order-inbox.mjs';
-import {cents,money} from '../lib/ledger.mjs';
+import {TodayAssistant} from './TodayAssistant';
+import {cents,money,monthlyFlow} from '../lib/ledger.mjs';
 import {projectBucket,projectStage} from './ProjectDisplay';
 type Row=Record<string,any>;
-export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights,network,partnerData,onOrder,onPartnership,go,open,detail,collaborate,sales,bill}:any){
+export default function WorkspaceHome({account,agenda,month,setMonth,records,calc,rights,network,partnerData,onOrder,onPartnership,go,open,detail,collaborate,sales,bill}:any){
+ const {hidden,button}=useHomePrivacy(account);
  const [crm,setCrm]=useState<Row|null>(null),[loading,setLoading]=useState(true),[cycle,reload]=useState(0);
  const [filter,setFilter]=useState('全部');
  const todoPanel=useRef<HTMLElement>(null);
@@ -25,6 +28,13 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
     todoPanel.current?.querySelector<HTMLButtonElement>('.bw-filter button[aria-pressed=true]')?.focus({preventScroll:true});
   })
  }
+ useEffect(()=>{
+   const afterSave=(event:Event)=>{
+    if(['createLead','createEvent','markTax'].includes((event as CustomEvent<string>).detail))reload(n=>n+1);
+   };
+   window.addEventListener('biin-mobile-saved',afterSave);
+   return()=>window.removeEventListener('biin-mobile-saved',afterSave);
+ },[]);
  const projects:Row[]=calc.projects.filter((p:Row)=>projectBucket(p)==='进行中');
  useEffect(()=>{
    let live=true;
@@ -82,12 +92,20 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
    ...(network?[{title:'连接协作网络',text:'选填 · 收到邀请后再加入即可',ok:net?.connected,fn:()=>go('network')}]:[])
  ];
  const items=[['期末应收',calc.balance.receivable,'contacts'],['本月确认收入',calc.pl.revenue,'reports'],['本月项目毛利',calc.pl.grossProfit,'reports'],['期末银行账面',calc.balance.bank,'entries']];
- return <div className="bw-home">
- <div className="bw-hd"><div><div className="bw-date">{today.replaceAll('-',' / ')}　{new Date().toLocaleDateString('zh-CN',{weekday:'long',timeZone:'Asia/Shanghai'})}</div><div className="bw-heading-line"><h1>工作台</h1>{pendingCount>0&&<button className="bw-count-alert" type="button" aria-controls="bw-todo-panel" onClick={showPending}><Handshake aria-hidden="true"/>协作待处理 {pendingCount}</button>}</div></div>
+ const {customerReceived,supplierPaid}=monthlyFlow(records,month);
+ const main=[['本月客户实收',customerReceived,ArrowDownLeft],['本月供应商实付',supplierPaid,ArrowUpRight]] as const;
+ const metric=(v:number)=>hidden?'••••':Number.isSafeInteger(v)?money(v):'待核对';
+ const digits=(v:number)=>Math.max(8,metric(v).length);
+ return <HomeAmountsHidden.Provider value={hidden}><div className="bw-home">
+ <div className="bw-hd">
+ <TodayAssistant key={account} account={account} cycle={cycle}
+  alert={pendingCount>0&&<button className="bw-count-alert" type="button" aria-controls="bw-todo-panel" onClick={showPending}><Handshake aria-hidden="true"/>协作待处理 {pendingCount}</button>}/>
  <div className="bw-actions">{rights&&<button onClick={()=>sales({view:'leads',quickAdd:true})}><UserRoundPlus/>记线索</button>}<button onClick={()=>open('entry')}><Wallet/>记收支</button><button className="accent" onClick={()=>open('project')}><Plus/>新建项目</button></div></div>
  <section className="bw-bar">
- <div className="bw-label"><b>经营概况</b><label><CalendarDays/><input type="month" aria-label="核算月份" max="2100-12" min={calc.settings.startDate.slice(0,7)} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label></div>
- <div className="bw-kpis">{items.map(([name,value,page])=><button onClick={()=>go(page)} key={name}><span>{name}<ArrowUpRight/></span><strong><em>¥</em>{money(value||0)}</strong></button>)}</div>
+ <div className="bw-label"><div className="bw-bar-title"><b>经营情况</b>{button}</div><label><CalendarDays/><span aria-hidden="true">{month.replace('-','年')}月</span><input type="month" aria-label="核算月份" max="2100-12" min={calc.settings.startDate.slice(0,7)} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label></div>
+ <div className={'bw-flows'+(main.some(([,v])=>digits(v)>14)?' long':'')}>{main.map(([label,value,Icon])=>
+  <button key={label} onClick={()=>go('entries')}><span><Icon/>{label}</span><strong style={{'--chars':digits(value)} as React.CSSProperties}>{hidden?<span aria-label="金额已隐藏" className="bw-redacted">••••</span>:<>{Number.isSafeInteger(value)&&<em>¥</em>}{metric(value)}</>}</strong></button>)}</div>
+ <div className={'bw-kpis'+(items.some(([,v])=>digits(v)>12)?' long':'')}>{items.map(([name,value,page])=><button onClick={()=>go(page)} key={name}><span>{name}<ArrowUpRight/></span><strong style={{'--chars':digits(value)} as React.CSSProperties}>{hidden?<span aria-label="金额已隐藏" className="bw-redacted">••••</span>:<>{Number.isSafeInteger(value)&&<em>¥</em>}{metric(value)}</>}</strong></button>)}</div>
  </section>
  {incomplete&&calc.projects.length===0?<section className="bw-box bw-steps"><div className="bw-label"><h2>开始使用</h2><span>资料可分次完善</span></div><div>{helpItems.map((i,k)=><button key={i.title} onClick={i.fn}><i>{i.ok?<Check/>:k+1}</i><b>{i.title}</b><span>{i.text}</span></button>)}</div></section>:null}
  {agenda}<div className="bw-columns">
@@ -95,12 +113,16 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  <div className="bw-filter">{['全部','协作','商务','项目','财务'].filter(x=>x!=='商务'||rights).filter(x=>x!=='协作'||network).map(x=><button aria-pressed={x===filter} key={x} onClick={()=>setFilter(x)}>{x}{x==='协作'&&pendingCount>0&&<span className="bw-count-number">{pendingCount}</span>}</button>)}</div>
  {crm?.error&&<p className="bw-msg">商务数据暂时无法刷新。</p>}
  {(net?.error||net?.stale)&&<p className="bw-msg" role="status">协作待办暂未同步，请检查网络后刷新。</p>}
- <div className="bw-list" key={filter}>{todos.map((t,i)=><button className={t.type==='协作'?'bw-order-task':undefined} key={t.id||i} type="button" onClick={t.run}><i>{t.type}</i><div><b>{t.text}</b><small>{t.desc}</small></div><span className={t.day&&t.day<today?'bw-late':''}>{t.day===today?'今天':t.day?.slice(5)||''}</span><ChevronRight/></button>)}{!todos.length&&<p className="bw-empty">{loading||net?.pending?'正在同步待办…':(net?.error||net?.stale)&&(filter==='协作'||filter==='全部')?'等待协作数据更新':'当前没有待处理事项'}</p>}</div>
+ <div className="bw-list" key={filter}>{todos.map((t,i)=><button className={t.type==='协作'?'bw-order-task':undefined} key={t.id||i} type="button" onClick={t.run}><i>{t.type}</i><div><b><HomeText value={t.text}/></b><small>{hidden&&t.type==='财务'?'金额已隐藏':<HomeText value={t.desc}/>}</small></div><span className={t.day&&t.day<today?'bw-late':''}>{t.day===today?'今天':t.day?.slice(5)||''}</span><ChevronRight/></button>)}{!todos.length&&<p className="bw-empty">{loading||net?.pending?'正在同步待办…':(net?.error||net?.stale)&&(filter==='协作'||filter==='全部')?'等待协作数据更新':'当前没有待处理事项'}</p>}</div>
  </section>
  <section className="bw-box"><div className="bw-label"><h2>进行中的项目 <small>{projects.length}</small></h2><button onClick={()=>go('projects')}>全部项目 <ArrowRight/></button></div>
- <div className="bw-list">{projects.map(p=><div key={p.id} className="bw-project"><button onClick={()=>detail(p)}><div><b>{p.name}</b><small>{p.code} · {projectStage(p.id,records)} · 预算 {cents(p.budget)?Math.round(p.cost/cents(p.budget)*100)+'% 已用':'待定'}</small></div></button>{network&&<button className="bw-send" onClick={()=>collaborate(p.id)}>委托伙伴</button>}</div>)}
+ <div className="bw-list">{projects.map(p=><div key={p.id} className="bw-project"><button onClick={()=>detail(p)}><div><b><HomeText value={p.name}/></b><small>{p.code} · {projectStage(p.id,records)} · 预算 {hidden?'••••':cents(p.budget)?Math.round(p.cost/cents(p.budget)*100)+'% 已用':'待定'}</small></div></button>{network&&<button className="bw-send" onClick={()=>collaborate(p.id)}>委托伙伴</button>}</div>)}
  {!projects.length&&<div className="bw-first"><FolderOpen size={26}/><b>还没有进行中的项目</b><p>从商机赢单转入，也可以直接新建。</p><button onClick={()=>open('project')}>新建项目 <ArrowRight/></button></div>}</div></section>
  </div>
  <div className="bw-footer">{network&&<><button onClick={()=>go('drive')}>工作云盘 <ChevronRight/></button></>}{rights&&<button onClick={()=>sales({view:'opportunities'})}>商机 {opp.length} · 待跟进线索 {leads.length} <ChevronRight/></button>}<button onClick={()=>bill()}>项目报销单 <ChevronRight/></button>{network&&<button onClick={()=>go('network')}><Handshake/>{net?.connected?'我的协作 · '+net.me.code:'协作网络'}<ChevronRight/></button>}<button onClick={()=>go('tax')}>税务与月结 <ChevronRight/></button></div>
- </div>
+ </div></HomeAmountsHidden.Provider>
+}
+function HomeText({value}:{value:string}){
+ const display=useHomeText();
+ return <>{display(value)}</>;
 }

@@ -1,5 +1,10 @@
 # BIIN 项目状态｜2026-12-23
 
+## BIIN-035 · 今日总览、财务显示与前台定位
+
+- [PR #17](https://github.com/baize2755/biin/pull/17) · [验收记录](../tasks/BIIN-035.md) · [移动端操作](../mobile/README.md) · [图解指南第 6 和 61 页](../cloud/public/guide/manual.pdf)。BII-8，基线 `4f43f6f`，分支 `feat/BIIN-035-overview`。吸收 BIIN-030 候选历史与原生功能，更新鸿蒙 0.4.3（403）、iOS 0.3.1（4）、Android 0.3.1（301）和工作台。
+- 首页重点为本月实收实付、隐藏金额、简报、天气与记线索。工作台 548 项、移动 HTTPS 浏览器 20 项等已通过。鸿蒙未在 DevEco 构建，各端真机与正式发布待验收。服务版本字段仍为 3.6.0。合并回读见[总控交接](https://github.com/baize2755/biin/blob/chore/biin-cloud-handoff/docs/PROJECT_STATUS.md)，无生产操作。
+
 ## BIIN-034 · 修正确认重置时的误报
 
 - [问题、验证与回退](../tasks/BIIN-034.md) · [备份与重置说明](备份恢复.md)。BII-7，分支 `fix/BIIN-034-reset-confirm`，基线 `8fdf0d8`，修复提交 `5508c60`。已接入协作中台的工作台在下载备份后自动刷新委托时，即便内容没变也可能拦截重置。修复后仍核对委托内容、工作室身份、个人日程、账号、账务、原件和临时目录。

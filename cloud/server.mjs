@@ -1,3 +1,5 @@
+import {createHomeBrief} from './home-brief.mjs';
+import {createWeather} from './home-weather.mjs';
 import {createTaxService} from './tax-reminders.mjs';
 import {publicGuide} from './guide.mjs';
 import {createDrive} from './drive.mjs';
@@ -32,7 +34,7 @@ import {createLedgerExports} from '../desktop/ledger-exports.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
 import {contractServices} from '../desktop/contract-service.mjs';
 import {contractTotals} from '../lib/contracts.mjs';
-import {calculate,DEFAULTS,money,validateRecord,VERSION} from '../lib/ledger.mjs';
+import {calculate,monthlyFlow,DEFAULTS,money,validateRecord,VERSION} from '../lib/ledger.mjs';
 import {DEFAULT_RULES,validateRules,reminderSnapshot,businessNodes} from './reminders.mjs';
 import {createAssistantTasks} from './assistant-tasks.mjs';
 import {createReceiptService} from './receipts.mjs';
@@ -135,6 +137,7 @@ async function statementUpload(req,res,actor){
  return send(res,{...result,driveId});
 }
 const studioAdmin=actor=>!(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'accounts.manage')||!has(actor,'settings.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'));
+const homeWeather=createWeather(),homeBrief=createHomeBrief({ask:askWorkspaceAI});
 let calendar,updates;
 async function workspaceAPI(req,res,p,u,actor){
  try{
@@ -699,6 +702,44 @@ async function route(req,res){
    const body=req.method==='POST'?await bodyJSON(req,8192):null;
    return send(res,await taxService({actor,body,month:u.searchParams.get('month'),authenticate:()=>requestActor(req)}));
   }
+  if(p==='/api/mobile/weather'||p==='/api/mobile/brief'){
+   if(!localActor(actor)||!['project.read','finance.read','sales.read'].some(key=>has(actor,key))||
+      req.headers['sec-fetch-site']==='cross-site')throw fail('请从自己的工作台查看。',403);
+   if(p.endsWith('/weather')){
+    if(req.method!=='GET')throw fail('天气仅支持读取。',405);
+    return send(res,await homeWeather(u.searchParams.get('city')));
+   }
+   if(!['GET','POST'].includes(req.method))throw fail('仅支持读取和生成。',405);
+   const generate=req.method==='POST';
+   const full=studioAdmin(actor)&&!scopedStaff(actor)&&has(actor,'project.read');
+   const connection=standalone&&full&&actor.isWorkspaceOwner&&workspaceAIStatus().available?workspaceConnectionId():'';
+   if(generate){
+    requireLocalOrigin(req);
+    if(!connection)throw fail('请由主账号连接豆包后生成简报。',403);
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+    if(u.search||Object.keys(await bodyJSON(req,64)).length)throw fail('请通过工作台生成今日简报。');
+   }
+   // Only the same admins as /calendar/state can read the private calendar.
+   // Use its last local snapshot without syncing the hub or writing order metadata.
+   let events=[],records=[];
+   if(full){
+    const {createCalendar}=await import('./calendar.mjs');
+    calendar??=createCalendar({store,root,saveOps,opc,serial:exclusive,crm});
+    events=(await calendar.state(actor,{sync:false})).events;
+    records=store.snapshot().records;
+   }else if(has(actor,'project.read')){
+    records=projectWorkspaceData(store,actor).records;
+   }
+   const verify=async()=>{
+    const current=await requestActor(req);
+    if(current.id!==actor.id||!current.isWorkspaceOwner||!studioAdmin(current)||!has(current,'project.read')||
+       scopedStaff(current)||workspaceConnectionId()!==connection)throw fail('当前账号或连接已变化。',403);
+   };
+   const brief=await homeBrief({owner:actor.id,events,records,connection,generate,verify});
+   if(!full)delete brief.agenda;
+   if(!full)brief.summary=records.length?'可以从已授权的项目查看今天的进度。':'今天也从手头的工作开始吧。';
+   return send(res,brief);
+  }
   if(p==='/api/mobile/overview'){
    if(req.method!=='GET')throw fail('经营概况仅支持读取。',405);
    if(!localActor(actor)||!has(actor,'finance.read'))throw fail('没有查看经营数据的权限。',403);
@@ -712,7 +753,7 @@ async function route(req,res){
    const issues=result.issues.filter(issue=>['error','warn'].includes(issue.level)).map((issue,index)=>({
     id:'issue-'+index,title:issue.text,detail:'月结核对 · '+month,kind:'issue'
    }));
-   return send(res,{month,metrics:{receivable:result.balance.receivable,revenue:result.pl.revenue,
+   return send(res,{month,metrics:{...monthlyFlow(snapshot.records,month),receivable:result.balance.receivable,revenue:result.pl.revenue,
     grossProfit:result.pl.grossProfit,bank:result.balance.bank},items:[...receivable,...issues]});
   }
   if(p==='/api/project-planner'||/^\/api\/(assistant|drive|website|opening|calendar|leads|updates)\//.test(p))return workspaceAPI(req,res,p,u,actor);

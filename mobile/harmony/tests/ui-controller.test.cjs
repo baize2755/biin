@@ -52,8 +52,12 @@ function harness({offline=false,permissions=accountPermissions,roles=['admin'],i
   lock(){app.scope='';},store:{async list(){return pending;}},async save(record,base){saved.push({record,base});if(offline)pending.push({id:record.id,scope:app.scope,state:'pending',recordJSON:JSON.stringify(record),baseJSON:base});else app.snapshot.records.push(record);return offline?'已存本机草稿':'已保存';}};
  const modules={
   '@kit.ArkUI':{router:{pushUrl(value){routes.push(value);return Promise.resolve();}},uiMaterial:{ImmersiveMaterial:class{constructor(options){this.options=options;}},ImmersiveStyle:{ULTRA_THIN:0}}},'@kit.ArkTS':{util:{generateRandomUUID:()=> 'test-generated-id'}},
+  '../services/HomePreferences':{amountPreferenceKey:(host,id)=>host+'|'+id},
   '../services/AppController':{appController:app},'../services/HarmonyServices':services,'../core/EntryLabels':{TYPE_TITLES:{}}
  };
+ app.client.origin='https://one.example.test';
+ app.client.session.accountId='self';
+ app.vault={async read(key){return storage.get(key)||'';},async write(key,value){storage.set(key,value);}};
  const module={exports:{}};
  const requireModule=id=>{
   if(Object.hasOwn(modules,id))return modules[id];
@@ -409,4 +413,86 @@ test('项目卡片单次重评，AI 任务直达对应项目，不进入票据�
  h.app.client.workspacePost=async()=>{throw Object.assign(new Error('接口不可用'),{status:404});};
  await h.page.reassess('p2');
  assert.match(h.page.message,/工作台尚未升级/);
+});
+
+test('首页收付保留分位、负数和真零值，窄屏和大字改为独立行，旧服务不伪造收付值',async()=>{
+ const data=financeOverview();
+ Object.assign(data.metrics,{customerReceived:26189000,supplierPaid:15174529,bank:0,receivable:-26189000});
+ const h=harness({permissions:['finance.read'],workspaceGet:async()=>data});
+ h.page.homeMonth=financeMonth;
+ await h.page.refreshHome(true);
+ assert.equal(h.page.homeMetric('customerReceived'),'¥ 261,890.00');
+ assert.equal(h.page.homeMetric('supplierPaid'),'¥ 151,745.29');
+ assert.equal(h.page.homeMetric('receivable'),'¥ -261,890.00');
+ assert.equal(h.page.homeMetric('bank'),'¥ 0.00');
+ h.page.homeInnerWidth=276;
+ assert.equal(h.page.stackCash(),true);
+ assert.equal(h.page.stackMetrics(),false);
+ h.page.homeFontScale=1.6;
+ assert.equal(h.page.stackMetrics(),true);
+ h.page.homeInnerWidth=650;
+ assert.equal(h.page.stackCash(),false);
+ assert.equal(h.page.stackMetrics(),false);
+ data.metrics.customerReceived=Number.MAX_SAFE_INTEGER;
+ assert.equal(h.page.homeMetric('customerReceived'),'¥ 90,071,992,547,409.91');
+ h.page.homeInnerWidth=276;
+ assert.equal(h.page.stackCash(),true);
+ delete data.metrics.customerReceived;
+ assert.equal(h.page.homeMetric('customerReceived'),'—');
+ assert.equal(h.page.homeMetric('bank'),'¥ 0.00');
+});
+
+test('首页金额开关先遮挡再读取偏好，脱离页面立即清除，按工作台和账号区分',async()=>{
+ const data=financeOverview();
+ Object.assign(data.metrics,{customerReceived:26189000,supplierPaid:15174529});
+ const {page,app,storage}=harness({permissions:['finance.read'],workspaceGet:async()=>data});
+ page.homeMonth=financeMonth;
+ assert.equal(page.displayedMetric('bank'),'••••');
+ await page.refreshHome(true);
+ assert.equal(page.displayedMetric('bank'),'¥ 265.00');
+ const toggle=page.toggleMoney();
+ for(const key of Object.keys(data.metrics))assert.equal(page.displayedMetric(key),'••••');
+ await toggle;
+ assert.equal(storage.get('https://one.example.test|self'),'hide');
+ const original=page.projectBudgetValue({budget:950});
+ assert.equal(original,'¥ 950.00');
+ assert.equal(page.homeMetric('customerReceived'),'¥ 261,890.00');
+ page.visible=false;page.onVisibilityChanged();
+ assert.equal(page.moneyReady,false);
+ page.visible=true;
+ await page.refreshHome(true);
+ assert.equal(page.displayedMetric('bank'),'••••');
+ app.client.session.accountId='other';app.scope='other';
+ assert.equal(page.displayedMetric('bank'),'••••');
+ await page.refreshHome(true);
+ assert.equal(page.displayedMetric('bank'),'¥ 265.00');
+ app.client.session.accountId='self';app.client.origin='https://two.example.test';app.scope='two';
+ await page.refreshHome(true);
+ assert.equal(page.displayedMetric('bank'),'¥ 265.00');
+ app.client.origin='https://one.example.test';app.scope='scope-1';
+ await page.refreshHome(true);
+ assert.equal(page.displayedMetric('bank'),'••••');
+ await page.toggleMoney();
+ assert.equal(page.displayedMetric('bank'),'¥ 265.00');
+ page.locked=true;
+ page.onLockChanged();
+ assert.equal(page.moneyReady,false);
+ assert.equal(page.displayedMetric('bank'),'••••');
+});
+
+test('迟到的可见偏好不能覆盖当前工作台的隐藏选择，读取失败保持遮挡',async()=>{
+ const {page,app}=harness({permissions:['finance.read'],workspaceGet:async()=>financeOverview()});
+ page.homeMonth=financeMonth;
+ let release;
+ app.vault.read=()=>new Promise(resolve=>{release=resolve;});
+ const initial=page.refreshHome(true);
+ await new Promise(setImmediate);
+ assert.equal(page.displayedMetric('receivable'),'••••');
+ app.scope='new';app.client.session.accountId='other';
+ app.vault.read=async()=>{throw Error('unavailable');};
+ await page.refreshHome(true);
+ release('');
+ await initial;
+ assert.equal(page.displayedMetric('receivable'),'••••');
+ assert.match(page.message,/已隐藏/);
 });

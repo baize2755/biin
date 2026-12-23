@@ -1,0 +1,45 @@
+// Explicitly opt in with -I tests/host.gradle. Normal app builds do not use these sources.
+gradle.beforeProject { project ->
+    if (project.path != ':app' || project.rootProject.name != 'BIINAndroid') return
+    project.pluginManager.withPlugin('com.android.application') {
+        def tests = project.rootProject.file('tests')
+        def output = project.layout.buildDirectory.dir('biin-host').get().asFile
+        def fixtures = new File(output, 'fixtures.json')
+        def screenshots = new File(output, 'screenshots')
+        def capture = project.providers.gradleProperty('biinScreenshots').getOrElse('false').toBoolean()
+
+        project.android.sourceSets.test.java.srcDir(new File(tests, 'host'))
+        project.android.testOptions.unitTests.includeAndroidResources = true
+        project.dependencies.add('testImplementation', 'junit:junit:4.13.2')
+        project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.14.1')
+
+        // Resolve the matching API 35 image through Gradle so --offline works after the first run.
+        def sdk = project.configurations.create('biinHostSdk') { transitive = false }
+        project.dependencies.add(sdk.name, 'org.robolectric:android-all-instrumented:15-robolectric-12650502-i7')
+        def samples = project.tasks.register('biinHostFixtures', Exec) {
+            def script = new File(tests, 'fixtures.mjs')
+            def bridge = project.rootProject.file('../shared/workspace.js')
+            def today = java.time.LocalDate.now(java.time.ZoneId.of('Asia/Shanghai')).toString()
+            inputs.files(script, bridge)
+            inputs.property('today', today)
+            outputs.file(fixtures)
+            commandLine 'node', script, bridge, today, fixtures
+        }
+
+        project.tasks.withType(Test).configureEach {
+            dependsOn samples
+            inputs.file(fixtures)
+            inputs.files(sdk)
+            maxHeapSize = '2g'
+            systemProperty 'biin.fixtures', fixtures.absolutePath
+            systemProperty 'robolectric.offline', 'true'
+            doFirst { systemProperty 'robolectric.dependency.dir', sdk.singleFile.parent }
+            if (capture) {
+                outputs.dir(screenshots)
+                outputs.upToDateWhen { false }
+                systemProperty 'biin.screenshots', screenshots.absolutePath
+            }
+            testLogging { events 'passed', 'skipped', 'failed' }
+        }
+    }
+}

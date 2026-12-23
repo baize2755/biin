@@ -7,7 +7,17 @@ import WebKit
 @main
 struct BiinApp: App {
     var body: some Scene {
-        WindowGroup { ConnectionRoot() }
+        WindowGroup {
+            #if DEBUG && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("--native-sample") {
+                NativeTestWorkspace()
+            } else {
+                ConnectionRoot()
+            }
+            #else
+            ConnectionRoot()
+            #endif
+        }
     }
 }
 
@@ -236,31 +246,38 @@ private struct WorkspaceShell: View {
     let setDeviceLock: (Bool) -> Void
     let endSession: (Bool) -> Void
 
-    @State private var selection = WorkspaceTab.overview
+    @State private var showingWeb = false
     @State private var showExitOptions = false
     @State private var showWebDialog = false
     @State private var promptValue = ""
 
+    private var client: NativeClient {
+        NativeClient(
+            request: { action, payload in try await browser.request(action, payload: payload) },
+            open: open, session: browser.sessionEpoch,
+            available: !browser.presentationsProtected && !showingWeb && !closing
+        )
+    }
+
     var body: some View {
-        Group {
+        let nativeVisible = browser.isDashboard && !showingWeb
+        ZStack {
+            // Keep the authenticated WebKit session mounted for same-origin API calls.
+            webScreen
+                .opacity(nativeVisible ? 0 : 1)
+                .allowsHitTesting(!nativeVisible)
+                .accessibilityHidden(nativeVisible)
             if browser.isDashboard {
-                TabView(selection: Binding(get: { selection }, set: selectTab)) {
-                    ForEach(WorkspaceTab.allCases) { tab in
-                        Group {
-                            if tab == .more {
-                                more
-                            } else if tab == selection {
-                                webScreen
-                            } else {
-                                Color.clear
-                            }
-                        }
-                        .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                        .tag(tab)
-                    }
+                NativeTabs(client: client) { more }
+                    .opacity(nativeVisible ? 1 : 0)
+                    .allowsHitTesting(nativeVisible)
+                    .accessibilityHidden(!nativeVisible)
+                    .disabled(browser.pendingModule != nil)
+                if nativeVisible && browser.pendingModule != nil {
+                    ProgressView("正在打开工作台…")
+                        .padding()
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
                 }
-            } else {
-                webScreen
             }
         }
         .confirmationDialog("工作台连接", isPresented: $showExitOptions, titleVisibility: .visible) {
@@ -271,7 +288,7 @@ private struct WorkspaceShell: View {
             Text("退出会结束当前会话。请先保存工作台中正在编辑的内容。")
         }
         .onChange(of: browser.isDashboard) { _, dashboard in
-            if !dashboard { selection = .overview }
+            if !dashboard { showingWeb = false }
         }
         .onChange(of: browser.dialog?.id) { _, _ in
             if case let .input(initial)? = browser.dialog?.kind { promptValue = initial }
@@ -309,8 +326,9 @@ private struct WorkspaceShell: View {
     private var webScreen: some View {
         NavigationStack {
             WorkspaceWebView(webView: browser.view)
+                .allowsHitTesting(browser.pendingModule == nil)
                 .overlay(alignment: .top) {
-                    if browser.loading || closing {
+                    if browser.loading || browser.pendingModule != nil || closing {
                         ProgressView()
                             .padding(10)
                             .background(.regularMaterial, in: Capsule())
@@ -322,6 +340,16 @@ private struct WorkspaceShell: View {
                 .navigationTitle(browser.isDashboard ? "工作台" : "工作室登录")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if browser.isDashboard {
+                        ToolbarItem(placement: .navigation) {
+                            Button {
+                                Task { if await browser.canReturnToNative() { showingWeb = false } }
+                            } label: {
+                                Label("返回", systemImage: "chevron.backward")
+                            }
+                            .disabled(browser.pendingModule != nil)
+                        }
+                    }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             if browser.isDashboard {
@@ -348,13 +376,16 @@ private struct WorkspaceShell: View {
                     rows([.leads, .crm, .companyQuery, .contracts, .website])
                 }
                 Section("业务与账务") {
-                    rows([.quickEntry, .reimbursements, .invoices, .people, .assets, .reports, .tax])
+                    rows([.quickEntry, .contacts, .reimbursements, .invoices, .people, .assets, .reports, .tax])
                 }
                 Section("AI 与企业核验") {
                     rows([.aiTasks, .aiSettings, .companySettings])
                 }
                 Section("公司与账号") {
                     rows([.accounts, .settings, .updates, .guide])
+                    Button { showingWeb = true } label: {
+                        Label("返回工作台当前页面", systemImage: "rectangle.on.rectangle")
+                    }
                 }
                 Section("本机") {
                     Toggle("设备锁", isOn: Binding(get: { usesDeviceLock }, set: setDeviceLock))
@@ -371,39 +402,50 @@ private struct WorkspaceShell: View {
 
     private func rows(_ modules: [WorkspaceModule]) -> some View {
         ForEach(modules) { module in
-            Button { open(module) } label: {
-                HStack(spacing: 12) {
+            if let section = NativeSection(rawValue: module.rawValue) {
+                NavigationLink {
+                    NativeScreen(section: section, client: client)
+                } label: {
+                    Label(section.title, systemImage: module.symbol)
+                }
+                .accessibilityIdentifier("workspace-shortcut-\(module.rawValue)")
+            } else {
+                Button { open(module) } label: {
                     Label(module.title, systemImage: module.symbol)
-                    Spacer()
-                    if browser.pendingModule == module {
-                        ProgressView()
+                }
+                .accessibilityIdentifier("workspace-shortcut-\(module.rawValue)")
+            }
+        }
+    }
+
+    private func open(_ module: WorkspaceModule) {
+        Task {
+            await browser.open(module) {
+                if browser.isDashboard && !closing { showingWeb = true }
+            }
+        }
+    }
+}
+
+@MainActor
+struct NativeTabs<More: View>: View {
+    let client: NativeClient
+    @ViewBuilder let more: () -> More
+
+    var body: some View {
+        TabView {
+            ForEach(WorkspaceTab.allCases) { tab in
+                Group {
+                    if let section = NativeSection(rawValue: tab.rawValue) {
+                        NavigationStack { NativeScreen(section: section, client: client) }
                     } else {
-                        Image(systemName: "chevron.right")
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                        more()
                     }
                 }
-                .contentShape(Rectangle())
+                .tabItem { Label(tab.title, systemImage: tab.symbol) }
+                .tag(tab)
             }
-            .buttonStyle(.plain)
-            .disabled(browser.pendingModule != nil)
-            .accessibilityIdentifier("workspace-shortcut-\(module.rawValue)")
         }
-    }
-
-    private func selectTab(_ next: WorkspaceTab) {
-        guard next != selection else { return }
-        if let module = next.module {
-            open(module, tab: next)
-        } else {
-            // Keep the WebView attached while a key or a business form is being edited.
-            Task { if await browser.canShowMore() { selection = next } }
-        }
-    }
-
-    private func open(_ module: WorkspaceModule, tab: WorkspaceTab = .overview) {
-        Task { if await browser.open(module) { selection = tab } }
     }
 }
 

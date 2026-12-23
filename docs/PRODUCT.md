@@ -1,6 +1,6 @@
 # BIIN 产品定义
 
-核对基线：v3.5.2 源码交付包（`outputs/v352/biin-3.5.2-source.zip`），README 与 `package.json` 显示服务端和 OTA 为 3.5.0、三种桌面客户端发行号为 3.5.2。以下“已有”指源码中存在对应实现，不代替生产运行和全平台实机验收。
+本文记录源码能力。工作台版本字段沿用 3.6.0，具体功能以提交和[项目状态](PROJECT_STATUS.md)为准。已部署版本与真机验收分别看部署和发行回执。
 
 ## 产品边界
 
@@ -13,7 +13,7 @@
 
 | 子域 | 用户场景 | 实现入口/依据 |
 |---|---|---|
-| 日常 | 概况、工作日历、冲突和排期 | `src/WorkspaceHome.tsx`, `CalendarDesk.tsx`, `cloud/calendar.mjs` |
+| 日常 | 今日问候、按需 AI 简报、天气、收付重点与金额隐藏、日历和排期 | `src/WorkspaceHome.tsx`、`src/TodayAssistant.tsx`、`cloud/home-brief.mjs`、`cloud/home-weather.mjs`、`cloud/calendar.mjs` |
 | CRM | 客户/线索、材料、立项 | `src/AgencyCRM.tsx`, `LeadDesk.tsx`, `SmartLead.tsx`, `cloud/lead-intake.mjs` |
 | 项目 | 全周期、增补、预算、委托、项目资料 | `src/ProjectViews.tsx`, `ProjectLifecycle.tsx`, `ProjectAddons.tsx`, `ProjectPartners.tsx`, `cloud/project-service.mjs`, `lib/project-addons.mjs` |
 | 合同及财税 | 合同模板、流水、发票、外部报销、资产报表、税务准备、期初 | `src/ContractCenter.tsx`, `InvoiceRecon.tsx`, `ReimbursementCenter.tsx`, `TaxDesk.tsx`, `OpeningDesk.tsx`, `lib/ledger.mjs`, `lib/tax-preparation.mjs` |
@@ -25,11 +25,15 @@
 
 财税功能是经营记账、计算、资料核对与辅助申报工具，不代表代办报税或保证合规；电子税务局外链仅跳转。银行付款登记不等于实际付款。AI 数据需结构校验、用户确认；无授权不能自动外发发票、合同或财务资料。
 
+## 今日总览与隐私
+
+客户实收和供应商实付按所选月的实际流水扣除对应退款。确认收入和应收余额分开列示。小眼睛只改变首页金额展示，其他页面和账务权限保持不变。工作台按权限提供今日摘要。已接入豆包的主账号可主动生成建议，模型只接收时段和事项计数。天气由用户选择城市或授权前台定位，附近城市在设备上匹配，可随时改为手选或关闭。详见[移动端说明](../mobile/README.md)。
+
 ## 尚需完成或核实
 
 - 柏应管理端 3.5.3 候选使用公信 HTTPS 管理域名。本人凭私密链接设置首位管理员，已有账号直接登录。设备记住管理地址。服务端必须显式配置管理域名，协作域只允许签名接口，8790 仅监听回环。见 [管理端](柏应运营中台.md)。
 - 普通工作台 HTTPS 支持生产域名或可信指纹的自签 IP；域名备案、证书、云安全组、网络根地址迁移需另行验证。
-- 移动端存在响应式 Web 与 `GET /ledger/api/mobile` 能力接口；本仓库没有可辨识的鸿蒙、Android、iOS 原生工程及发行安装包。各平台独立研发与验收，不能与旧“片场账本”原生 App 的实现混称。
+- [移动端候选](../mobile/README.md) 为鸿蒙 0.4.3、Android 和 iOS 0.3.1。三端原生主页依次突出当日安排、当月收付和记线索。网页同步简报、天气和金额开关。授权定位、读屏、窄屏、深色和大字效果需分别在实机验收。
 - macOS Intel/Apple 芯片真机安装及签名公证、Windows 平台签名需正式分发前验收（见 README 与 `install/README.md`）。
 - OTA 签名版本发布能力已在源码中存在，实际客户端安装/回滚及移动平台商店分发能力分别核验。禁止把未测试安装包标为正式支持。
 - 真实生产版本、Gitee 镜像状态以实测回执及发布清单为准，不从客户端发行号推断服务版本。

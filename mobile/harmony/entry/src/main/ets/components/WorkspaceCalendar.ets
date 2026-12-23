@@ -1,3 +1,4 @@
+import { homeText } from '../core/Today';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { pickerDate, pickedValue } from '../core/DateFields';
@@ -16,6 +17,7 @@ import { LedgerHeading } from './LedgerUI';
 
 @Component
 export struct WorkspaceCalendar {
+  @Prop masked: boolean = false;
   @Prop compact: boolean = false;
   @Prop @Watch('activeChanged') active: boolean = true;
   @Prop @Watch('receiveDay') requestedDay: string = '';
@@ -351,19 +353,18 @@ export struct WorkspaceCalendar {
       Row({ space:10 }) {
         Column() {}.width(4).height(32).borderRadius(2).backgroundColor(this.eventColor(event))
         Column({ space:4 }) {
-          Text(text(event, 'title')).fontSize(16).fontWeight(FontWeight.Medium)
+          Text(homeText(text(event, 'title'), this.masked)).fontSize(16).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary')).width('100%')
-          Text(this.rowContext(event)).fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(homeText(this.rowContext(event), this.masked)).fontSize(12).fontColor($r('app.color.text_secondary')).width('100%')
           if (!this.compact || text(event, 'fromTime')) {
             Text(workspaceCalendarRange(event)).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Image($r('app.media.contract_forward')).width(16).height(16)
       }.width('100%')
-    }.width('100%').constraintSize({ minHeight:44 }).padding({ left:12, right:12, top:10, bottom:10 })
-      .borderRadius(this.compact ? 12 : 0)
-      .backgroundColor(this.compact ? $r('app.color.input_surface') : Color.Transparent)
-      .accessibilityText(text(event, 'title') + '，' + this.rowContext(event) + '，' + workspaceCalendarRange(event))
+    }.width('100%').constraintSize({ minHeight:44 }).padding({ left:this.compact ? 2 : 12, right:12, top:10, bottom:10 })
+      .backgroundColor(Color.Transparent)
+      .accessibilityText(homeText(text(event, 'title') + '，' + this.rowContext(event) + '，' + workspaceCalendarRange(event), this.masked))
       .onClick(() => { this.openEvent(event); })
   }
 
@@ -519,7 +520,12 @@ export struct WorkspaceCalendar {
 
   @Builder
   calendarRows() {
-    this.agendaHeading()
+    if (this.compact) {
+      Text(scheduleDayLabel(this.selectedDate) + ' · ' + this.dayEvents(this.selectedDate).length + ' 项日程')
+        .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({ top: 4 })
+    } else {
+      this.agendaHeading()
+    }
     if (this.mode() !== 'list' && workspaceCalendarConflict(this.dayEvents(this.selectedDate))) {
       Text('同期有多项工作').fontSize(13).fontColor($r('app.color.warning_text'))
         .padding(8).borderRadius(8).backgroundColor($r('app.color.warning_surface'))
@@ -699,12 +705,14 @@ export struct WorkspaceCalendar {
         Column({ space:4 }) {
           this.dateBar()
           this.dateGrid()
-        }.width('100%').padding(this.compact ? 0 : 8).borderRadius(16).backgroundColor($r('app.color.surface'))
+        }.width('100%').padding(this.compact ? 0 : 8).borderRadius(16)
+          .backgroundColor(this.compact ? Color.Transparent : $r('app.color.surface'))
         this.calendarRows()
       }
-    }.width('100%').alignItems(HorizontalAlign.Start).padding(this.compact ? 16 : 0)
-      .borderRadius(this.compact ? 18 : 0)
-      .backgroundColor(this.compact ? $r('app.color.surface') : Color.Transparent)
+      if (this.compact) {
+        Divider().color($r('app.color.contract_line'))
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).margin({ bottom: this.compact ? 16 : 0 })
       .bindSheet($$this.sheetOpen, this.detailsSheet, { height:SheetSize.LARGE, showClose:false, dragBar:true,
         backgroundColor:$r('app.color.canvas'), onWillDismiss:(action: DismissSheetAction) => { this.closeSheet(action); } })
   }
