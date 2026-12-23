@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<title>片场账本备份自检 · 柏应</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#192e4e;background:#f0f4f9;font:16px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{width:min(752px,92%);margin:clamp(20px,6vh,80px) auto}
+header,.actions,.brand,.private,.summary{display:flex;align-items:center;gap:12px}
+header,.summary{justify-content:space-between}
+.brand{font-size:18px;font-weight:600}
+.brand b{color:#244680;font:800 23px Arial;letter-spacing:3px}
+.private{font-size:14px;color:#13654e;font-weight:600;gap:5px}
+svg{stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+article{margin:20px 0;padding:clamp(20px,4vw,44px);border-radius:24px;background:white;box-shadow:0 6px 30px #2838580c;border:1px solid #dce4ef}
+h1,h2,p{margin:0}
+h1{font-size:clamp(24px,4vw,32px);line-height:1.4;letter-spacing:.4px}
+h2{font-size:20px;color:#135b48}
+p{margin-top:8px;color:#465970}
+small,footer,details{font-size:14px;color:#52637b}
+#picker{text-align:center;background:#f6f9ff;border:1.6px dashed #9eb2d0;border-radius:17px;padding:26px 8px;color:#234781}
+#picker.over{border-color:#2959a6;background:#ebf1fb}
+#picker svg{display:block;margin:0 auto 16px}
+#picker small{display:block;margin-top:9px}
+section{margin-top:26px}
+button,a{display:inline-block;background:white;border:1px solid #c5d1e3;border-radius:11px;padding:10px 18px;font-family:inherit;font-size:15px;line-height:1.6;font-weight:600;cursor:pointer;text-decoration:none;color:#244780}
+button:hover,a:hover{background:#f3f7ff}
+.primary{background:#254c90;color:white;border-color:#254c90;padding:11px 24px}
+.primary:hover{background:#183e7a}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #4479d2;outline-offset:3px}
+#result:focus{outline:none}
+blockquote{margin:24px 0 0;border-left:3px solid #9eb2d0;padding-left:14px;color:#405876;font-size:14px}
+progress{accent-color:#2855a0;width:100%;height:16px;margin:16px 0}
+.summary{border-bottom:1px solid #dce4ef;padding-bottom:12px}
+#result[data-failed] h2{color:#923f14}
+#code{font:13px monospace;color:#52637b}
+dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;font-variant-numeric:tabular-nums;margin:18px 0}
+dl div{padding:13px;background:#f4f7fb;border-radius:12px}
+dt{font-size:14px;color:#415873}
+dd{font-size:22px;line-height:1.45;font-weight:600;margin:3px 0 0;overflow-wrap:anywhere}
+.actions{flex-wrap:wrap;margin:20px 0 12px}
+details{border-top:1px solid #dce4ef;margin-top:20px;padding-top:14px}
+summary{cursor:pointer;font-weight:600;color:#244780}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f8fe;padding:12px;font-size:13px;line-height:1.5}
+footer{padding:0 6px}
+[hidden]{display:none!important}
+@media(max-width:540px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}.actions>*{width:100%;text-align:center}.summary{align-items:start;flex-direction:column;gap:4px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand"><b>BIIN</b>柏应</div>
+ <div class="private"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22C4 18 4 14 4 5l8-3 8 3c0 9 0 13-8 17Z"/><path d="m8 12 3 3 5-6"/></svg>仅在本机读取</div>
+</header>
+<article>
+<h1>片场账本备份自检</h1>
+<p>选择旧账本的完整备份，检查文件格式、附件和记录关联。无需登录或配对服务器。</p>
+<noscript>请在电脑上用支持 JavaScript 的浏览器打开这个文件。</noscript>
+<section id="picker" hidden>
+ <svg width="49" height="49" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 8a3 3 0 0 1 3-3h15l10 10v7M26 5v10h10M8 8v32a3 3 0 0 0 3 3h11M15 20h10M15 27h5"/><circle cx="33" cy="33" r="9"/><path d="m40 40 5 5m-16-12 3 3 5-6"/></svg>
+ <input id="file" type="file" accept=".flbackup" hidden>
+ <button class="primary" id="choose">选择 .flbackup 文件</button>
+ <small>也可以把单个备份文件拖到这里</small>
+</section>
+<section id="working" hidden>
+ <div class="summary"><strong id="status" role="status">正在检查</strong><span id="percent"></span></div>
+ <progress id="bar" value="0" max="100" aria-label="自检进度"></progress>
+ <button id="stop">停止检查</button>
+</section>
+<section id="result" tabindex="-1" hidden>
+ <div class="summary"><h2 id="title"></h2><span id="code"></span></div>
+ <dl id="stats" hidden>
+  <div><dt>项目</dt><dd id="projects"></dd></div>
+  <div><dt>业务流水</dt><dd id="entries"></dd></div>
+  <div><dt>附件原件</dt><dd id="files"></dd></div>
+  <div><dt>操作记录</dt><dd id="audit"></dd></div>
+ </dl>
+ <small id="total"></small>
+ <p id="hint"></p>
+ <div class="actions"><button class="primary" id="again">清除结果，重新选择</button></div>
+ <details id="info">
+  <summary>查看并保存脱敏诊断</summary>
+  <p>如果检查未通过，可以只把下面的诊断文件发给技术人员。里面只有格式标记和检查结果，不含文件名、金额、数量、日期或原始内容。</p>
+  <pre id="report"></pre>
+  <a id="save" download="BIIN-备份自检诊断.json">保存诊断文件</a>
+ </details>
+</section>
+<blockquote>自检不会上传文件、修改备份或写入工作台。通过后仍需在新工作台核对业务数据和导入条件。</blockquote>
+</article>
+<footer>请保留原始备份，妥善保管。旧账本的 .flbackup 与柏应整站的 .baice 用途不同，请勿改扩展名或重新压缩。</footer>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const MiB = 1024 * 1024;
+const problems = {
+  environment: '请把本页保存到电脑上，再用新版 Chrome 或 Edge 打开。不要在聊天窗口里预览。',
+  select: '请只选一个从旧账本导出的 .flbackup 文件。',
+  archive: '未识别到完整备份。请等下载完成，再选原文件检查。',
+  size: '文件超出当前自检工具的范围。请保留原件并提供脱敏诊断，不要自行删减内容。',
+  method: '文件经过压缩或加密。请选择旧系统直接导出的原始 .flbackup 文件。',
+  directory: '文件目录与原始备份不一致，可能有重复、缺漏或路径异常。请从旧系统重新导出。',
+  manifest: '没有找到受支持的完整备份清单。请核对导出选项，或提供脱敏诊断以便确认版本。',
+  integrity: '文件内容与校验信息不一致。请重新下载或从旧系统重新导出完整备份。',
+  schema: '账套格式或版本尚未识别。请保留原件，提供脱敏诊断以便确认兼容方式。',
+  owner: '未能确认全部记录和附件来自同一账套。请在旧系统核对导出来源。',
+  metadata: '附件登记与原件不一致或类型暂不支持。请重新导出含附件的完整备份。',
+  records: '记录的编号、类型或格式存在异常。请保留原件并提供脱敏诊断。',
+  unsupported: '备份含当前导入向导尚未支持的记录类型。请保留原件并提供脱敏诊断。',
+  settings: '含财务记录但缺少账套设置。请在旧系统核实启用日期和财税资料，保存设置后重新导出。',
+  empty: '备份里没有业务记录，请核对是否选中了正确账套。',
+  external: '发现这份备份单独无法迁移的协作或加密资料。请先保留旧系统和原件，核对所需的整站迁移方式。',
+  reference: '记录引用的项目、往来对象或附件不完整。请回到旧账本核对原件后重新导出。',
+  read: '没有完成读取。请把原始备份下载到本机，关闭其他占用文件的程序后重试。'
+};
+class CheckError extends Error {}
+function requireCheck(condition,code){
+  if(!condition)throw new CheckError(code);
+}
+const crcTable=Uint32Array.from({length:256},(_,v)=>{
+  for(let i=0;i<8;i++)v=v&1?0xedb88320^(v>>>1):v>>>1;
+  return v>>>0;
+});
+function crc32(bytes){
+  let crc=0xffffffff;
+  for(let i=0;i<bytes.length;i++)crc=crcTable[(crc^bytes[i])&255]^(crc>>>8);
+  return (crc^0xffffffff)>>>0;
+}
+async function sha256(bytes){
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('');
+}
+const decode = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+function json(bytes,code){
+  try{
+    let sealed=0;
+    const result=JSON.parse(typeof bytes==='string'?bytes:decode.decode(bytes),(key,value)=>{
+      if(key==='externalBankEnvelope')sealed++;
+      requireCheck(!['__proto__','constructor','prototype'].includes(key)&&
+        !(typeof value==='number'&&!Number.isFinite(value)),code);
+      return value;
+    });
+    if(sealed){
+      const rows=code==='schema'&&Array.isArray(result?.records)?result.records:code==='records'?[result]:[];
+      requireCheck(rows.filter(row=>row&&Object.hasOwn(row,'externalBankEnvelope')).length===sealed,'external');
+    }
+    return result;
+  }catch(error){throw error instanceof CheckError?error:new CheckError(code)}
+}
+const text = (value,limit=Infinity) => typeof value==='string' && value.length>0 && value.length<=limit && !value.includes('\0');
+const date = value => text(value,64)&&Number.isFinite(Date.parse(value));
+const recordId = value => text(value,100)&&/^[\w-]+$/.test(value)&&!Object.hasOwn(Object.prototype,value);
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+function header(bytes){
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  return {u16:n=>view.getUint16(n,true),u32:n=>view.getUint32(n,true)};
+}
+
+// Only the stored ZIP32 layout emitted by Filmledger. No paths are ever extracted.
+async function openArchive(file,report,signal){
+  const read=async(at,size)=>{
+    signal.throwIfAborted();
+    requireCheck(at>=0 && size>=0 && at+size<=file.size,'directory');
+    const bytes=new Uint8Array(await file.slice(at,at+size).arrayBuffer());
+    signal.throwIfAborted();
+    requireCheck(bytes.length===size,'read');
+    return bytes;
+  };
+  requireCheck(file.size>=22,'archive');
+  requireCheck(file.size<=0xffffffff,'size');
+  const end=header(await read(file.size-22,22));
+  requireCheck(end.u32(0)===0x06054b50 && !end.u16(20),'archive');
+  report.zip='zip32';
+  const count=end.u16(10),length=end.u32(12),start=end.u32(16);
+  requireCheck(length<=64*MiB,'size');
+  requireCheck(!end.u16(4)&&!end.u16(6)&&count===end.u16(8)&&start+length===file.size-22,'directory');
+  const cd=await read(start,length), data=header(cd), entries=new Map();
+  let pos=0,total=0;
+  for(let n=0;n<count;n++){
+    requireCheck(pos+46<=length&&data.u32(pos)===0x02014b50,'directory');
+    const flags=data.u16(pos+8), method=data.u16(pos+10), size=data.u32(pos+24), namesize=data.u16(pos+28);
+    const next=pos+46+namesize+data.u16(pos+30)+data.u16(pos+32);
+    requireCheck([0,2048].includes(flags)&&method===0&&size===data.u32(pos+20),'method');
+    requireCheck(next<=length && !data.u16(pos+34) && namesize<=64,'directory');
+    let name;
+    try{name=decode.decode(cd.subarray(pos+46,pos+46+namesize))}catch{throw new CheckError('directory')}
+    requireCheck(!entries.has(name)&&(name==='manifest.json'||name==='data.json'||(name.startsWith('attachments/')&&uuid.test(name.slice(12)))),'directory');
+    total+=size;
+    requireCheck(size<=256*MiB && total<=file.size,'size');
+    entries.set(name,{offset:data.u32(pos+42),crc:data.u32(pos+16),flags,size,namesize});
+    pos=next;
+  }
+  requireCheck(pos===length,'directory');
+  report.zip='stored';
+  report.manifest=entries.has('manifest.json')?'found':'missing';
+  requireCheck(entries.has('manifest.json')&&entries.has('data.json'),'manifest');
+  // Compare each local file header to the central entry and prohibit overlapping ranges.
+  let last=0;
+  for(const [name,item] of Array.from(entries).sort((a,b)=>a[1].offset-b[1].offset)){
+    requireCheck(item.offset===last,'directory');
+    const bytes=await read(item.offset,30+item.namesize),local=header(bytes);
+    requireCheck(local.u32(0)===0x04034b50&&local.u16(6)===item.flags&&local.u16(8)===0&&
+      local.u32(14)===item.crc&&local.u32(18)===item.size&&local.u32(22)===item.size&&
+      local.u16(26)===item.namesize&&bytes.subarray(30).every((v,i)=>v===name.charCodeAt(i)),'directory');
+    item.begin=item.offset+bytes.length+local.u16(28);
+    last=item.begin+item.size;
+    requireCheck(last<=start,'directory');
+  }
+  requireCheck(last===start,'directory');
+  return {entries,async load(name){
+    const item=entries.get(name),bytes=await read(item.begin,item.size);
+    requireCheck(crc32(bytes)===item.crc,'integrity');
+    if(name!=='manifest.json')requireCheck(await sha256(bytes)===item.sha256,'integrity');
+    signal.throwIfAborted();
+    return bytes;
+  }};
+}
+
+const allowedMime=new Set([
+  'application/pdf','image/jpeg','image/png','image/webp','application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain','text/markdown','text/csv'
+]);
+// Match the supported record families in lib/ledger.mjs. The workbench checks business rules separately.
+const kinds=new Set(['projectPlan','projectDocument','contractTemplate','contract','contractEvent',
+  'projectAddon','businessLink','projectReimbursement','workReminder','entry','project','contact',
+  'employee','payroll','labor','asset','settings','adjustment','taxPeriod','close','opening']);
+// Standalone copy of lib/filmledger-portable.mjs. Kept in sync by tests.
+function legacyEmptyDelete(a){
+ return a?.action==='manualDelete'&&a.before==='{}'&&a.after===''&&
+  typeof a.record_id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(a.record_id);
+}
+
+function receiptCheck(){
+ const bills=new Map(),receipts=new Map();
+ function accept(row,id){
+  if(!row||!Object.hasOwn(row,'externalBankEnvelope'))return true;
+  const {externalBankEnvelope:sealed,externalReceipt:receipt}=row;
+  if(row.kind!=='projectReimbursement'||row.id!==id||typeof id!=='string'||
+     !/^external-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)||
+     typeof receipt!=='string'||!/^BXW-[A-F0-9]{16}$/.test(receipt)||
+     typeof sealed!=='string'||sealed.length<160||sealed.length>4096||!/^[A-Za-z0-9_-]+$/.test(sealed))return false;
+  // A base64url value must not have padding, extra unused bits or missing bytes.
+  const raw=sealed.replaceAll('-','+').replaceAll('_','/');
+  if(raw.length%4===1||btoa(atob(raw)).replace(/=+$/,'')!==raw)return false;
+  const current=bills.get(id);
+  if(current)return current.receipt===receipt&&current.sealed===sealed;
+  if(receipts.has(receipt))return false;
+  bills.set(id,{receipt,sealed});
+  receipts.set(receipt,id);
+  return true;
+ }
+ return {accept,get size(){return bills.size}};
+}
+
+function checkLedger(data,entries,report){
+  report.app=data?.app==='filmledger-offline'?'offline':data?.app==='filmledger-cloud'?'cloud':'unknown';
+  report.schema=data?.schema===1?'v1':'unknown';
+  report.arrays=['records','uploads','audit'].every(key=>Array.isArray(data?.[key]))?'present':'missing';
+  requireCheck(report.app!=='unknown' && report.schema==='v1' && report.arrays==='present' &&
+    date(data.createdAt),'schema');
+  const {records,uploads,audit}=data;
+  let owner;
+  function checkOwner(value){
+    requireCheck(text(value) && value.length<=256 && !/[\s\\/\x00-\x1f\x7f]/.test(value) &&
+      !/^\.+$/.test(value)&&(!owner||owner===value),'owner');
+    owner=value;
+  }
+  const auditIds=new Set(),receipts=receiptCheck();
+  for(const a of audit){
+    requireCheck(recordId(a?.id)&&!auditIds.has(a.id)&&date(a.at)&&text(a.action,8192)&&recordId(a.record_id),'records');
+    requireCheck(!a.id.startsWith('finlink_')&&!/^fin_[a-f0-9]{64}$/.test(a.record_id),'external');
+    if(!legacyEmptyDelete(a))for(const encoded of [a.before,a.after]){
+      if(encoded===null)continue;
+      requireCheck(text(encoded,4_000_000),'records');
+      const history=json(encoded,'records');
+      requireCheck(history&&typeof history==='object'&&!Array.isArray(history),'records');
+      requireCheck(receipts.accept(history,a.record_id),'external');
+    }
+    if(a.owner!==undefined)checkOwner(a.owner);
+    auditIds.add(a.id);
+  }
+  const files=new Map();
+  requireCheck(uploads.length===entries.size-2,'metadata');
+  for(const f of uploads){
+    requireCheck(text(f?.id)&&uuid.test(f.id)&&!files.has(f.id)&&text(f.name,200)&&date(f.at)&&allowedMime.has(f.mime),'metadata');
+    const entry=entries.get('attachments/'+f.id);
+    requireCheck(entry&&Number.isSafeInteger(f.size)&&f.size===entry.size,'metadata');
+    requireCheck(text(f.object_key)&&f.object_key.endsWith('/'+f.id),'owner');
+    checkOwner(f.object_key.slice(0,-37));
+    if(f.owner!==undefined)checkOwner(f.owner);
+    files.set(f.id,{size:f.size,mime:f.mime,sha256:entry.sha256});
+  }
+  const ids=new Map();
+  let projects=0, entriesCount=0;
+  for(const row of records){
+    requireCheck(recordId(row?.id)&&!ids.has(row.id)&&text(row.kind,50),'records');
+    requireCheck(kinds.has(row.kind),'unsupported');
+    requireCheck((row.kind==='settings')===(row.id==='settings'),'records');
+    requireCheck(!row.opcOrderId&&!row.crmOpportunityId&&!row.driveId&&!row.driveFileId&&
+      receipts.accept(row,row.id)&&!/^fin_[a-f0-9]{64}$/.test(row.id),'external');
+    ids.set(row.id,row.kind);
+    if(row.kind==='project')projects++;
+    if(row.kind==='entry')entriesCount++;
+  }
+  requireCheck(records.some(row=>row.kind!=='settings'),'empty');
+  const accounting=['entry','labor','payroll','asset','adjustment','taxPeriod','close','opening'];
+  requireCheck(ids.has('settings')||!records.some(row=>accounting.includes(row.kind)),'settings');
+  function links(items){
+    if(items===undefined)return;
+    requireCheck(Array.isArray(items),'reference');
+    for(const item of items){
+      const entry=files.get(item?.id);
+      requireCheck(entry&&(item.sha256===undefined||item.sha256===entry.sha256)&&
+        (item.size==null||item.size===entry.size),'reference');
+    }
+  }
+  for(const row of records){
+    links(row.attachments);
+    if(row.projectId)requireCheck(ids.get(row.projectId)==='project','reference');
+    if(row.contactId)requireCheck(ids.get(row.contactId)==='contact','reference');
+    if(row.reimbursementId)requireCheck(ids.get(row.reimbursementId)==='projectReimbursement','reference');
+    if(row.kind==='contractTemplate'){
+      const template=files.get(row.fileId);
+      requireCheck(template&&template.sha256===row.sha256&&
+        template.mime==='application/vnd.openxmlformats-officedocument.wordprocessingml.document'&&
+        (!row.originalFileId||files.has(row.originalFileId)),'reference');
+    }
+    if(row.kind==='projectDocument'||(row.kind==='contractEvent'&&row.outputHash)){
+      const attachment=files.get(row.attachments?.[0]?.id);
+      requireCheck(attachment&&attachment.sha256===(row.kind==='projectDocument'?row.sha256:row.outputHash),'reference');
+    }
+    if(row.kind==='projectReimbursement'){
+      requireCheck(Array.isArray(row.lines),'records');
+      for(const line of row.lines)links(line?.attachments);
+      links(row.payment?.attachments);
+    }
+  }
+  return {encryptedBills:receipts.size,projects,entries:entriesCount,audit:audit.length,files:files.size,records:records.length};
+}
+async function inspect(file,report,signal){
+  requireCheck(file&&/\.flbackup$/i.test(file.name),'select');
+  requireCheck(window.crypto?.subtle && typeof signal.throwIfAborted==='function','environment');
+  report.stage='archive';
+  progress('正在核对文件目录',2);
+  const {entries,load}=await openArchive(file,report,signal);
+  report.stage='manifest';
+  progress('正在核对完整备份清单',8);
+  requireCheck(entries.get('manifest.json').size<=32*MiB,'size');
+  const manifest=json(await load('manifest.json'),'manifest');
+  requireCheck(manifest?.format==='filmledger-full-backup'&&manifest.version===1&&Array.isArray(manifest.files),'manifest');
+  report.manifest='v1';
+  requireCheck(manifest.files.length===entries.size-1,'manifest');
+  for(const row of manifest.files){
+    const item=entries.get(row?.name);
+    requireCheck(item&&row.name!=='manifest.json'&&!item.sha256&&item.size===row.size&&
+      text(row.sha256)&&/^[a-f0-9]{64}$/.test(row.sha256),'manifest');
+    item.sha256=row.sha256;
+  }
+  report.stage='data';
+  progress('正在核对账套结构与关联',16);
+  const stats=checkLedger(json(await load('data.json'),'schema'),entries,report);
+  report.stage='attachments';
+  let i=0;
+  for(const name of entries.keys()){
+    if(!name.startsWith('attachments/'))continue;
+    progress('正在核对附件原件 '+(i+1)+' / '+stats.files,20+Math.floor(79*i/stats.files));
+    await load(name);
+    i++;
+  }
+  report.stage='done';
+  return stats;
+}
+
+function progress(label,percent){
+  $('status').textContent=label;
+  $('bar').value=percent;
+  $('percent').textContent=percent+'%';
+}
+let active,download;
+function clear(){
+  active?.abort();
+  active=null;
+  if(download)URL.revokeObjectURL(download);
+  download=null;
+  $('save').removeAttribute('href');
+  $('info').open=false;
+  for(const id of ['report','total','projects','entries','audit','files','hint','title','code'])$(id).textContent='';
+  $('result').hidden=$('stats').hidden=$('working').hidden=true;
+  $('picker').hidden=false;
+  $('choose').focus();
+}
+function show(report,counts){
+  $('working').hidden=true;
+  $('result').toggleAttribute('data-failed',!counts);
+  $('title').textContent=counts?'备份结构与完整性检查通过':'暂未通过自检';
+  $('hint').textContent=counts?
+    '请用主账号登录刚开通的空白工作台，进入「公司与设置 → 工作台与备份 → 高级维护 → 导入片场账本」，选择原文件并核对预览。':problems[report.code];
+  if(counts){
+    if(counts.encryptedBills)$('hint').textContent+=' 其中 '+counts.encryptedBills+' 张报销单含加密收款资料。密钥留在旧服务器，请保留旧系统，付款前另行核实账号。';
+    $('stats').hidden=false;
+    for(const id of ['projects','entries','audit','files'])$(id).textContent=counts[id].toLocaleString('zh-CN');
+    $('total').textContent='账套记录共 '+counts.records.toLocaleString('zh-CN')+' 条，附件和操作记录另计。';
+  }else $('code').textContent=report.code;
+  // All values below come from fixed choices. Never serialize data, counts, filenames or exceptions.
+  const {version,code,stage,zip,manifest,app,schema,arrays}=report;
+  const result=JSON.stringify({version,code,stage,zip,manifest,app,schema,arrays},null,2);
+  $('report').textContent=result;
+  download=URL.createObjectURL(new Blob([result],{type:'application/json'}));
+  $('save').href=download;
+  $('result').hidden=false;
+  $('result').focus();
+}
+async function run(files){
+  if(!localPage||active||$('picker').hidden)return;
+  const file=files.length===1?files[0]:null;
+  $('file').value='';
+  $('picker').hidden=true;
+  $('working').hidden=false;
+  active=new AbortController();
+  const {signal}=active;
+  const report={version:'BIIN-FL-1',code:'ok',stage:'select'};
+  let counts;
+  try{counts=await inspect(file,report,signal)}
+  catch(error){report.code=error instanceof CheckError&&Object.hasOwn(problems,error.message)?error.message:'read'}
+  if(signal.aborted)return;
+  active=null;
+  show(report,counts);
+}
+$('choose').onclick=()=>$('file').click();
+$('file').onchange=()=>run($('file').files);
+$('again').onclick=$('stop').onclick=clear;
+document.ondragover=event=>{event.preventDefault();$('picker').classList.add('over')};
+document.ondragleave=()=>$('picker').classList.remove('over');
+document.ondrop=event=>{
+  event.preventDefault();
+  $('picker').classList.remove('over');
+  run(event.dataTransfer.files);
+};
+const localPage=location.protocol==='file:'||
+  (location.protocol==='http:'&&['127.0.0.1','[::1]','localhost'].includes(location.hostname));
+if(localPage)$('picker').hidden=false;
+else {
+  show({version:'BIIN-FL-1',code:'environment',stage:'select'});
+  $('again').hidden=true;
+}
+</script>
+</body>
+</html>

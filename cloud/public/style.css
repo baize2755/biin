@@ -2441,6 +2441,41 @@ dialog.drv-dialog::backdrop {background:#14222c70;backdrop-filter:blur(3px)}
  .bkp .bkp-maintenance summary{min-height:40px}
 }
 
+/* Importing a legacy ledger and moving a complete workspace are separate choices. */
+.bkp .bkp-maintenance h3{margin:0;font-size:15px;color:#203a60}
+.bkp .fl-entry,.bkp .fl-picker{padding:14px 16px;border:1px solid #d7e2f1;border-radius:11px;background:#f3f7fc}
+.bkp .fl-entry strong,.bkp .fl-move strong{font-size:14px;color:#263f63}
+.bkp .fl-move{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,286px),1fr));gap:12px}
+.bkp .fl-move>div{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;padding:14px 16px;border:1px solid #dce4ed;border-radius:11px}
+.bkp .fl-move :is(.bkp-progress,label,textarea){display:block;width:100%}
+.bkp .fl-move textarea{border:1px solid #bbccdf;border-radius:8px;font:inherit;color:inherit;padding:8px}
+.bkp .fl-move .bkp-actions{margin-top:auto;padding-top:5px}
+.bkp .fl-import h3:focus{outline:none}
+.bkp .fl-import .fl-steps{display:flex;flex:0 1 auto;gap:16px;flex-wrap:wrap;font-size:13px;color:#53677e}
+.bkp .fl-steps span,.bkp .fl-confirm{display:inline-flex;align-items:center;gap:6px}
+.bkp .fl-steps i{display:grid;place-items:center;border-radius:50%;width:22px;height:22px;background:#eef2f8;font-size:12px;font-style:normal}
+.bkp .fl-steps [aria-current]{color:#234577;font-weight:650}
+.bkp .fl-steps [aria-current] i{background:#345b94;color:#fff}
+.bkp .fl-picker{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-style:dashed;color:#294a78}
+.bkp .fl-picker>div{flex:1 1 140px;min-width:0}
+.bkp .fl-picker .button{font-size:13px;min-height:42px}
+.bkp .fl-import .fl-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,116px),1fr));gap:8px;margin:0;font-variant-numeric:tabular-nums}
+.bkp .fl-counts div{padding:10px 12px;background:#f3f7fc;border-radius:8px}
+.bkp .fl-counts dt{font-size:12px;color:#506680}
+.bkp .fl-counts dd{margin:2px 0 0;color:#214271;font-size:19px;font-weight:650}
+.bkp .fl-import .fl-encrypted{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;background:#fff6e6;color:#704511;border-radius:8px;font-size:13px;line-height:1.65}
+.bkp .fl-encrypted svg{flex:none;margin-top:2px}
+.bkp .fl-encrypted strong{display:block;font-size:14px}
+.bkp .fl-import>strong{color:#086459}
+.bkp .fl-confirm{cursor:pointer;min-height:36px;font-size:13px}
+.bkp .fl-confirm input{flex:none;width:18px;height:18px;margin:0;accent-color:#345b94}
+@media(max-width:660px){
+ .bkp .fl-move>div,.bkp .fl-entry,.bkp .fl-picker{padding:12px}
+ .bkp .fl-import .fl-steps{gap:10px}
+ .bkp .fl-picker .button,.bkp .fl-move .bkp-actions{width:100%}
+ .bkp .fl-picker .button,.bkp .fl-confirm{min-height:44px}
+}
+
 .baice-shell .sidebar .brand .brand-mark.custom-logo{background:transparent;overflow:hidden;display:grid;place-items:center;border-radius:7px}
 .brand-mark.custom-logo img{object-fit:contain;width:100%;height:100%;max-width:46px;max-height:46px}
 .w32-category{margin:14px 0;font-size:13px;color:#386158}

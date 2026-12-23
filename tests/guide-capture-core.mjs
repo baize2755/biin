@@ -170,9 +170,19 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await near('settings',text('旧账启用'),'旧账启用','在录入第一笔业务前接续已有余额。',314);
   await near('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',326);
   await text('高级维护').click();
-  const migration=text('迁移到新服务器');
-  await center(migration);
-  await capture('migrate',text('高级维护'),'高级维护','展开迁移说明，先让运维配对新服务器。',async()=>clip(Math.round((await migration.boundingBox()).y)-144,360));
+  const importButton=btn('导入片场账本');
+  const migrateButton=btn('导出账套文件');
+  const maintenance=page.locator('.bkp-maintenance');
+  await center(maintenance);
+  await capture('filmledger',importButton,'导入片场账本','在新工作台选择原始备份，先检查，再决定是否写入。',async()=>{
+    const top=Math.floor((await page.locator('.bw-safe.bkp').boundingBox()).y)-6;
+    return clip(top,2*Math.floor(((await text('迁移到新服务器').boundingBox()).y-top-4)/2));
+  });
+  await capture('migrate',migrateButton,'导出账套文件','仅搬账套时从这里导出。需要整套工作台时，请核对右侧的准备事项。',async()=>{
+    const top=Math.floor((await text('迁移到新服务器').boundingBox()).y)-9;
+    const block=await maintenance.boundingBox();
+    return clip(top,2*Math.ceil((block.y+block.height-top+22)/2));
+  });
   await text('高级维护').click();
   await text('版本与升级').click();
   await center(btn('检查更新'));
