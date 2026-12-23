@@ -52,6 +52,8 @@ test('中台独立认证、一次性激活、跨站保护、角色、停用和�
  await guest.api('login',{username:'member'+code,password},401);
  await root.cmd({action:'invite'},403,{origin:'https://not-this-host.example'});
  await root.cmd({action:'invite'},403,{'X-Baoying-CSRF':'bad'});
+ await root.cmd({action:'invite',code:'618273'},409,{'X-Forwarded-Proto':'https'});
+ assert.equal((await root.state()).invites.length,0);
  const setup2=await root.cmd({action:'account',username:'watch',role:'observer'});
  const staff=client();await staff.api('setup',activate(setup2.ticket,password));
  const s=await staff.state();assert.equal(s.members.length,1);assert.deepEqual(s.admins,[]);
