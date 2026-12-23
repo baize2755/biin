@@ -326,8 +326,9 @@ private struct WorkspaceShell: View {
     private var webScreen: some View {
         NavigationStack {
             WorkspaceWebView(webView: browser.view)
+                .allowsHitTesting(browser.pendingModule == nil)
                 .overlay(alignment: .top) {
-                    if browser.loading || closing {
+                    if browser.loading || browser.pendingModule != nil || closing {
                         ProgressView()
                             .padding(10)
                             .background(.regularMaterial, in: Capsule())
@@ -382,8 +383,8 @@ private struct WorkspaceShell: View {
                 }
                 Section("公司与账号") {
                     rows([.accounts, .settings, .updates, .guide])
-                    Button { open(.overview) } label: {
-                        Label("打开完整工作台", systemImage: "rectangle.on.rectangle")
+                    Button { showingWeb = true } label: {
+                        Label("返回工作台当前页面", systemImage: "rectangle.on.rectangle")
                     }
                 }
                 Section("本机") {
@@ -419,7 +420,9 @@ private struct WorkspaceShell: View {
 
     private func open(_ module: WorkspaceModule) {
         Task {
-            if await browser.open(module) { showingWeb = true }
+            await browser.open(module) {
+                if browser.isDashboard && !closing { showingWeb = true }
+            }
         }
     }
 }

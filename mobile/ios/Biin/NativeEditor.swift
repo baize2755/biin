@@ -141,6 +141,12 @@ struct NativeEditor: View {
     @State private var failure = ""
     @State private var conflict = false
     @State private var requestID = UUID().uuidString
+    @State private var overlap: Overlap?
+
+    private struct Overlap {
+        let message: String
+        let payload: [String: AnyHashable]
+    }
 
     init(section: NativeSection, client: NativeClient, revision: Int, day: Date, saved: @escaping (Date?) -> Void) {
         self.section = section
@@ -231,11 +237,20 @@ struct NativeEditor: View {
                 .modifier(PrimarySaveStyle())
                 .disabled(trimmedTitle.isEmpty || validation != nil || conflict)
                 .accessibilityIdentifier("native-save")
+                .confirmationDialog("档期重叠", isPresented: Binding(
+                    get: { overlap != nil }, set: { if !$0 { overlap = nil } }
+                ), titleVisibility: .visible, presenting: overlap) { pending in
+                    Button("仍要安排") { Task { await save(confirmed: pending.payload) } }
+                    Button("返回修改", role: .cancel) {}
+                } message: { pending in
+                    Text(pending.message)
+                }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
         }
         .disabled(saving)
+        .onChange(of: client.session) { _, _ in overlap = nil }
         .navigationTitle(isLead ? "新增线索" : "新建个人日程")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden()
@@ -258,7 +273,7 @@ struct NativeEditor: View {
         DatePicker(label, selection: selection, in: WorkspaceDates.interval, displayedComponents: .date)
     }
 
-    private var payload: [String: Any] {
+    private var payload: [String: AnyHashable] {
         if isLead {
             return ["revision": revision, "requestId": requestID, "title": trimmedTitle,
                     "company": company, "person": person, "contact": contact, "notes": note,
@@ -270,13 +285,26 @@ struct NativeEditor: View {
                 "toTime": timed ? WorkspaceDates.time(toTime) : ""]
     }
 
-    private func save() async {
+    private func save(confirmed: [String: AnyHashable]? = nil) async {
         guard !saving, !trimmedTitle.isEmpty, validation == nil, !conflict else { return }
+        var submission = payload
+        if let confirmed {
+            guard section == .calendar, submission == confirmed else {
+                failure = "日程已修改，请重新核对档期。"
+                return
+            }
+            submission["confirmOverlap"] = true
+        }
         saving = true
         failure = ""
         defer { saving = false }
         do {
-            let result = try await client.request(isLead ? "createLead" : "createEvent", payload)
+            let result = try await client.request(isLead ? "createLead" : "createEvent", submission.mapValues { $0.base })
+            if section == .calendar && !result.ok && result.status == 412 {
+                submission.removeValue(forKey: "confirmOverlap")
+                overlap = Overlap(message: result.error, payload: submission)
+                return
+            }
             guard result.ok else {
                 conflict = result.status == 409 || result.status == 408 || result.status >= 500
                 failure = result.error.isEmpty ? "保存失败，请检查工作台权限和输入。" : result.error

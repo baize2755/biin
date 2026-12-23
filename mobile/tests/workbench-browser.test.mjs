@@ -831,6 +831,14 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     const updated = await native(page, 'calendar');
     assert.ok(updated.items.some(row => row.kind === 'personal' && row.fromTime === '09:30' && row.note === event.note));
     assert.ok(updated.items.some(row => row.kind === 'follow' && row.date === '2026-12-28'));
+    const overlap = { ...event, revision: updated.revision, title: '同一时段试装', fromTime: '10:30', toTime: '11:30' };
+    const warning = await native(page, 'createEvent', overlap, 412);
+    assert.match(warning.error, /合成外景沟通/);
+    assert.equal((await api('calendar/state')).personalVersion, updated.revision);
+    await native(page, 'createEvent', { ...overlap, confirmOverlap: true });
+    const confirmed = await native(page, 'calendar');
+    assert.ok(confirmed.items.some(row => row.title === overlap.title));
+    await native(page, 'createEvent', { ...event, revision: confirmed.revision, fromTime: '11:30', toTime: '12:30' });
     const tax = await api('mobile/tax-reminders');
     assert.ok(!(await native(page, 'tax', { month: tax.month })).metrics.some(m => m.label === '待确认进项税额'));
     await api('mobile/tax-reminders', { action: 'configure', revision: tax.revision, profile: {
@@ -852,6 +860,15 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
   });
 
   await t.test('restricted sales, unknown actions, canceled jobs, sign-out and pending forms fail safely', async () => {
+    const reader = credentials('calendar-reader');
+    const invite = await api('accounts', { action: 'invite', username: reader.username,
+      displayName: '只读排期', roles: ['admin'], clientIds: [], supplierIds: [], overrides: { 'project.write': 'deny' } });
+    authCookie(await studio.request('/ledger/auth/activate', { body: { token: invite.activationToken, password: reader.password } }));
+    const viewer = await signedIn(studio, phone, reader);
+    const readOnly = await native(viewer.page, 'calendar');
+    assert.equal(readOnly.canWrite, false);
+    await native(viewer.page, 'createEvent', { revision: readOnly.revision, title: '无权排期' }, 403);
+    await viewer.context.close();
     const sales = credentials('native-sales');
     const invitation = await api('accounts', { action: 'invite', username: sales.username,
       displayName: '测试销售', roles: ['sales'], clientIds: [], supplierIds: [], overrides: {} });

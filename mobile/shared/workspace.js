@@ -299,6 +299,14 @@
   const fen = amount => Number.isSafeInteger(amount) ? yuan(amount / 100) : '';
   const joined = (...parts) => parts.filter(Boolean).join(' · ');
   const byDate = (a, b) => b.date.localeCompare(a.date);
+  const beijing = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  function localDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    return Number.isFinite(date.valueOf()) ? beijing.format(date) : '';
+  }
 
   async function call(signal, path, body) {
     const send = window.filmledger?.workspaceFetch || window.fetch.bind(window);
@@ -361,9 +369,9 @@
           const lines = record.lines || [];
           const complete = lines.length && lines.every(line => line.amount);
           const total = complete ? lines.reduce((sum, line) => sum + Math.round(Number(line.amount) * 100), 0) : null;
-          const statuses = { draft: '草稿', approved: '已审核', paid: '已付款', advance_settled: '已用备用金核销' };
+          const statuses = { draft: '草稿', approved: '已入账 · 待还款', paid: '已还款', advance_settled: '已用备用金核销' };
           return row({ ...base, title: project || record.code, subtitle: joined(contact, lines.length + ' 笔'),
-            status: statuses[record.status] || '待核对', date: record.createdAt?.slice(0, 10), amount: fen(total),
+            status: statuses[record.status] || '待核对', date: localDate(record.createdAt), amount: fen(total),
             fields: fields([['报销单号', record.code], ['垫付人', contact], ...lines.map((line, index) =>
               [(index + 1) + ' ' + (line.category || '明细'), joined(line.date, line.purpose, yuan(line.amount), line.receiptStatus)])]) });
         }
@@ -372,6 +380,19 @@
     if (['entry', 'contract', 'projectReimbursement'].includes(kind)) items.sort(byDate);
     else items.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
     return { items, revision, subtitle: kind === 'entry' ? month : '' };
+  }
+
+  // Match CAL_PHASES and timeOverlap in lib/calendar.mjs in this standalone client asset.
+  const phases = { creative: '创意脚本', preproduction: '前期筹备', shoot: '拍摄', edit: '剪辑',
+    finish: '后期制作', delivery: '交付', custom: '其他制作' };
+  const phaseName = key => Object.hasOwn(phases, key) ? phases[key] : key;
+
+  function occupied(slot, event) {
+    if (!event.busy || !event.start || event.start > slot.end || event.end < slot.start) return false;
+    if (slot.fromTime && event.fromTime && slot.start === slot.end && event.start === event.end) {
+      return slot.fromTime < event.toTime && event.fromTime < slot.toTime;
+    }
+    return true;
   }
 
   async function projectDetail(signal, id) {
@@ -384,8 +405,8 @@
       ['预计成本', fen(finance?.forecastCents)]]);
     const items = (data.plan?.tasks || []).filter(t => !t.archived).map(t => {
       const done = !!(t.done || t.actualDate);
-      return row({ id: t.id, title: t.title, kind: 'task', subtitle: t.phase, date: t.startDate,
-        end: t.endDate, status: done ? '已完成' : '待完成', done,
+      return row({ id: t.id, title: t.title, kind: 'task', subtitle: phaseName(t.phase), date: t.startDate || t.endDate,
+        end: t.endDate || t.startDate, status: done ? '已完成' : '待完成', done,
         fields: fields([['地点', t.location], ['实际完成', t.actualDate]]) });
     });
     return { title: project.name, subtitle: joined(project.code, project.status, client), metrics, items };
@@ -401,15 +422,15 @@
           ['来源', lead.source], ['下次跟进', lead.followUpDate], ['最近沟通', lead.history?.[0]?.note]]) })) };
   }
 
-  function calendar(data) {
+  function calendar(data, canWrite) {
     const kinds = { personal: '个人日程', task: '项目排期', follow: '商务跟进', order: '委托',
       milestone: '履约节点', tax: '税务提醒' };
-    return { revision: data.personalVersion, canWrite: true, subtitle: data.warning || '',
+    return { revision: data.personalVersion, canWrite, subtitle: data.warning || '',
       items: data.events.map(event => row({ id: event.id, ref: event.ref, kind: event.kind,
         title: event.title, subtitle: joined(kinds[event.kind], event.projectName), detail: event.detail,
         note: event.note, done: event.done, date: event.start, end: event.end,
         fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.busy ? '占用档期' : '',
-        fields: fields([['阶段', event.phase], ['项目', event.projectName], ['伙伴', event.partner]]) })) };
+        fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner]]) })) };
   }
 
   function tax(data) {
@@ -427,7 +448,7 @@
     const folders = new Map(data.folders.map(folder => [folder.id, folder.name]));
     return { items: data.files.filter(file => !file.trash).map(file => row({
       id: file.id, title: file.name, kind: 'file', subtitle: folders.get(file.folderId) || '工作云盘',
-      date: file.at?.slice(0, 10), status: file.private ? '内部资料' : '',
+      date: localDate(file.at), status: file.private ? '内部资料' : '',
       fields: fields([['文件格式', file.mime], ['文件大小', file.size + ' 字节']])
     })).sort(byDate) };
   }
@@ -471,7 +492,7 @@
       }
       case 'project': return projectDetail(signal, input.id);
       case 'leads': return leads(await call(signal, 'crm'));
-      case 'calendar': return calendar(await call(signal, 'calendar/state'));
+      case 'calendar': return calendar(await call(signal, 'calendar/state'), has('project.write'));
       case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));
       case 'drive': return drive(await call(signal, 'drive/state'));
       case 'createLead': {
@@ -483,6 +504,14 @@
         break;
       }
       case 'createEvent': {
+        if (!has('project.write')) throw failure(403, '当前账号没有排期权限。');
+        if (input.busy === true && input.confirmOverlap !== true) {
+          const current = await call(signal, 'calendar/state');
+          if (current.personalVersion !== revision) throw failure(409, '个人日程已更新，请刷新后重试。');
+          const clashes = current.events.filter(event => occupied(input, event));
+          if (clashes.length) throw failure(412, '与「' + clashes[0].title + '」' +
+            (clashes.length > 1 ? '等 ' + clashes.length + ' 项安排' : '') + '时间重叠，请核对档期。');
+        }
         const saved = await call(signal, 'calendar/personal', { personalVersion: revision, title: input.title,
           start: input.start, end: input.end, fromTime: input.fromTime, toTime: input.toTime,
           note: input.note, busy: input.busy === true, done: false });
@@ -493,6 +522,9 @@
         const saved = await call(signal, 'mobile/tax-reminders', { action: 'mark', revision, month,
           id: input.id, done: input.done });
         if (saved.events?.some(event => event.id === input.id && event.done === input.done)) return {};
+        // An old reminder may drop out of the rolling calendar after undo.
+        if (input.done === false && saved.revision > revision && saved.profile?.done &&
+            !Object.hasOwn(saved.profile.done, input.id) && !saved.events?.some(event => event.id === input.id)) return {};
         break;
       }
     }

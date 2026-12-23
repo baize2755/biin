@@ -156,18 +156,22 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         return true
     }
 
-    func open(_ module: WorkspaceModule) async -> Bool {
-        guard active, !presentationsProtected, isDashboard, pendingModule == nil else { return false }
+    func open(_ module: WorkspaceModule, reveal: () -> Void) async {
+        guard active, !presentationsProtected, isDashboard, pendingModule == nil else { return }
         pendingModule = module
         defer { pendingModule = nil }
         var opened = false
         for _ in 0..<10 {
-            guard active, !presentationsProtected, isDashboard, !Task.isCancelled else { return false }
+            guard active, !presentationsProtected, isDashboard, !Task.isCancelled else { return }
             if await number("window.BiinMobile?.canLeave() === false") == 1 {
+                reveal()
                 notify("请先完成或关闭工作台中打开的表单。")
-                return false
+                return
             }
             if await number("window.BiinMobile?.open('\(module.rawValue)')") == 1 {
+                // Show the existing session before waiting for asynchronous web dialogs.
+                // A timeout or device lock must never leave an editor hidden behind a tab.
+                reveal()
                 opened = true
                 break
             }
@@ -175,15 +179,14 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         }
         guard opened else {
             notify("当前账号无法打开「\(module.title)」。请核对工作台权限。")
-            return false
+            return
         }
         for _ in 0..<45 {
-            guard active, !presentationsProtected, isDashboard, !Task.isCancelled else { return false }
-            if await number("window.BiinMobile?.ready('\(module.rawValue)')") == 1 { return true }
+            guard active, !presentationsProtected, isDashboard, !Task.isCancelled else { return }
+            if await number("window.BiinMobile?.ready('\(module.rawValue)')") == 1 { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
         notify("「\(module.title)」尚未就绪，请核对工作台版本和账号权限。")
-        return false
     }
 
     func reload() async {
