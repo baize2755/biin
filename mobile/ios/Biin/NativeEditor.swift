@@ -120,6 +120,7 @@ struct NativeEditor: View {
     let section: NativeSection
     let client: NativeClient
     let saved: (Date?) -> Void
+    private let initialDay: Date
 
     @Environment(\.dismiss) private var dismiss
     @State private var revision: Int
@@ -145,6 +146,7 @@ struct NativeEditor: View {
         self.section = section
         self.client = client
         self.saved = saved
+        self.initialDay = day
         _revision = State(initialValue: revision)
         _start = State(initialValue: day)
         _end = State(initialValue: day)
@@ -156,7 +158,8 @@ struct NativeEditor: View {
     private var isLead: Bool { section == .leads }
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var changed: Bool {
-        ![title, company, person, contact, note].allSatisfy(\.isEmpty) || followUp || timed || !busy
+        ![title, company, person, contact, note].allSatisfy(\.isEmpty)
+            || followUp || timed || !busy || start != initialDay || end != initialDay
     }
 
     private var validation: String? {
@@ -275,7 +278,7 @@ struct NativeEditor: View {
         do {
             let result = try await client.request(isLead ? "createLead" : "createEvent", payload)
             guard result.ok else {
-                conflict = result.status == 409
+                conflict = result.status == 409 || result.status == 408 || result.status >= 500
                 failure = result.error.isEmpty ? "保存失败，请检查工作台权限和输入。" : result.error
                 return
             }

@@ -342,7 +342,7 @@ private struct WorkspaceShell: View {
                     if browser.isDashboard {
                         ToolbarItem(placement: .navigation) {
                             Button {
-                                Task { if await browser.canShowMore() { showingWeb = false } }
+                                Task { if await browser.canReturnToNative() { showingWeb = false } }
                             } label: {
                                 Label("返回", systemImage: "chevron.backward")
                             }

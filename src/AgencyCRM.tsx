@@ -305,7 +305,18 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
       return null;
     }
   }
-  useEffect(()=>{if(viewOk("opportunities"))void refresh();return ()=>{latestRead.current++;};},[permissions?.join(",")]);
+  useEffect(()=>{
+    if(!viewOk("opportunities"))return;
+    void refresh();
+    const onSaved=(event:Event)=>{
+      if((event as CustomEvent).detail==="createLead")void refresh();
+    };
+    window.addEventListener("biin-mobile-saved",onSaved);
+    return ()=>{
+      latestRead.current++;
+      window.removeEventListener("biin-mobile-saved",onSaved);
+    };
+  },[permissions?.join(",")]);
   useEffect(()=>{setView(preferred());setProjectId(initial?.projectId||"");setOpportunityId(initial?.opportunityId||"");setClientId("");setQuery("");setCategory("");setStage("");setDetail("overview");setFilter(initial?.dueOnly?"due":"all");setQuickAdd(Boolean(initial?.quickAdd));},[initial?.view,initial?.projectId,initial?.opportunityId,initial?.quickAdd,initial?.dueOnly,permissions?.join(",")]);
   function selectView(v:View){setView(v);setClientId("");setOpportunityId("");setDetail("overview");setQuery("");setCategory("");setStage("");setStatus("");setFilter("all");setQuickAdd(false);setError("");if(v==="leads")setProjectId("");}
   function edit(e:Editor){setError("");setStatus("");setEditor(e);}

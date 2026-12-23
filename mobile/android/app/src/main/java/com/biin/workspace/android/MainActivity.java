@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -35,6 +36,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -54,17 +56,26 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends Activity {
     private static final int PICK_FILE = 26;
-    private static final String[] TAB_IDS = {"overview", "projects", "entries", "contacts", "more"};
-    private static final String[] TAB_TITLES = {"总览", "项目", "流水", "往来", "我的"};
+    private static final String[] TAB_IDS = {"overview", "projects", "calendar", "entries", "more"};
+    private static final String[] TAB_TITLES = {"总览", "项目", "日历", "流水", "我的"};
+    private static final int[] TAB_ICONS = {R.drawable.ic_overview, R.drawable.ic_projects,
+            R.drawable.ic_calendar, R.drawable.ic_entries, R.drawable.ic_more};
 
     private final ExecutorService background = Executors.newCachedThreadPool();
-    private final Button[] tabs = new Button[TAB_IDS.length];
+    private final LinearLayout[] tabs = new LinearLayout[TAB_IDS.length];
+    private final ImageView[] tabIcons = new ImageView[TAB_IDS.length];
+    private final TextView[] tabLabels = new TextView[TAB_IDS.length];
     private SharedPreferences preferences;
     private LinearLayout root;
+    private LinearLayout stage;
     private LinearLayout navigation;
     private FrameLayout body;
     private TextView title;
-    private Button workspaceButton;
+    private ImageButton workspaceButton;
+    private ImageButton refreshButton;
+    private ImageButton backButton;
+    private ImageView brand;
+    private NativeWorkspace screens;
     private ProgressBar progress;
     private WebView web;
     private WorkspaceOrigin origin;
@@ -77,12 +88,11 @@ public final class MainActivity extends Activity {
     private String remembered = "";
     private String bridgeSource = "";
     private String currentTab = "";
-    private String tabBeforeMore = "overview";
     private String failedUrl = "";
     private boolean documentFailed;
     private boolean bridgeReady;
     private boolean busy;
-    private int canvas, surface, text, muted, accent, accentContainer, action, onAction, errorTone;
+    int canvas, surface, text, muted, accent, accentContainer, action, onAction, errorTone;
     private long session;
     private long document;
     private long navigationRequest;
@@ -124,27 +134,37 @@ public final class MainActivity extends Activity {
             return android.os.Build.VERSION.SDK_INT >= 30
                     ? WindowInsets.CONSUMED : insets.consumeSystemWindowInsets();
         });
-        getWindow().setStatusBarColor(canvas);
-        getWindow().setNavigationBarColor(canvas);
+        if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
+        getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
         int lightBars = getResources().getBoolean(R.bool.light_bars)
                 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0;
-        getWindow().getDecorView().setSystemUiVisibility(lightBars | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        getWindow().getDecorView().setSystemUiVisibility(lightBars | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), 0, dp(12), 0);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.drawable.biin_icon);
-        header.addView(icon, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        backButton = iconButton(R.drawable.ic_back, "返回", this::back);
+        backButton.setVisibility(View.GONE);
+        header.addView(backButton);
+        brand = new ImageView(this);
+        brand.setImageResource(R.drawable.biin_icon);
+        header.addView(brand, new LinearLayout.LayoutParams(dp(32), dp(32)));
         title = text(getString(R.string.app_name), 17, text, true);
         title.setMinHeight(dp(56));
         LinearLayout.LayoutParams titleLayout = new LinearLayout.LayoutParams(0, -2, 1);
         titleLayout.setMarginStart(dp(9));
         header.addView(title, titleLayout);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        workspaceButton = button("工作空间", false);
-        workspaceButton.setOnClickListener(view -> manageWorkspace());
-        header.addView(workspaceButton, new LinearLayout.LayoutParams(-2, -2));
+        refreshButton = iconButton(R.drawable.ic_refresh, "刷新", () -> {
+            if (screens != null) screens.reload();
+        });
+        refreshButton.setVisibility(View.GONE);
+        header.addView(refreshButton);
+        workspaceButton = iconButton(R.drawable.ic_workspace, "工作空间与退出", this::manageWorkspace);
+        header.addView(workspaceButton);
         root.addView(header);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -153,22 +173,34 @@ public final class MainActivity extends Activity {
         progress.setVisibility(View.INVISIBLE);
         root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
 
+        stage = new LinearLayout(this);
+        root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         body = new FrameLayout(this);
-        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         navigation = new LinearLayout(this);
-        navigation.setPadding(dp(8), dp(6), dp(8), dp(6));
+        navigation.setGravity(Gravity.CENTER);
+        navigation.setPadding(dp(4), dp(4), dp(4), dp(4));
         navigation.setBackgroundColor(surface);
         for (int i = 0; i < tabs.length; i++) {
             final String id = TAB_IDS[i];
-            tabs[i] = button(TAB_TITLES[i], false);
-            tabs[i].setPadding(0, 0, 0, 0);
-            tabs[i].setOnClickListener(view -> {
-                if (id.equals("more")) protectDraft(this::showMore);
-                else shortcut(id);
-            });
-            navigation.addView(tabs[i], new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout tab = tabs[i] = column();
+            tab.setGravity(Gravity.CENTER);
+            tab.setContentDescription(TAB_TITLES[i]);
+            tab.setFocusable(true);
+            tab.setMinimumHeight(dp(64));
+            tab.setOnClickListener(view -> protectDraft(() -> {
+                if (screens != null) screens.tab(id);
+            }));
+            ImageView icon = tabIcons[i] = new ImageView(this);
+            icon.setImageResource(TAB_ICONS[i]);
+            icon.setPadding(0, dp(4), 0, dp(4));
+            tab.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(32)));
+            TextView label = tabLabels[i] = text(TAB_TITLES[i], 12, muted, true);
+            label.setGravity(Gravity.CENTER);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            label.setPadding(0, dp(2), 0, 0);
+            tab.addView(label);
         }
-        root.addView(navigation);
+        arrangeNavigation(getResources().getConfiguration());
         setContentView(root);
         if (android.os.Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -179,6 +211,29 @@ public final class MainActivity extends Activity {
         WorkspaceOrigin previous = WorkspaceOrigin.parse(remembered);
         if (previous == null) showConnect("");
         else connect(previous);
+    }
+
+    @Override public void onConfigurationChanged(Configuration configuration) {
+        super.onConfigurationChanged(configuration);
+        arrangeNavigation(configuration);
+        if (screens != null) screens.resize();
+    }
+
+    private void arrangeNavigation(Configuration configuration) {
+        boolean rail = configuration.screenWidthDp >= 600 && configuration.screenHeightDp >= 500
+                && configuration.fontScale <= 1.5f;
+        stage.removeAllViews();
+        navigation.removeAllViews();
+        stage.setOrientation(rail ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        navigation.setOrientation(rail ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        for (LinearLayout tab : tabs) {
+            navigation.addView(tab, rail ? new LinearLayout.LayoutParams(-1, -2)
+                    : new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        navigation.setElevation(rail ? dp(1) : 0);
+        stage.addView(body, rail ? new LinearLayout.LayoutParams(0, -1, 1)
+                : new LinearLayout.LayoutParams(-1, 0, 1));
+        stage.addView(navigation, rail ? 0 : 1, new LinearLayout.LayoutParams(rail ? dp(88) : -1, rail ? -1 : -2));
     }
 
     private void showConnect(String message) {
@@ -388,6 +443,7 @@ public final class MainActivity extends Activity {
                 + "if (location.pathname==='/ledger/portal/'&&document.querySelector('script[src$=\"/portal.js\"]')) return 'portal'; "
                 + "return 'other'; })()", result -> {
             if (source != web || loaded != document || documentFailed) return;
+            if (bridgeReady) return; // Hash changes are still the same workspace document.
             String page = result == null ? "" : result;
             boolean ledger = page.equals("\"ledger\"");
             boolean access = page.equals("\"access\"");
@@ -405,12 +461,15 @@ public final class MainActivity extends Activity {
                 return;
             }
             source.evaluateJavascript("if (" + same + " && " + ledgerPath + ") {\n"
-                    + bridgeSource + "\n}", ignored -> {
-                if (source != web || loaded != document) return;
-                bridgeReady = !bridgeSource.isEmpty();
+                    + bridgeSource + "\n}; Boolean(window.BiinMobile?.request)", installed -> {
+                if (source != web || loaded != document || documentFailed || bridgeReady) return;
+                bridgeReady = "true".equals(installed);
                 navigation.setVisibility(bridgeReady ? View.VISIBLE : View.GONE);
-                updateSelected("overview");
                 exports.attach(source, origin, this::trustedDocument, this::printPage);
+                if (bridgeReady) {
+                    screens = new NativeWorkspace(this, source, origin, this::trustedDocument);
+                    screens.tab("overview");
+                }
             });
         });
     }
@@ -425,12 +484,11 @@ public final class MainActivity extends Activity {
                 && !documentFailed && bridgeReady;
     }
 
-    private void shortcut(String id) {
+    void shortcut(String id) {
         if (!trustedDocument()) {
             notice("请先登录工作空间。");
             return;
         }
-        removePanel();
         WebView source = web;
         long request = ++navigationRequest;
         long loaded = document;
@@ -441,6 +499,10 @@ public final class MainActivity extends Activity {
                 notice("入口暂不可用。请确认权限，或先处理当前表单。");
                 return;
             }
+            if (screens != null) screens.webOpened();
+            removePanel();
+            setHeader("工作台", true, false);
+            updateSelected(id);
             waitReady(source, request, loaded, id, 25);
         });
     }
@@ -462,71 +524,82 @@ public final class MainActivity extends Activity {
     }
 
     private void protectDraft(Runnable action) {
-        if (!trustedDocument()) {
+        if (!trustedDocument() || screens != null && !screens.showingWeb()) {
             action.run();
             return;
         }
         WebView source = web;
         long loaded = document;
         source.evaluateJavascript("window.BiinMobile && window.BiinMobile.canLeave()", allowed -> {
-            if (web != source || document != loaded) return;
+            if (web != source || document != loaded || !trustedDocument()) return;
             if ("true".equals(allowed)) action.run();
             else notice("请先完成、保存或关闭当前表单。");
         });
     }
 
-    private void updateSelected(String id) {
+    void updateSelected(String id) {
         currentTab = id;
         boolean listed = false;
         for (String tab : TAB_IDS) if (tab.equals(id)) listed = true;
         for (int i = 0; i < tabs.length; i++) {
             boolean active = TAB_IDS[i].equals(listed ? currentTab : "more");
             tabs[i].setSelected(active);
-            tabs[i].setTextColor(active ? accent : muted);
-            tabs[i].setBackground(buttonBackground(active ? accentContainer : surface));
+            tabLabels[i].setTextColor(active ? accent : muted);
+            tabIcons[i].setColorFilter(active ? accent : muted);
+            tabIcons[i].setBackground(background(active ? accentContainer : surface, dp(20)));
+            tabs[i].setBackground(buttonBackground(android.graphics.Color.TRANSPARENT));
         }
     }
 
-    private void showMore() {
+    void showMore() {
         if (!trustedDocument()) return;
         LinearLayout panel = panel();
-        panel.addView(text("我的", 28, text, true));
-        addBlock(panel, text(origin.toString(), 13, muted, false), 4, -2);
+        panel.addView(text(origin.toString(), 14, muted, false));
         group(panel, "快速办理", new String[][]{
                 {"quick-entry", "记一笔业务"}, {"reimbursements", "项目报销单"},
-                {"planner", "项目规划"}, {"ai-tasks", "智能任务"}});
+                {"tax", "税务提醒"}, {"ai-tasks", "智能任务"}});
         group(panel, "项目与协作", new String[][]{
-                {"finance", "资金与收益"}, {"partnerships", "项目合伙与预算"}, {"opc-network", "协作网络"}, {"calendar", "日历"}, {"drive", "云盘"}});
+                {"finance", "资金与收益"}, {"partnerships", "项目合伙与预算"}, {"opc-network", "协作网络"},
+                {"planner", "项目规划"}, {"drive", "工作云盘"}});
         group(panel, "客户与合同", new String[][]{
-                {"leads", "线索池"}, {"crm", "客户管理"}, {"company-query", "企业查询 · 企查查"},
+                {"leads", "线索池"}, {"contacts", "往来"}, {"crm", "客户管理"}, {"company-query", "企业查询 · 企查查"},
                 {"contracts", "合同"}, {"website", "官网"}});
         group(panel, "账务与设置", new String[][]{
                 {"accounts", "账号与权限"}, {"invoices", "发票"}, {"people", "人员"},
-                {"assets", "资产"}, {"reports", "财报"}, {"tax", "税算"}, {"settings", "设置"},
+                {"assets", "资产"}, {"reports", "财报"}, {"tax-desk", "税务与月结"}, {"settings", "设置"},
                 {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"},
                 {"updates", "版本更新"}, {"guide", "使用指南"}});
         Button workspaces = button("工作空间与退出", false);
         addBlock(panel, workspaces, 16, -2);
         workspaces.setOnClickListener(view -> manageWorkspace());
-        if (!currentTab.equals("more")) tabBeforeMore = currentTab;
-        showPanel(panel).setTag("more");
+        setHeader("我的", false, false);
+        showPanel(panel);
         updateSelected("more");
     }
 
     private void group(LinearLayout parent, String heading, String[][] items) {
-        addBlock(parent, text(heading, 15, muted, true), 20, -2);
+        addBlock(parent, text(heading, 14, accent, true), 20, -2);
+        LinearLayout group = column();
+        group.setBackground(background(surface, dp(20)));
+        addBlock(parent, group, 8, -2);
         for (String[] item : items) {
             Button button = button(item[1], false);
+            button.setTextColor(text);
+            button.setBackground(buttonBackground(android.graphics.Color.TRANSPARENT));
+            button.setPaddingRelative(dp(16), dp(10), dp(12), dp(10));
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_next, 0);
+            button.setCompoundDrawableTintList(ColorStateList.valueOf(muted));
             button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            addBlock(parent, button, 5, -2);
-            button.setOnClickListener(view -> shortcut(item[0]));
+            addBlock(group, button, 0, -2);
+            button.setOnClickListener(view -> {
+                if (screens != null) screens.open(item[0]);
+            });
         }
     }
 
     private void manageWorkspace() {
         if (busy || origin == null) return;
-        protectDraft(() -> new AlertDialog.Builder(this).setTitle("工作空间")
-                .setMessage(origin.toString())
+        protectDraft(() -> new AlertDialog.Builder(this).setTitle(origin.toString())
                 .setItems(new String[]{"切换工作空间", "退出登录", "返回工作台"}, (dialog, choice) -> {
                     if (choice == 2) return;
                     new AlertDialog.Builder(this).setTitle(choice == 0 ? "切换工作空间" : "退出登录")
@@ -590,9 +663,10 @@ public final class MainActivity extends Activity {
 
     private void back() {
         if (busy) return;
-        if (sheet != null && sheet.getTag() != null && sheet.getTag().equals("more")) {
-            removePanel();
-            updateSelected(tabBeforeMore);
+        if (screens != null) {
+            protectDraft(() -> {
+                if (screens != null && !screens.back()) moveTaskToBack(true);
+            });
             return;
         }
         if (web == null) {
@@ -606,7 +680,43 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void clearScreens() {
+        navigationRequest++;
+        if (screens != null) screens.close();
+        screens = null;
+        setHeader(getString(R.string.app_name), false, false);
+    }
+
+    void signInAgain() {
+        if (web == null) return;
+        notice("登录已过期，请重新登录。");
+        showLoading();
+        web.reload();
+    }
+
+    void setHeader(String label, boolean canGoBack, boolean canRefresh) {
+        title.setText(label);
+        brand.setVisibility(canGoBack ? View.GONE : View.VISIBLE);
+        backButton.setVisibility(canGoBack ? View.VISIBLE : View.GONE);
+        refreshButton.setVisibility(canRefresh ? View.VISIBLE : View.GONE);
+        progress.setVisibility(View.INVISIBLE);
+    }
+
+    ImageButton iconButton(int icon, String description, Runnable action) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);
+        button.setColorFilter(accent);
+        button.setContentDescription(description);
+        button.setBackground(buttonBackground(android.graphics.Color.TRANSPARENT));
+        button.setMinimumWidth(dp(48));
+        button.setMinimumHeight(dp(48));
+        button.setOnClickListener(view -> action.run());
+        return button;
+    }
+
     private void showLoading() {
+        clearScreens();
+        removePanel();
         progress.setVisibility(View.VISIBLE);
         navigation.setVisibility(View.GONE);
         workspaceButton.setVisibility(origin == null || busy ? View.GONE : View.VISIBLE);
@@ -621,6 +731,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showFailure(String message) {
+        clearScreens();
         documentFailed = true;
         failedUrl = web == null || web.getUrl() == null ? "" : web.getUrl();
         progress.setVisibility(View.INVISIBLE);
@@ -677,6 +788,7 @@ public final class MainActivity extends Activity {
     }
 
     private void closeWeb() {
+        clearScreens();
         session++;
         document++;
         bridgeReady = false;
@@ -730,6 +842,16 @@ public final class MainActivity extends Activity {
         back();
     }
 
+    @Override protected void onStop() {
+        if (screens != null) screens.suspend();
+        super.onStop();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (screens != null) screens.resume();
+    }
+
     @Override protected void onDestroy() {
         closeWeb();
         background.shutdownNow();
@@ -740,14 +862,22 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
-    private View showPanel(LinearLayout content) {
+    ScrollView showPanel(LinearLayout content) {
         removePanel();
+        navigationRequest++;
+        if (web != null) {
+            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            web.clearFocus();
+        }
         ScrollView scroll = new ScrollView(this);
+        scroll.setFocusableInTouchMode(true);
+        scroll.setClickable(true);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(canvas);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         sheet = scroll;
+        scroll.requestFocus();
         return scroll;
     }
 
@@ -755,21 +885,29 @@ public final class MainActivity extends Activity {
         if (sheet == null) return;
         body.removeView(sheet);
         sheet = null;
+        if (web != null) web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
     }
 
-    private LinearLayout panel() {
-        LinearLayout panel = column();
-        panel.setPadding(dp(22), dp(26), dp(22), dp(28));
+    LinearLayout panel() {
+        LinearLayout panel = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // Apply the maximum reading width before measuring children, including on rotation.
+                int margin = Math.max(dp(16), (MeasureSpec.getSize(widthSpec) - dp(720)) / 2);
+                if (getPaddingLeft() != margin) setPadding(margin, dp(10), margin, dp(28));
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        panel.setOrientation(LinearLayout.VERTICAL);
         return panel;
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         return column;
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
+    TextView text(String value, int size, int color, boolean bold) {
         TextView label = new TextView(this);
         label.setText(value);
         label.setTextColor(color);
@@ -778,7 +916,7 @@ public final class MainActivity extends Activity {
         return label;
     }
 
-    private Button button(String label, boolean primary) {
+    Button button(String label, boolean primary) {
         Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
         button.setAllCaps(false);
         button.setText(label);
@@ -789,25 +927,25 @@ public final class MainActivity extends Activity {
         return button;
     }
 
-    private RippleDrawable buttonBackground(int color) {
+    RippleDrawable buttonBackground(int color) {
         return new RippleDrawable(ColorStateList.valueOf((accent & 0x00ffffff) | 0x2a000000),
-                background(color, dp(12)), null);
+                background(color, dp(18)), background(android.graphics.Color.WHITE, dp(18)));
     }
 
-    private void addBlock(LinearLayout parent, View view, int spacing, int height) {
+    void addBlock(LinearLayout parent, View view, int spacing, int height) {
         LinearLayout.LayoutParams position = new LinearLayout.LayoutParams(-1, height < 0 ? height : dp(height));
         position.topMargin = dp(spacing);
         parent.addView(view, position);
     }
 
-    private static GradientDrawable background(int color, int corner) {
+    static GradientDrawable background(int color, int corner) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
         drawable.setCornerRadius(corner);
         return drawable;
     }
 
-    private int dp(int dp) {
+    int dp(int dp) {
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 }

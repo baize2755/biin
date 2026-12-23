@@ -1,0 +1,639 @@
+package com.biin.workspace.android;
+
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
+import android.content.res.ColorStateList;
+import android.os.Build;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.webkit.WebView;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+
+import static com.biin.workspace.android.MainActivity.background;
+
+/** Screen state is scoped to a single verified workspace document. */
+final class NativeWorkspace {
+    private static final int PAGE_SIZE = 30;
+
+    private static final class Page {
+        final String route;
+        String id = "";
+        String query = "";
+        LocalDate date = WorkspaceDates.today();
+        int scrollY;
+        int limit = PAGE_SIZE;
+
+        Page(String route) { this.route = route; }
+
+        String title() {
+            return switch (route) {
+                case "overview" -> "总览";
+                case "projects" -> "项目";
+                case "project" -> "项目详情";
+                case "calendar" -> "日历";
+                case "entries" -> "流水";
+                case "tax" -> "税务提醒";
+                case "contacts" -> "往来";
+                case "leads" -> "线索池";
+                case "drive" -> "工作云盘";
+                case "contracts" -> "合同";
+                case "reimbursements" -> "项目报销";
+                default -> "我的";
+            };
+        }
+
+        boolean monthly() {
+            return route.equals("overview") || route.equals("entries") || route.equals("tax");
+        }
+
+        String webRoute() {
+            return route.equals("project") ? "projects" : route;
+        }
+    }
+
+    private final MainActivity host;
+    private final NativeBridge bridge;
+    private final ArrayDeque<Page> history = new ArrayDeque<>();
+    private Page page;
+    private ScrollView scroll;
+    private JSONObject snapshot;
+    private LinearLayout rows;
+    private AlertDialog dialog;
+    private NativeEditor editor;
+    private boolean inBrowser;
+    private boolean suspended;
+    private boolean wide;
+
+    NativeWorkspace(MainActivity host, WebView source, WorkspaceOrigin origin, BooleanSupplier trusted) {
+        this.host = host;
+        bridge = new NativeBridge(source, origin, trusted);
+    }
+
+    boolean showingWeb() { return inBrowser; }
+
+    void webOpened() {
+        bridge.cancel();
+        rememberPosition();
+        inBrowser = true;
+        clearContent();
+    }
+
+    void tab(String route) {
+        history.clear();
+        page = new Page(route);
+        load();
+    }
+
+    void open(String route) {
+        switch (route) {
+            case "leads", "tax", "contacts", "drive", "contracts", "reimbursements" ->
+                    push(new Page(route));
+            case "tax-desk" -> host.shortcut("tax");
+            default -> host.shortcut(route);
+        }
+    }
+
+    boolean back() {
+        if (!inBrowser && history.isEmpty()) {
+            if (page.route.equals("overview")) return false;
+            tab("overview");
+        } else {
+            if (!inBrowser) page = history.pop();
+            load();
+        }
+        return true;
+    }
+
+    void close() {
+        bridge.cancel();
+        if (editor != null) editor.dismiss();
+        if (dialog != null) dialog.dismiss();
+        clearContent();
+        history.clear();
+    }
+
+    void suspend() {
+        if (inBrowser) return;
+        suspended = true;
+        if (editor != null) return; // Keep form input and never replay a pending write.
+        rememberPosition();
+        bridge.cancel();
+        if (dialog != null) dialog.dismiss();
+        if (scroll != null) scroll.setVisibility(View.INVISIBLE);
+    }
+
+    void resume() {
+        if (!suspended) return;
+        suspended = false;
+        if (editor == null) load();
+    }
+
+    void reload() {
+        rememberPosition();
+        load();
+    }
+
+    void resize() {
+        if (snapshot != null && !inBrowser && editor == null && dialog == null && wide != useColumns()) {
+            rememberPosition();
+            render();
+        }
+    }
+
+    private boolean useColumns() {
+        var config = host.getResources().getConfiguration();
+        return config.screenWidthDp >= 365 && config.fontScale < 1.3f;
+    }
+
+    private void rememberPosition() {
+        if (scroll != null && snapshot != null) page.scrollY = scroll.getScrollY();
+    }
+
+    private void clearContent() {
+        snapshot = null;
+        rows = null;
+        scroll = null;
+    }
+
+    private void push(Page next) {
+        rememberPosition();
+        history.push(page);
+        page = next;
+        load();
+    }
+
+    private void load() {
+        bridge.cancel();
+        clearContent();
+        inBrowser = false;
+        if (suspended) return;
+        if (page.route.equals("more")) {
+            host.showMore();
+            return;
+        }
+        String top = history.isEmpty() ? page.route : history.getLast().route;
+        host.updateSelected(top);
+        host.setHeader(page.title(), !history.isEmpty(), true);
+        LinearLayout loading = host.panel();
+        loading.setGravity(Gravity.CENTER);
+        ProgressBar spinner = new ProgressBar(host);
+        spinner.setContentDescription("正在加载" + page.title());
+        loading.addView(spinner);
+        scroll = host.showPanel(loading);
+        Map<String, Object> query = new HashMap<>();
+        if (page.monthly()) query.put("month", YearMonth.from(page.date).toString());
+        if (page.route.equals("project")) query.put("id", page.id);
+        bridge.send(page.route, query, result -> {
+            if (result == null || !result.optBoolean("ok")) {
+                showFailure(result);
+                return;
+            }
+            snapshot = result;
+            render();
+        });
+    }
+
+    private void showFailure(JSONObject response) {
+        int status = response == null ? 0 : response.optInt("status");
+        if (status == 401) {
+            host.signInAgain();
+            return;
+        }
+        LinearLayout panel = host.panel();
+        String message = response == null ? "" : response.optString("error");
+        add(panel, heading(status == 403 ? "当前账号无权查看" : "暂时无法读取" + page.title()), 14);
+        if (!message.isEmpty()) add(panel, host.text(message, 15, host.muted, false), 8);
+        if (status != 403) add(panel, action("重新加载", true, this::load), 20);
+        if (page.route.equals("overview")) shortcuts(panel);
+        webButton(panel);
+        scroll = host.showPanel(panel);
+    }
+
+    private void render() {
+        wide = useColumns();
+        LinearLayout panel = host.panel();
+        if (page.monthly() || page.route.equals("calendar")) period(panel);
+        if (page.route.equals("project")) add(panel, heading(snapshot.optString("title")), 8);
+        String subtitle = snapshot.optString("subtitle");
+        if (!subtitle.isEmpty() && !subtitle.equals(YearMonth.from(page.date).toString())) {
+            add(panel, host.text(subtitle, 14, host.muted, false), 6);
+        }
+        metrics(panel);
+        if (page.route.equals("overview")) {
+            shortcuts(panel);
+            add(panel, heading("待处理"), 22);
+        } else if (page.route.equals("project")) {
+            add(panel, heading("项目排期"), 22);
+        } else if (page.route.equals("calendar")) {
+            dates(panel);
+        } else {
+            search(panel);
+        }
+        if (page.route.equals("entries")) add(panel, createButton("记一笔业务", () -> host.shortcut("quick-entry")), 12);
+        if (snapshot.optBoolean("canWrite")) {
+            if (page.route.equals("calendar")) add(panel, createButton("添加个人日程", () -> edit(null)), 12);
+            if (page.route.equals("leads")) add(panel, createButton("记录线索", () -> edit(null)), 12);
+        }
+        rows = host.column();
+        add(panel, rows, 6);
+        drawRows();
+        webButton(panel);
+        scroll = host.showPanel(panel);
+        int position = page.scrollY;
+        ScrollView current = scroll;
+        current.post(() -> current.scrollTo(0, position));
+        if (page.route.equals("tax") && !page.id.isEmpty()) {
+            JSONArray items = snapshot.optJSONArray("items");
+            String target = page.id;
+            page.id = "";
+            for (int i = 0; items != null && i < items.length(); i++) {
+                JSONObject row = items.optJSONObject(i);
+                if (row != null && target.equals(row.optString("id"))) {
+                    detail(row);
+                    return;
+                }
+            }
+            host.notice("该提醒已更新，请核对当前清单。");
+        }
+    }
+
+    private void shortcuts(LinearLayout panel) {
+        LinearLayout bar = horizontal();
+        String[] names = {"线索池", "项目报销", "税务提醒"};
+        String[] routes = {"leads", "reimbursements", "tax"};
+        int[] icons = {R.drawable.ic_lead, R.drawable.ic_entries, R.drawable.ic_tax};
+        for (int i = 0; i < routes.length; i++) {
+            String route = routes[i];
+            Button button = action(names[i], false, () -> open(route));
+            button.setPadding(host.dp(2), host.dp(12), host.dp(2), host.dp(12));
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(0, icons[i], 0, 0);
+            button.setCompoundDrawableTintList(ColorStateList.valueOf(host.accent));
+            button.setCompoundDrawablePadding(host.dp(6));
+            equalWidth(bar, button);
+        }
+        add(panel, bar, 14);
+    }
+
+    private void webButton(LinearLayout panel) {
+        String text = switch (page.route) {
+            case "overview" -> "进入完整工作台";
+            case "project", "projects" -> "打开项目管理";
+            case "calendar" -> "管理工作日历";
+            case "tax" -> "打开税务与月结";
+            case "entries" -> "管理收支与报销";
+            default -> "在工作台管理" + page.title();
+        };
+        add(panel, action(text, false, () -> host.shortcut(page.webRoute())), 18);
+    }
+
+    private void period(LinearLayout panel) {
+        LinearLayout bar = horizontal();
+        ImageView previous = host.iconButton(R.drawable.ic_previous, "上个月", () -> shiftMonth(-1));
+        ImageView next = host.iconButton(R.drawable.ic_next, "下个月", () -> shiftMonth(1));
+        previous.setEnabled(WorkspaceDates.valid(page.date.minusMonths(1)));
+        next.setEnabled(WorkspaceDates.valid(page.date.plusMonths(1)));
+        bar.addView(previous);
+        Button month = action(WorkspaceDates.month(page.date), false, () -> {
+            LocalDate date = page.date;
+            DatePickerDialog picker = new DatePickerDialog(host, (view, year, index, day) -> {
+                if (dialog == null) return;
+                selectDate(LocalDate.of(year, index + 1, day));
+            }, date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
+            show(picker);
+        });
+        month.setPadding(host.dp(4), 0, host.dp(4), 0);
+        bar.addView(month, new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(next);
+        boolean calendar = page.route.equals("calendar");
+        Button reset = action(calendar ? "今天" : "本月", false, () -> selectDate(WorkspaceDates.today()));
+        reset.setMinWidth(host.dp(56));
+        reset.setMinimumWidth(host.dp(56));
+        reset.setPadding(host.dp(8), 0, host.dp(8), 0);
+        bar.addView(reset);
+        add(panel, bar, 0);
+    }
+
+    private void shiftMonth(int delta) {
+        selectDate(WorkspaceDates.selectMonth(page.date, delta, WorkspaceDates.today()));
+    }
+
+    private void selectDate(LocalDate date) {
+        if (!WorkspaceDates.valid(date)) {
+            host.notice("请选择 2000 至 2099 年之间的日期。");
+            return;
+        }
+        page.date = date;
+        page.scrollY = 0;
+        page.limit = PAGE_SIZE;
+        if (page.route.equals("calendar")) render();
+        else load();
+    }
+
+    private void dates(LinearLayout panel) {
+        HorizontalScrollView strip = new HorizontalScrollView(host);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout days = horizontal();
+        LocalDate first = page.date.withDayOfMonth(1);
+        Button selected = null;
+        for (int day = 1; day <= first.lengthOfMonth(); day++) {
+            LocalDate date = first.withDayOfMonth(day);
+            boolean chosen = date.equals(page.date);
+            String weekday = "一二三四五六日".substring(date.getDayOfWeek().getValue() - 1, date.getDayOfWeek().getValue());
+            Button chip = action(weekday + "\n" + day, chosen, () -> selectDate(date));
+            chip.setTextSize(14);
+            chip.setContentDescription(WorkspaceDates.day(date));
+            chip.setSelected(chosen);
+            chip.setPadding(host.dp(8), host.dp(8), host.dp(8), host.dp(8));
+            chip.setMinWidth(host.dp(48));
+            chip.setMinimumWidth(host.dp(48));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, -2);
+            params.setMarginEnd(host.dp(6));
+            days.addView(chip, params);
+            if (chosen) selected = chip;
+        }
+        strip.addView(days);
+        add(panel, strip, 12);
+        Button target = selected;
+        strip.post(() -> strip.scrollTo(target.getLeft() - (strip.getWidth() - target.getWidth()) / 2, 0));
+        add(panel, heading(WorkspaceDates.day(page.date)), 16);
+    }
+
+    private void metrics(LinearLayout panel) {
+        JSONArray metrics = snapshot.optJSONArray("metrics");
+        if (metrics == null || metrics.length() == 0) return;
+        LinearLayout group = host.column();
+        group.setBackground(background(host.accentContainer, host.dp(24)));
+        group.setPadding(host.dp(18), host.dp(4), host.dp(18), host.dp(18));
+        LinearLayout line = null;
+        for (int i = 0; i < metrics.length(); i++) {
+            JSONObject metric = metrics.optJSONObject(i);
+            if (metric == null) continue;
+            if (line == null || !wide || i % 2 == 0) {
+                line = horizontal();
+                add(group, line, 14);
+            }
+            LinearLayout pair = host.column();
+            pair.addView(host.text(metric.optString("label"), 13, host.muted, false));
+            TextView value = host.text(metric.optString("value"), 20, host.text, true);
+            value.setFontFeatureSettings("tnum");
+            add(pair, value, 3);
+            equalWidth(line, pair);
+        }
+        add(panel, group, 12);
+    }
+
+    private void search(LinearLayout panel) {
+        EditText search = new EditText(host);
+        search.setSingleLine(true);
+        search.setHint("搜索" + page.title());
+        search.setText(page.query);
+        search.setTextSize(16);
+        search.setSaveEnabled(false);
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setTextColor(host.text);
+        search.setHintTextColor(host.muted);
+        search.setPadding(host.dp(16), host.dp(10), host.dp(16), host.dp(10));
+        search.setMinHeight(host.dp(52));
+        search.setBackground(background(host.surface, host.dp(28)));
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        search.setCompoundDrawableTintList(ColorStateList.valueOf(host.muted));
+        search.setCompoundDrawablePadding(host.dp(12));
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable text) {
+                if (!search.isAttachedToWindow() || snapshot == null) return;
+                page.query = text.toString();
+                page.limit = PAGE_SIZE;
+                drawRows();
+            }
+        });
+        add(panel, search, 12);
+    }
+
+    private void drawRows() {
+        rows.removeAllViews();
+        JSONArray items = snapshot.optJSONArray("items");
+        String query = page.query.trim().toLowerCase(Locale.ROOT);
+        int count = 0;
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null) continue;
+            if (page.route.equals("calendar") && !WorkspaceDates.occurs(
+                    item.optString("date"), item.optString("end"), page.date)) continue;
+            if (!query.isEmpty() && !matches(item, query)) continue;
+            if (++count > page.limit) {
+                add(rows, action("显示更多", false, () -> {
+                    page.limit += PAGE_SIZE;
+                    drawRows();
+                }), 12);
+                break;
+            }
+            add(rows, row(item), 8);
+        }
+        if (count == 0) {
+            String message = !query.isEmpty() ? "没有匹配的记录" : switch (page.route) {
+                case "overview" -> "本月暂无待处理事项";
+                case "project" -> "暂无排期";
+                case "calendar" -> "当天暂无日程";
+                case "tax" -> "暂无提醒，请在税务与月结核对设置。";
+                default -> "暂无" + page.title() + "记录";
+            };
+            TextView empty = host.text(message, 16, host.muted, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, host.dp(26), 0, host.dp(26));
+            add(rows, empty, 8);
+        }
+    }
+
+    private static boolean matches(JSONObject row, String query) {
+        for (String key : new String[]{"title", "subtitle", "detail", "status", "date", "amount", "note"}) {
+            if (row.optString(key).toLowerCase(Locale.ROOT).contains(query)) return true;
+        }
+        return false;
+    }
+
+    private static String dateLabel(JSONObject item) {
+        String start = item.optString("date");
+        String end = item.optString("end");
+        String from = item.optString("fromTime");
+        String to = item.optString("toTime");
+        if (start.isEmpty()) return "";
+        String label = switch (item.optString("kind")) {
+            case "tax" -> "到期 ";
+            case "lead" -> "跟进 ";
+            default -> "";
+        };
+        if (!end.isEmpty() && !start.equals(end)) return label + start + " 至 " + end;
+        if (!from.isEmpty() && !to.isEmpty()) return label + start + "  " + from + "–" + to;
+        return label + start;
+    }
+
+    private View row(JSONObject item) {
+        LinearLayout card = horizontal();
+        card.setPadding(host.dp(16), host.dp(14), host.dp(10), host.dp(14));
+        card.setBackground(host.buttonBackground(host.surface));
+        card.setMinimumHeight(host.dp(64));
+        card.setFocusable(true);
+        card.setOnClickListener(view -> detail(item));
+        LinearLayout description = host.column();
+        String subtitle = item.optString("subtitle");
+        String status = item.optString("status");
+        String value = item.optString("amount");
+        String label = item.optString("title");
+        String date = dateLabel(item);
+        if (page.route.equals("calendar") && date.startsWith(page.date.toString()) && !date.contains(" 至 ")) {
+            date = date.substring(10).trim();
+        }
+        String meta = date.isEmpty() ? status : status.isEmpty() ? date : date + "  ·  " + status;
+        if (!meta.isEmpty()) {
+            description.addView(host.text(meta, 13, status.equals("已逾期") ? host.errorTone : host.accent, true));
+        }
+        TextView title = host.text(label, 17, host.text, true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        add(description, title, 2);
+        if (!subtitle.isEmpty()) add(description, host.text(subtitle, 14, host.muted, false), 3);
+        if (!value.isEmpty()) add(description, host.text(value, 18, host.accent, true), 6);
+        card.addView(description, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView next = new ImageView(host);
+        next.setImageResource(R.drawable.ic_next);
+        next.setColorFilter(host.muted);
+        card.addView(next);
+        return card;
+    }
+
+    private void detail(JSONObject item) {
+        String kind = item.optString("kind");
+        if (kind.equals("project") || kind.equals("receivable")) {
+            Page next = new Page("project");
+            next.id = item.optString(kind.equals("receivable") ? "ref" : "id");
+            push(next);
+            return;
+        }
+        if (page.route.equals("calendar") && "tax".equals(item.optString("kind"))) {
+            Page next = new Page("tax");
+            next.date = page.date;
+            next.id = item.optString("ref");
+            push(next);
+            return;
+        }
+        if (page.route.equals("tax") && snapshot.optBoolean("canWrite")) {
+            edit(item);
+            return;
+        }
+        LinearLayout details = describe(item);
+        AlertDialog.Builder sheet = new AlertDialog.Builder(host)
+                .setView(scrollable(details)).setNegativeButton("关闭", null);
+        sheet.setPositiveButton("在工作台查看", (dialog, which) -> host.shortcut(page.webRoute()));
+        show(sheet.create());
+    }
+
+    LinearLayout describe(JSONObject item) {
+        LinearLayout details = host.panel();
+        add(details, heading(item.optString("title")), 10);
+        String date = dateLabel(item);
+        if (!date.isEmpty()) add(details, host.text(date, 15, host.accent, true), 6);
+        for (String key : new String[]{"status", "amount", "subtitle", "detail", "note"}) {
+            String value = item.optString(key);
+            if (!value.isEmpty()) add(details, host.text(value, key.equals("amount") ? 24 : 16,
+                    key.equals("status") ? host.accent : host.text, key.equals("amount")), 8);
+        }
+        JSONArray fields = item.optJSONArray("fields");
+        for (int i = 0; fields != null && i < fields.length(); i++) {
+            JSONObject field = fields.optJSONObject(i);
+            if (field == null || field.optString("value").isEmpty()) continue;
+            add(details, host.text(field.optString("label"), 13, host.muted, true), 14);
+            add(details, host.text(field.optString("value"), 16, host.text, false), 2);
+        }
+        return details;
+    }
+
+    ScrollView scrollable(View child) {
+        ScrollView scrollView = new ScrollView(host);
+        scrollView.addView(child);
+        return scrollView;
+    }
+
+    private void show(AlertDialog next) {
+        dialog = next;
+        dialog.setOnDismissListener(ignored -> {
+            if (dialog == next) dialog = null;
+        });
+        dialog.show();
+    }
+
+    private void edit(JSONObject reminder) {
+        if (editor != null) return;
+        editor = new NativeEditor(host, this, bridge, snapshot.optLong("revision"), page.date);
+        editor.show(page.route, reminder);
+    }
+
+    void editingEnded(boolean refresh, LocalDate day) {
+        editor = null;
+        if (refresh) {
+            if (day != null) page.date = day;
+            page.query = "";
+            page.scrollY = 0;
+            load();
+        }
+    }
+
+    private TextView heading(String value) {
+        TextView result = host.text(value, 20, host.text, true);
+        if (Build.VERSION.SDK_INT >= 28) result.setAccessibilityHeading(true);
+        return result;
+    }
+
+    private Button action(String label, boolean primary, Runnable click) {
+        Button button = host.button(label, primary);
+        button.setOnClickListener(view -> click.run());
+        return button;
+    }
+
+    private Button createButton(String label, Runnable click) {
+        Button button = action(label, true, click);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_add, 0, 0, 0);
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(host.onAction));
+        button.setPaddingRelative(host.dp(16), host.dp(8), host.dp(40), host.dp(8));
+        return button;
+    }
+
+    private LinearLayout horizontal() {
+        LinearLayout line = new LinearLayout(host);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        return line;
+    }
+
+    private void equalWidth(LinearLayout line, View item) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        if (line.getChildCount() > 0) params.setMarginStart(host.dp(8));
+        line.addView(item, params);
+    }
+
+    private void add(LinearLayout parent, View content, int margin) {
+        host.addBlock(parent, content, margin, -2);
+    }
+}

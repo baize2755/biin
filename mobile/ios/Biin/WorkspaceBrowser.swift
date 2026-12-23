@@ -145,13 +145,15 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         throw unavailable
     }
 
-    func canShowMore() async -> Bool {
+    func canReturnToNative() async -> Bool {
         guard active, !presentationsProtected, isDashboard, pendingModule == nil else { return false }
         guard await number("window.BiinMobile?.canLeave() === true") == 1 else {
             notify("请先完成或关闭工作台中打开的表单。")
             return false
         }
-        return active && isDashboard && pendingModule == nil
+        guard active, !presentationsProtected, isDashboard, pendingModule == nil else { return false }
+        view.endEditing(true)
+        return true
     }
 
     func open(_ module: WorkspaceModule) async -> Bool {

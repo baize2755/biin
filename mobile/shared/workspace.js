@@ -416,7 +416,8 @@
     const statuses = { done: '已登记', overdue: '已逾期', today: '今天到期', soon: '临近', later: '待办' };
     const evidence = data.evidence;
     return { revision: data.revision, canWrite: data.canConfigure, subtitle: data.month + ' · 凭证核对',
-      metrics: fields([['年内待补凭证', fen(evidence.missingFen)], ['待确认进项税额', fen(evidence.pendingFen)]]),
+      metrics: fields([['年内待补凭证', fen(evidence.missingFen)],
+        ['待确认进项税额', data.periodProfile?.vatType === 'general' ? fen(evidence.pendingFen) : '']]),
       items: data.events.map(event => row({ id: event.id, ref: event.id, kind: 'tax', title: event.title,
         subtitle: joined(event.period, event.source), detail: event.detail, status: statuses[event.status],
         date: event.dueDate, done: event.done, fields: fields([['所属期', event.period], ['日期来源', event.source]]) })) };

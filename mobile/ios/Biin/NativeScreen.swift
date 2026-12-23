@@ -86,7 +86,7 @@ struct NativeScreen: View {
 
     private var content: some View {
         List {
-            if section.hasMonth {
+            if section.hasMonth && !(section == .overview && reply?.metrics.isEmpty == true) {
                 MonthSelector(selected: $selectedMonth)
             }
             if section == .calendar {
@@ -94,6 +94,9 @@ struct NativeScreen: View {
                     .datePickerStyle(.graphical)
             }
             if let reply {
+                if section == .calendar && !reply.subtitle.isEmpty {
+                    Label(reply.subtitle, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+                }
                 if section == .project {
                     Section {
                         Text(reply.title).font(.title2.bold())
@@ -182,7 +185,7 @@ struct NativeScreen: View {
             }
             ForEach(records) { item in
                 NavigationLink {
-                    if section == .projects {
+                    if section == .projects || item.kind == "project" {
                         NativeScreen(section: .project, client: client, projectID: item.id)
                     } else {
                         NativeDetail(section: section, item: item, client: client,
@@ -204,7 +207,7 @@ struct NativeScreen: View {
                     }
                 }
             } else if section == .overview {
-                Text("待处理事项")
+                Text(reply.metrics.isEmpty && !reply.subtitle.isEmpty ? reply.subtitle : "待处理事项")
             } else if section == .project {
                 Text("执行排期")
             } else if !reply.subtitle.isEmpty {

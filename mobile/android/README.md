@@ -1,13 +1,27 @@
-# 柏应工作台 · Android 0.2.0（200）
+# 柏应工作台 · Android 0.3.0（300）
 
-Android 客户端使用平台原生连接页面、五个导航入口和工作台快捷操作，通过 WebView 打开当前工作室的实际 OPC 页面。应用 ID 为 `com.biin.workspace.android`，最低 Android 8.0（API 26），使用 Android SDK 35 构建。应用内的登录、财务、云盘和协作使用该工作室的服务。「我的」包含[项目合伙与预算、企业查询、企业核验与服务来源](../README.md#项目合伙与企业查询)等快捷入口。
+连接工作室并使用原有账号登录后，可直接在 Android 原生页面查看业务。手机底部有五个入口，较宽的平板窗口使用侧栏。返回上一级可继续查看刚才的搜索结果。右上角的刷新按钮重新读取工作室数据。
+
+| 入口 | 操作 |
+| --- | --- |
+| 总览 | 切换核算月份，查看有权限的经营指标和待办。点「线索池」可记录线索、联系人及下次跟进日期。 |
+| 项目 | 搜索项目，查看报价、预算、成本与排期。点排期查看阶段和地点。 |
+| 日历 | 横向选择日期或点月份跳转。点「添加个人日程」选起止日、是否占用档期，单日可指定时间。点税务事项查看对应提醒。 |
+| 流水 | 按月搜索业务，点开核对金额、项目、往来方和票据。点「记一笔业务」进入工作台原有编辑器。 |
+| 我的 | 查看往来、合同、工作云盘、报销单和税务提醒。具备相应权限的管理员可登记或撤销税务事项的办理状态。 |
+
+列表下方可进入工作台继续办理。登录、合同编辑、入账、报销审批、附件、发票、云盘管理及其他复杂操作沿用应用内 WebView，保留[项目合伙与预算、企业查询、服务授权](../README.md#项目合伙与企业查询)入口。提醒登记只更新当前工作室的提醒状态，缴款与申报由用户在线下或正式渠道办理。提示版本冲突、超时或结果未确认时，先刷新核对是否已经保存，再决定是否重新录入。
+
+界面沿用 Android 平台 Views 和工作室配色，按 Material 3 的导航、卡片和触控尺寸设计。系统栏与键盘占用区域由 WindowInsets 处理，日期和时间使用系统选择器。原生页面依赖同一已登录的 HTTPS 工作室，只读取当前权限所允许的业务字段。离开页面或更换工作室时丢弃未完成读取的结果。[导航规范](https://developer.android.com/develop/ui/compose/components/navigation-bar) · [边到边布局](https://developer.android.com/develop/ui/views/layout/edge-to-edge) · [无障碍设计](https://developer.android.com/design/ui/mobile/guides/foundations/accessibility)
 
 ## 构建与测试
 
-在 Android Studio 打开本目录，准备 Android SDK Platform 35、AGP 8.9.2、Gradle 8.11.1 和 JDK 17 或 21。保留同一源码树中的 `mobile/shared/workspace.js`，构建会把它作为应用资源。用已安装的 Gradle 可从本目录运行：
+应用 ID 为 `com.biin.workspace.android`，最低支持 Android 8.0（API 26）。在 Android Studio 打开本目录，准备 Android SDK Platform 35、AGP 8.9.2、Gradle 8.11.1 和 JDK 17 或 21。保留同一源码树中的 `mobile/shared/workspace.js`，构建会把它作为应用资源。可在本目录执行下列构建和日程逻辑验证命令。
 
 ```sh
 gradle :app:assembleDebug :app:lintDebug
+javac --release 17 -d app/build/calendar-tests app/src/main/java/com/biin/workspace/android/WorkspaceDates.java tests/WorkspaceDatesTest.java
+java -cp app/build/calendar-tests com.biin.workspace.android.WorkspaceDatesTest
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -W -n com.biin.workspace.android/.MainActivity
 ```

@@ -34,8 +34,15 @@ function useData(frozen:boolean){
    if(frozen)return;
    void refresh(true);
    const update=()=>{if(!document.hidden)void refresh(true)};
+   const afterSave=()=>void refresh(true);
+   window.addEventListener('biin-mobile-saved',afterSave);
    window.addEventListener('focus',update);const timer=setInterval(update,90000);
-   return()=>{ticket.current++;clearInterval(timer);window.removeEventListener('focus',update)}
+   return()=>{
+    ticket.current++;
+    clearInterval(timer);
+    window.removeEventListener('focus',update);
+    window.removeEventListener('biin-mobile-saved',afterSave);
+   }
  },[refresh,frozen]);
  return {data,refresh,loading,error};
 }

@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 /// The adapter only returns server-authorized display values. Amounts preserve
 /// both the server's financial basis and the difference between zero and unknown.
