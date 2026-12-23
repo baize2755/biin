@@ -17,3 +17,12 @@ python3 dist/mobile/verify.py
 ```
 
 [签名与版本记录](../../tasks/BIIN-037.md) · [Android 应用签名说明](https://developer.android.com/studio/publish/app-signing?hl=zh-cn)
+
+## 自动更新
+
+[Android release](https://github.com/baize2755/biin/actions/workflows/android-release.yml) 在 main 推送后核对两个源码目录。没有变化时保留已有包。安卓或共享代码变化时会测试并构建 Release、核对首次发行证书、签名及回读，再将新 APK 和清单一起推回 main。每个版本只保留当前文件，旧文件可从原 Git 提交取回。外部同步应在清单更新后读取同一提交里的安装包，避开仍在编译的源码提交。
+
+- 首次由仓库所有者在 GitHub 环境 `biin-android-release` 中只允许分支 `main`，设置 `BIIN_ANDROID_KEYSTORE_BASE64` 与 `BIIN_ANDROID_STORE_PASSWORD`。两项均使用 Environment secrets。根据本地配置向导操作。不要用普通变量或把原件放在仓库中。请独立保存两份原始备份，并限制主线与发布工作流的修改权限。
+- 在 Actions 选择 `Run workflow → main → check`，查看 `sign` 步骤核对原证书的结果。该模式不发布。首次设置前漏发或遇到构建、推送失败时，修复后选择 `release` 重新检查当前主线。签名缺失、证书不符或测试失败会保留上一个可用下载。
+- 若版本号和构建号都未改动，自动递增末位和构建号。例如 0.3.2（302）到 0.3.3（303）。也可在 `mobile/android/app/build.gradle` 同时指定两个更高的值。禁止回退，更新单个值会报错。自动写回使用普通快进，develop 与 main 原来一致时一并更新。
+- [GitHub 环境配置](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) · [工作流令牌](https://docs.github.com/en/actions/concepts/security/github_token)。由工作流令牌写回的推送通常不会再次触发同仓库的 push 工作流。Gitee 如依赖这种触发方式，应改为从外部检查清单或在发布成功后接续。

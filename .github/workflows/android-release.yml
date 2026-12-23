@@ -1,0 +1,219 @@
+name: Android release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'mobile/android/**'
+      - 'mobile/shared/**'
+      - 'tools/android_release.py'
+      - 'tests/android_release_test.py'
+      - 'dist/mobile/verify.py'
+      - '.github/workflows/android-release.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'check 只检查签名设置，release 重试尚未交付的更新'
+        type: choice
+        options: [check, release]
+        default: check
+        required: true
+
+permissions: {}
+concurrency:
+  group: android-release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'baize2755/biin' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.plan.outputs.state }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == check ]]; then state=check
+          else state=$(python3 tools/android_release.py plan)
+          fi
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "Android: $state" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    if: github.event_name == 'pull_request' || needs.plan.outputs.state == 'update'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Test version rules and prepare a reproducible source tree
+        run: |
+          set -euo pipefail
+          python3 tests/android_release_test.py
+          python3 tools/android_release.py prepare
+          curl -fsSL --retry 3 https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+      - name: Fetch the pinned Robolectric test runtime
+        run: |
+          set -euo pipefail
+          jar=android-all-instrumented-15-robolectric-12650502-i7.jar
+          path=org/robolectric/android-all-instrumented/15-robolectric-12650502-i7/$jar
+          curl -fsSL --retry 2 --max-time 180 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$RUNNER_TEMP/$jar" ||
+            curl -fsSL --retry 2 --max-time 180 "https://repo.maven.apache.org/maven2/$path" -o "$RUNNER_TEMP/$jar"
+          echo "87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7  $RUNNER_TEMP/$jar" | sha512sum -c -
+          cat > "$RUNNER_TEMP/robolectric.gradle" <<'GRADLE'
+          gradle.settingsEvaluated { settings ->
+              def repos = settings.dependencyResolutionManagement.repositories
+              def sdk = repos.flatDir { dirs System.getenv('RUNNER_TEMP') }
+              repos.exclusiveContent {
+                  forRepositories(sdk)
+                  filter { includeModule 'org.robolectric', 'android-all-instrumented' }
+              }
+          }
+          GRADLE
+      - name: Test and build without signing keys
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          javac --release 17 -d app/build/plain app/src/main/java/com/biin/workspace/android/{WorkspaceDates,WorkspaceOrigin}.java tests/WorkspaceDatesTest.java ../tests/AndroidWorkspaceOriginTest.java
+          for suite in WorkspaceDatesTest AndroidWorkspaceOriginTest; do
+            java -cp app/build/plain "com.biin.workspace.android.$suite"
+          done
+          gradle --no-daemon --max-workers=3 -I "$RUNNER_TEMP/robolectric.gradle" -I tests/host.gradle -Pandroid.useAndroidX=true :app:testReleaseUnitTest
+          gradle --no-daemon --max-workers=3 :app:assembleRelease :app:lintRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          zipalign -c -P 16 4 "$apk"
+          unzip -p "$apk" assets/workspace.js | cmp - ../shared/workspace.js
+          aapt dump badging "$apk" > "$RUNNER_TEMP/info"
+          grep -q "^package: name='com.biin.workspace.android' " "$RUNNER_TEMP/info"
+          if grep -q application-debuggable "$RUNNER_TEMP/info"; then exit 1; fi
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: github.event_name != 'pull_request'
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: [plan, build]
+    if: >-
+      !cancelled() && github.repository == 'baize2755/biin' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.plan.result == 'success' &&
+      ((needs.plan.outputs.state == 'update' && needs.build.result == 'success') ||
+      (needs.plan.outputs.state == 'check' && github.event_name == 'workflow_dispatch'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: biin-android-release
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: needs.plan.outputs.state == 'update'
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input
+      - name: Verify original release identity and sign on an isolated runner
+        env:
+          STORE: ${{ secrets.BIIN_ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.BIIN_ANDROID_STORE_PASSWORD }}
+          MODE: ${{ needs.plan.outputs.state }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "$STORE" || -z "$PASSWORD" ]]; then
+            echo "::error::请先在 biin-android-release 环境中完成两项密钥设置"
+            exit 1
+          fi
+          vault=$(mktemp -d "$RUNNER_TEMP/biin.XXXXXXXX")
+          trap 'rm -rf -- "$vault"' EXIT
+          printf '%s' "$STORE" | base64 --decode > "$vault/key.p12"
+          printf '%s\n' "$PASSWORD" > "$vault/pass"
+          unset STORE PASSWORD
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          expected=1af5aadea46fe343a4e073a683816a383238640f7961545fc24ffb40fc2b3c11
+          keytool -exportcert -keystore "$vault/key.p12" -storetype PKCS12 \
+            -storepass:file "$vault/pass" -alias biin-android-release -file "$vault/cert.der"
+          echo "$expected  $vault/cert.der" | sha256sum -c -
+          if [[ "$MODE" == check ]]; then
+            echo "已核对柏应安卓首次发行证书。未发布新版本。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$MODE" = update
+          apksigner sign --ks "$vault/key.p12" --ks-type PKCS12 \
+            --ks-key-alias biin-android-release --ks-pass "file:$vault/pass" \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
+            --v4-signing-enabled false --out "$RUNNER_TEMP/signed.apk" \
+            "$RUNNER_TEMP/input/app-release-unsigned.apk"
+          apksigner verify --print-certs -Werr "$RUNNER_TEMP/signed.apk" |
+            grep -Fx "Signer #1 certificate SHA-256 digest: $expected"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: needs.plan.outputs.state == 'update'
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signed.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [plan, sign]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.state == 'update'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: signed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/output
+      - name: Verify APK and stage only the version and delivery files
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          python3 tools/android_release.py stage --signed "$RUNNER_TEMP/output/signed.apk"
+          python3 dist/mobile/verify.py
+          sha256sum -c dist/mobile/SHA256SUMS.txt
+      - name: Fast-forward without overwriting concurrent work
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git_auth() { git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"; }
+          refs=$(git_auth ls-remote origin refs/heads/main refs/heads/develop)
+          test "$(awk '$2=="refs/heads/main" {print $1}' <<< "$refs")" = "$GITHUB_SHA"
+          targets=(HEAD:refs/heads/main)
+          if [[ "$(awk '$2=="refs/heads/develop" {print $1}' <<< "$refs")" == "$GITHUB_SHA" ]]; then
+            targets+=(HEAD:refs/heads/develop)
+          fi
+          git_auth push --atomic origin "${targets[@]}"
+          git_auth fetch --depth=1 origin refs/heads/main
+          test "$(git rev-parse FETCH_HEAD)" = "$(git rev-parse HEAD)"
+          echo "已完成安卓签名并写回 $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
