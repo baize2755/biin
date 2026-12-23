@@ -41,7 +41,9 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     private var downloads = [ObjectIdentifier: URL]()
     private var completedFiles = [URL]()
     private var activeShare: URL?
-    private var presentationsProtected = false
+    @Published private(set) var presentationsProtected = false
+    @Published private(set) var sessionEpoch = 0
+    private var nativeRequests: Set<String> = []
     private var active = true
 
     init(address: WorkspaceAddress, bridge: String) {
@@ -79,8 +81,72 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         view.load(URLRequest(url: address.accessPage, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
+    private func invalidateNativeRequests() {
+        sessionEpoch += 1
+        for id in nativeRequests { cancelNativeRequest(id) }
+        nativeRequests.removeAll()
+    }
+
+    private func cancelNativeRequest(_ id: String) {
+        guard address.isDashboard(view.url) else { return }
+        // The identifier is generated here, never supplied by a user or a page.
+        view.evaluateJavaScript("window.BiinMobile?.cancel('\(id)')", completionHandler: nil)
+    }
+
+    func request(_ action: String, payload: [String: Any]) async throws -> WorkspaceReply {
+        let id = UUID().uuidString
+        let epoch = sessionEpoch
+        func checkSession() throws {
+            try Task.checkCancellation()
+            guard active, !presentationsProtected, isDashboard, !loading,
+                  sessionEpoch == epoch, address.isDashboard(view.url) else { throw CancellationError() }
+        }
+        try checkSession()
+        nativeRequests.insert(id)
+        defer {
+            if nativeRequests.remove(id) != nil { cancelNativeRequest(id) }
+        }
+        let unavailable = WorkspaceLoadError(message: "连接中断，请检查网络并刷新。若刚才已提交，请先核对结果。")
+        do {
+            // Pass values as WebKit arguments, never splice form text into JavaScript.
+            let accepted = try await view.callAsyncJavaScript(
+                "return window.BiinMobile?.request(id, action, payload) ?? 0",
+                arguments: ["id": id, "action": action, "payload": payload], in: nil, contentWorld: .page)
+            try checkSession()
+            guard (accepted as? NSNumber)?.intValue == 1 else {
+                throw WorkspaceLoadError(message: "工作台尚未就绪，请稍后刷新或打开完整工作台。")
+            }
+            let deadline = ContinuousClock.now + .seconds(35)
+            while ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(120))
+                try checkSession()
+                let result = try await view.evaluateJavaScript("window.BiinMobile?.take('\(id)') ?? ''")
+                try checkSession()
+                guard let raw = result as? String, !raw.isEmpty else { continue }
+                nativeRequests.remove(id)
+                let reply = try JSONDecoder().decode(WorkspaceReply.self, from: Data(raw.utf8))
+                if reply.status == 401 {
+                    invalidateNativeRequests()
+                    isDashboard = false
+                    view.load(URLRequest(url: address.accessPage, cachePolicy: .reloadIgnoringLocalCacheData))
+                    notify("登录已过期，请重新登录工作室。")
+                    throw CancellationError()
+                }
+                return reply
+            }
+        } catch let error as WorkspaceLoadError {
+            throw error
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try checkSession()
+            throw unavailable
+        }
+        throw unavailable
+    }
+
     func canShowMore() async -> Bool {
-        guard active, isDashboard, pendingModule == nil else { return false }
+        guard active, !presentationsProtected, isDashboard, pendingModule == nil else { return false }
         guard await number("window.BiinMobile?.canLeave() === true") == 1 else {
             notify("请先完成或关闭工作台中打开的表单。")
             return false
@@ -89,12 +155,12 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func open(_ module: WorkspaceModule) async -> Bool {
-        guard active, isDashboard, pendingModule == nil else { return false }
+        guard active, !presentationsProtected, isDashboard, pendingModule == nil else { return false }
         pendingModule = module
         defer { pendingModule = nil }
         var opened = false
         for _ in 0..<10 {
-            guard active, isDashboard, !Task.isCancelled else { return false }
+            guard active, !presentationsProtected, isDashboard, !Task.isCancelled else { return false }
             if await number("window.BiinMobile?.canLeave() === false") == 1 {
                 notify("请先完成或关闭工作台中打开的表单。")
                 return false
@@ -110,7 +176,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
             return false
         }
         for _ in 0..<45 {
-            guard active, isDashboard, !Task.isCancelled else { return false }
+            guard active, !presentationsProtected, isDashboard, !Task.isCancelled else { return false }
             if await number("window.BiinMobile?.ready('\(module.rawValue)')") == 1 { return true }
             try? await Task.sleep(for: .milliseconds(100))
         }
@@ -153,6 +219,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func protectPresentations(_ protect: Bool) {
+        if presentationsProtected != protect { invalidateNativeRequests() }
         presentationsProtected = protect
         if protect {
             sharedFile = nil
@@ -165,6 +232,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
 
     func close() async {
         guard active else { return }
+        invalidateNativeRequests()
         active = false
         resolveDialog(nil)
         if let current = view.url, address.allowsDocument(current) {
@@ -253,7 +321,11 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         decisionHandler(.allow)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { loading = true }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        invalidateNativeRequests()
+        isDashboard = false
+        loading = true
+    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
@@ -272,6 +344,8 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        invalidateNativeRequests()
+        isDashboard = false
         loading = false
         notify("工作台页面已关闭。请从右上角重新载入。")
     }

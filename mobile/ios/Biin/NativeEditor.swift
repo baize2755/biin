@@ -1,0 +1,319 @@
+import SwiftUI
+
+@MainActor
+struct NativeDetail: View {
+    let section: NativeSection
+    let item: WorkspaceItem
+    let client: NativeClient
+    let month: String
+    let revision: Int
+    let canWrite: Bool
+    let refresh: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirming = false
+    @State private var sending = false
+    @State private var failure: String?
+
+    private var markLabel: String { item.done ? "撤销完成登记" : "登记已完成" }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(item.title).font(.title2.bold())
+                    if !item.subtitle.isEmpty { Text(item.subtitle).foregroundStyle(.secondary) }
+                    if !item.amount.isEmpty {
+                        Text(item.amount).font(.title.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .padding(.vertical, 8)
+                if !item.status.isEmpty { LabeledContent("状态", value: item.status) }
+                if !item.period.isEmpty { LabeledContent("日期", value: item.period) }
+            }
+            if !item.fields.isEmpty {
+                Section {
+                    ForEach(item.fields.indices, id: \.self) { index in
+                        let field = item.fields[index]
+                        LabeledContent(field.label, value: field.value)
+                    }
+                }
+            }
+            if !item.detail.isEmpty || !item.note.isEmpty {
+                Section {
+                    if !item.detail.isEmpty { Text(item.detail) }
+                    if !item.note.isEmpty { Text(item.note) }
+                }
+            }
+            if section == .tax && canWrite {
+                Section {
+                    if let failure {
+                        Text(failure).foregroundStyle(.secondary)
+                        Button("刷新并核对办理状态") { returnAndRefresh() }
+                    } else {
+                        Button { confirming = true } label: {
+                            if sending { ProgressView() } else { Label(markLabel, systemImage: item.done ? "arrow.uturn.backward" : "checkmark.circle") }
+                        }
+                        .disabled(sending)
+                        .confirmationDialog(markLabel, isPresented: $confirming, titleVisibility: .visible) {
+                            Button(markLabel) { Task { await submitMark() } }
+                            Button("取消", role: .cancel) {}
+                        } message: {
+                            Text("仅更新工作室的提醒状态。请在正式渠道办理申报和缴款。")
+                        }
+                    }
+                }
+            }
+            Section {
+                if section == .calendar && item.kind == "tax" {
+                    NavigationLink {
+                        NativeScreen(section: .tax, client: client, reminderID: item.ref)
+                    } label: {
+                        Label("查看税务提醒", systemImage: "percent")
+                    }
+                }
+                if section == .overview && item.kind == "receivable" && !item.ref.isEmpty {
+                    NavigationLink {
+                        NativeScreen(section: .project, client: client, projectID: item.ref)
+                    } label: {
+                        Label("查看项目", systemImage: "folder")
+                    }
+                }
+                Button { client.open(section.module) } label: {
+                    Label("打开完整工作台", systemImage: "rectangle.on.rectangle")
+                }
+                .disabled(sending)
+            }
+        }
+        .navigationTitle(section.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(sending)
+    }
+
+    private func returnAndRefresh() {
+        dismiss()
+        refresh()
+    }
+
+    private func submitMark() async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            let reply = try await client.request("markTax", [
+                "revision": revision, "id": item.id, "done": !item.done, "month": month
+            ])
+            guard reply.ok else {
+                failure = reply.error.isEmpty ? "工作台状态已变化，请刷新后再试。" : reply.error
+                return
+            }
+            returnAndRefresh()
+        } catch {
+            failure = "未能确认登记结果，请先刷新核对。"
+        }
+    }
+}
+
+@MainActor
+struct NativeEditor: View {
+    let section: NativeSection
+    let client: NativeClient
+    let saved: (Date?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var revision: Int
+    @State private var title = ""
+    @State private var company = ""
+    @State private var person = ""
+    @State private var contact = ""
+    @State private var note = ""
+    @State private var followUp = false
+    @State private var start: Date
+    @State private var end: Date
+    @State private var timed = false
+    @State private var fromTime: Date
+    @State private var toTime: Date
+    @State private var busy = true
+    @State private var saving = false
+    @State private var discard = false
+    @State private var failure = ""
+    @State private var conflict = false
+    @State private var requestID = UUID().uuidString
+
+    init(section: NativeSection, client: NativeClient, revision: Int, day: Date, saved: @escaping (Date?) -> Void) {
+        self.section = section
+        self.client = client
+        self.saved = saved
+        _revision = State(initialValue: revision)
+        _start = State(initialValue: day)
+        _end = State(initialValue: day)
+        let calendar = WorkspaceDates.calendar
+        _fromTime = State(initialValue: calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day)
+        _toTime = State(initialValue: calendar.date(bySettingHour: 10, minute: 0, second: 0, of: day) ?? day)
+    }
+
+    private var isLead: Bool { section == .leads }
+    private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var changed: Bool {
+        ![title, company, person, contact, note].allSatisfy(\.isEmpty) || followUp || timed || !busy
+    }
+
+    private var validation: String? {
+        let maxTitle = isLead ? 160 : 96
+        if trimmedTitle.utf16.count > maxTitle { return "标题最多 \(maxTitle) 个字符。" }
+        if note.utf16.count > (isLead ? 2000 : 360) { return "备注过长，请缩短后保存。" }
+        if company.utf16.count > 160 || person.utf16.count > 140 || contact.utf16.count > 140 {
+            return "公司名称最多 160 个字符，联系人和联系方式各限 140 个字符。"
+        }
+        if timed && WorkspaceDates.time(fromTime) >= WorkspaceDates.time(toTime) {
+            return "结束时间需晚于开始时间。"
+        }
+        return nil
+    }
+
+    var body: some View {
+        Form {
+            Section(isLead ? "线索内容" : "个人日程") {
+                TextField(isLead ? "简述客户需求" : "日程标题", text: $title, axis: .vertical)
+                    .accessibilityIdentifier("native-editor-title")
+                if isLead {
+                    TextField("客户公司（选填）", text: $company)
+                    TextField("联系人（选填）", text: $person)
+                    TextField("联系方式（选填）", text: $contact)
+                }
+            }
+            if isLead {
+                Section {
+                    Toggle("安排跟进", isOn: $followUp)
+                    if followUp { datePicker("跟进日期", selection: $start) }
+                }
+            } else {
+                Section {
+                    datePicker("开始日期", selection: $start)
+                    Toggle("指定时间", isOn: $timed)
+                    if timed {
+                        DatePicker("开始时间", selection: $fromTime, displayedComponents: .hourAndMinute)
+                        DatePicker("结束时间", selection: $toTime, displayedComponents: .hourAndMinute)
+                    } else {
+                        DatePicker("结束日期", selection: $end, in: start...WorkspaceDates.interval.upperBound, displayedComponents: .date)
+                    }
+                    Toggle("占用档期", isOn: $busy)
+                } footer: {
+                    Text("按北京时间安排。指定时间的日程在同一天内结束。")
+                }
+                .onChange(of: start) { _, newDate in if end < newDate { end = newDate } }
+            }
+            Section("备注") {
+                TextField("补充说明（选填）", text: $note, axis: .vertical).lineLimit(3...8)
+            }
+            if let validation {
+                Text(validation).foregroundStyle(.red)
+            }
+            if !failure.isEmpty {
+                Section {
+                    Text(failure).foregroundStyle(.secondary)
+                    if conflict {
+                        Button("保留填写内容并刷新") { Task { await refreshRevision() } }
+                    }
+                }
+            }
+            Section {
+                Button { Task { await save() } } label: {
+                    Group {
+                        if saving { ProgressView() } else { Text("保存") }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .modifier(PrimarySaveStyle())
+                .disabled(trimmedTitle.isEmpty || validation != nil || conflict)
+                .accessibilityIdentifier("native-save")
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+        }
+        .disabled(saving)
+        .navigationTitle(isLead ? "新增线索" : "新建个人日程")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") {
+                    if changed { discard = true } else { dismiss() }
+                }
+                .disabled(saving)
+                .confirmationDialog("放弃填写的内容？", isPresented: $discard, titleVisibility: .visible) {
+                    Button("放弃", role: .destructive) { dismiss() }
+                    Button("继续填写", role: .cancel) {}
+                }
+            }
+        }
+    }
+
+    private func datePicker(_ label: String, selection: Binding<Date>) -> some View {
+        DatePicker(label, selection: selection, in: WorkspaceDates.interval, displayedComponents: .date)
+    }
+
+    private var payload: [String: Any] {
+        if isLead {
+            return ["revision": revision, "requestId": requestID, "title": trimmedTitle,
+                    "company": company, "person": person, "contact": contact, "notes": note,
+                    "followUpDate": followUp ? WorkspaceDates.day(start) : ""]
+        }
+        return ["revision": revision, "title": trimmedTitle, "start": WorkspaceDates.day(start),
+                "end": WorkspaceDates.day(timed ? start : end), "busy": busy, "note": note,
+                "fromTime": timed ? WorkspaceDates.time(fromTime) : "",
+                "toTime": timed ? WorkspaceDates.time(toTime) : ""]
+    }
+
+    private func save() async {
+        guard !saving, !trimmedTitle.isEmpty, validation == nil, !conflict else { return }
+        saving = true
+        failure = ""
+        defer { saving = false }
+        do {
+            let result = try await client.request(isLead ? "createLead" : "createEvent", payload)
+            guard result.ok else {
+                conflict = result.status == 409
+                failure = result.error.isEmpty ? "保存失败，请检查工作台权限和输入。" : result.error
+                return
+            }
+            dismiss()
+            saved(isLead ? nil : start)
+        } catch {
+            conflict = true
+            failure = "暂时无法确认保存结果，请先核对最新记录。"
+        }
+    }
+
+    private func refreshRevision() async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            let latest = try await client.request(section.id, [:])
+            guard latest.ok, latest.canWrite else {
+                failure = latest.error.isEmpty ? "请核对当前账号的权限。" : latest.error
+                return
+            }
+            revision = latest.revision
+            conflict = false
+            failure = latest.items.contains(where: { $0.title == trimmedTitle })
+                ? "已有同名记录，请先确认是否重复。" : "已刷新。请核对填写内容后再保存。"
+        } catch {
+            failure = "刷新失败，请稍后重试。"
+        }
+    }
+}
+
+private struct PrimarySaveStyle: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.buttonStyle(.glassProminent).controlSize(.large)
+        } else {
+            content.buttonStyle(.borderedProminent).controlSize(.large)
+        }
+    }
+}

@@ -207,5 +207,346 @@
     return finish(requested);
   }
 
-  window.BiinMobile = Object.freeze({ open, ready, canLeave });
+  // Display names mirror lib/ledger.mjs. Native views never infer cash direction from a positive amount.
+  const entryTitles = {
+    sale_ar: '验收开票（未收款）',
+    sale_bank: '验收开票并收款',
+    receive_ar: '收到客户款（冲应收）',
+    receive_advance: '收到客户预付款',
+    advance_sale: '预收款验收开票',
+    early_invoice: '提前开票（未验收）',
+    advance_vat: '预收款提前开票税额',
+    early_revenue: '先开票后确认收入',
+    defer_sale: '验收未到纳税时点',
+    defer_vat: '待转销项转正',
+    discount: '销售折让红字冲销',
+    refund_client: '退还客户款',
+    refund_advance: '退还客户预付款',
+    vendor_ap: '制作分包挂账',
+    vendor_bank: '制作分包直接付款',
+    pay_vendor: '支付供应商款',
+    prepay_vendor: '预付供应商',
+    settle_prepay: '预付款结算制作成本',
+    refund_vendor: '供应商退预付款',
+    producer_advance: '制片预支备用金',
+    producer_expense: '制片报销核销备用金',
+    producer_return: '制片退回备用金',
+    employee_expense: '员工垫付项目费用',
+    repay_employee: '归还员工垫付款',
+    expense_bank: '项目报销即时付款',
+    mgmt_ap: '管理费用挂账',
+    mgmt_bank: '管理费用直接付款',
+    commission: '真实中介佣金挂账',
+    deduct_vat: '进项勾选抵扣',
+    transfer_vat: '进项税额转出',
+    pay_vat: '缴纳增值税',
+    pay_surcharge: '缴纳附加等税费',
+    pay_cit: '缴纳企业所得税',
+    pay_pit: '缴纳代扣个人所得税',
+    pay_social: '缴纳社保公积金',
+    social_employer: '零工资时单位社保计提',
+    social_personal: '代垫个人社保',
+    social_repay: '收回代垫个人社保',
+    asset_buy: '购置固定资产',
+    asset_ap: '购置固定资产（未付款）',
+    owner_loan: '股东借款给公司',
+    owner_repay: '归还股东借款',
+    capital: '股东实缴出资',
+    bank_fee: '银行手续费',
+    bank_interest: '银行存款利息'
+  };
+
+  // The native clients share the signed-in document's HttpOnly session. Neither
+  // cookies nor complete ledger records cross the WebKit / WebView boundary.
+  const requests = new Map();
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+  const writes = new Set(['createLead', 'createEvent', 'markTax']);
+  const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
+    reimbursements: 'projectReimbursement', contracts: 'contract' };
+  const titles = { overview: '总览', projects: '项目', calendar: '日历', entries: '流水',
+    contacts: '往来', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
+    reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
+  let documentActor;
+
+  function failure(status, message) {
+    return Object.assign(new Error(message), { status });
+  }
+
+  function reply(values) {
+    return { ok: true, status: 200, error: '', title: '', subtitle: '', revision: 0,
+      canWrite: false, metrics: [], items: [], ...values };
+  }
+
+  function row(values) {
+    const result = { done: values.done === true, fields: values.fields || [] };
+    for (const key of ['id', 'title', 'subtitle', 'detail', 'status', 'amount', 'date', 'end',
+      'kind', 'ref', 'fromTime', 'toTime', 'note']) {
+      result[key] = typeof values[key] === 'string' ? values[key] : '';
+    }
+    return result;
+  }
+
+  function fields(pairs) {
+    return pairs.filter(([, value]) => value !== undefined && value !== null && value !== '')
+      .map(([label, value]) => ({ label, value: String(value) }));
+  }
+
+  const currency = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function yuan(amount) {
+    if (amount == null || amount === '' || !Number.isFinite(Number(amount))) return '';
+    return '¥' + currency.format(Number(amount));
+  }
+  const fen = amount => Number.isSafeInteger(amount) ? yuan(amount / 100) : '';
+  const joined = (...parts) => parts.filter(Boolean).join(' · ');
+  const byDate = (a, b) => b.date.localeCompare(a.date);
+
+  async function call(signal, path, body) {
+    const send = window.filmledger?.workspaceFetch || window.fetch.bind(window);
+    const response = await send('/ledger/api/' + path, {
+      method: body ? 'POST' : 'GET', credentials: 'same-origin', mode: 'same-origin',
+      cache: 'no-store', redirect: 'error', signal,
+      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    });
+    if (response.status === 401) throw failure(401, '登录已过期，请重新登录。');
+    if (response.status === 403) throw failure(403, '当前账号没有此项权限。');
+    if (response.status === 404) throw failure(404, '请核对工作台版本或确认记录是否仍然存在。');
+    if (response.status >= 500) throw failure(response.status, '工作台暂时不可用，请稍后刷新。');
+    const data = await response.json();
+    if (!response.ok) throw failure(response.status, data.error || '操作未完成，请刷新后核对。');
+    return data;
+  }
+
+  // Pages of a ledger must describe one revision, including for scoped staff.
+  async function ledger(signal, action, month) {
+    const kind = ledgerKinds[action];
+    const records = [];
+    const names = new Map();
+    let cursor = '', revision;
+    do {
+      const page = await call(signal, 'data' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
+      if (!Number.isSafeInteger(page.revision) || (revision !== undefined && revision !== page.revision)) {
+        throw failure(409, '账套已更新，请刷新后查看。');
+      }
+      revision = page.revision;
+      for (const record of page.records) {
+        if (record.kind === 'contact' || record.kind === 'project') names.set(record.id, record.name);
+        if (record.kind === kind && (kind !== 'entry' || record.date?.slice(0, 7) === month)) records.push(record);
+      }
+      if (page.next && page.next === cursor) throw failure(409, '分页位置已变化，请刷新。');
+      cursor = page.next;
+    } while (cursor);
+
+    const items = records.map(record => {
+      const project = names.get(record.projectId);
+      const contact = names.get(record.contactId);
+      const base = { id: record.id, kind, status: record.status };
+      switch (kind) {
+        case 'project':
+          return row({ ...base, title: record.name, subtitle: joined(record.code, contact),
+            date: record.dueDate || record.completionDate, fields: fields([['客户', contact], ['编号', record.code]]) });
+        case 'entry':
+          return row({ ...base, title: entryTitles[record.type] || '业务流水', subtitle: joined(contact, project),
+            amount: yuan(record.amount), date: record.date, note: record.memo, status: record.evidence,
+            fields: fields([['业务单号', record.doc], ['项目', project], ['往来方', contact],
+              ['发票号码', record.invoice], ['票面税额', yuan(record.vat)]]) });
+        case 'contact':
+          return row({ ...base, title: record.name, subtitle: record.role, note: record.notes,
+            fields: fields([['联系人', record.person], ['电话', record.phone], ['邮箱', record.email],
+              ['地址', record.address]]) });
+        case 'contract':
+          return row({ ...base, title: record.name, subtitle: joined(project, contact), date: record.signDate,
+            amount: yuan(record.amount), fields: fields([['合同编号', record.code], ['我方角色', record.role],
+              ['所属项目', project], ['合作方', contact], ['签署日期', record.signDate]]) });
+        case 'projectReimbursement': {
+          const lines = record.lines || [];
+          const complete = lines.length && lines.every(line => line.amount);
+          const total = complete ? lines.reduce((sum, line) => sum + Math.round(Number(line.amount) * 100), 0) : null;
+          const statuses = { draft: '草稿', approved: '已审核', paid: '已付款', advance_settled: '已用备用金核销' };
+          return row({ ...base, title: project || record.code, subtitle: joined(contact, lines.length + ' 笔'),
+            status: statuses[record.status] || '待核对', date: record.createdAt?.slice(0, 10), amount: fen(total),
+            fields: fields([['报销单号', record.code], ['垫付人', contact], ...lines.map((line, index) =>
+              [(index + 1) + ' ' + (line.category || '明细'), joined(line.date, line.purpose, yuan(line.amount), line.receiptStatus)])]) });
+        }
+      }
+    });
+    if (['entry', 'contract', 'projectReimbursement'].includes(kind)) items.sort(byDate);
+    else items.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
+    return { items, revision, subtitle: kind === 'entry' ? month : '' };
+  }
+
+  async function projectDetail(signal, id) {
+    const data = await call(signal, 'projects/overview?compact=1&projectId=' + encodeURIComponent(id));
+    const { project, finance } = data;
+    if (project.id !== id) throw failure(409, '项目已变化，请刷新。');
+    const client = data.clientName || data.contacts?.find(c => c.id === project.contactId)?.name;
+    const metrics = fields([['含税报价及合同', fen(finance?.quoteGrossCents)],
+      ['项目预算', fen(finance?.budgetCents ?? data.budgetCents)], ['实际成本', fen(finance?.actualCents)],
+      ['预计成本', fen(finance?.forecastCents)]]);
+    const items = (data.plan?.tasks || []).filter(t => !t.archived).map(t => {
+      const done = !!(t.done || t.actualDate);
+      return row({ id: t.id, title: t.title, kind: 'task', subtitle: t.phase, date: t.startDate,
+        end: t.endDate, status: done ? '已完成' : '待完成', done,
+        fields: fields([['地点', t.location], ['实际完成', t.actualDate]]) });
+    });
+    return { title: project.name, subtitle: joined(project.code, project.status, client), metrics, items };
+  }
+
+  function leads(data) {
+    const statuses = { open: '跟进中', converted: '已转商机', archived: '已归档' };
+    return { revision: data.revision, canWrite: data.permissions?.includes('sales.write') === true,
+      items: data.leads.map(lead => row({ id: lead.id, title: lead.title, kind: 'lead',
+        subtitle: joined(lead.company, lead.person), date: lead.followUpDate,
+        status: statuses[lead.status], amount: fen(lead.expectedCents), note: lead.notes,
+        fields: fields([['客户', lead.company], ['联系人', lead.person], ['联系方式', lead.contact],
+          ['来源', lead.source], ['下次跟进', lead.followUpDate], ['最近沟通', lead.history?.[0]?.note]]) })) };
+  }
+
+  function calendar(data) {
+    const kinds = { personal: '个人日程', task: '项目排期', follow: '商务跟进', order: '委托',
+      milestone: '履约节点', tax: '税务提醒' };
+    return { revision: data.personalVersion, canWrite: true, subtitle: data.warning || '',
+      items: data.events.map(event => row({ id: event.id, ref: event.ref, kind: event.kind,
+        title: event.title, subtitle: joined(kinds[event.kind], event.projectName), detail: event.detail,
+        note: event.note, done: event.done, date: event.start, end: event.end,
+        fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.busy ? '占用档期' : '',
+        fields: fields([['阶段', event.phase], ['项目', event.projectName], ['伙伴', event.partner]]) })) };
+  }
+
+  function tax(data) {
+    const statuses = { done: '已登记', overdue: '已逾期', today: '今天到期', soon: '临近', later: '待办' };
+    const evidence = data.evidence;
+    return { revision: data.revision, canWrite: data.canConfigure, subtitle: data.month + ' · 凭证核对',
+      metrics: fields([['年内待补凭证', fen(evidence.missingFen)], ['待确认进项税额', fen(evidence.pendingFen)]]),
+      items: data.events.map(event => row({ id: event.id, ref: event.id, kind: 'tax', title: event.title,
+        subtitle: joined(event.period, event.source), detail: event.detail, status: statuses[event.status],
+        date: event.dueDate, done: event.done, fields: fields([['所属期', event.period], ['日期来源', event.source]]) })) };
+  }
+
+  function drive(data) {
+    const folders = new Map(data.folders.map(folder => [folder.id, folder.name]));
+    return { items: data.files.filter(file => !file.trash).map(file => row({
+      id: file.id, title: file.name, kind: 'file', subtitle: folders.get(file.folderId) || '工作云盘',
+      date: file.at?.slice(0, 10), status: file.private ? '内部资料' : '',
+      fields: fields([['文件格式', file.mime], ['文件大小', file.size + ' 字节']])
+    })).sort(byDate) };
+  }
+
+  async function loadNative(signal, action, input) {
+    const { month, revision } = input;
+    if (['overview', 'entries', 'tax', 'markTax'].includes(action) && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
+      throw failure(400, '请选择有效月份。');
+    }
+    if (writes.has(action) && (!Number.isSafeInteger(revision) || !canLeave())) {
+      throw failure(409, '请先完成工作台中打开的表单，再刷新并重试。');
+    }
+    const info = await call(signal, 'info');
+    const actor = info.identity;
+    if (!info.localAccount || !actor?.id || (documentActor && documentActor !== actor.id)) {
+      throw failure(401, '账号已变化，请重新登录。');
+    }
+    documentActor = actor.id;
+    const has = permission => actor.permissions.includes(permission);
+    if (Object.hasOwn(ledgerKinds, action)) {
+      const allowed = has('finance.read') || (action === 'projects' && has('project.read'));
+      if (!allowed) throw failure(403, '当前账号没有此项权限。');
+      return ledger(signal, action, month);
+    }
+    switch (action) {
+      case 'overview': {
+        if (!has('finance.read')) {
+          if (has('sales.read')) {
+            const sales = leads(await call(signal, 'crm'));
+            return { subtitle: '待跟进线索', items: sales.items.filter(item => item.status === '跟进中') };
+          }
+          if (has('project.read')) return { ...await ledger(signal, 'projects'), subtitle: '获授权的项目' };
+          throw failure(403, '当前账号没有查看经营概况的权限。');
+        }
+        const data = await call(signal, 'mobile/overview?month=' + month);
+        const m = data.metrics;
+        return { subtitle: data.month, metrics: fields([['营业收入', fen(m.revenue)], ['毛利润', fen(m.grossProfit)],
+          ['应收账款', fen(m.receivable)], ['银行存款', fen(m.bank)]]),
+          items: data.items.map(item => row({ id: item.id, title: item.title, subtitle: item.detail,
+            ref: item.target, kind: item.kind, status: item.kind === 'receivable' ? '待收款' : '待核对' })) };
+      }
+      case 'project': return projectDetail(signal, input.id);
+      case 'leads': return leads(await call(signal, 'crm'));
+      case 'calendar': return calendar(await call(signal, 'calendar/state'));
+      case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));
+      case 'drive': return drive(await call(signal, 'drive/state'));
+      case 'createLead': {
+        if (!uuid.test(input.requestId)) throw failure(400, '保存编号无效，请重新打开线索。');
+        const saved = await call(signal, 'crm', { action: 'save_lead', revision, requestId: input.requestId,
+          title: input.title, company: input.company, person: input.person, contact: input.contact,
+          notes: input.notes, followUpDate: input.followUpDate });
+        if (saved.ok && saved.id) return {};
+        break;
+      }
+      case 'createEvent': {
+        const saved = await call(signal, 'calendar/personal', { personalVersion: revision, title: input.title,
+          start: input.start, end: input.end, fromTime: input.fromTime, toTime: input.toTime,
+          note: input.note, busy: input.busy === true, done: false });
+        if (saved.ok) return {};
+        break;
+      }
+      case 'markTax': {
+        const saved = await call(signal, 'mobile/tax-reminders', { action: 'mark', revision, month,
+          id: input.id, done: input.done });
+        if (saved.events?.some(event => event.id === input.id && event.done === input.done)) return {};
+        break;
+      }
+    }
+    throw failure(409, '未取得保存确认，请先刷新核对。');
+  }
+
+  async function runRequest(job, action, input) {
+    const { signal } = job.controller;
+    const timeout = setTimeout(() => job.controller.abort(), 28000);
+    try {
+      for (let i = 0; i < 80 && !workspace() && !signal.aborted; i++) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (!workspace() || signal.aborted) throw failure(503, '工作台仍在加载，请刷新。');
+      const result = await loadNative(signal, action, input);
+      if (signal.aborted) throw failure(408, '请求已超时，请刷新核对。');
+      if (writes.has(action)) window.dispatchEvent(new CustomEvent('biin-mobile-saved', { detail: action }));
+      job.result = JSON.stringify(reply({ title: titles[action] || '', ...result }));
+    } catch (error) {
+      const message = writes.has(action) ? '未取得保存确认，请先刷新核对。' : '读取失败，请检查网络后刷新。';
+      job.result = JSON.stringify(reply({ ok: false, status: error.status || 503,
+        error: error.status ? error.message : message }));
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  function request(id, action, input) {
+    if (!uuid.test(id) || requests.has(id) || requests.size >= 12 || !input || typeof input !== 'object' ||
+        (!Object.hasOwn(titles, action) && !writes.has(action))) return 0;
+    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), 45000) };
+    requests.set(id, job);
+    runRequest(job, action, input);
+    return 1;
+  }
+
+  function take(id) {
+    const job = requests.get(id);
+    if (!job?.result) return '';
+    const result = job.result;
+    cancel(id);
+    return result;
+  }
+
+  function cancel(id) {
+    const job = requests.get(id);
+    if (!job) return;
+    clearTimeout(job.cleanup);
+    job.controller.abort();
+    requests.delete(id);
+  }
+
+  window.addEventListener('pagehide', () => {
+    for (const id of requests.keys()) cancel(id);
+  });
+
+  window.BiinMobile = Object.freeze({ open, ready, canLeave, request, take, cancel });
 })();
