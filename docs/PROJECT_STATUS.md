@@ -4,11 +4,14 @@
 
 ## 当前交接与多端协作
 
-- [BIIN-029](../tasks/BIIN-029.md) · Merged · [PR #9](https://github.com/baize2755/biin/pull/9) 已通过 develop 合入 [48c046b](https://github.com/baize2755/biin/commit/48c046b1d122eb1633191bcd7606b40724c5dcd4)，并核对远端 main 和 develop 同步。全量 470 项、原 6 个浏览器流程及类型检查通过。保留 3.6.0 版本字段及历史标签。
-- [三端对照](https://github.com/baize2755/biin/blob/48c046b1d122eb1633191bcd7606b40724c5dcd4/docs/BIIN-029-移动端对齐.md) · 鸿蒙原生候选 0.4.2，Android 和 iOS 0.2.0 共用升级后的工作台。全局税务提醒、真实成本凭据、进项税差与按需 AI 分析已纳入 58 页指南。待真机、正式签名与真实模型验证。
-- **东京使用[BIIN-029 ChatGPT Work 执行稿](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-029-Tax-Main.md)**。程序和清单已核验，未操作服务器，待实机回执。中台运行依赖一致时保持运行，保护原账号、数据、证书与 Xray。
+- [BIIN-031](../tasks/BIIN-031.md) · Merged · [PR #11](https://github.com/baize2755/biin/pull/11) 合入 develop，[PR #12](https://github.com/baize2755/biin/pull/12) 合入 [main 041dead](https://github.com/baize2755/biin/commit/041deadf9d0a2a98a32c8a42b5974e94431963cf)，develop 已同步。高级维护新增旧账套导入和换机向导，主线复验 487 项、6 个主浏览器流程、2 项指南和 5 项专项通过。3.6.0 字段与历史标签保持不变。
+- **东京工作台使用[豆包 Work 执行单](../deploy/cloud/Doubao-Work-Tokyo-BIIN-031-OPC-Main.md)**。已核验程序清单和离线包及校验命令。待实机部署回执。只更新工作台程序，保留原账号、数据、证书和 Xray，中台只读核对。未迁移账套。移动端候选独立跟进。
 
 ### 历史交接
+
+- [BIIN-029](../tasks/BIIN-029.md) · Merged · [PR #9](https://github.com/baize2755/biin/pull/9) 已通过 develop 合入 [48c046b](https://github.com/baize2755/biin/commit/48c046b1d122eb1633191bcd7606b40724c5dcd4)，并核对远端 main 和 develop 同步。全量 470 项、原 6 个浏览器流程及类型检查通过。保留 3.6.0 版本字段及历史标签。
+- [三端对照](https://github.com/baize2755/biin/blob/48c046b1d122eb1633191bcd7606b40724c5dcd4/docs/BIIN-029-移动端对齐.md) · 鸿蒙原生候选 0.4.2，Android 和 iOS 0.2.0 共用升级后的工作台。全局税务提醒、真实成本凭据、进项税差与按需 AI 分析已纳入 58 页指南。待真机、正式签名与真实模型验证。
+- **历史交接 [BIIN-029 ChatGPT Work 执行稿](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-029-Tax-Main.md)**。程序和清单已核验，未操作服务器，待实机回执。中台运行依赖一致时保持运行，保护原账号、数据、证书与 Xray。
 
 - [BIIN-027](../tasks/BIIN-027.md) 与 [BIIN-028](../tasks/BIIN-028.md) · Merged · 由同一分支 `feat/BIIN-027-backup-migration` 经 [PR #8](https://github.com/baize2755/biin/pull/8) 合并到 [`9910d15`](https://github.com/baize2755/biin/commit/9910d1598a6abfe6c86e0f149612bf8182031a3f)，`main` 与 `develop` 均已核对。 版本字段沿用 3.6.0，旧标签无这两项功能。后续研发从最新核实的 develop 创建独立分支。
 - [图解手册 PDF](https://github.com/baize2755/biin/blob/9910d1598a6abfe6c86e0f149612bf8182031a3f/cloud/public/guide/manual.pdf) 8 章 54 篇，含 AI 应用实例、预算、委托合伙、资金报销、云盘、备份及换机。每次迭代需执行[指南同步规范](https://github.com/baize2755/biin/blob/9910d1598a6abfe6c86e0f149612bf8182031a3f/docs/使用指南维护.md)。合并前 451 项全量、6 个原浏览器流程和 10 个专项通过，合并后从主线归档复验全量、原流程和指南。
@@ -21,7 +24,7 @@
 - [历史东京测试站主线 v3.6.0 升级稿](../deploy/cloud/ChatGPT-Work-Tokyo-v3.6.0-Main-Upgrade.md) 固定合并提交 `983651e`。与旧 BIIN-024 程序逐字节一致，已装同一程序只验收。隔离环境核对 167 个程序文件、两套 HTTPS 网关 33 项及合成备份恢复。见 [BIIN-026](../tasks/BIIN-026.md)，已由 BIIN-028 取代。
 
 - [BIIN-023](../tasks/BIIN-023.md) 上一轮研发候选 [`e8ed362`](https://github.com/baize2755/biin/tree/e8ed362ff6619856df2dfd3d63775656d9a7d116)，分支 `feat/BIIN-023-project-autoplan`。独立主账号连接豆包后立项自动入队，卡片重评更新总览、预算及组队建议，保留人工修改。企业名右侧按用途核查，展示可配置的参考单价。工作台仍为 3.6.0 研发候选。422 项全量、6 个原浏览器流程、13 项移动浏览器回归及专项通过。真实供应商计费、鸿蒙原生构建与真机待验。
-- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京升级请使用 BIIN-029 的主线版本执行稿。
+- [BIIN-023 历史升级稿](../deploy/cloud/ChatGPT-Work-BIIN-023-Tokyo-Upgrade.md) 仅保留供追溯。新的东京工作台升级请使用 BIIN-031 的主线执行单。
 
 - 在 Codex Cloud 中从 [云端交接](CODEX_HANDOFF.md) 开始。交接分支从 `b972736` 派生，其早期 3.5.2 工作区供历史复验。新开发请核对 [主线交接](https://github.com/baize2755/biin/blob/main/docs/CODEX_HANDOFF.md)。
 - Codex Cloud 已完成接管复验，见 [BIIN-007](../tasks/BIIN-007.md)。以 `471662a2552eb547fa39832a0a4c07c2e866cfd9` 隔离运行，类型检查通过，`npm test` **363 通过、0 失败、0 跳过**。桌面桥接专项 **6 项全部通过**，含 [BIIN-003](../tasks/BIIN-003.md) 新增双客户端用例。下方 362 项是新增用例前的历史基线。
