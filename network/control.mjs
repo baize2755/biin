@@ -1,6 +1,7 @@
 // Operations console for one network. Only the network database is opened here.
 import {randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
 import {isIP} from 'node:net';
+import {createHubUpgrade} from './hub-upgrade-api.mjs';
 import {promisify} from 'node:util';
 import {readFileSync} from 'node:fs';
 import {obj,str,fail,digest,memberCode,validateOrigin} from './protocol.mjs';
@@ -46,7 +47,7 @@ const forbidden=()=>fail('当前运营账号没有这项权限。',403);
 const fields=['admin','restore','reserve','expiry','issuer','count','id','code','version','enabled','suspended','username','role','order','publish','receive','invite','platform','channel','size','sha256'];
 const eventInfo=data=>Object.fromEntries(Object.entries(data||{}).filter(([k,v])=>fields.includes(k)&&['string','number','boolean'].includes(typeof v)&&String(v).length<=100));
 
-export function createControl({hub,get,all,run,commit,audit,invitation,disable,member,permissions}){
+export function createControl({hub,upgrade,get,all,run,commit,audit,invitation,disable,member,permissions}){
   hub.db.exec(schema);
   // A separate management origin is reachable only through the trusted loopback edge.
   const dedicated=process.env.BAOYING_ADMIN_ORIGIN;
@@ -283,6 +284,7 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
     }else fail('未识别的中台操作。',404);
     return {};
   }
+  const updater=createHubUpgrade(upgrade);
   let releases;
   async function handleControl(req,res,reply){
     const u=new URL(req.url,adminOrigin),p=u.pathname,post=req.method==='POST';
@@ -316,6 +318,19 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
         return display(req,res,p.slice(7));
       }
     }
+    if(p.startsWith('/admin/hub-upgrade/')){
+      if(s?.role!=='owner')forbidden();
+      if(req.url!==p)fail('请使用中台升级入口。',404);
+      const authorize=()=>{
+        const active=session(req);
+        if(!active)unauthorized();
+        if(active.role!=='owner'||active.key!==s.key||post&&req.headers['x-baoying-csrf']!==active.csrf)forbidden();
+      };
+      const result=await updater.handle({req,action:p.slice('/admin/hub-upgrade/'.length),
+        sessionKey:s.key,authorize,readJson:json,
+        record:(event,info)=>audit('ops:'+s.username,event,eventInfo(info))});
+      return reply(200,result);
+    }
     if(signed||ops){
       if(!signed&&s.role!=='owner')forbidden();
       if(!releases)releases=import('./releases.mjs').then(({createReleases})=>createReleases({hub,directory:hub.directory}));
@@ -324,6 +339,7 @@ export function createControl({hub,get,all,run,commit,audit,invitation,disable,m
       return service.handle({req,res,path:p,query:u.searchParams,admin:s?safeAdmin(s):null,audit:record,reply});
     }
     if(post&&p==='/admin/logout'){
+      updater.forget(s.key);
       sessions.delete(s.key);cookie(res,cookieName,'',0);cookie(res,setupName,'',0);
       audit('ops:'+s.username,'admin-logout',{});return reply(200,{ok:true});
     }

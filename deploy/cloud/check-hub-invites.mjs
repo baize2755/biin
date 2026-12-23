@@ -93,7 +93,15 @@ async function probe(origin,route,status,label){
 }
 export async function checkHubInvites({dir='/etc/biin-net/current',file=data+'/baoying.sqlite3',configOnly=false}={}){
  const {signed,admin}=config(dir);
- database(file,signed);
+ // SQLite can create WAL sidecars even in read-only mode. A root diagnostic
+ // must leave them accessible to the service, including after a clean stop.
+ const drop=file===data+'/baoying.sqlite3'&&process.geteuid?.()===0;
+ if(drop){
+  const db=fs.lstatSync(file);
+  check(db.isFile()&&db.uid!==0&&fs.realpathSync(file)===file,'中台数据库路径或权限异常。');
+  process.seteuid('biin-net');
+ }
+ try{database(file,signed)}finally{if(drop)process.seteuid(0)}
  if(configOnly)return '中台配置、证书预检和数据库绑定一致。尚未检查在线服务。';
  const instance=await probe(local,'/health',200,'本机服务');
  const join=await probe(signed.origin,'/v1/join',401,'工作室接入地址');

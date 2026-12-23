@@ -4,7 +4,7 @@ const datestr=v=>v?new Date(v).toLocaleString('zh-CN',{year:'numeric',month:'2-d
 const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const roles={owner:'主管理员',manager:'成员管理员',observer:'只读管理员'};
 const states={invited:'待接单',accepted:'执行中',revision:'修改中',delivered:'待验收',approved:'待付款',paid:'待确认收款',settled:'已结清',declined:'已谢绝',cancelled:'已撤回'};
-const logNames={'release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
+const logNames={'bind-public':'绑定公网协作域名','hub.update.upload':'中台升级包验签通过','hub.update.cancel':'移除中台升级包','hub.update.apply':'确认中台升级','release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
 const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
 const icons={
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -38,6 +38,7 @@ const tips={
  browse:['工作室','按名称、柏应号或城市查找，用状态筛选可连接、已暂停或已解除的工作室。','当前账号只读。需要变更接入权限时，请联系主管理员。'],
  orders:['协作单','按委托名称、工作室或号码查找，用状态筛选后点「详情」。','留意委托金额和已登记付款的差额，实际结算以双方凭据为准。'],
  services:['服务授权','核对中台服务是否已配置，再按柏应号查找工作室，在「管理授权」里设置限额和查询用途。','调用可能产生费用。开放前请核对服务商许可、收费和资料使用范围。'],
+ hubUpgrade:['中台自身升级','选择 .biinhub 中台升级包，先上传验签，再核对版本与说明。确认后才会重启。','工作台 OTA 和桌面管理端安装包不能在这里使用。升级会短时中断协作，请提前安排。'],
  releases:['版本发布','先选发布类型和平台，填三段版本号与更新说明。按页面提示选安装包或下载地址，核对校验值。','先核对签名和分发范围。撤回发布不会移除已下载的文件。'],
  accounts:['运营账号','先查重。新增账号时核对人员职责，给每个人分配独立账号和必要的角色。','只读管理员也能查看协作金额，请先确认对方可以接触这些信息。'],
  logs:['操作记录','按操作者、事件或记录信息搜索最近 200 条操作。','时间按北京时间显示。没有搜到时，请先检查关键词和记录范围。'],
@@ -448,7 +449,7 @@ async function render(){
   if(!byId('by-release-css')){
    const sheet=document.createElement('link');sheet.id='by-release-css';sheet.href='/admin/release-panel.css';sheet.rel='stylesheet';document.head.append(sheet);
   }
-  try{const {mount}=await import('/admin/release-panel.mjs');if(dest.isConnected)await mount(dest,{api,csrf,toast})}catch(e){dest.textContent='发布服务暂不可用。'+e.message}
+  try{const {mount}=await import('/admin/release-panel.mjs');if(dest.isConnected)await mount(dest,{api,csrf,toast,helpButton,showHelp})}catch(e){dest.textContent='发布服务暂不可用。'+e.message}
  }else{
   const m=page==='members',o=page==='orders',options=o?states:m?{active:'可连接',suspended:'已暂停',revoked:'已解除'}:null;
   el.innerHTML='<section class="by-block"><div class="by-sub"><input id="by-find" type="search" aria-label="搜索" placeholder="'+(o?'搜索委托名称、工作室或号码':m?'搜索工作室、号码或城市':'搜索最近 200 条操作')+'" value="'+html(search)+'">'+(options?'<select id="by-filter" aria-label="筛选状态"><option value="">全部状态</option>'+Object.entries(options).map(([k,label])=>'<option value="'+k+'" '+(filter===k?'selected':'')+'>'+label+'</option>').join('')+'</select>':'')+(m&&canInvite()?btn(icon('plus')+'分配柏应号','invite','','main'):'')+'</div><div id="by-rows"></div></section>'+(m?inviteList():'');
