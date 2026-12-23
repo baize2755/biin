@@ -1,6 +1,22 @@
 # API 与数据契约
 
-本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
+本文以 3.5.2 交付包为起点，按工单维护接口索引。改动公共接口时同步更新本文、消费端和契约测试。
+
+## BIIN-035 · 多端今日总览
+
+网页、鸿蒙、iOS 和 Android 复用工作台同源接口。下表路径统一以 `/ledger/api/mobile/` 开头。简报和天气要求本工作室已登录账号至少具有 `project.read`、`finance.read`、`sales.read` 中的一项，拒绝跨站请求。对原有数据库、协作协议和账务计算规则无迁移要求。
+
+| 操作 | 返回与边界 |
+| --- | --- |
+| GET overview?month=YYYY-MM | 限 `finance.read`。保留 month、metrics、items。metrics 在 receivable、revenue、grossProfit、bank 之外增加 customerReceived、supplierPaid，均为整数分。无财务权限返回 403，无效月份返回 400 |
+| GET brief | 返回 date、greeting、summary、ai、canAsk、projects。按北京时间确定今天。只有具备项目读权限且未受项目范围限制的工作室管理员可以获得 agenda。最多 12 项当日安排和 3 个进行中项目，受限用户仅接收获授权的项目。读取使用既有工作台数据及可用的建议缓存，不触发模型 |
+| POST brief | 独立工作台上同时具备完整日历读取权限、工作台主账号身份与可用 AI 连接时允许。要求同源 JSON 空对象 `{}`，不带查询串。仅发送时段和分类计数，结果须通过格式、当前身份与连接复核。新增生成请求间隔至少 30 秒，繁忙或过频返回 429。相同账号、连接、日期与汇总的建议可在 30 分钟内复用 |
+| GET weather | 返回 cities 城市名列表和 places 城市中心列表，每项含 city、lat、lon。客户端可手选，或在用户启用并授权后在设备上匹配 65 公里内最近城市 |
+| GET weather?city=杭州 | 仅接受目录支持的城市名，返回 city、temperature（摄氏整数）、condition（sun、cloudy、rain、snow、fog、storm）、label、asOf。未知城市返回 400，服务繁忙或不可用时可稍后再试。工作台仅用预设城市中心坐标请求 MET Norway，设备坐标留在客户端 |
+
+[收付口径](../lib/ledger.mjs)使用当月 entry 流水。客户实收为 `sale_bank + receive_ar + receive_advance − refund_client − refund_advance`，供应商实付为 `vendor_bank + pay_vendor + prepay_vendor − refund_vendor`。保留负数和真实零值。旧服务缺少字段时使用「待核对」或「—」，不从确认收入推算。首页小眼睛仅切换客户端显示，偏好按工作台和账号保存在本机，隐藏时向界面和读屏提供遮挡文本，服务端权限与返回值保持不变。
+
+[简报和收付测试](../tests/home-brief.test.mjs) · [网页总览](../tests/home-browser.mjs) · [鸿蒙服务契约](../mobile/harmony/tests/server-contract.test.mjs) · [原生桥接测试](../mobile/tests/workbench-browser.test.mjs)
 
 ## BIIN-033 · 从旧站自动安装空白服务器
 
@@ -61,6 +77,30 @@
 - **错误处理。** 认证或权限问题返回 401 或 403，文件格式、大小、媒体类型错误可返回 400、413 或 415，任务过期、偏移不符、目标已使用或校验后发生变化可返回 409。确认响应丢失先刷新核对账套。旧服务不支持此入口时应升级目标工作台，禁止自动改用旧版覆盖恢复接口。
 - **验证入口。** [归档与回滚](../tests/filmledger-import.test.mjs)、[权限与会话](../tests/filmledger-http.test.mjs)、[跨服务器浏览器演练](../tests/filmledger-browser.mjs)、[本机自检](../tests/filmledger-offline-browser.mjs) 使用合成测试资料。真实账套可用性须单独核对。
 
+## BIIN-030 · iOS 与 Android 的应用内数据读取
+
+BIIN-030 的原生桥接沿用工作台 HTTPS 会话和权限，BIIN-035 扩展总览、简报和天气。以下路径以 `/ledger/api/` 开头。
+
+| 客户端操作 | 工作台请求 | 约束 |
+| --- | --- | --- |
+| overview | GET mobile/brief，按权限读取 crm 和 mobile/overview?month=YYYY-MM | 财务读取取决于 finance.read。缺少财务权限时只提供获授权的线索或项目。记线索使用 CRM 权限和修订号 |
+| brief | POST mobile/brief | 主动请求，提交空对象。返回当日简报展示字段 |
+| weather | GET mobile/weather，可带 city | 不带城市时返回目录，带城市时返回预报 |
+| projects、entries、contacts、contracts、reimbursements | GET data，按 next 游标翻页 | 读取本账号可见记录，页间修订号不同则丢弃结果。流水按月筛选，账套金额用元，概况与项目指标用分 |
+| project | GET projects/overview?compact=1&projectId=… | 按项目授权，核对返回的项目 ID。未下发的指标不显示 |
+| leads、createLead | GET / POST crm | 新建使用 save_lead、revision 及每份表单独立的 requestId，重复保存受服务端校验 |
+| calendar、createEvent | GET calendar/state，POST calendar/personal | 公司管理员与项目读写权限。使用 personalVersion，按北京时间处理。占用档期前检查重叠，选择继续后才发送创建请求 |
+| tax、markTax | GET / POST mobile/tax-reminders | 显示所选月适用的指标，按 canConfigure 提供登记和撤销。仅提交 mark、revision、month、id、done |
+| drive | GET drive/state | 列出当前可见且未回收的文件信息。文件打开、下载及编辑沿用工作台 |
+
+`mobile/shared/workspace.js` 随两个应用打包，仅在已验证工作台顶层文档运行。SwiftUI 与 Android Views 调用 `BiinMobile.request(id, action, input)`，以 UUID 关联请求。受理返回 1，不支持的动作、重复编号或超过并发限制返回 0。每次先核对 `info` 的本地账号身份，凭据留在原会话中。原生端接收展示所需数据，不能指定任意请求地址、方法或请求头。
+
+- `take(id)` 等待期间返回空字符串。完成时只返回一次 JSON，基础字段包含 ok、status、error、title、subtitle、revision、canWrite、metrics、items。总览额外返回简报、获授权的 agenda 与 projects，以及按工作台来源和账号派生的 accountKey，供本机偏好分区。详情字段是 label/value 对。离页或切换工作室后取消读取并丢弃结果。取消不能撤销服务端已经提交的记录。
+- 401 要求重新登录，403 表示权限不足。409 表示表单尚未处理、数据变化或需要核对提交结果。412 是客户端档期冲突提示，返回修改或本次明确选择继续。客户端的 confirmOverlap 只用于确认当前提交，不写入服务端。超时和冲突后先核对，禁止自动重放。
+- 已确认的原生写入通过同页 `biin-mobile-saved` 事件通知工作台。事件只带动作名，业务页面自行重新读取。旧工作台不监听时可手动刷新。旧客户端原有的 open、ready、canLeave 仍可用。
+
+回归见 [隔离 HTTPS 验证](../mobile/tests/workbench-browser.test.mjs)、[Android 原生界面](../mobile/android/README.md) 和 [iOS 模拟器](../mobile/ios/README.md)。
+
 ## BIIN-029 · 工作室税务提醒
 
 - 独立 OPC 同源路径 `/ledger/api/mobile/tax-reminders`。限本工作室已登录账号及 `finance.read`。匿名 401，无权 403。GET 可带 `month=YYYY-MM`，默认北京时间当月。返回 `today,month,revision,profile,periodProfile,events,evidence,tips,canConfigure,canAnalyze`。运营中台、伙伴接口和公开日历不提供账套税务数据。
@@ -94,7 +134,9 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 | /ledger/auth/activate | POST 使用常规成员邀请建立账号 | cloud/server.mjs, cloud/agency-accounts.mjs |
 | /ledger/api/info | GET；版本/修订/有限身份和能力信息 | cloud/server.mjs |
 | /ledger/api/mobile | GET；移动端能力标识与默认设置；不等同于已发行 App | 同上 |
-| /ledger/api/mobile/overview | GET；核算月份经营指标和财务待办；需本工作室财务读权限 | cloud/server.mjs, lib/ledger.mjs |
+| /ledger/api/mobile/overview | GET 核算月份六项经营指标和财务待办，需本工作室财务读权限 | cloud/server.mjs, lib/ledger.mjs |
+| /ledger/api/mobile/brief | GET 今日摘要，POST 按需生成 AI 建议 | cloud/server.mjs, cloud/home-brief.mjs |
+| /ledger/api/mobile/weather | GET 可用城市或所选城市天气 | cloud/server.mjs, cloud/home-weather.mjs |
 | /ledger/api/updates/harmony/{status,download} | GET；读取受信鸿蒙发行目录及分段下载；工作室会话与发行方签名校验 | cloud/updates.mjs, network/releases.mjs |
 | /ledger/api/data | GET/POST；读账套、按 revision 与 ops 更新；非财务权限采用限权投影 | desktop/data-route.mjs, cloud/server.mjs, cloud/agency-authority.mjs |
 | /ledger/api/accounts | 成员账号、权限与操作 | cloud/agency-accounts.mjs |

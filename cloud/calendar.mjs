@@ -187,9 +187,9 @@ async function namesChange(store,input,suggest,askAI){
 export function createCalendar({store,saveOps,opc,crm,askAI,serial=fn=>fn()}){
  connect(store);
  let syncing;
- async function state(actor){
+ async function state(actor,{sync=true}={}){
   let warning='',sales;
-  if(opc?.handle){
+  if(sync&&opc?.handle){
    if(!syncing)syncing=Promise.resolve().then(()=>opc.handle({method:'GET',path:'/opc/state',actor})).then(result=>{
     if(result?.connected)rememberCalendarOrders(store,result);
     else if(result?.connected===false)rememberCalendarOrders(store,null);

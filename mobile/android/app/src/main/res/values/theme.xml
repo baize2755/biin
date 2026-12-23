@@ -8,6 +8,13 @@
     <color name="action">#344794</color>
     <color name="on_action">#FFFFFF</color>
     <color name="error_text">#9A2D39</color>
+    <color name="dawn_start">#E8E9FF</color>
+    <color name="dawn_end">#D8F2F9</color>
+    <color name="received">#097766</color>
+    <color name="home_rule">#DCE3F1</color>
+    <color name="home_tint">#F1F4FF</color>
+    <color name="lead_start">#5267C8</color>
+    <color name="lead_end">#394E9F</color>
     <bool name="light_bars">true</bool>
     <style name="ShellTheme" parent="android:style/Theme.Material.Light.NoActionBar" />
     <style name="AppTheme" parent="ShellTheme">

@@ -85,11 +85,11 @@ enum WorkspaceModule: String, Identifiable {
 }
 
 enum WorkspaceTab: String, CaseIterable, Identifiable {
-    case overview, projects, entries, contacts, more
+    case overview, projects, calendar, entries, more
 
     var id: String { rawValue }
 
     var module: WorkspaceModule? { WorkspaceModule(rawValue: rawValue) }
-    var title: String { module?.title ?? "我的" }
+    var title: String { self == .calendar ? "日历" : module?.title ?? "我的" }
     var symbol: String { module?.symbol ?? "person.crop.circle" }
 }

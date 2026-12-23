@@ -76,8 +76,9 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await page.setViewportSize({width:1180,height:970});
   await page.goto('about:blank');
   await setup();
-  await capture('first',btn('记线索'),'记线索','客户刚发来需求，在首页就能记下来。',clip(76,276));
-  await capture('today',btn('新增日程'),'新增日程','把要跟进的事放进本周日历。',clip(542,240));
+  await capture('first',btn('记线索'),'记线索','客户刚发来需求，在首页就能记下来。',clip(76,370));
+  await capture('morning',btn('隐藏首页金额'),'小眼睛','点小眼睛隐藏金额，点右上方天气可选择城市或使用当前位置。',clip(76,390));
+  await capture('today',btn('新增日程'),'新增日程','把要跟进的事放进本周日历。',async()=>clip(Math.round((await page.locator('.ac-mini').boundingBox()).y)-4,220));
   await btn('AI 任务').click();
   await capture('queue',btn('已完成'),'已完成','在任务列表查看已经生成的结果。',clip(276,418,168,844));
   await btn('关闭任务队列').click();

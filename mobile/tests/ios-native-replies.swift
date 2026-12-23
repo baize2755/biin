@@ -1,0 +1,80 @@
+import Foundation
+
+/// Decode the same responses the Android view tests render, including dates over New Year.
+@main
+enum NativeReplyTests {
+    static func main() throws {
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
+        let expected: Set<String> = [
+            "overview", "projects", "project", "calendar", "entries", "contacts", "leads",
+            "tax", "contracts", "drive", "reimbursements", "createLead", "markTax",
+            "createEvent", "readOnlyCalendar", "weather", "brief", "cities"
+        ]
+        precondition(Set(pages.keys) == expected)
+        for (name, page) in pages {
+            precondition(page.ok && page.status == 200, name)
+            precondition(page.items.allSatisfy { !$0.id.isEmpty && !$0.title.isEmpty }, name)
+            precondition(Set(page.items.map(\.id)).count == page.items.count, name)
+        }
+
+        precondition(WorkspaceTab.allCases.map(\.title) == ["总览", "项目", "日历", "流水", "我的"])
+        guard let home = pages["overview"] else { preconditionFailure("missing overview") }
+        precondition(home.dashboardAmounts.map(\.label) == [
+            "本月客户实收", "本月供应商实付", "期末应收", "本月确认收入", "本月项目毛利", "期末银行账面"
+        ])
+        precondition(home.dashboardAmounts.map(\.value) == [
+            "¥261,890.00", "¥151,745.29", "¥42,000.00", "¥168,000.00", "¥68,460.00", "¥281,630.00"
+        ])
+        precondition(home.canWrite && home.revision == pages["leads"]?.revision)
+        precondition(home.canAsk == true && home.ai == false && home.summary?.isEmpty == false)
+        precondition(home.agenda?.count == 3 && home.projects?.count == 3)
+        precondition(home.agenda?.first?.fromTime == "09:30" && home.projects?.first?.kind == "project")
+        precondition(pages["brief"]?.ai == true && pages["brief"]?.date == home.date)
+        precondition(pages["weather"]?.city == "杭州" && pages["weather"]?.temperature == 18)
+        precondition(pages["weather"]?.condition == "cloudy")
+        let places = pages["cities"]?.places ?? []
+        precondition(places.map(\.city) == ["杭州", "上海"])
+        precondition(places.first?.lat == 30.27 && places.first?.lon == 120.16)
+        precondition(WeatherPlace.closest(in: places) { _ in 65000.1 } == nil)
+        precondition(WeatherPlace.closest(in: places) { $0.city == "杭州" ? 65_000 : 65_001 } == "杭州")
+        precondition(WeatherPlace.closest(in: places) { $0.city == "杭州" ? 15_000 : 14_000 } == "上海")
+        precondition(WeatherPlace.closest(in: places) { _ in Double.nan } == nil)
+        let invalid = WeatherPlace(city: "无效", lat: 91, lon: 32)
+        precondition(WeatherPlace.closest(in: [invalid]) { _ in 0 } == nil)
+        precondition(home.weatherPreference != nil)
+        precondition(home.amountPreference != nil && home.amountPreference != home.weatherPreference)
+        let note = "P027 · 应收余额 ¥42,000.00，差额 -56.29 元，预算 ￥32000。"
+        precondition(OverviewPrivacy.text(note, hidden: true) == "P027 · 应收余额 ••••，差额 ••••，预算 ••••。")
+        precondition(OverviewPrivacy.text(note, hidden: false) == note)
+        var alternate = home
+        alternate.accountKey = String(repeating: "0", count: 64)
+        precondition(alternate.weatherPreference != home.weatherPreference)
+        precondition(alternate.amountPreference != home.amountPreference)
+        alternate.accountKey = "invalid"
+        precondition(alternate.weatherPreference == nil)
+
+        // Old hosts may lack both cash metrics. Never substitute revenue or a synthetic zero.
+        let legacy = WorkspaceReply(ok: true, status: 200, error: "", title: "", subtitle: "",
+                                    revision: 0, canWrite: false,
+                                    metrics: [WorkspaceField(label: "营业收入", value: "¥0.00"),
+                                              WorkspaceField(label: "毛利润", value: "¥-12,345,678,901.07")],
+                                    items: [])
+        precondition(legacy.dashboardAmounts.map(\.value) == ["待核对", "待核对", "待核对", "¥0.00", "¥-12,345,678,901.07", "待核对"])
+        precondition(pages["leads"]?.dashboardAmounts.isEmpty == true)
+        precondition(pages["entries"]?.items.first?.amount == "¥28.00")
+        precondition(pages["contracts"]?.items.first?.amount == "¥98,000.00")
+        precondition(pages["reimbursements"]?.items.first?.amount == "¥860.00")
+        precondition(pages["leads"]?.items.first?.matches("新品") == true)
+        precondition(pages["leads"]?.canWrite == true && pages["tax"]?.canWrite == true)
+        precondition(pages["calendar"]?.canWrite == true && pages["readOnlyCalendar"]?.canWrite == false)
+        precondition(pages["calendar"]?.items.first?.period.contains("09:30") == true)
+        precondition(pages["project"]?.items.first?.subtitle == "前期筹备")
+        precondition(pages["project"]?.items.last?.period == "2026-12-31 至 2027-01-01")
+
+        let instant = ISO8601DateFormatter().date(from: "2026-12-31T16:10:00Z")!
+        precondition(WorkspaceDates.day(instant) == "2027-01-01")
+        precondition(WorkspaceDates.time(instant) == "00:10")
+        print("PASS 18 shared responses, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
+    }
+}

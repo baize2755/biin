@@ -2,7 +2,7 @@
 // Run with Node 24, OpenSSL and Playwright Chromium, or BIIN_TEST_CHROMIUM_PATH.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import http from 'node:http';
@@ -12,6 +12,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import { hubServer, openHub } from '../../network/hub.mjs';
+import { TYPES } from '../../lib/ledger.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const hostname = 'biin-mobile-fixture.example.test';
@@ -730,4 +731,191 @@ test('mobile partnership across three independent OPC workspaces', { timeout: 12
     assert.deepEqual(await party.tasks(), []);
     assert.equal((await party.json('data')).records.some(r => r.kind === 'entry'), false);
   }
+});
+
+async function native(page, action, args = {}, expected = 200) {
+  const response = await page.evaluate(async ({ action, args }) => {
+    const id = crypto.randomUUID();
+    const bridge = window.BiinMobile;
+    if (bridge.request(id, action, args) !== 1) throw Error('native request did not start');
+    for (let i = 0; i < 400; i++) {
+      const result = bridge.take(id);
+      if (result) {
+        if (bridge.take(id)) throw Error('reply must only be readable once');
+        return JSON.parse(result);
+      }
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw Error('native request timeout');
+  }, { action, args });
+  assert.equal(response.status, expected, action + ': ' + response.error);
+  assert.equal(response.ok, expected === 200);
+  assert.ok(Number.isSafeInteger(response.revision));
+  for (const item of response.items) {
+    for (const key of ['id', 'title', 'subtitle', 'detail', 'status', 'amount', 'date', 'end', 'kind',
+      'ref', 'fromTime', 'toTime', 'note']) assert.equal(typeof item[key], 'string', action + '.' + key);
+    assert.ok(item.id);
+    assert.equal(typeof item.done, 'boolean');
+    assert.ok(Array.isArray(item.fields));
+  }
+  return response;
+}
+
+test('native mobile screens use the current HTTPS workspace and revision-checked writes', { timeout: 80000 }, async t => {
+  const studio = await startStudio(t);
+  const owner = credentials('native-owner');
+  const cookie = await setupOwner(studio, owner, '合成原生测试工作室');
+  const api = (route, body) => studio.json('/ledger/api/' + route, { cookie, body });
+  const phone = { width: 390, height: 844 };
+  const month = '2026-12';
+  const { page, errors } = await signedIn(studio, phone, owner);
+  const contact = { id: 'native-client', kind: 'contact', name: '海边工作室', role: '客户' };
+  const project = { id: 'native-project', kind: 'project', name: '短片制作', code: 'P-030', status: '制作中',
+    contactId: contact.id, rate: 6, budget: 7400, contract: 18000.12 };
+  const contract = { id: 'native-contract', kind: 'contract', projectId: project.id, name: '拍摄合同',
+    code: 'HT-030', status: '已签署', signDate: '2026-12-02', contactId: contact.id, role: '乙方',
+    amount: 18000.12, rate: 6, milestones: [] };
+  const entry = { id: 'native-entry', kind: 'entry', doc: 'YW-030', type: 'receive_advance', projectId: project.id,
+    contactId: contact.id, date: '2026-12-02', amount: 5200.36, memo: '预付拍摄款' };
+  await api('data', { revision: (await api('data')).revision, ops: [
+    project, contact, contract, entry, { id: 'native-staff', kind: 'contact', role: '制片 / 员工', name: '林制片' }
+  ].map(record => ({ action: 'save', record })) });
+  await api('reimbursements/command', { action: 'save', id: 'native-reimbursement', expectedVersion: 0,
+    projectId: project.id, contactId: 'native-staff', lines: [
+      { id: 'native-cost', date: '2026-12-03', category: '交通', amount: '20.50',
+        purpose: '取设备', merchant: '合成出行', receiptStatus: '待补票', attachments: [] }
+    ] });
+  const reads = [];
+  page.on('request', req => {
+    if (req.method() !== 'GET') reads.push(new URL(req.url()).pathname);
+  });
+
+  await t.test('financial amounts, project detail, contracts, contacts, bills and files stay in their scopes', async () => {
+    const overview = await native(page, 'overview', { month });
+    assert.deepEqual(overview.metrics.slice(0,2),[
+      {label:'本月客户实收',value:'¥5,200.36'},{label:'本月供应商实付',value:'¥0.00'}
+    ]);
+    assert.equal(overview.canWrite,true);
+    assert.match(overview.accountKey,/^[a-f0-9]{64}$/);
+    assert.ok(overview.projects.some(item=>item.title===project.name));
+    assert.equal(overview.ai,false);
+    assert.equal(overview.metrics.find(metric => metric.label === '期末银行账面').value, '¥5,200.36');
+    assert.equal((await native(page, 'projects')).items[0].title, project.name);
+    const detail = await native(page, 'project', { id: project.id });
+    assert.ok(detail.metrics.some(metric => metric.value === '¥7,400.00'));
+    assert.equal((await native(page, 'contracts')).items[0].amount, '¥18,000.12');
+    const entries = await native(page, 'entries', { month });
+    assert.equal(entries.items[0].amount, '¥5,200.36');
+    assert.equal(entries.items[0].title, TYPES.find(([key]) => key === entry.type)[1]);
+    assert.equal((await native(page, 'entries', { month: '2026-11' })).items.length, 0);
+    assert.equal((await native(page, 'reimbursements')).items[0].amount, '¥20.50');
+    assert.ok((await native(page, 'contacts')).items.some(item => item.title === contact.name));
+    assert.equal((await native(page, 'drive')).items.length, 0);
+    await native(page, 'entries', { month: '2026-13' }, 400);
+    assert.deepEqual(reads, []);
+  });
+
+  await t.test('lead retries stay unique and the mounted workbench refreshes after a native save', async () => {
+    await open(page, 'leads');
+    const list = await native(page, 'leads');
+    assert.ok(list.canWrite);
+    const lead = { title: '电话询价「访谈」', company: '示例客户', notes: '确认脚本\n次日回电',
+      requestId: randomUUID(), followUpDate: '2026-12-28', revision: list.revision };
+    await native(page, 'createLead', lead);
+    await page.getByText(lead.title, { exact: true }).first().waitFor();
+    const refreshed = await native(page, 'leads');
+    assert.equal(refreshed.items[0].note, lead.notes);
+    await native(page, 'createLead', { ...lead, revision: refreshed.revision }, 409);
+    assert.equal((await api('crm')).leads.length, 1);
+  });
+
+  await t.test('native lead saves refresh an already mounted overview and its daily brief', async () => {
+    await open(page, 'overview');
+    const footer = page.locator('.bw-home .bw-footer');
+    await footer.getByText(/待跟进线索 1/).waitFor();
+    const list = await native(page, 'leads');
+    const brief = page.waitForResponse(r => r.url().endsWith('/ledger/api/mobile/brief') && r.request().method() === 'GET' && r.ok());
+    await native(page, 'createLead', { title: '待核对的拍摄需求', company: '演示团队', notes: '确认内容',
+      requestId: randomUUID(), followUpDate: '2026-12-29', revision: list.revision });
+    await footer.getByText(/待跟进线索 2/).waitFor();
+    await brief;
+  });
+
+  await t.test('calendar writes preserve the personal revision and cross-device tax marking is reversible', async () => {
+    const current = await native(page, 'calendar');
+    const event = { revision: current.revision, title: '合成外景沟通', note: '收音',
+      start: '2026-12-17', end: '2026-12-17', fromTime: '09:30', toTime: '11:00', busy: true };
+    await native(page, 'createEvent', event);
+    await native(page, 'createEvent', event, 409);
+    const updated = await native(page, 'calendar');
+    assert.ok(updated.items.some(row => row.kind === 'personal' && row.fromTime === '09:30' && row.note === event.note));
+    assert.ok(updated.items.some(row => row.kind === 'follow' && row.date === '2026-12-28'));
+    const overlap = { ...event, revision: updated.revision, title: '同一时段试装', fromTime: '10:30', toTime: '11:30' };
+    const warning = await native(page, 'createEvent', overlap, 412);
+    assert.match(warning.error, /合成外景沟通/);
+    assert.equal((await api('calendar/state')).personalVersion, updated.revision);
+    await native(page, 'createEvent', { ...overlap, confirmOverlap: true });
+    const confirmed = await native(page, 'calendar');
+    assert.ok(confirmed.items.some(row => row.title === overlap.title));
+    await native(page, 'createEvent', { ...event, revision: confirmed.revision, fromTime: '11:30', toTime: '12:30' });
+    const tax = await api('mobile/tax-reminders');
+    assert.ok(!(await native(page, 'tax', { month: tax.month })).metrics.some(m => m.label === '待确认进项税额'));
+    await api('mobile/tax-reminders', { action: 'configure', revision: tax.revision, profile: {
+      vatType: 'general', vatCycle: 'month', citCycle: 'quarter', pit: true, stamp: false, ad: false, leadDays: 7
+    } });
+    const due = await native(page, 'tax', { month });
+    assert.ok((await native(page, 'tax', { month: tax.month })).metrics.some(m => m.label === '待确认进项税额'));
+    assert.equal(due.canWrite, true);
+    const mark = { id: due.items[0].id, done: true, month, revision: due.revision };
+    await native(page, 'markTax', mark);
+    await native(page, 'markTax', mark, 409);
+    const marked = await native(page, 'tax', { month });
+    assert.ok(marked.items.find(row => row.id === mark.id).done);
+    assert.ok((await native(page, 'calendar')).items.some(row => row.ref === mark.id && row.done));
+    await native(page, 'markTax', { ...mark, revision: marked.revision, done: false });
+    assert.equal((await api('mobile/tax-reminders')).events.find(row => row.id === mark.id).done, false);
+    assert.ok(reads.every(route => ['/ledger/api/calendar/personal', '/ledger/api/crm',
+      '/ledger/api/mobile/tax-reminders'].includes(route)));
+  });
+
+  await t.test('restricted sales, unknown actions, canceled jobs, sign-out and pending forms fail safely', async () => {
+    const reader = credentials('calendar-reader');
+    const invite = await api('accounts', { action: 'invite', username: reader.username,
+      displayName: '只读排期', roles: ['admin'], clientIds: [], supplierIds: [], overrides: { 'project.write': 'deny' } });
+    authCookie(await studio.request('/ledger/auth/activate', { body: { token: invite.activationToken, password: reader.password } }));
+    const viewer = await signedIn(studio, phone, reader);
+    const readOnly = await native(viewer.page, 'calendar');
+    assert.equal(readOnly.canWrite, false);
+    await native(viewer.page, 'createEvent', { revision: readOnly.revision, title: '无权排期' }, 403);
+    await viewer.context.close();
+    const sales = credentials('native-sales');
+    const invitation = await api('accounts', { action: 'invite', username: sales.username,
+      displayName: '测试销售', roles: ['sales'], clientIds: [], supplierIds: [], overrides: {} });
+    authCookie(await studio.request('/ledger/auth/activate', { body: { token: invitation.activationToken, password: sales.password } }));
+    const other = await signedIn(studio, phone, sales);
+    const restricted=await native(other.page, 'overview', { month });
+    assert.deepEqual(restricted.metrics, []);
+    assert.equal(restricted.canAsk,false);
+    assert.equal(restricted.agenda,undefined);
+    assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
+    await native(other.page,'brief',{},403);
+    assert.equal((await native(other.page, 'leads')).items.length, 0);
+    for (const action of ['entries', 'tax', 'contracts', 'reimbursements', 'drive', 'calendar']) {
+      await native(other.page, action, { month }, 403);
+    }
+    await native(other.page, 'markTax', { month, revision: 0, id: 'unknown', done: true }, 403);
+    assert.equal(await page.evaluate(() => {
+      const id = crypto.randomUUID();
+      const bridge = window.BiinMobile;
+      if (bridge.request(id, 'analyze', {}) || bridge.request(id, '../api/data', {})) return false;
+      if (!bridge.request(id, 'projects', {}) || bridge.request(id, 'projects', {})) return false;
+      bridge.cancel(id);
+      return bridge.take(id) === '';
+    }), true);
+    await open(page, 'quick-entry');
+    await native(page, 'createEvent', { title: '禁止覆盖草稿', revision: 1 }, 409);
+    await other.context.clearCookies();
+    await native(other.page, 'leads', {}, 401);
+    assert.deepEqual(errors, []);
+  });
 });
