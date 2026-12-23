@@ -1,5 +1,9 @@
 # BIIN 项目状态｜2026-12-24
 
+## BIIN-038 · 安卓自动交付
+
+- [配置与重试](../dist/mobile/README.md) · [验收记录](../tasks/BIIN-038.md)。仅安卓及共享目录有变化时打包。所有者完成 GitHub 环境密钥配置后启用正式签名，下载清单仍为 `dist/mobile/manifest.json`。未连接或修改外部同步服务。
+
 ## BIIN-037 · 安卓正式签名包
 
 - [安卓 0.3.2（302）](../dist/mobile/README.md) · [同步清单](../dist/mobile/manifest.json) · [签名验收](../tasks/BIIN-037.md)。沿用 BIIN-036 应用源码。首个正式签名与旧调试签名不同。本次交付限 GitHub 安卓包，Gitee、网站与真机安装另行核验。
