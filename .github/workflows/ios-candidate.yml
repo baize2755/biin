@@ -11,7 +11,7 @@ permissions:
 jobs:
   simulator:
     runs-on: ${{ github.ref_name == 'feat/BIIN-035-overview' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 28
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -48,9 +48,19 @@ jobs:
             extra=""
             if [ "$style" = large ]; then appearance=light; extra=--large-money; fi
             xcrun simctl ui "$device" appearance "$appearance"
-            xcrun simctl launch --terminate-running-process "$device" com.biin.workspace --native-sample $extra -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-            sleep 4
-            xcrun simctl io "$device" screenshot "$RUNNER_TEMP/photos/overview-$style.png"
+            # Keep the running overview on screen for the live appearance change.
+            if [ "$style" != dark ]; then
+              xcrun simctl launch --terminate-running-process "$device" com.biin.workspace --native-sample $extra -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+            fi
+            # A slow simulator can capture just the status bar during launch.
+            # The overview gradient produces a much larger PNG than a blank frame.
+            path="$RUNNER_TEMP/photos/overview-$style.png"
+            for attempt in {1..8}; do
+              sleep 6
+              xcrun simctl io "$device" screenshot "$path"
+              if [ "$(stat -f %z "$path")" -ge 200000 ]; then break; fi
+            done
+            test "$(stat -f %z "$path")" -ge 200000
           done
           xcrun simctl terminate "$device" com.biin.workspace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
