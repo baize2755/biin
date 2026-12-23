@@ -2,6 +2,8 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {ArrowUpRight,ChevronDown,Download,CheckCircle2,TriangleAlert} from 'lucide-react';
 import {taxReview,reconciliations,adServiceFee,mergeReview,taxWorkbook} from '../lib/tax-preparation.mjs';
 import './tax-desk.css';
+import TaxReminderDesk from './TaxReminderDesk';
+import {taxProfileForMonth} from '../lib/tax-reminders.mjs';
 import {TaxPortals} from './TaxPortals';
 import InvoiceRecon from './InvoiceRecon';
 import PartnershipTax from './PartnershipTax';
@@ -10,7 +12,7 @@ type Props={
  records:Row[];calc:Row;month:string;settings:Row;notify:(message:string)=>void;
  onOpen?:(kind:string,seed?:Row)=>void;onEdit?:(row:Row)=>void;
  onBill?:(id:string)=>void;onNavigate?:(page:string)=>void;
- canConfigure?:boolean;canLink?:boolean;canWrite?:boolean;mutate?:(ops:Row[],reason?:string)=>Promise<boolean>;
+ canConfigure?:boolean;canLink?:boolean;canAnalyze?:boolean;canWrite?:boolean;mutate?:(ops:Row[],reason?:string)=>Promise<boolean>;
 };
 const amount=(n:number|null|undefined)=>n==null?'—':(n/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const tabs=[['issues','查漏补缺'],['compare','账实核对'],['quarter','季度汇总'],['ad','文化事业建设费']];
@@ -25,7 +27,7 @@ function AdFee(){
   <p>此处仅供试算，切换标签时清空。请查 <a href="https://fgk.chinatax.gov.cn/zcfgk/c102416/c5194625/content.html" target="_blank" rel="noreferrer">计费范围</a> 与 <a href="https://fgk.chinatax.gov.cn/zcfgk/c102416/c5238338/content.html" target="_blank" rel="noreferrer">2025–2027 年减征政策</a>。不写入账本。</p>
  </div>
 }
-export default function TaxDesk({records,calc,month,settings,canConfigure,canLink,notify,onOpen,onEdit,onBill,onNavigate,canWrite=false,mutate}:Props){
+export default function TaxDesk({records,calc,month,settings,canConfigure,canLink,canAnalyze,notify,onOpen,onEdit,onBill,onNavigate,canWrite=false,mutate}:Props){
  const data=useMemo(()=>taxReview(records,calc,month),[records,calc,month]);
  const saved=JSON.stringify(data.review);
  const [fields,setFields]=useState<Row>(()=>({...data.review}));
@@ -74,14 +76,22 @@ export default function TaxDesk({records,calc,month,settings,canConfigure,canLin
    setTimeout(()=>URL.revokeObjectURL(href),60000);notify('已请求导出 9 表工作簿，请妥善保管。');
   }catch(e:any){notify(e.message)}
  }
- return <section className="txd" aria-label="申报准备">
+ const vatProfile=taxProfileForMonth(records,month);
+ const smallVat=vatProfile.vatType==='small';
+ const quarterlyVat=vatProfile.vatType==='general'&&vatProfile.vatCycle==='quarter';
+ return <>
+  <TaxReminderDesk records={records} calc={calc} month={month} canAnalyze={canAnalyze} canConfigure={canConfigure} canWrite={canWrite}
+   onEdit={onEdit} onBill={onBill} mutate={mutate} notify={notify}/>
+  <section className="txd" aria-label="申报准备">
    <div className="txd-top"><div>
     <h2>申报准备 <span>{month}</span></h2>
-    <p>{data.monthActive?(data.deadline?'适用次月 15 日内申报的税种，参考期限 '+data.deadline+'。':'请在电子税务局核实本期申报期限。'):'本月早于账套启用日。'} 以主管税务机关通知为准。</p>
+    <p>{data.monthActive?'按所选账月核对，实际申报周期和期限请查看上方日程。':'本月早于账套启用日。'}</p>
+    {quarterlyVat&&<p className="txd-orange">以下增值税核对和导出底稿仅反映本月计提。季度申报请先在页面顶部切换到季末账月，再打开上方「催票清单」复核季度测算。</p>}
+    {smallVat&&<p className="txd-orange">已按小规模纳税人提醒。下方账本、核对值和导出底稿的一般计税测算不适用于简易计税。</p>}
    </div>
    <button className="txd-main" type="button" onClick={exportBook} disabled={!data.monthActive||errors} title="包含当期核对值、发票、报销等 9 张表，不包含身份证、银行卡或附件"><Download size={16}/>导出核对底稿</button></div>
    <TaxPortals city={settings.city||''} onConfigure={canConfigure&&onOpen?()=>onOpen('settings'):undefined}/>
-   {data.monthActive&&<InvoiceRecon records={records} month={month} calc={calc} disabled={readOnly} mutate={mutate} notify={notify} onEdit={onEdit} onBill={onBill}/>}
+   {data.monthActive&&!smallVat&&<InvoiceRecon records={records} month={month} calc={calc} disabled={readOnly} mutate={mutate} notify={notify} onEdit={onEdit} onBill={onBill}/>}
    {canLink&&window.filmledger?.opc&&<PartnershipTax records={records}/>}
    <div className="txd-tabs">{tabs.map(([k,title])=><button key={k} type="button" aria-expanded={expanded===k} onClick={()=>setExpanded(expanded===k?'':k)}>
     {title}{k==='issues'&&<b className={data.issues.length?'txd-warn':''}>{data.issues.length}</b>}
@@ -116,4 +126,5 @@ export default function TaxDesk({records,calc,month,settings,canConfigure,canLin
    </div>}
    {changed&&<div className="txd-alert" role="status"><TriangleAlert size={15}/>核对值尚未保存，离开当前账期前请保存。导出包含本页当前输入。</div>}
  </section>
+ </>
 }

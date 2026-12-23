@@ -20,7 +20,7 @@ export interface PersonalScheduleForm {
 }
 
 const calendarKinds: Record<string, string> = {
-  'task':'项目', 'order':'委托', 'personal':'个人', 'follow':'跟进', 'milestone':'节点'
+  'task':'项目', 'order':'委托', 'personal':'个人', 'follow':'跟进', 'milestone':'节点', 'tax':'税务'
 };
 
 const phaseNames: Record<string, string> = {
@@ -28,7 +28,7 @@ const phaseNames: Record<string, string> = {
   'edit':'剪辑', 'finish':'后期制作', 'delivery':'交付', 'custom':'其他制作'
 };
 
-export const WORKSPACE_CALENDAR_KINDS: string[] = ['', 'task', 'order', 'personal', 'follow', 'milestone'];
+export const WORKSPACE_CALENDAR_KINDS: string[] = ['', 'task', 'order', 'personal', 'follow', 'milestone', 'tax'];
 
 export function workspaceCalendarData(value: DataRecord): WorkspaceCalendarData {
   const events = value['events'];

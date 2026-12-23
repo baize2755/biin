@@ -193,6 +193,7 @@ function EditEvent({initial,data,close,commit,onOrders,onProject}:{initial:Row,d
  return <CalendarModal title={title} close={close} busy={busy}>
  <form onSubmit={ev=>{ev.preventDefault();void save()}}>
  {isNew&&<div className="ac-switch">{[['personal','个人日程'],['task','项目节点']].map(([k,v])=><button type="button" key={k} disabled={k==='task'&&!data.projects.length} aria-pressed={kind===k} onClick={()=>patch({kind:k})}>{v}</button>)}</div>}
+ {kind==='tax'&&<p>{initial.detail}。{initial.note} 请在「税务与月结」核对和登记。</p>}
  {task&&isNew&&<div className="ac-fields"><label>关联项目<select required value={form.projectId||''} onChange={e=>patch({projectId:e.target.value})}><option value="">选择进行中的项目</option>{data.projects.map(p=><option value={p.id} key={p.id}>{p.code} {p.name}</option>)}</select></label>
  <label>制作阶段<select value={form.phase} onChange={e=>patch({phase:e.target.value})}>{Object.keys(phases).map(k=><option key={k} value={k}>{phases[k]}</option>)}</select></label></div>}
  {isNew||personal?<label>日程名称<input required maxLength={96} placeholder={personal?'例如，摄影棚勘景':'例如，主视觉拍摄'} value={form.title||''} onChange={e=>patch({title:e.target.value})}/></label>:<div className="ac-edit-head"><small>{section(initial)} · {period(current)}</small><h4>{titles(initial)}</h4></div>}

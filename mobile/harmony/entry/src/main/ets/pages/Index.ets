@@ -1,3 +1,4 @@
+import { TaxSummary } from '../components/TaxSummary';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { ASSESSMENT_API } from '../core/Partnership';
 import { objectRecord } from '../core/Collaboration';
@@ -69,6 +70,7 @@ struct Index {
   @State private homeFinanceState: HomeLoadState = 'idle';
   @State private homeCrmState: HomeLoadState = 'idle';
   @State private homeNetworkState: HomeLoadState = 'idle';
+  @State private taxEpoch: number = 0;
   @State private homeLoading: boolean = false;
   @State private homeFilter: string = '全部';
   @State private showAllTodos: boolean = false;
@@ -901,6 +903,15 @@ struct Index {
     if (this.locked || scope!==app.scope || generation!==this.editorGeneration) return;
     this.editorVisible=false;this.openReimbursements();
   }
+  private openTax(eventId: string = ''): void {
+    if (!this.visible || this.locked || !this.canReadFinance()) {
+      return;
+    }
+    const params: DataRecord = { 'eventId': eventId };
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/TaxReminders', params: params }).catch(() => {
+      this.message = '税务提醒暂未打开，请稍后重试。';
+    });
+  }
   openWorkbench(section: string = ''): void {
     if (this.locked) return;
     const params: WorkbenchNavParams = { section: section };
@@ -998,6 +1009,9 @@ struct Index {
     if (scope !== this.homeScope) { this.resetHome(); this.homeScope = scope; }
     if (!force && (this.homeLoading || Date.now() - this.loadedHomeAt < 90000)) return;
     const month = this.homeMonth;
+    if (!only || only === 'finance') {
+      this.taxEpoch++;
+    }
     const call = ++this.nativeRequests;
     this.homeLoading = true;
     const client = app.client;
@@ -1506,7 +1520,11 @@ struct Index {
     if (this.canUseCollaboration() && this.permissions.includes('project.read')) {
       WorkspaceCalendar({ compact: true, active: this.tab === 0,
         onOpen: (day: string) => { this.showCalendar(day); },
+        onTax: (eventId: string) => { this.openTax(eventId); },
         onOrders: () => { this.openNetwork(); }, onProject: (projectId: string) => { this.openProjectLifecycle(projectId); } })
+    }
+    if (this.canReadFinance()) {
+      TaxSummary({ active: this.tab === 0, refreshKey: this.taxEpoch, onOpen: () => { this.openTax(); } })
     }
     this.todoCard()
     if (this.permissions.includes('project.read') || this.canReadFinance()) {
@@ -1760,6 +1778,8 @@ struct Index {
       this.WorkbenchModule('people', '工资与劳务', '工资与劳务记录')
       this.WorkbenchModule('assets', '固定资产', '原值与折旧')
       this.WorkbenchModule('reports', '财务报表', '按账期核对经营数据')
+      LedgerMenuRow({ title: '税务提醒', subtitle: '申报日程、待补凭证与豆包分析',
+        onChoose: () => { this.openTax(); } })
       this.WorkbenchModule('tax', '税务与月结', '凭证核对与结账')
     }.width('100%').borderRadius(20).clip(true)
   }
@@ -2003,6 +2023,7 @@ struct Index {
             this.projectsView()
           } else if (index === 2) {
             WorkspaceCalendar({ active: this.tab === 2, requestedDay: this.calendarDay, requestedEpoch: this.calendarEpoch,
+              onTax: (eventId: string) => { this.openTax(eventId); },
               onOrders: () => { this.openNetwork(); }, onProject: (projectId: string) => { this.openProjectLifecycle(projectId); } })
           } else if (index === 3) {
             if (this.canReadFinance()) { this.entriesView() }

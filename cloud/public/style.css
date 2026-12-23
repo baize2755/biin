@@ -1480,6 +1480,111 @@ body:has(.baice-focus) .fl-refresh{display:none}
 @media(max-width:620px){.txd .txd-profit-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.txd .txd-profit-project summary small{display:block;margin-inline-start:0;margin-top:4px}}
 @media print{.txd .txd-profit{display:none}}
 
+.tr29 {
+ --tr-ink:#152d45;--tr-dim:#526879;--tr-line:#dfe7ee;--tr-accent:#244f96;--tr-soft:#eef4fc;
+ display:block;min-width:0;max-width:100%;margin:0 0 16px;padding:20px 24px;
+ border:1px solid var(--tr-line);border-radius:16px;background:#fff;color:var(--tr-ink);
+ font-size:14px;line-height:1.55;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.tr29 h2,.tr29 h3,.tr29 p,.tr29 form,.tr29 ul,.tr29 fieldset{margin:0;padding:0;border:none;color:inherit;font:inherit}
+.tr29 h2,.tr29 h3{font-weight:650;line-height:1.45}
+.tr29 h2{font-size:18px}
+.tr29 h3{font-size:15px}
+.tr29 p,.tr29 small{display:block;color:var(--tr-dim);font-size:13px;line-height:1.65}
+.tr29 svg{flex:none}
+.tr29 :is(button,input,select){font-family:inherit;font-size:14px;line-height:1.35;min-width:0;max-width:100%;margin:0;box-shadow:none}
+.tr29 button,.tr29-alert{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border-radius:9px;cursor:pointer;padding:8px 12px;border:1px solid transparent;background:transparent;color:var(--tr-accent);font-weight:580;white-space:normal;text-align:center}
+.tr29 button:disabled{opacity:.58;cursor:default}
+.tr29 button:not(:disabled):hover,.tr29 button[aria-expanded=true],.tr29 button[aria-pressed=true]{background:var(--tr-soft)}
+.tr29 .tr29-primary,.tr29 .tr29-primary:not(:disabled):hover{background:var(--tr-accent);color:#fff}
+.tr29 .tr29-primary:not(:disabled):hover{background:#1c3f78}
+.tr29 .tr29-light{color:var(--tr-accent);background:#fff;border-color:#c9d5e2}
+.tr29 :is(button,input,select):focus-visible,.tr29-alert:focus-visible{outline:2px solid var(--tr-accent,#244f96);outline-offset:2px}
+.tr29 .tr29-head,.tr29 .tr29-between,.tr29 .tr29-controls,.tr29 .tr29-tabs,.tr29 .tr29-inline{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.tr29 .tr29-head,.tr29 .tr29-between{justify-content:space-between}
+.tr29 .tr29-head h2,.tr29 .tr29-head div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tr29 .tr29-head h2 svg{color:var(--tr-accent)}
+.tr29 .tr29-controls{justify-content:flex-end}
+.tr29 .tr29-tabs{gap:4px;margin:12px 0}
+.tr29 .tr29-tabs button{color:var(--tr-dim)}
+.tr29 .tr29-tabs button[aria-pressed=true]{color:var(--tr-accent)}
+.tr29 .tr29-tabs span{font-size:12px}
+.tr29 .tr29-highlight{border-radius:12px;background:#f3f7fc;padding:14px 16px;margin:10px 0 0}
+.tr29 .tr29-flag{display:inline-block;border-radius:6px;background:var(--tr-soft);color:var(--tr-accent);padding:3px 7px;font-weight:560;font-size:12px}
+.tr29 .tr29-flag[data-tone=warm]{color:#875209;background:#fff0d9}
+.tr29 .tr29-flag[data-tone=danger]{color:#a53527;background:#feeeea}
+.tr29 .tr29-flag[data-tone=done]{color:#546574;background:#f0f3f4}
+.tr29 .tr29-note{margin-top:10px}
+.tr29 .tr29-note[data-tone=warm]{color:#86500c;background:#fff6e9;border-radius:9px;padding:9px 12px}
+.tr29 [role=alert]{color:#a33526;margin:10px 0 0}
+.tr29 .tr29-empty{padding:16px 12px;background:#f6f8fa;border-radius:10px}
+.tr29 .tr29-form{display:grid;gap:14px;margin-top:12px;padding:16px;border:1px solid var(--tr-line);border-radius:12px;background:#f7f9fc}
+.tr29 .tr29-form label,.tr29 .tr29-inline label{min-width:0;font-size:13px;line-height:1.55;font-weight:520;color:var(--tr-ink);display:grid;gap:5px}
+.tr29 :is(input,select){display:block;width:100%;height:40px;appearance:auto;padding:7px 10px;border:1px solid #bdcad8;border-radius:8px;background:white;color:var(--tr-ink)}
+.tr29 :is(input,select):disabled{background:#eef1f4;color:#5d6772}
+.tr29 .tr29-form .tr29-check {display:flex;align-items:center;gap:9px;font-size:14px;min-height:36px;cursor:pointer}
+.tr29 .tr29-check input[type=checkbox]{flex:none;width:17px;height:17px;min-height:0;padding:0;accent-color:var(--tr-accent)}
+.tr29 .tr29-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:10px 16px}
+.tr29 .tr29-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px}
+.tr29 .tr29-stats>div{padding:11px 14px;background:#f3f7fc;border-radius:10px}
+.tr29 .tr29-stats strong{display:block;font-size:19px;font-weight:640;letter-spacing:-.015em}
+.tr29 .tr29-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px;border-top:1px solid var(--tr-line);padding:12px 0}
+.tr29 .tr29-row>div{min-width:0}
+.tr29 .tr29-row .tr29-wide{grid-column:1/-1}
+.tr29 .tr29-inline{align-items:flex-end;gap:8px}
+.tr29 .tr29-inline label{flex:0 1 180px}
+.tr29 .tr29-bullets{display:grid;gap:7px;margin:8px 0 0;padding-left:20px;font-size:14px}
+.tr29 .tr29-ai{display:grid;gap:10px}
+.tr29 .tr29-ai p{white-space:pre-line}
+.tr29-alert{background:#f1f5fc;color:#224d91;font:inherit;justify-content:space-between;gap:9px;max-width:100%;text-align:left;font-size:13px}
+.tr29-alert[data-tone=warm]{background:#fff3df;color:#835411}
+.tr29-alert[data-tone=danger]{background:#fdeeea;color:#a13729}
+.tr29-alert svg{flex:none}
+.tr29-alert span{min-width:0;overflow-wrap:anywhere}
+.tr29-alert:hover{filter:brightness(.975)}
+@media(max-width:760px){
+ .tr29{padding:14px 16px}
+ .tr29 .tr29-head{gap:6px}
+ .tr29 .tr29-head>div{gap:4px 7px}
+ .tr29 button,.tr29 .tr29-form .tr29-check,.tr29 :is(input,select),.tr29-alert{min-height:44px}
+ .tr29 button{padding:7px 9px;font-size:13px}
+ .tr29 :is(input,select){font-size:16px}
+ .tr29 .tr29-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}
+ .tr29 .tr29-tabs button{padding:7px 3px;gap:3px;line-height:1.5}
+ .tr29 .tr29-row{gap:8px;padding:12px 0}
+ .tr29 .tr29-form,.tr29 .tr29-highlight{padding:12px}
+ .tr29 .tr29-stats>div{display:flex;align-items:center;justify-content:space-between;gap:3px 9px;flex-wrap:wrap}
+ .tr29 .tr29-stats strong{font-size:17px}
+ .tr29 .tr29-inline label{flex-basis:100%}
+}
+@media print{.tr29-alert,.tr29 button,.tr29 .tr29-form{display:none}}
+.tr29 [hidden]{display:none}
+.tr29-alert b{display:inline-grid;place-items:center;background:#fff;border-radius:12px;font-size:12px;min-width:18px;line-height:18px;padding:0 4px}
+.topbar .tr29-alert{min-height:32px;height:32px;flex:none;gap:6px;padding:0 10px;font-size:12px;line-height:1.3;position:relative}
+@media(max-width:900px){
+ .topbar .tr29-alert{padding:0;width:32px}
+ .topbar .tr29-alert span{display:none}
+ .topbar .tr29-alert b{position:absolute;top:-3px;right:-6px;font-size:10px;line-height:15px;padding:0 3px;min-width:15px;border:1px solid}
+}
+@media(max-width:430px){
+ .tr29 .tr29-head>div{flex:1;display:grid;gap:3px}
+ .tr29 .tr29-row>.tr29-highlight .tr29-controls{width:100%}
+}
+.tr29 .tr29-deadline{display:flex;align-items:center;flex-wrap:wrap;gap:0 10px;margin-top:3px}
+.tr29 .tr29-deadline time{color:#293f53;font-weight:580}
+.tr29 .tr29-deadline span{display:inline-block}
+.tr29 .tr29-deadline span:last-child{font-size:12px}
+@media(max-width:480px){.tr29 .tr29-deadline span:last-child{width:100%}}
+.tr29 .tr29-range{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin:0 0 12px}
+.tr29 .tr29-range label{display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap;flex:0 1 265px}
+.tr29 .tr29-range small{flex:1 1 230px}
+@media(max-width:460px){
+ .topbar:has(.tr29-alert) .breadcrumb{display:block;min-width:0;font-size:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .topbar:has(.tr29-alert) .breadcrumb svg{display:none}
+ .topbar:has(.tr29-alert) .breadcrumb b{font-size:13px}
+ .baice-shell .topbar:has(.tr29-alert){padding-inline:12px;gap:8px}
+}
+
 /* Shared library and picker. Scoped so the same component fits the full workspace and stacked native dialogs. */
 dialog.drv-dialog {width:min(1090px,96vw);max-width:96vw;max-height:94dvh;margin:auto;inset:0;border:0;border-radius:18px;padding:0;color:inherit;box-shadow:0 22px 85px #0d252849;background:white;overflow:auto}
 dialog.drv-dialog::backdrop {background:#14222c70;backdrop-filter:blur(3px)}

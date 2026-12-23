@@ -2,6 +2,14 @@
 
 本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
 
+## BIIN-029 · 工作室税务提醒
+
+- 独立 OPC 同源路径 `/ledger/api/mobile/tax-reminders`。限本工作室已登录账号及 `finance.read`。匿名 401，无权 403。GET 可带 `month=YYYY-MM`，默认北京时间当月。返回 `today,month,revision,profile,periodProfile,events,evidence,tips,canConfigure,canAnalyze`。运营中台、伙伴接口和公开日历不提供账套税务数据。
+- `profile` 为现行配置，缺省身份 unknown。`periodProfile` 用于所查月份的核算。首次配置前不推断身份。变更从当前月开始，history 按 before 排列，以该月为不含上界。dates 为按节点 ID 核定日期，done 为工作室已登记的日期。两者仅供提醒。日期均为 YYYY-MM-DD。明细和汇总金额字段以 Fen 结尾，单位为分。税差 null 表示不适用或不能测算，不得补零。
+- POST 须同源 JSON，不接受查询串。保存需额外具备 `settings.manage` 与 `finance.write` 并带最新 revision。使用 action=configure 时，profile 仅收 vatType（general 或 small）、vatCycle（月 month 或季 quarter）、citCycle（月、季或 off）、布尔值 pit、stamp、ad，及整数 leadDays（1 至 30）。action=date 传 id 和 dueDate，空字符串恢复参考期限。action=mark 传 id 和布尔值 done。写入沿用工作室设置记录与审计，冲突 409 先刷新，返回新面板。
+- action=analyze 可带 month，限拥有上述权限并已连接模型的主账号。只送汇总和候选核对项，按限定结构排序。返回 analysis，复核会话与账套版本，不持久化。未配置为 409，忙时 429，异常输出 422。无后台自动模型调用。
+- 授权工作日历新增 kind=tax，ref 为节点 ID。只读、非忙碌。申报需在正式渠道完成。见[税务说明](财税工作流.md)和[移动端对照](BIIN-029-移动端对齐.md)。
+
 ## BIIN-028 · 图解指南
 
 - 独立工作台 `GET` 或 `HEAD /ledger/guide/` 返回固定公开教程。`#intelligence` 等章节片段由浏览器处理。静态白名单仅含阅读页、脚本、样式、登记的 PNG 及 `manual.pdf`，不提供元数据 JSON、目录遍历或上传能力。阅读器自身禁用网络连接，不加载登录桥，不读取实例数据。无需开通令牌。
