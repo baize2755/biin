@@ -127,7 +127,9 @@ test('Chromium · 主账号后台备份、刷新下载与还原，Linux 配对�
  if(process.platform==='linux'){
   assert.equal(await desk.locator('details[open]').count(),0);
   await desk.getByText('高级维护',{exact:true}).click();
-  await desk.getByText(/在两端完成安全配对/).waitFor();
+  await button(desk,'搬到空白服务器').waitFor();
+  assert.equal(await desk.getByRole('button',{name:/复制给/}).count(),0);
+  for(const name of ['导入片场账本','旧站打包'])assert.ok(await button(desk,name).isVisible());
   assert.equal(await button(desk,'开始迁移').count(),0);
   await shot('unpaired');
   await exerciseMigration({page,desk,app,settings,shot});

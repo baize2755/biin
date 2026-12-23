@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
-import {ArrowRight,Check,CheckCircle2,Copy,Download,FileArchive,RotateCcw,ServerCog,Upload} from 'lucide-react';
+import {ArrowRight,Check,CheckCircle2,Download,FileArchive,RotateCcw,ServerCog,Upload} from 'lucide-react';
 
 export type WizardMode='move'|'restore'|'reset';
 type EntryProps={disabled:boolean;open:(mode:WizardMode)=>void};
@@ -11,40 +11,22 @@ type Props={
  close:()=>void;retry:()=>void;resume:(password:string)=>void;changing:(pending:boolean)=>void;
 };
 
-const preparation=[
- '请帮我准备一套空白的柏应独立工作台，用于从旧站搬家。先核对新服务器、可用空间与费用，任何收费或变更先等我授权。',
- '请在新服务器上使用已核实支持「新站导入」的最新稳定版本，独立存放数据，启用支持整站导入与重置的启动服务。请用新的 HTTPS 地址，确认浏览器可安全访问。',
- '把新站地址和我需要亲自完成的开通步骤告诉我。由我自己设置账号密码、搬迁和核对资料。请勿索取开通链接、密码、私钥或备份文件。',
- '保持旧站和原域名不变。等我确认新站可用后，如需沿用原网址，再单独约定域名切换与回退方案，获得我授权后再执行。'
-].join('\n');
-
-export function CopyBrief({text,label}:{text:string;label:string}){
- const [result,show]=useState<'copied'|'manual'>();
- async function copy(){
-  try{await navigator.clipboard.writeText(text);show('copied')}
-  catch{show('manual')}
- }
- return <>
-  <div className="bkp-actions"><button type="button" className="button" onClick={copy}><Copy size={14}/>{label}</button></div>
-  {result==='copied'&&<p role="status">已复制准备清单。只需粘贴这段文字，请勿发送密码或备份。</p>}
-  {result==='manual'&&<label>请手动复制准备清单<textarea readOnly rows={6} onFocus={e=>e.target.select()} value={text}/></label>}
- </>;
-}
-
-export function MoveEntry({disabled,open,enabled}:EntryProps&{enabled:boolean}){
+export function MoveEntry({disabled,open,direct,canPack,enabled}:EntryProps&{direct:()=>void;canPack:boolean;enabled:boolean}){
  return <div className="ws-move">
-  <div className="bkp-row">
-   <div><strong><ServerCog size={17}/>整套工作台搬家</strong>
-    <p>用一个加密的 .baice 文件带走账号、客户、项目、账务和云盘，无需配对。</p></div>
-   <CopyBrief text={preparation} label="复制给 ChatGPT Work"/>
+  <div className="bkp-row ws-direct">
+   <div><strong><ServerCog size={18}/>整套工作台搬家</strong>
+    <p>准备好新域名和空白云服务器，就能从这里自动安装柏应、搬走全部账号和资料。无需打开终端或上传文件。</p></div>
+   <button className="button primary" type="button" disabled={disabled} onClick={direct}>搬到空白服务器<ArrowRight size={16}/></button>
   </div>
-  <p>先准备新站。请用新的 HTTPS 地址开通空白工作台，登录后确认能点「新站导入」。需要帮助时，把上面的清单发给 ChatGPT Work。</p>
-  <div className="ws-options">
-   <div><button className="button" type="button" disabled={disabled} onClick={()=>open('move')}><Download size={16}/>旧站打包</button>
-    <p>在旧站暂停工作，下载加密文件。</p></div>
-   {enabled?<div><button className="button primary" type="button" disabled={disabled} onClick={()=>open('restore')}><Upload size={16}/>新站导入</button>
-    <p>在空白新站选文件，核对后启用。</p></div>:<p>这里可以打包。要在这里导入整站或重置，请先让 ChatGPT Work 升级工作台启动服务。</p>}
-  </div>
+  {canPack&&<>
+   <strong><FileArchive size={16}/>文件搬家 · .baice</strong>
+   <div className="ws-options">
+    <div><button className="button" type="button" disabled={disabled} onClick={()=>open('move')}><Download size={16}/>旧站打包</button>
+     <p>暂停旧站，下载整站加密备份。</p></div>
+    {enabled?<div><button className="button" type="button" disabled={disabled} onClick={()=>open('restore')}><Upload size={16}/>新站导入</button>
+     <p>在已开通的空白工作台导入备份。</p></div>:<p>此站只支持打包。导入整站或重置前，请先更新工作台启动服务。</p>}
+   </div>
+  </>}
  </div>;
 }
 
@@ -59,7 +41,7 @@ export function AccountPassword(){
  return <label>当前工作台登录密码<input name="currentPassword" type="password" autoComplete="current-password" required maxLength={256}/></label>;
 }
 
-function Paused({busy,resume,children}:{busy:boolean;resume:Props['resume'];children:ReactNode}){
+export function Paused({busy,resume,children,confirm=false}:{busy:boolean;resume:Props['resume'];children:ReactNode;confirm?:boolean}){
  const [canceling,cancel]=useState(false);
  if(!canceling)return <>{children}<div className="bkp-actions">
   <button type="button" className="button" disabled={busy} onClick={()=>cancel(true)}>取消搬家</button>
@@ -72,6 +54,7 @@ function Paused({busy,resume,children}:{busy:boolean;resume:Props['resume'];chil
  }}>
   <p>恢复后，同事就能在旧站继续工作。若新站已启用，请保持旧站暂停，避免两边分别记账。只有确认新站没有投入使用时，才恢复旧站。</p>
   <div className="bkp-fields"><AccountPassword/></div>
+  {confirm&&<label className="fl-confirm"><input type="checkbox" required/>我已确认新站没有投入使用</label>}
   <div className="bkp-actions">
    <button type="submit" className="button primary" disabled={busy}>恢复旧站使用</button>
    <button type="button" className="button" disabled={busy} onClick={()=>cancel(false)}>保持暂停</button>

@@ -53,8 +53,8 @@ test('外链匿名阅读、AI 跨篇导航、搜索、手机图解和整本 PDF 
  await page.locator('.og34-result').first().click();
  await page.waitForURL('**/#migrate');
  await page.reload();
- await sheet.getByText('用一个加密文件，把整套工作台搬到新站').waitFor();
- await sheet.getByRole('button',{name:'放大示例图 · 旧站打包'}).waitFor();
+ await sheet.getByText('换云服务商，直接搬到空白服务器').waitFor();
+ await sheet.getByRole('button',{name:'放大示例图 · 搬到空白服务器'}).waitFor();
  await page.goto(app.origin+'/ledger/guide/#reset');
  await sheet.getByText('已有数据挡住导入时，怎样安全清空？').waitFor();
  await sheet.getByRole('button',{name:'放大示例图 · 重置工作台'}).waitFor();

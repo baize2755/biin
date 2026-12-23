@@ -2,6 +2,23 @@
 
 本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
 
+## BIIN-033 · 从旧站自动安装空白服务器
+
+[操作指南](备份恢复.md) · [状态机](../cloud/server-move.mjs) · [标准安装](../deploy/cloud/STANDARD.md)
+
+独立工作台的 `GET /ledger/api/maintenance` 追加 `serverMove`。缺少字段或 `enabled=false` 时保留原有文件路径。新接口为 `POST /ledger/api/maintenance/server-move`，同源 JSON，禁止查询串。只限具备管理及财务读写权限的主账号。异步受理返回 202 和 `{serverMove}`，不代表安装或切换成功。继续轮询原 GET。错误不回显远端输出、密码或完整请求。
+
+| action | 输入与边界 |
+| --- | --- |
+| identify | `domain`、`username`、`port`、`currentPassword`。复验旧站密码，限制独立公网 IPv4 和登录端口，仅读取 ED25519 主机指纹 |
+| check | 同会话的 `id`、`verified=true`、`region`（outside 或 mainland）、新机 `password`。再次核对解析及指纹，通过单次 SSH 连接以固定流程检查空目标。不得在浏览器持久化或记录密码 |
+| start | 同会话的 `id`、`agreeTls=true`、`confirm=true`、旧站 `currentPassword`。再次验证后才允许安装并申请证书 |
+| cancel | 同会话的 `id`。只允许 identifying、identity、checking、ready 阶段 |
+
+`serverMove.stage` 从 idle 经 identifying、identity、checking、ready、installing、backup、sending、verifying、activating 到 completed，出错为 failed 或 uncertain。核对阶段另一个登录会话只见 busy。两次等待用户确认均限 10 分钟。按阶段返回 id、domain、ip、username、port、fingerprint、expiresAt、done、total、message、paused。拒绝用户指定地址覆盖、远程命令、文件路径、脚本或信任绕过。没有通用 SSH 代理接口。
+
+新机安装完毕且仍禁止启动后，旧站才暂停。临时程序包与试恢复备份放在旧站数据目录外。启用前持久化阶段记录，只有收端确认启用且公开 HTTPS 健康检查通过才标记完成。中断后区分启用前、可能已启用和已完成。后两者禁止普通 resume、重置、导入、升级或再次切换。重启不会解锁旧站。无业务数据库结构变更。既有 `.baice`、`.flbackup`、重置、预配对接口仍可独立使用。
+
 ## BIIN-032 · 整站搬家与工作台重置
 
 [向导](备份恢复.md) · [任务与验收](../tasks/BIIN-032.md) · [切换前检查](../lib/workspace-replacement.mjs) · [启动恢复](../lib/workspace-swap.mjs)

@@ -26,6 +26,7 @@ import * as filesRoute from '../desktop/files-route.mjs';
 import {createFilmledgerImport,chunkSize as importChunkSize} from './filmledger-import.mjs';
 import {parentPort,workerData} from 'node:worker_threads';
 import {createWorkspaceChange,sourceHold} from './workspace-change.mjs';
+import {createServerMove} from './server-move.mjs';
 import {createMaintenance} from './maintenance.mjs';
 import {createLedgerExports} from '../desktop/ledger-exports.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
@@ -79,14 +80,19 @@ const maintenance=standalone?createMaintenance({root,cloud:process.platform==='l
 const hold=standalone?sourceHold(root):null;
 const workspaceSwapEnabled=standalone&&workerData?.workspaceSwapEnabled===true&&!!parentPort;
 let swapPending=workerData?.workspaceSwapPending===true,swapResult=workerData?.workspaceSwap,inFlight=0;
-function checkQuiet(){
- if(inFlight>1||publishTimer||publishing||assistantTasks.busy()||driveNaming?.busy()||
+function checkQuiet(allowed=1){
+ if(inFlight>allowed||publishTimer||publishing||assistantTasks.busy()||driveNaming?.busy()||
     store.sqlite.prepare("SELECT 1 FROM project_recognition_jobs WHERE state IN ('queued','running') LIMIT 1").get())
   throw fail('还有请求或后台任务正在处理，请等大家保存并退出后重试。',409);
 }
+const serverMove=standalone?createServerMove({
+ root,origin:process.env.BAICE_PUBLIC_ORIGIN,managed:workspaceSwapEnabled,hold,
+ available:()=>!stopping&&!swapPending&&!updates?.busy?.()&&!maintenance.busy()&&!change.busy()&&!filmledgerImport.busy(),
+ pause:()=>{checkQuiet(0);hold.pause()}
+}):null;
 const change=standalone?createWorkspaceChange({
  root,enabled:workspaceSwapEnabled,pending:swapPending,protect:maintenance.protection,
- available:()=>!stopping&&!hold.active()&&!swapPending&&!updates?.busy?.()&&!maintenance.busy()&&!filmledgerImport.busy(),
+ available:()=>!stopping&&!serverMove.locked()&&!hold.active()&&!swapPending&&!updates?.busy?.()&&!maintenance.busy()&&!filmledgerImport.busy(),
  commit(message){
   checkQuiet();
   swapPending=true;
@@ -96,7 +102,7 @@ const change=standalone?createWorkspaceChange({
  }
 }):null;
 const filmledgerImport=standalone?createFilmledgerImport({
- root,store,exclusive,available:()=>!stopping&&!hold.active()&&!swapPending&&!change.busy()&&!updates?.busy?.()&&!maintenance.busy(),
+ root,store,exclusive,available:()=>!stopping&&!serverMove.locked()&&!hold.active()&&!swapPending&&!change.busy()&&!updates?.busy?.()&&!maintenance.busy(),
  afterImport:autoBackup
 }):null;
 const ledgerExports=createLedgerExports({directory:store.directory});
@@ -197,8 +203,8 @@ async function workspaceAPI(req,res,p,u,actor){
   }
   if(p.startsWith('/api/updates/')){
    const {createUpdates}=await import('./updates.mjs');
-   updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION,maintenance:{busy:()=>maintenance?.busy()||change?.busy()||filmledgerImport?.busy()||swapPending||hold?.active()}});
-   if(p==='/api/updates/install'&&(maintenance?.busy()||filmledgerImport?.busy()||change?.busy()))throw fail('请等备份或迁移结束再升级。',409);
+   updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION,maintenance:{busy:()=>maintenance?.busy()||serverMove?.locked()||change?.busy()||filmledgerImport?.busy()||swapPending||hold?.active()}});
+   if(p==='/api/updates/install'&&(maintenance?.busy()||serverMove?.locked()||filmledgerImport?.busy()||change?.busy()))throw fail('请等备份或迁移结束再升级。',409);
    return await updates.handle({req,res,path:p,actor,query:u.searchParams});
   }
   if(p.startsWith('/api/opening/')){
@@ -631,7 +637,8 @@ async function route(req,res){
    const identity=crypto.createHash('sha256').update(JSON.stringify([actor.id,localSession(req).token])).digest('hex');
    const file=/^\/api\/maintenance\/download\/([a-f0-9-]{36})$/.exec(p);
    if(file&&req.method==='GET')return maintenance.download(actor.id,file[1],req,res,identity);
-   if(changing||p==='/api/maintenance/filmledger'||p==='/api/maintenance/filmledger/chunk'){
+   const automatic=p==='/api/maintenance/server-move';
+   if(automatic||changing||p==='/api/maintenance/filmledger'||p==='/api/maintenance/filmledger/chunk'){
     if(req.method!=='POST')throw fail('仅支持提交。',405);
     if(req.headers.origin!==origin||!has(actor,'finance.write')||!has(actor,'finance.read'))throw fail('请由主账号在当前工作台操作。',403);
     const chunk=p.endsWith('/chunk');
@@ -647,19 +654,25 @@ async function route(req,res){
     };
     authenticate();
     if(!input||typeof input!=='object'||(!chunk&&input.action==='chunk'))throw fail('请求格式无效。',400);
+    if(automatic){
+     const ip=authRequestContext(req).ip;
+     return send(res,await serverMove.handle({input,identity,authenticate,
+      reauthenticate:password=>accounts.verifyMaintenance(actor,password,ip,'server-move')}),202);
+    }
     const result=await (changing?change:filmledgerImport).handle({owner:actor.id,session,input,bytes:data,authenticate,
      reauthenticate:(password,action)=>accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,changing?action:'filmledger')});
     return send(res,result,changing&&result.accepted?202:200);
    }
    if(p!=='/api/maintenance')throw fail('操作不存在。',404);
-   const status=result=>({...result,movePaused:hold.active(),workspaceSwapEnabled});
+   const status=result=>({...result,movePaused:hold.active(),workspaceSwapEnabled,serverMove:serverMove.view(identity)});
    if(req.method==='GET')return send(res,status(await maintenance.handle(actor.id,null,null,{identity})));
    if(req.method!=='POST')throw fail('仅支持读取或提交。',405);
    if(req.headers.origin!==origin)throw fail('请从工作台设置操作。',403);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
    const body=await bodyJSON(req,8192);
+   if(serverMove.locked())throw fail('整站搬家正在进行，或新站可能已启用。请核对搬家进度，勿重复提交。',409);
    if(hold.active()&&body.action!=='resume'&&!(body.action==='backup'&&body.purpose==='move'))throw fail('请先完成搬家或恢复旧站。',423);
-   if(body.purpose==='reset'&&!workspaceSwapEnabled)throw fail('请先让 ChatGPT Work 更新工作台启动服务。',409);
+   if(body.purpose==='reset'&&!workspaceSwapEnabled)throw fail('当前安装暂不支持重置，请先更新工作台启动服务。',409);
    if(filmledgerImport?.busy()||change.busy()||swapPending)throw fail('请等账套导入结束再操作。',409);
    if(updates?.busy?.())throw fail('请等工作台升级结束再操作。',409);
    const result=await maintenance.handle(actor.id,body,async password=>{
@@ -671,7 +684,7 @@ async function route(req,res){
     beforeBackup(purpose){
      if(purpose==='move'){checkQuiet();hold.pause()}
     },
-    resume(){hold.resume();projects.resumeJobs()}
+    resume(){hold.resume();serverMove.clear();projects.resumeJobs()}
    });
    return send(res,status(result),202);
   }
@@ -922,7 +935,7 @@ async function route(req,res){
     try{fs.writeFileSync(dest,Buffer.from(await file.arrayBuffer()),{mode:0o600});const i=inspectBackup(dest);i.zip.close();const id=crypto.randomUUID();previews.set(id,{directory,file:dest,revision:store.revision(),actor:actor.id,expires:Date.now()+600000});return send(res,{confirmation:id,records:i.records,files:i.files,date:i.date,currentRecords:store.snapshot().records.length,expiresSeconds:600})}catch(e){fs.rmSync(directory,{recursive:true,force:true});throw e}
    }
    if(p==='/api/backup/restore'&&req.method==='POST'){
-    if(maintenance?.busy()||filmledgerImport?.busy()||change?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
+    if(maintenance?.busy()||serverMove?.locked()||filmledgerImport?.busy()||change?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
     const b=await bodyJSON(req),i=previews.get(b.confirmation);if(!i||i.expires<Date.now()||i.actor!==actor.id)throw fail('预览已过期，请重新上传',409);if(store.revision()!==i.revision)throw fail('账套在预览后有更新，请重新预览',409);
     const action=installedLocal?'替换本机账套':'替换云端账套';
     if(store.snapshot().records.length&&b.replace!==action)throw fail('已有数据，请输入“'+action+'”确认替换',409);
@@ -986,7 +999,7 @@ const timer=setInterval(()=>{if(hold?.active()||swapPending)return;cleanPreviews
 server.listen(Number(process.env.LEDGER_PORT||8787),process.env.LEDGER_HOST||'127.0.0.1',()=>{if(!swapPending&&!hold?.active())projects.resumeJobs();console.log('Filmledger cloud v'+VERSION+' ready port='+server.address().port);});
 export async function shutdownForUpdate(){
  if(stopping)return;
- stopping=true;driveNaming?.shutdown();assistantTasks.shutdown();projects.stopJobs();clearInterval(timer);clearTimeout(backupTimer);clearTimeout(publishTimer);
+ stopping=true;serverMove?.shutdown();driveNaming?.shutdown();assistantTasks.shutdown();projects.stopJobs();clearInterval(timer);clearTimeout(backupTimer);clearTimeout(publishTimer);
  await new Promise(resolve=>server.close(resolve));await queue;
  filmledgerImport?.shutdown();change?.shutdown();
  await Promise.all([maintenance?.shutdown(),ledgerExports.shutdown()]);clearTimeout(backupTimer);clearTimeout(publishTimer);backup();store.close();

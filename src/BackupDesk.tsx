@@ -1,7 +1,8 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {Archive,CheckCircle2,ChevronRight,Download,FileArchive,LockKeyhole,RefreshCw,ServerCog,Upload} from 'lucide-react';
+import ServerMove,{type ServerMoveState,type ServerMoveAction,isMovingServer} from './ServerMove';
 import FilmledgerImport from './FilmledgerImport';
-import WorkspaceWizard,{AccountPassword,CopyBrief,MoveEntry,ResetEntry,type WizardMode} from './WorkspaceWizard';
+import WorkspaceWizard,{AccountPassword,MoveEntry,ResetEntry,type WizardMode} from './WorkspaceWizard';
 
 const route='/ledger/api/maintenance';
 const phases={scan:'清点文件',snapshot:'创建数据快照',encrypt:'加密打包',verify:'校验备份'};
@@ -15,8 +16,8 @@ type Migration=Progress&{
  target:string;status:'unpaired'|'idle'|'copying'|'prepared'|'switching'|'failed'|'blocked'|'completed';
  id?:string;message:string;
 };
-type State={backup:Backup|null;migration:Migration|null;movePaused?:boolean;workspaceSwapEnabled?:boolean};
-type Action=
+type State={backup:Backup|null;migration:Migration|null;movePaused?:boolean;workspaceSwapEnabled?:boolean;serverMove?:ServerMoveState};
+type Action=ServerMoveAction
  | {action:'backup';currentPassword:string;password:string;purpose?:Backup['purpose']}
  | {action:'resume';currentPassword:string}
  | {action:'prepare';target:string;currentPassword:string}
@@ -128,26 +129,10 @@ function LedgerMove({disabled}:{disabled:boolean}){
  </div>;
 }
 
-const preparation=[
- '请协助我把柏应独立工作台迁移到新服务器，暂时只做准备。',
- '1. 核对整套加密备份可以还原。确认新服务器使用相同版本、全新数据目录，磁盘空间充足。',
- '2. 为原域名准备有效证书和切换、回退方案，按工作台迁移指引完成新旧服务器的安全配对。',
- '3. 请告诉我已配对的新服务器名称和预计停机时间。等我核对并确认后再切换，避免新旧工作台同时写入。'
-].join('\n');
-
-function WholeMove({cloud}:{cloud:boolean}){
- return <div>
-  <strong><ServerCog size={16}/>在线配对迁移</strong>
-  {cloud?<><p>有维护人员协助时，也可以先下载完整备份，请对方在两端完成安全配对。刷新后确认切换。</p>
-   <CopyBrief text={preparation} label="复制给维护人员"/></>:
-   <p>当前环境不支持在线配对。请保管好完整备份。</p>}
- </div>;
-}
-
 type MaintenanceProps={
  job:Migration|null;busy:boolean;submit:(input:Action)=>void;error?:string;waitForBackup:boolean;
  workspaceName?:string;importing:boolean;setImporting:(value:boolean)=>void;
- enabled:boolean;canPack:boolean;hidden:boolean;openWizard:(mode:WizardMode)=>void;
+ enabled:boolean;canPack:boolean;hidden:boolean;openWizard:(mode:WizardMode|'server')=>void;
 };
 function MigrationDesk({job,busy,submit,error,waitForBackup,workspaceName,importing,setImporting,enabled,canPack,hidden,openWizard}:MaintenanceProps){
  const [open,setOpen]=useState(false),[confirmation,confirm]=useState('');
@@ -172,12 +157,12 @@ function MigrationDesk({job,busy,submit,error,waitForBackup,workspaceName,import
    open&&<section>
    {available&&<div className="bkp-row fl-entry">
     <div><strong>已有片场账本备份？</strong><p>把 .flbackup 文件导入当前空账套，换了服务器也无需配对。</p></div>
-    <button type="button" className="button primary" disabled={busy||waitForBackup} onClick={()=>setImporting(true)}><Upload size={16}/>导入片场账本</button>
+    <button type="button" className="button" disabled={busy||waitForBackup} onClick={()=>setImporting(true)}><Upload size={16}/>导入片场账本</button>
    </div>}
    <h3>迁移到新服务器</h3>
    {waitForBackup&&<p>请先完成备份操作，再开始导入或迁移。</p>}
-   {available&&canPack&&<MoveEntry enabled={enabled} disabled={busy||waitForBackup} open={openWizard}/>}
-   {available&&<div className="fl-move"><LedgerMove disabled={busy||waitForBackup}/><WholeMove cloud={!!job}/></div>}
+   {available&&<MoveEntry direct={()=>openWizard('server')} canPack={canPack} enabled={enabled} disabled={busy||waitForBackup} open={openWizard}/>}
+   {available&&<div className="fl-move"><LedgerMove disabled={busy||waitForBackup}/></div>}
    {available&&enabled&&<ResetEntry disabled={busy||waitForBackup} open={openWizard}/>}
    {target&&<div className="bkp-row">
     <p>已配对的新服务器　<bdi>{target}</bdi></p>
@@ -199,7 +184,7 @@ function MigrationDesk({job,busy,submit,error,waitForBackup,workspaceName,import
 
 export default function BackupDesk({workspaceName}:{workspaceName?:string}){
  const [importing,setImporting]=useState(false);
- const [wizard,setWizard]=useState<WizardMode>(),[downloading,download]=useState<string>();
+ const [wizard,setWizard]=useState<WizardMode|'server'>(),[downloading,download]=useState<string>();
  const [changing,setChanging]=useState(false);
  const [state,setState]=useState<State>(),[editing,edit]=useState(false);
  const [pending,setPending]=useState<Action['action']>(),[failures,setFailures]=useState(0);
@@ -207,7 +192,9 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
  const lock=useRef(false),revision=useRef(0);
  const backup=state?.backup,migration=state?.migration;
  const paused=state?.movePaused===true;
- const mode=paused?'move':state?wizard:undefined;
+ const server=state?.serverMove;
+ const direct=state&&(isMovingServer(server)||wizard==='server'&&!paused);
+ const mode=direct?undefined:paused?'move':state&&wizard!=='server'?wizard:undefined;
  const running=backup?.status==='running';
  const moving=migration&&['copying','prepared','switching','blocked'].includes(migration.status);
 
@@ -217,7 +204,8 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
   const seq=++revision.current;
   if(input){lock.current=true;setPending(input.action);setError(undefined)}
   try{
-   const response:Response=await (window as any).filmledger.workspaceFetch(route,{
+   const directPost=input&&['identify','check','start','cancel'].includes(input.action);
+   const response:Response=await window.filmledger.workspaceFetch(directPost?route+'/server-move':route,{
     cache:'no-store',redirect:'error',credentials:'same-origin',signal:AbortSignal.timeout(15000),
     ...(input?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)}:{})
    });
@@ -227,6 +215,17 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
     if(response.status>=500)throw Error();
     setError({action:input?.action,message:dto?.error||'请核对登录状态和工作台版本。'});
     if(!input){setState(undefined);setWizard(undefined)}
+    setFailures(directPost&&response.status===409?1:0);
+    return;
+   }
+   if(dto?.serverMove?.expiresAt){
+    const serverNow=Date.parse(response.headers.get('date')??'');
+    if(Number.isFinite(serverNow))dto.serverMove.expiresAt+=Date.now()-serverNow;
+   }
+   if(directPost){
+    if(response.status!==202||!dto?.serverMove?.stage)throw Error();
+    setState(s=>s&&{...s,serverMove:dto.serverMove,movePaused:dto.serverMove.paused===true});
+    if(input.action==='cancel'&&dto.serverMove.stage==='idle')setWizard(undefined);
     setFailures(0);
     return;
    }
@@ -237,7 +236,9 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
     if(Number.isFinite(serverNow))dto.backup.expiresAt+=Date.now()-serverNow;
    }
    setState(dto);setFailures(0);
-   if(dto.movePaused){setWizard(undefined);setImporting(false)}
+   if(isMovingServer(dto.serverMove)){
+    setWizard('server');setImporting(false);edit(false);
+   }else if(dto.movePaused||input?.action==='resume'){setWizard(undefined);setImporting(false)}
    setError(previous=>previous?.action?previous:undefined);
    if(input||dto.backup?.status==='running'||['copying','prepared','switching'].includes(dto.migration?.status))edit(false);
   }catch{
@@ -263,7 +264,8 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
  useEffect(()=>{
   if(pending||changing)return;
   const waiting=mode&&backup&&backup.id===downloading&&!backup.downloaded;
-  const poll=failures?Math.min(30000,2000*failures):running||waiting||moving&&migration.status!=='blocked'?2000:0;
+  const polling=server&&isMovingServer(server)&&!['completed','uncertain','failed'].includes(server.stage);
+  const poll=failures?Math.min(30000,2000*failures):polling||running||waiting||moving&&migration.status!=='blocked'?2000:0;
   if(!poll)return;
   const timer=window.setTimeout(()=>void request(),poll);
   return()=>clearTimeout(timer);
@@ -295,12 +297,13 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
  </>;
  return <section className="bw-safe bkp" aria-label="工作台与备份">
   <div className="bkp-row">
-   <div><h2><Archive size={17}/>工作台与备份</h2>{!mode&&<p>账号、客户、项目、账务、云盘、门户和协作凭据将加密打包为 .baice 文件。</p>}</div>
-   {state&&!mode&&!editing&&!running&&!moving&&!importing&&<button type="button" className={'button'+(backup?.status==='ready'?'':' primary')} disabled={busy}
+   <div><h2><Archive size={17}/>工作台与备份</h2>{!mode&&!direct&&<p>账号、客户、项目、账务、云盘、门户和协作凭据将加密打包为 .baice 文件。</p>}</div>
+   {state&&!direct&&!mode&&!editing&&!running&&!moving&&!importing&&<button type="button" className={'button'+(backup?.status==='ready'?'':' primary')} disabled={busy}
     onClick={()=>{setError(undefined);edit(true)}}>{backup?.status==='ready'?'重新备份':backup?.status==='failed'?'重试备份':'导出完整备份'}</button>}
   </div>
   {!state&&!error&&!failures&&<p role="status">正在读取后台任务…</p>}
-  {mode?<WorkspaceWizard key={mode} mode={mode} workspaceName={workspaceName} busy={busy||!!moving||running} paused={paused}
+  {direct?<ServerMove move={server} workspaceName={workspaceName} busy={busy} error={error?.message}
+   close={close} submit={request} refresh={()=>void request()} resume={currentPassword=>void request({action:'resume',currentPassword})}/>:mode?<WorkspaceWizard key={mode} mode={mode} workspaceName={workspaceName} busy={busy||!!moving||running} paused={paused}
    backup={shown?.status==='ready'?shown:undefined} close={close} retry={()=>edit(true)} changing={setChanging}
    resume={currentPassword=>void request({action:'resume',currentPassword})}>{controls}</WorkspaceWizard>:controls}
   {error?.action==='resume'&&<p role="alert">{error.message}</p>}
@@ -309,7 +312,7 @@ export default function BackupDesk({workspaceName}:{workspaceName?:string}){
    <button type="button" className="button" disabled={!!pending} onClick={()=>void request()}><RefreshCw size={15}/>刷新状态</button>
   </div>}
   {state&&<MigrationDesk job={state.migration} workspaceName={workspaceName} importing={importing} setImporting={setImporting}
-   hidden={!!mode} enabled={state.workspaceSwapEnabled===true} canPack={typeof state.movePaused==='boolean'} openWizard={mode=>{setWizard(mode);setError(undefined)}}
+   hidden={!!mode||!!direct} enabled={state.workspaceSwapEnabled===true} canPack={typeof state.movePaused==='boolean'} openWizard={mode=>{setWizard(mode);setError(undefined)}}
    busy={busy} waitForBackup={running||editing} submit={request} error={error?.action==='prepare'||error?.action==='switch'?error.message:undefined}/>}
  </section>;
 }

@@ -113,7 +113,7 @@ export function createWorkspaceChange({root,enabled,pending,available,protect,co
   return {offset:job.offset};
  }
  async function handle({input,bytes,owner,session,authenticate,reauthenticate}){
-  if(!enabled)fail('请先让 ChatGPT Work 更新工作台启动服务，再使用整站导入和重置。');
+  if(!enabled)fail('当前安装暂不支持整站文件导入和重置，请先更新工作台启动服务。');
   if(!owner||!session)fail('请重新登录主账号。',401);
   if(working==='preview'&&job&&job.id===input.id&&job.identity===fingerprint(JSON.stringify([owner,session]))&&input.action==='cancel'){
    job.cancelled=true;

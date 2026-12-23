@@ -20,7 +20,7 @@
 .bkp .bkp-form,.bkp .bkp-maintenance section{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .bkp .bkp-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
 .bkp .bkp-fields label{display:grid;gap:5px;font-weight:550;min-width:0}
-.bkp .bkp-fields input{font:inherit;font-weight:400;min-width:0;min-height:42px;width:100%;background:#fff;color:#163b33;border:1px solid #bacfc8;border-radius:8px;padding:8px 11px}
+.bkp .bkp-fields :is(input,select){font:inherit;font-weight:400;min-width:0;min-height:42px;width:100%;background:#fff;color:#163b33;border:1px solid #bacfc8;border-radius:8px;padding:8px 11px}
 .bkp .bkp-form p svg{vertical-align:text-bottom;margin-right:6px}
 .baice-shell .bkp p[role=alert]{color:#983716}
 .bkp .bkp-maintenance{border-top:1px solid #e3ebe8;padding-top:10px}
@@ -35,7 +35,7 @@
 .baice-shell .bkp .bkp-switch .button.primary{background:#923d19;border-color:#923d19}
 @media(max-width:660px){
  .bkp .bkp-row .button,.bkp .bkp-actions .button{flex:1 1 auto;min-height:44px}
- .bkp .bkp-fields input{font-size:16px}
+ .bkp .bkp-fields :is(input,select){font-size:16px}
  .bkp .bkp-ready,.bkp .bkp-progress,.bkp .bkp-form{padding:12px}
  .bkp .bkp-maintenance summary{min-height:40px}
 }
@@ -44,11 +44,9 @@
 .bkp .bkp-maintenance h3{margin:0;font-size:15px;color:#203a60}
 .bkp .fl-entry,.bkp .fl-picker{padding:14px 16px;border:1px solid #d7e2f1;border-radius:11px;background:#f3f7fc}
 .bkp .fl-entry strong,.bkp .fl-move strong{font-size:14px;color:#263f63}
-.bkp .fl-move{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,286px),1fr));gap:12px}
-.bkp .fl-move>div{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0;padding:14px 16px;border:1px solid #dce4ed;border-radius:11px}
-.bkp .fl-move :is(.bkp-progress,label,textarea){display:block;width:100%}
-.bkp .fl-move textarea{border:1px solid #bbccdf;border-radius:8px;font:inherit;color:inherit;padding:8px}
-.bkp .fl-move .bkp-actions{margin-top:auto;padding-top:5px}
+.bkp .fl-move>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:14px 16px;border:1px solid #dce4ed;border-radius:11px}
+.bkp .fl-move p,.bkp .fl-move .bkp-progress{grid-column:1}
+.bkp .fl-move .bkp-actions{grid-column:2;grid-row:1/4}
 .bkp .fl-import h3:focus{outline:none}
 .bkp .fl-import .fl-steps{display:flex;flex:0 1 auto;gap:16px;flex-wrap:wrap;font-size:13px;color:#53677e}
 .bkp .fl-steps span,.bkp .fl-confirm{display:inline-flex;align-items:center;gap:6px}
@@ -71,7 +69,9 @@
 @media(max-width:660px){
  .bkp .fl-move>div,.bkp .fl-entry,.bkp .fl-picker{padding:12px}
  .bkp .fl-import .fl-steps{gap:10px}
- .bkp .fl-picker .button,.bkp .fl-move .bkp-actions{width:100%}
+ .bkp .fl-move>div{grid-template-columns:minmax(0,1fr)}
+ .bkp .fl-move .bkp-actions{grid-column:1;grid-row:auto;margin-top:6px}
+ .bkp .fl-picker .button{width:100%}
  .bkp .fl-picker .button,.bkp .fl-confirm{min-height:44px}
 }
 
@@ -79,9 +79,9 @@
 .bkp .ws-move,.bkp .ws-wizard{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .bkp .ws-move{border:1px solid #cbdfee;border-radius:12px;padding:14px 16px;background:#f8fbfe}
 .bkp .ws-move strong,.bkp .ws-wizard h3{margin:0;font-size:15px;color:#203f6b}
-.bkp .ws-move .bkp-actions{flex:0 1 auto}
-.bkp .ws-move :is(label,textarea){display:block;width:100%}
-.bkp .ws-move textarea{background:#fff;border:1px solid #bbccdf;border-radius:8px;font:inherit;color:inherit;padding:8px}
+.bkp .ws-direct{padding-bottom:14px;border-bottom:1px solid #dae5f2}
+.bkp .ws-direct strong{margin-bottom:4px}
+.bkp .ws-move>strong{font-size:14px}
 .bkp .ws-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:12px}
 .bkp .ws-options>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .bkp .ws-options .button{font-size:13px;min-height:42px}
@@ -96,6 +96,38 @@
  .bkp .ws-move,.bkp .ws-wizard .ws-notice{padding:12px}
  .bkp .ws-options .button{width:100%;min-height:44px}
  .bkp .ws-options>div{gap:5px}
- .bkp .ws-move .bkp-actions{flex:1 1 100%}
  .bkp .ws-wizard .fl-counts{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Move directly from the old site to a dedicated cloud server. */
+.bkp .ws-server-move{padding-top:14px;border-top:1px solid #dce4ed}
+.bkp .ws-server-move h3{scroll-margin-top:80px}
+.bkp .ws-server-move .bkp-form{background:#f4f8fd;gap:12px}
+.bkp .ws-server-move .bkp-fields :is(input,select){border-color:#bdcde0;color:#1c3659}
+.bkp .ws-server-move .bkp-fields input:disabled{color:#67788d;background:#e9eff7}
+.bkp .ws-server-move .bkp-fields select{text-overflow:ellipsis}
+.bkp .ws-server-move .ws-address{grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(100px,.55fr)}
+.bkp .ws-server-move .fl-confirm{gap:9px;min-height:30px;color:#253e62}
+.bkp .ws-server-move .fl-confirm a{color:#224f89;text-decoration:underline;text-underline-offset:3px}
+.bkp .ws-server-move .bkp-form strong{font-size:14px;color:#1e4676}
+.bkp .ws-requirements{display:grid;gap:7px}
+.bkp .ws-requirements p{display:flex;gap:9px;align-items:flex-start}
+.bkp .ws-requirements svg{color:#345b94;margin-top:4px}
+.bkp .ws-requirements summary{width:max-content;max-width:100%;font-size:13px;cursor:pointer;color:#245187;padding:4px 0}
+.bkp .ws-requirements summary::before{content:'＋'}
+.bkp .ws-requirements details[open] summary::before{content:'−'}
+.bkp .ws-requirements summary::-webkit-details-marker{display:none}
+.bkp .ws-requirements details p{padding-left:24px}
+.bkp .ws-requirements b{color:#253f65;font-weight:600}
+.bkp .ws-target{display:flex;align-items:center;flex-wrap:wrap;gap:5px 20px;color:#53677e;font-size:13px}
+.bkp .ws-target bdi{font-weight:600}
+.bkp .ws-fingerprint{display:block;padding:11px 13px;background:#fff;border:1px solid #cbdcee;border-radius:8px;font:600 14px/1.6 ui-monospace,monospace;color:#153961;overflow-wrap:anywhere;user-select:all}
+@media(max-width:660px){
+ .bkp .ws-server-move .ws-address{grid-template-columns:minmax(0,1fr) 94px}
+ .bkp .ws-address label:first-child{grid-column:1/-1}
+ .bkp .ws-server-move .fl-confirm{min-height:40px}
+ .bkp .ws-server-move .fl-steps{width:100%;gap:6px;justify-content:space-between}
+ .bkp .ws-server-move .fl-steps span{gap:4px;font-size:12px}
+ .bkp .ws-server-move .fl-steps i{width:20px;height:20px}
+ .bkp .ws-fingerprint{font-size:13px;padding:10px}
 }

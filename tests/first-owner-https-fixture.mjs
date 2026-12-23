@@ -63,8 +63,8 @@ function request(port, route, { method = 'GET', ca, headers = {}, body, raw: bin
     });
 }
 
-function child(script, directory, env) {
-    const job = spawn(process.execPath, [path.join(codeRoot, script)], {
+function child(script, directory, env, preload = []) {
+    const job = spawn(process.execPath, [...preload, path.join(codeRoot, script)], {
         cwd: directory,
         env: { ...process.env, ...env },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -97,7 +97,7 @@ async function untilReady(callback, jobs) {
     throw Error('Temporary setup process did not become ready');
 }
 
-export async function firstOwnerFixture(t, { managed = false } = {}) {
+export async function firstOwnerFixture(t, { managed = false, mockServerMove = false } = {}) {
     const scratch = process.env.BIIN_TEST_SCRATCH || codeRoot;
     const directory = fs.mkdtempSync(path.join(scratch, '.test-biin-first-owner-'));
     const jobs = [];
@@ -144,7 +144,8 @@ export async function firstOwnerFixture(t, { managed = false } = {}) {
         fs.mkdirSync(dataRoot, { mode: 0o700 });
         fs.writeFileSync(path.join(dataRoot, 'bridge.secret'), bridge, { mode: 0o600, flag: 'wx' });
     }
-    const launch = () => child(managed ? 'start.mjs' : 'cloud/server.mjs', directory, env);
+    const preload = mockServerMove ? ['--import', new URL('./server-move-fixture.mjs', import.meta.url).href] : [];
+    const launch = () => child(managed ? 'start.mjs' : 'cloud/server.mjs', directory, env, preload);
     jobs.push(launch());
     await untilReady(() => directRequest('/health'), jobs);
     jobs.push(child('deploy/cloud/front.mjs', directory, {

@@ -15,6 +15,19 @@ async function status(body){
    return show(result.error||'请重新登录旧站主账号。');
   }
   if(!result.movePaused)return location.replace('./');
+  const move=result.serverMove;
+  if(move&&!['idle','failed'].includes(move.stage)){
+   el('owner').hidden=true;
+   const finished=['completed','uncertain'].includes(move.stage);
+   const phases={backup:'备份和试恢复',sending:'传输工作台资料',verifying:'校验新站资料',activating:'启用新站'};
+   show(move.message||'正在'+(phases[move.stage]||'搬家')+'，请勿重复操作。');
+   if(!finished)timer=setTimeout(()=>status(),2000);
+   else if(move.domain&&/^[a-z0-9.-]+$/.test(move.domain)){
+    el('new-site').href='https://'+move.domain+'/ledger/access/';
+    el('new-site').hidden=false;
+   }
+   return;
+  }
   el('owner').hidden=false;
   const backup=result.backup;
   const running=backup?.status==='running';
@@ -26,7 +39,7 @@ async function status(body){
   }else if(running){
    show('正在打包和检查文件，请稍候…');
    timer=setTimeout(()=>status(),1500);
-  }else show(backup?.error||'如未保存搬家文件，请重新打包。');
+  }else show(move?.message&&move.stage==='failed'?move.message:backup?.error||'如未保存搬家文件，请重新打包。');
  }catch{show('暂时无法查看进度，请刷新页面重试。')}
 }
 for(const action of ['pack','resume']){

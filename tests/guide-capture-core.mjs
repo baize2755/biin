@@ -178,7 +178,7 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   });
   const move=page.locator('.ws-move'),reset=page.locator('.ws-reset');
   await center(move);
-  await capture('migrate',btn('旧站打包'),'旧站打包','新站能登录以后，在旧站下载加密文件，再到新站点「新站导入」。',async()=>{
+  await capture('migrate',btn('搬到空白服务器'),'搬到空白服务器','换云服务商时从旧站开始。已有备份时，也可以直接选择对应的文件导入入口。',async()=>{
     const top=Math.floor((await text('迁移到新服务器').boundingBox()).y)-9;
     const block=await move.boundingBox();
     return clip(top,2*Math.ceil((block.y+block.height-top+12)/2));
