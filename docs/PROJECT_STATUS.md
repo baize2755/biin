@@ -5,6 +5,7 @@
 - [草稿 PR #10](https://github.com/baize2755/biin/pull/10) 指向 develop。[工单与验证](../tasks/BIIN-030.md) · [移动端能力](../mobile/README.md)。程序和图解提交 `d6d2ba9`。iOS 0.3.0（3）和 Android 0.3.0（300）采用原生五栏、业务详情、线索录入、个人日程、档期核对和税务登记。登录与复杂编辑继续使用应用内工作台。
 - 工作台 470 项、浏览器 6 个流程及 10 项专项、移动 HTTPS 19 项通过。Android 调试 APK 通过构建和验签，24 项原生界面测试通过。iOS 首轮 Xcode 26.3 模拟器 2 项通过。中间一次输入超时后，最终版[重新编译与 2 项界面测试](https://github.com/baize2755/biin/actions/runs/51238797772) 均通过。鸿蒙回归 365 项逻辑、25 项 HTTPS 与 86 个源文件检查通过。
 - [图解手册](../cloud/public/guide/manual.pdf) 第 58 页介绍手机操作。共 8 章 57 篇、59 页、46 张图。两端真机联调、正式签名与发布待独立验收。未合并或部署，工作台版本字段仍为 3.6.0。
+- iOS 交付补充。已从 PR #10 的 `98547f6` 构建并回读[未签名的 iPhone 和 iPad 版 IPA](https://github.com/baize2755/biin/actions/runs/51243879779)。真机安装前仍需适用的 Apple 签名。[iPhone 17 Pro 模拟器截图](https://github.com/baize2755/biin/actions/runs/51243509135)覆盖 iOS 26.2 的 6 个页面，浅色、深色各 6 张，使用示例数据。
 
 ## BIIN-029 · 工作室智能税务提醒
 
