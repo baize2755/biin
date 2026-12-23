@@ -31,7 +31,7 @@ struct NativeScreen: View {
         Group {
             if section == .overview, let reply {
                 OverviewScreen(client: client, reply: reply, selectedMonth: $selectedMonth, leadSaved: $leadSaved,
-                               createLead: { leadSaved = false; editorOpen = true }, reload: refresh)
+                               createLead: { leadSaved = false; editorOpen = true }, reload: { needsRefresh.toggle() })
                     .id(generation)
             } else if section.hasSearch {
                 content.searchable(text: $search, prompt: "搜索\(section.title)")

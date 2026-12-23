@@ -32,18 +32,12 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" \
             -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO build-for-testing
           wait "$boot" || { tail -n 20 "$RUNNER_TEMP/boot.log"; exit 1; }
-      - name: Run the iPhone UI tests on the booted simulator
-        shell: bash
-        run: |
-          set -eu
-          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin \
-            -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
       - name: Capture the native overview with simulator-only examples
         if: ${{ !cancelled() && github.ref_name == 'feat/BIIN-035-overview' && env.device != '' }}
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/photos"
+          plutil -extract NSLocationWhenInUseUsageDescription raw "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app/Info.plist"
           xcrun simctl install "$device" "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app"
           for style in light dark large; do
             appearance=$style
@@ -54,6 +48,7 @@ jobs:
             sleep 4
             xcrun simctl io "$device" screenshot "$RUNNER_TEMP/photos/overview-$style.png"
           done
+          xcrun simctl terminate "$device" com.biin.workspace
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() && github.ref_name == 'feat/BIIN-035-overview' }}
         with:
@@ -61,3 +56,10 @@ jobs:
           path: ${{ runner.temp }}/photos/*.png
           retention-days: 2
           if-no-files-found: warn
+      - name: Run the iPhone UI tests on the booted simulator
+        shell: bash
+        run: |
+          set -eu
+          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin \
+            -destination "platform=iOS Simulator,id=$device" \
+            -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building

@@ -32,10 +32,10 @@ const conditions=[
 ];
 const fail=(message,status)=>{throw Object.assign(Error(message),{status})};
 export function currentForecast(rows,now){
- const point=rows.find(r=>Date.parse(r.time)<=now&&now<Date.parse(r.time)+3600000);
- const degrees=point?.data.instant?.details?.air_temperature;
- const symbol=point?.data.next_1_hours?.summary?.symbol_code;
- const match=conditions.find(([pattern])=>pattern.test(symbol));
+ const point=Array.isArray(rows)&&rows.find(r=>Date.parse(r?.time)<=now&&now<Date.parse(r.time)+3600000);
+ const degrees=point?.data?.instant?.details?.air_temperature;
+ const symbol=point?.data?.next_1_hours?.summary?.symbol_code;
+ const match=typeof symbol==='string'&&conditions.find(([pattern])=>pattern.test(symbol));
  if(!match||!Number.isFinite(degrees)||Math.abs(degrees)>95)fail('暂无本小时天气。',503);
  return {asOf:point.time,temperature:Math.round(degrees),condition:match[1],label:match[2]};
 }
@@ -57,7 +57,7 @@ export function createWeather({fetcher=fetch,clock=Date.now}={}){
   return {rows,expires,modified:response.headers.get('last-modified')};
  }
  return async name=>{
-  if(name===null)return {cities:[...cities.keys()]};
+  if(name===null)return {cities:[...cities.keys()],places:Array.from(cities,([city,[lat,lon]])=>({city,lat,lon}))};
   const city=name.trim().replace(/市$/,'');
   if(!cities.has(city))fail('暂不支持该城市，请从城市列表选择。',400);
   let entry=cache.get(city);

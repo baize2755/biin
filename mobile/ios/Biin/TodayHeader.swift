@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 @MainActor
 struct TodayHeader: View {
@@ -7,19 +8,16 @@ struct TodayHeader: View {
     @State private var brief: WorkspaceReply?
     @State private var ask = false
     @State private var failed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    greeting.fixedSize()
-                    Spacer(minLength: 12)
-                    weather.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    greeting
-                    weather
-                }
+            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                               : AnyLayout(HStackLayout(spacing: 10))
+            layout {
+                greeting
+                if typeSize < .xxLarge { Spacer(minLength: 0) }
+                WeatherButton(client: client, page: reply)
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(brief?.summary ?? reply.summary ?? "今天的工作安排可以在日历中查看。")
@@ -90,20 +88,127 @@ struct TodayHeader: View {
         }
     }
 
-    private var weather: some View {
-        WeatherButton(client: client, page: reply)
+}
+
+/// CLLocation never leaves the delegate. Only a supported city name is passed to the bridge.
+@MainActor
+private final class LocalWeatherCity: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published private(set) var city: String?
+    @Published private(set) var message: String?
+    @Published private(set) var locating = false
+
+    private var source: CLLocationManager?
+    private var places: [WeatherPlace] = []
+    private var requested = false
+
+    func resolve(_ candidates: [WeatherPlace], interactive: Bool) {
+        cancel()
+        city = nil
+        guard !candidates.isEmpty else {
+            message = "城市列表暂不可用，可手动选择。"
+            return
+        }
+        let manager = CLLocationManager()
+        source = manager
+        manager.desiredAccuracy = kCLLocationAccuracyReduced
+        places = candidates
+        locating = true
+        manager.delegate = self
+        if manager.authorizationStatus == .notDetermined {
+            if interactive {
+                manager.requestWhenInUseAuthorization()
+            } else {
+                finish("请重新允许定位，或手动选择城市。")
+            }
+        } else {
+            locationManagerDidChangeAuthorization(manager)
+        }
+    }
+
+    func cancel() {
+        finish(nil)
+    }
+
+    private func finish(_ error: String?) {
+        source?.delegate = nil
+        source?.stopUpdatingLocation()
+        source = nil
+        places.removeAll()
+        locating = false
+        requested = false
+        message = error
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager === source else { return }
+        switch manager.authorizationStatus {
+        case .authorizedWhenInUse, .authorizedAlways:
+            guard !requested else { return }
+            requested = true
+            manager.requestLocation()
+        case .notDetermined:
+            break
+        default:
+            finish("未允许定位。可在系统设置中开启定位，或手动选择城市。")
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard manager === source else { return }
+        guard let fix = locations.last, fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 65_000,
+              abs(fix.timestamp.timeIntervalSinceNow) < 3600 else {
+            finish("暂时无法确定附近城市，请手动选择。")
+            return
+        }
+        let match = WeatherPlace.closest(in: places) { place in
+            fix.distance(from: CLLocation(latitude: place.lat, longitude: place.lon))
+        }
+        guard let match else {
+            finish("附近 65 公里内没有支持的城市，请手动选择。")
+            return
+        }
+        finish(nil)
+        city = match
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard manager === source else { return }
+        finish("暂时无法定位，请手动选择城市。")
     }
 }
 
 private struct WeatherButton: View {
     let client: NativeClient
     let page: WorkspaceReply
-    @State private var city = ""
+    @StateObject private var location = LocalWeatherCity()
+    @State private var preference = ""
+    @State private var automaticCheck = 0
+    @State private var backgrounded = false
+    @State private var weatherVersion = 0
     @State private var loaded = false
     @State private var choosing = false
     @State private var forecast: WorkspaceReply?
     @State private var failed = false
     @Environment(\.scenePhase) private var phase
+    private let automatic = "@automatic"
+
+    private var city: String {
+        preference == automatic ? location.city ?? "" : preference
+    }
+
+    private func choose(_ value: String) {
+        if value != automatic { location.cancel() }
+        if let key = page.weatherPreference {
+            if value.isEmpty {
+                UserDefaults.standard.removeObject(forKey: key)
+            } else {
+                UserDefaults.standard.set(value, forKey: key)
+            }
+        }
+        preference = value
+        weatherVersion += 1
+        choosing = false
+    }
 
     var body: some View {
         Button {
@@ -113,10 +218,14 @@ private struct WeatherButton: View {
                 WeatherDrawing(condition: forecast?.condition)
                 VStack(alignment: .leading, spacing: 3) {
                     if city.isEmpty {
-                        Text("添加天气").font(.subheadline.weight(.medium))
+                        Text(preference == automatic ? (location.locating ? "定位中…" : "选择城市") : "添加天气")
+                            .font(.subheadline.weight(.medium))
                     } else if let degrees = forecast?.temperature, let label = forecast?.label {
                         Text("\(degrees)°").font(.title2.weight(.semibold)).monospacedDigit()
-                        Text("\(city) · \(label)").font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 3) {
+                            if preference == automatic { Image(systemName: "location.fill").accessibilityLabel("附近") }
+                            Text("\(city) · \(label)")
+                        }.font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(city).font(.subheadline.weight(.medium))
                         Text(failed ? "暂不可用" : "正在更新…").font(.caption).foregroundStyle(.secondary)
@@ -132,30 +241,37 @@ private struct WeatherButton: View {
         .onAppear {
             guard !loaded else { return }
             loaded = true
-            if let key = page.weatherPreference {
-                city = UserDefaults.standard.string(forKey: key) ?? ""
-            } else {
-                city = page.city ?? ""
-            }
+            preference = page.weatherPreference.flatMap { UserDefaults.standard.string(forKey: $0) } ?? page.city ?? ""
+            if preference == automatic { automaticCheck += 1 }
         }
+        .onDisappear { location.cancel() }
         .onChange(of: client.available) { _, active in
-            if !active { choosing = false }
+            if !active { choosing = false; location.cancel() }
         }
-        .sheet(isPresented: $choosing) {
-            CityPicker(client: client, selection: city, asOf: forecast?.asOf) { value in
-                if let key = page.weatherPreference {
-                    if value.isEmpty {
-                        UserDefaults.standard.removeObject(forKey: key)
-                    } else {
-                        UserDefaults.standard.set(value, forKey: key)
-                    }
-                }
-                city = value
+        .onChange(of: phase) { _, next in
+            if next == .background {
+                location.cancel()
+                backgrounded = true
+            } else if next == .active && backgrounded {
+                backgrounded = false
+                if preference == automatic { automaticCheck += 1 }
             }
-            .opacity(phase == .active ? 1 : 0)
-            .accessibilityHidden(phase != .active)
         }
-        .task(id: city) {
+        .onChange(of: location.city) { _, match in
+            if match != nil { choose(automatic) }
+        }
+        .sheet(isPresented: $choosing, onDismiss: { location.cancel() }) {
+            CityPicker(client: client, selection: preference, asOf: forecast?.asOf, location: location, choose: choose)
+                .opacity(phase == .active ? 1 : 0)
+                .accessibilityHidden(phase != .active)
+        }
+        .task(id: automaticCheck) {
+            guard automaticCheck > 0, preference == automatic, client.available else { return }
+            let list = try? await client.request("weather", [:])
+            guard !Task.isCancelled, preference == automatic, phase == .active, !choosing else { return }
+            location.resolve(list?.places ?? [], interactive: false)
+        }
+        .task(id: "\(city)-\(weatherVersion)") {
             failed = false
             forecast = nil
             let selected = city
@@ -182,10 +298,12 @@ private struct CityPicker: View {
     let client: NativeClient
     let selection: String
     let asOf: String?
+    @ObservedObject var location: LocalWeatherCity
     let choose: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var cities: [String]?
+    @State private var places: [WeatherPlace] = []
     @State private var retry = false
 
     private var matches: [String] {
@@ -196,13 +314,25 @@ private struct CityPicker: View {
         NavigationStack {
             List {
                 Section {
+                    if !places.isEmpty {
+                        Button { location.resolve(places, interactive: true) } label: {
+                            Label(location.locating ? "正在定位…" : "使用当前位置", systemImage: "location.fill")
+                                .frame(minHeight: 44)
+                        }
+                        .disabled(location.locating)
+                        .accessibilityIdentifier("native-local-weather")
+                    }
+                    if let message = location.message {
+                        Text(message).foregroundStyle(.secondary)
+                    }
                     if !selection.isEmpty {
                         Button("关闭天气") { choose(""); dismiss() }
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("仅将所选城市发给工作台，不读取定位。可随时关闭。")
-                        Text("天气来自 MET Norway，气温取整、天气简译。")
+                        Text("可手选城市，或允许使用大致位置。自动模式在本机匹配 65 公里内最近的城市，只发送城市名，不保存坐标。")
+                        Text("气温取整、天气简译。")
+                        Link("MET Norway", destination: URL(string: "https://api.met.no/weatherapi/locationforecast/2.0/documentation")!)
                         Link("CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
                         if let asOf {
                             let parser = ISO8601DateFormatter()
@@ -249,6 +379,7 @@ private struct CityPicker: View {
                 let result = try? await client.request("weather", [:])
                 guard !Task.isCancelled else { return }
                 cities = result?.ok == true ? result?.cities ?? [] : []
+                places = result?.ok == true ? result?.places ?? [] : []
             }
         }
     }

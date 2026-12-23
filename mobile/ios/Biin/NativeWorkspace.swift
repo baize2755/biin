@@ -25,6 +25,24 @@ struct WorkspaceItem: Decodable, Identifiable {
     }
 }
 
+struct WeatherPlace: Decodable {
+    let city: String
+    let lat, lon: Double
+
+    static func closest(in places: [WeatherPlace], distance: (WeatherPlace) -> Double) -> String? {
+        var limit = 65_000.0
+        var city: String?
+        for place in places where !place.city.isEmpty && abs(place.lat) <= 90 && abs(place.lon) <= 180 {
+            let metres = distance(place)
+            if metres >= 0 && metres <= limit {
+                limit = metres
+                city = place.city
+            }
+        }
+        return city
+    }
+}
+
 struct WorkspaceReply: Decodable {
     let ok: Bool
     let status: Int
@@ -39,6 +57,7 @@ struct WorkspaceReply: Decodable {
     var canAsk, ai: Bool?
     var agenda, projects: [WorkspaceItem]?
     var cities: [String]?
+    var places: [WeatherPlace]?
     var city, condition, label, asOf: String?
     var temperature: Int?
 

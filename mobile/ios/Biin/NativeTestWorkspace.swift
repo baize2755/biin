@@ -68,6 +68,11 @@ struct NativeTestWorkspace: View {
                 page.asOf = ISO8601DateFormatter().string(from: Date())
             } else {
                 page.cities = cities
+                page.places = [
+                    WeatherPlace(city: "杭州", lat: 30.27, lon: 120.16),
+                    WeatherPlace(city: "上海", lat: 31.23, lon: 121.47),
+                    WeatherPlace(city: "广州", lat: 23.13, lon: 113.26)
+                ]
             }
         case "projects": page = rows(projects)
         case "calendar": page = rows(schedule)

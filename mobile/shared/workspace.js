@@ -505,7 +505,7 @@
         const home = { ...briefFields(brief),
           accountKey: await cityScope(actor.id),
           ...(Array.isArray(brief?.agenda) ? { agenda: calendar({ events: brief.agenda }, false).items } : {}),
-          projects: (brief?.projects || []).map(p => row({id:p.id, kind:'project',
+          projects: brief?.projects?.map(p => row({id:p.id, kind:'project',
             title:p.name, subtitle:p.code, status:p.status})),
           canWrite: has('sales.write') && crm?.permissions?.includes('sales.write') === true &&
             Number.isSafeInteger(crm?.revision), revision: crm?.revision ?? 0 };
@@ -528,7 +528,7 @@
       case 'weather': {
         const city = typeof input.city === 'string' ? input.city.trim() : '';
         const report = await call(signal, 'mobile/weather' + (city ? '?city=' + encodeURIComponent(city) : ''));
-        if (!city) return { cities: report.cities };
+        if (!city) return { cities: report.cities, places: report.places };
         const { temperature, label, condition, asOf } = report;
         return { city: report.city, temperature, label, condition, asOf };
       }

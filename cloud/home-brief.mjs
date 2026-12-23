@@ -44,9 +44,9 @@ export function createHomeBrief({ask,clock=Date.now}){
   active=true;
   next=clock()+30000;
   try{
-   const result=await ask({system:'你是制片工作室的助理。根据当天汇总选择最值得关注的事，在已有日程数量摘要后，写一句温和、具体的工作建议或收工问候。仅返回 {"tip":"一句话"}。不复述数字，不编造项目、金额、人名、时间或完成状态，不用英文、链接或 Markdown，最多四十个汉字。',
+   const result=await ask({system:'你是制片工作室的助理。根据当天汇总选择最值得关注的事，在已有日程数量摘要后，写一句温和、具体的工作建议或收工问候。仅返回 {"tip":"一句话"}。不复述数字，不编造项目、金额、人名、时间或完成状态，不用英文、链接或 Markdown，最多四十八个汉字。',
     text:JSON.stringify(facts),timeout:12000});
-   const tip=result?.tip?.trim();
+   const tip=typeof result?.tip==='string'&&Object.keys(result).length===1?result.tip.trim():'';
    if(!tip||!/^[\p{Script=Han}，。、！：？“”\s]{3,48}$/u.test(tip)||/[\r\n]/.test(tip))fail('简报内容未通过核对，请稍后重试。',422);
    await verify();
    cached={key,tip,expires:clock()+30*60000};
