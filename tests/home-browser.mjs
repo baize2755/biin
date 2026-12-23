@@ -102,17 +102,20 @@ test('工作台总览 · 真实收付、按需简报、在本机匹配城市与�
  assert.equal(decodeURIComponent(urls.at(-1)),path('weather?city=上海'));
  assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('31.2314')),false);
  await shot('web');
- for(const width of [320,360,390,768,1024,1440]){
-  await page.setViewportSize({width,height:915});
-  if(width===390)await shot('web-narrow');
-  const amounts=await home.locator('.bw-bar strong').evaluateAll(elements=>elements.map(e=>({
-    value:e.textContent,lines:e.offsetHeight/parseFloat(getComputedStyle(e).lineHeight),
-    fits:e.getBoundingClientRect().right<=e.parentElement.getBoundingClientRect().right+1
-  })));
-  assert.equal(amounts.length,6);
-  assert.ok(amounts.every(i=>i.lines<1.1&&i.fits),width+JSON.stringify(amounts));
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ async function verifyWidths(large=false){
+  for(const width of [320,360,390,530,768,1024,1440]){
+   await page.setViewportSize({width,height:915});
+   if(width===390)await shot(large?'web-large':'web-narrow');
+   const amounts=await home.locator('.bw-bar strong').evaluateAll(elements=>elements.map(e=>({
+     value:e.textContent,lines:e.offsetHeight/parseFloat(getComputedStyle(e).lineHeight),
+     fits:e.getBoundingClientRect().right<=e.parentElement.getBoundingClientRect().right+1
+   })));
+   assert.equal(amounts.length,6);
+   assert.ok(amounts.every(i=>i.lines<1.1&&i.fits),width+JSON.stringify(amounts));
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  }
  }
+ await verifyWidths();
  await button('隐藏首页金额').click();
  assert.equal(await home.locator('.bw-redacted').count(),6);
  assert.doesNotMatch(await home.innerText(),/[¥￥]|261,890|151,745|106,000/);
@@ -136,6 +139,19 @@ test('工作台总览 · 真实收付、按需简报、在本机匹配城市与�
  assert.equal(urls.length,3);
  await weather.click();await button('关闭天气').click();
  await weather.filter({hasText:'选择城市'}).waitFor();
+ // Several legitimate entries can add up to more than the single-entry cap.
+ const lots=Array.from({length:22},(_,i)=>({...records[i<10?3:4],id:'long'+i,doc:'L-'+i,amount:9876543210.01}));
+ const large=await app.public('/ledger/api/data',{method:'POST',headers,body:{
+   revision:(await get('data')).data.revision,ops:lots.map(record=>({action:'save',record}))}});
+ assert.equal(large.status,200,large.data?.error);
+ await page.reload();
+ await home.waitFor();
+ await page.locator('.bw-bar input').fill(month);
+ await home.locator('.bw-flows').getByText(/98,765,693,990\.10/).waitFor();
+ await home.locator('.bw-kpis').getByText(/-19,752,976,275\.31/).waitFor();
+ await verifyWidths(true);
+ await button('隐藏首页金额').click();
+ assert.doesNotMatch(await home.ariaSnapshot(),/98,765,693|19,752,976|118,518,670/);
  await button('记线索').click();
  await page.locator('.bw-home').waitFor({state:'hidden'});
  assert.deepEqual(errors,[]);
