@@ -5,7 +5,7 @@
 ## 当前交接与多端协作
 
 - [BIIN-031](../tasks/BIIN-031.md) · Merged · [PR #11](https://github.com/baize2755/biin/pull/11) 合入 develop，[PR #12](https://github.com/baize2755/biin/pull/12) 合入 [main 041dead](https://github.com/baize2755/biin/commit/041deadf9d0a2a98a32c8a42b5974e94431963cf)，develop 已同步。高级维护新增旧账套导入和换机向导，主线复验 487 项、6 个主浏览器流程、2 项指南和 5 项专项通过。3.6.0 字段与历史标签保持不变。
-- **东京工作台使用[豆包 Work 执行单](../deploy/cloud/Doubao-Work-Tokyo-BIIN-031-OPC-Main.md)**。已核验程序清单和离线包及校验命令。待实机部署回执。只更新工作台程序，保留原账号、数据、证书和 Xray，中台只读核对。未迁移账套。移动端候选独立跟进。
+- **东京工作台使用[ChatGPT Work 执行单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-031-OPC-Main.md)**。已核验程序清单和离线包及校验命令。待实机部署回执。只更新工作台程序，保留原账号、数据、证书和 Xray，中台只读核对。未迁移账套。移动端候选独立跟进。
 
 ### 历史交接
 
