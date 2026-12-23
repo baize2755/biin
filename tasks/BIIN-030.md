@@ -5,7 +5,7 @@
 ## 基线与交付
 
 - 任务分支 `feat/BIIN-030-native-mobile`，开发起点为 main 和 develop 共用的 `48c046b1d122eb1633191bcd7606b40724c5dcd4`。未修改两条主分支。
-- iOS 和共享读取层 `b1cc68b`，Android 与应用内工作台刷新 `ec1ea42`，iOS 及共享日历冲突等修正 `a472464`，Android 表单保护及原生界面回归 `067113a`。程序、说明和图解交付点 `d6d2ba92ec3a9e12e08084b05a3c586d0937b6b8`。后续验收记录对应的分支头见 PR。
+- iOS 和共享读取层 `b1cc68b`，Android 与应用内工作台刷新 `ec1ea42`，iOS 及共享日历冲突等修正 `a472464`，Android 表单保护及原生界面回归 `067113a`。程序、说明和图解交付点 `d6d2ba92ec3a9e12e08084b05a3c586d0937b6b8`。跨端模型测试与源码 ZIP 交付点 `e5a198994e9234fee226f1ca697f61d8d10b4eae`。后续验收记录对应的分支头见 PR。
 - [iOS 0.3.0（3）](../mobile/ios/README.md) 用 SwiftUI，iOS 26 使用系统 Liquid Glass 导航、工具栏和强调按钮，兼容 iOS 17 起的系统外观。[Android 0.3.0（300）](../mobile/android/README.md) 用原生 Views，参考 Material 3，最低 Android 8，支持手机底栏、平板侧栏和深色外观。
 - [工作台 3.6.0](../mobile/README.md) 版本字段未变。原 3.6.0 标签不包含本轮改动。鸿蒙仍为 0.4.2（402），无鸿蒙代码变更。
 
@@ -25,11 +25,11 @@
 | 浏览器专项 | company-services、desktop-backup、finance、guide、ledger-export、maintenance、partner-projects、partnership、partnership-tax 共 10 项通过。首次 partner-projects 未找到 Playwright 浏览器，指定 PLAYWRIGHT_BROWSERS_PATH 指向使用系统 Chromium 的隔离目录后全组重跑通过，未改断言 |
 | 移动工作台 | node --test mobile/tests/workbench-browser.test.mjs 共 19 项通过。验证含三家工作室、金额单位、只读排期、重叠与相邻时段、税务登记撤销、重复保存、过期版本、退出登录和表单保护 |
 | 安卓 | SDK 35、JDK 21、Gradle 8.11.1，assembleDebug 和 lintDebug 通过。地址 36 项、日期 17 项、Robolectric API 35 原生界面 24 项通过。普通和截图模式各跑一次，生成 17 张合成图。Lint 0 错误、3 项提示，涉及旧版返回键兼容、API 33 属性与 WebView JavaScript |
-| 苹果 | Linux Swift 6.2 解析 10 个 Swift 文件，Foundation 模型、地址规则和日期检查通过。[首轮构建](https://github.com/baize2755/biin/actions/runs/51232550867) 用 Xcode 26.3、iOS 26.2 iPhone 17 Pro 模拟器通过 2 项界面测试，覆盖无效连接地址、五栏、项目详情和新建线索。已取消排队中的中间提交，保留[最终 iOS 源码复测](https://github.com/baize2755/biin/actions/runs/51233731228)，等待 macOS 运行机 |
+| 苹果 | Linux Swift 6.2 解析 10 个 Swift 文件，41 项地址校验通过。Swift 直接解码 Android 测试使用的 15 份响应，核对权限、金额、搜索、时区和跨年排期通过。[首轮构建](https://github.com/baize2755/biin/actions/runs/51232550867) 用 Xcode 26.3、iOS 26.2 iPhone 17 Pro 模拟器通过 2 项界面测试，覆盖无效连接地址、五栏、项目详情和新建线索。最终应用代码在 [Xcode 26.3 复测](https://github.com/baize2755/biin/actions/runs/51235671613) 中编译成功，地址拒绝测试通过，录入线索时 UI 快照超时。arm64 池首次因未分配到运行机结束。[新版运行机复测](https://github.com/baize2755/biin/actions/runs/51238797772) 提前启动模拟器并单独报告 UI 测试，结果待回填 |
 | 鸿蒙 | test-parity.mjs 的 365 项、mobile/harmony/tests/*.test.mjs 的 25 项、check-record-keys.cjs 扫描的 86 个源文件通过，未进行 DevEco 构建 |
 | [图解指南](../cloud/public/guide/manual.pdf) | 新增「手机原生工作台」#mobile 和带箭头的原生示例图，公开阅读器和 PDF 同步。8 章、57 篇、59 页、46 张图。guide:pdf、guide:check 及 2 项指南浏览器测试通过（含在上述 10 项中）。第 58 页人工查看，57 个目录入口、57 个返回和全部 231 处内部链接验证通过 |
 
-Android APK 为调试签名，版本 0.3.0（300），APK v2 验签通过。包内 workspace.js 与提交相同，SHA-256（APK）为 `82f579286fd50871a7b6aeafc3a85127eb89752d41b6f5252f8580152cfd84ab`。iOS 与 Android 源码 ZIP 回读 63 个文件，逐个比对通过。安装包和签名材料不入库。
+Android APK 为调试签名，版本 0.3.0（300），APK v2 验签通过。包内 workspace.js 与提交相同，SHA-256（APK）为 `82f579286fd50871a7b6aeafc3a85127eb89752d41b6f5252f8580152cfd84ab`。iOS 与 Android 源码 ZIP 回读 65 个文件，逐个比对通过。安装包和签名材料不入库。
 
 ## 产品验收与发布
 
