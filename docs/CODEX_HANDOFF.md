@@ -34,7 +34,9 @@ npm --version
 
 ## 云端复验
 
-[BIIN-035](../tasks/BIIN-035.md) 已将原生候选和多端总览合入主线。main 与 develop 同为 `b8af8e3`，工作台 548 项通过。图解指南 62 页。未部署或发布，请按主线实际提交另行核验目标站与客户端。
+[BIIN-036](../tasks/BIIN-036.md) 已合入主线。[PR #20](https://github.com/baize2755/biin/pull/20) 进入 develop，[PR #21](https://github.com/baize2755/biin/pull/21) 合入 [main 70f6dfb](https://github.com/baize2755/biin/commit/70f6dfb147009af63766ce22f71aec5b773c8e2b)。develop 已快进到相同提交。 以后涉及页面和表单，先用仓库的 [`$biin-design`](https://github.com/baize2755/biin/blob/70f6dfb147009af63766ce22f71aec5b773c8e2b/.agents/skills/biin-design/SKILL.md)。三端均有项目操作调整，安卓和 iOS 的部分操作继续走工作台已有表单。小星星按需生成通用示例，登录、中台和纯离线只提供本机帮助。仍待真机和独立发布授权。
+
+历史 [BIIN-035](../tasks/BIIN-035.md) 已将原生候选和多端总览合入主线。main 与 develop 同为 `b8af8e3`，工作台 548 项通过。图解指南 62 页。未部署或发布，请按主线实际提交另行核验目标站与客户端。
 
 历史 [BIIN-034](../tasks/BIIN-034.md) 已修复委托缓存刷新导致的确认重置误报。main 与 develop 均为 `4f43f6f`，主线 538 项通过。东京工作台按 [ChatGPT Work 升级单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-034-OPC-Main.md) 先核对原程序，禁止在实机执行重置验收。尚未部署，等待脱敏回执。
 

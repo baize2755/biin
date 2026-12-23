@@ -4,10 +4,14 @@
 
 ## 当前交接与多端协作
 
-- [BIIN-035](../tasks/BIIN-035.md) · Merged · [PR #17](https://github.com/baize2755/biin/pull/17) 引入总览与原生候选，[PR #18](https://github.com/baize2755/biin/pull/18) 校正天气目录，[PR #19](https://github.com/baize2755/biin/pull/19) 合入 [main b8af8e3](https://github.com/baize2755/biin/commit/b8af8e3378c5d95a8eacbd79c53c6fadfc7a9936)。develop 已快进到相同提交。
-- 鸿蒙 0.4.3、iOS 与 Android 0.3.1、网页总览新增收付重点、隐藏金额、今日简报和前台定位天气。主线 548 项通过。尚未部署或正式发布。历史东京升级单仅匹配当时的提交。
+- [BIIN-036](../tasks/BIIN-036.md) · [BII-9](https://linear.app/biin/issue/BII-9) · [PR #20](https://github.com/baize2755/biin/pull/20) 进入 develop，[PR #21](https://github.com/baize2755/biin/pull/21) 合入 [main 70f6dfb](https://github.com/baize2755/biin/commit/70f6dfb147009af63766ce22f71aec5b773c8e2b)。develop 已快进到相同提交。
+- 以 [柏应多端设计 Skill](https://github.com/baize2755/biin/blob/70f6dfb147009af63766ce22f71aec5b773c8e2b/.agents/skills/biin-design/SKILL.md) 开始新界面任务。已完成小星星指引、项目入口及安卓金额排版。工作台版本字段 3.6.0。主线 558 项通过。[指南 PDF](https://github.com/baize2755/biin/blob/70f6dfb147009af63766ce22f71aec5b773c8e2b/cloud/public/guide/manual.pdf) 共 63 页。
+- 鸿蒙 0.4.4（404）逻辑与接口通过，待 DevEco 和真机。安卓 0.3.2（302）已有调试 APK，iOS 0.3.2（5）通过 Xcode 模拟器。无正式签名、真机或服务器部署回执。
 
 ### 历史交接
+
+- [BIIN-035](../tasks/BIIN-035.md) · Merged · [PR #17](https://github.com/baize2755/biin/pull/17) 引入总览与原生候选，[PR #18](https://github.com/baize2755/biin/pull/18) 校正天气目录，[PR #19](https://github.com/baize2755/biin/pull/19) 合入 [main b8af8e3](https://github.com/baize2755/biin/commit/b8af8e3378c5d95a8eacbd79c53c6fadfc7a9936)。develop 已快进到相同提交。
+- 鸿蒙 0.4.3、iOS 与 Android 0.3.1、网页总览新增收付重点、隐藏金额、今日简报和前台定位天气。主线 548 项通过。尚未部署或正式发布。历史东京升级单仅匹配当时的提交。
 
 - [BIIN-034](../tasks/BIIN-034.md) 已经 [PR #15](https://github.com/baize2755/biin/pull/15) 和 [PR #16](https://github.com/baize2755/biin/pull/16) 合并，main 与 develop 均为 [4f43f6f](https://github.com/baize2755/biin/commit/4f43f6fb7be67af2837dc77980505a3039cdda64)。修复委托同步导致的重置误报。真实变更仍阻止清空。主线 538 项通过。
 - [东京工作台 ChatGPT Work 升级单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-034-OPC-Main.md) 适用于已核实的 BIIN-033 实例。仅更新一个工作台模块。尚未部署，禁止用真实重置验收。
