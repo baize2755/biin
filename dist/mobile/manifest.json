@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "70f6dfb147009af63766ce22f71aec5b773c8e2b",
+  "sourceTrees": {
+    "mobile/android": "be109e856c9b25b2f1926d5c5dabef408a533c19",
+    "mobile/shared": "3ac2c4dc404da291f7db88fc926f25c8eccabc42"
+  },
+  "artifacts": [
+    {
+      "platform": "android",
+      "variant": "release",
+      "applicationId": "com.biin.workspace.android",
+      "versionName": "0.3.2",
+      "versionCode": 302,
+      "minSdk": 26,
+      "targetSdk": 35,
+      "path": "dist/mobile/android/BIIN-Android-0.3.2-302.apk",
+      "size": 141009,
+      "sha256": "8bb0ad5ef9f8ace1316562cc3d682dd4af60d3b555b09172c3729232b5b2fc2d",
+      "signed": true,
+      "signingCertificateSha256": "1af5aadea46fe343a4e073a683816a383238640f7961545fc24ffb40fc2b3c11",
+      "signingSchemes": [
+        "v2",
+        "v3"
+      ]
+    }
+  ]
+}

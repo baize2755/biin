@@ -66,7 +66,7 @@ node docs/doubao-release-352.mjs check /path/to/verified-release
 
 ## 5. OTA 与客户端分发边界
 
-现有 `network/releases.mjs` 与《升级发布.md》支持超级管理员发布工作台 .bup（48 MiB）、桌面/手机文件（512 MiB）或限制类型的长期 HTTPS 链接，并签名发布信息。普通工作室仅获取各自允许的渠道，不获得柏应管理端专用下载。移动应用类型为鸿蒙 .hap/.app、Android .apk、iOS .ipa 或符合要求的官方 HTTPS 下载页；本版只有发布渠道，没有实际移动安装包。移动版真正分发须依平台签名/审核，iOS 优先合规的 App Store/TestFlight 路径。
+现有 `network/releases.mjs` 与《升级发布.md》支持超级管理员发布工作台 .bup（48 MiB）、桌面/手机文件（512 MiB）或限制类型的长期 HTTPS 链接，并签名发布信息。普通工作室仅获取各自允许的渠道，不获得柏应管理端专用下载。移动应用类型为鸿蒙 .hap/.app、Android .apk、iOS .ipa 或符合要求的官方 HTTPS 下载页；安卓正式签名 APK 从 [BIIN-037 同步清单](../dist/mobile/README.md) 读取，文件由 GitHub 主线交付。移动版真正分发须依平台签名/审核，iOS 优先合规的 App Store/TestFlight 路径。
 
 工作台 OTA 发布前备份整个柏应 releases 与私钥，使用受控管理员；工作台「公司与设置 → 版本与升级」核实发布公钥指纹后自主升级。停写、加密备份、隔离预启动、切换、数据复验，视情况 `BAICE_DISABLE_OTA=1` 暂停在线升级。OTA 不更新中台服务、Node、桌面外壳或手机；已撤回不会删除已下载/安装版本，故障用更高兼容修复版本，并指导已升级成员。程序回退不等同于已写入数据回滚，须使用备份验证和业务核对。
 
