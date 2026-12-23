@@ -54,6 +54,7 @@ export struct WorkspaceCalendar {
   onOpen: (day: string) => void = (_day: string): void => {};
   onProject?: (id: string) => void;
   onOrders?: () => void;
+  onTax?: (eventId: string) => void;
 
   aboutToAppear(): void {
     this.live = true;
@@ -322,6 +323,9 @@ export struct WorkspaceCalendar {
 
   private eventColor(event: DataRecord): ResourceColor {
     const kind = text(event, 'kind');
+    if (kind === 'tax') {
+      return $r('app.color.warning_text');
+    }
     if (kind === 'milestone') return $r('app.color.schedule_delivery');
     if (kind === 'order') return $r('app.color.schedule_shoot');
     if (kind === 'follow') return $r('app.color.schedule_preparation');
@@ -628,6 +632,14 @@ export struct WorkspaceCalendar {
             .enabled(!this.saving).onClick(() => { this.editPersonal(this.detail); })
           Button('删除日程').constraintSize({ minHeight:44 }).fontColor($r('app.color.contract_danger'))
             .backgroundColor(Color.Transparent).enabled(!this.saving).onClick(() => { this.removePersonal(); })
+        } else if (text(this.detail, 'kind') === 'tax' && this.onTax) {
+          Button('查看税务提醒').width('100%').constraintSize({ minHeight: 48 })
+            .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+            .onClick(() => {
+              const eventId = text(this.detail, 'ref');
+              this.hideSheet();
+              this.onTax?.(eventId);
+            })
         } else if (text(this.detail, 'projectId') && this.onProject) {
           Button('查看关联项目').width('100%').constraintSize({ minHeight:48 })
             .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))

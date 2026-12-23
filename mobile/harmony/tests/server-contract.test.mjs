@@ -50,6 +50,7 @@ function loadNativeModules(http) {
     finance: load(path.join(nativeSource, 'core/JointFinance.ts')),
     partnerships: load(path.join(nativeSource, 'core/Partnership.ts')),
     enterprise: load(path.join(nativeSource, 'core/EnterpriseChecks.ts')),
+    tax: load(path.join(nativeSource, 'core/TaxReminders.ts')),
     collaboration: load(path.join(nativeSource, 'core/Collaboration.ts')),
     workspaceHome: load(path.join(nativeSource, 'core/WorkspaceHome.ts')),
     scheduleForms: load(path.join(nativeSource, 'core/ProjectWorkspace.ts'))
@@ -228,7 +229,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.ok(loginCookie, '首次开通完成后应签发管理员登录 Cookie');
   const ownerCookie = loginCookie.split(';')[0];
 
-  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, finance, enterprise } = loadNativeModules(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, finance, enterprise, tax } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
@@ -841,6 +842,42 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
       assert.deepEqual(settled.shares.map(row=>row.payoutCents),[2520000,330000,150000]);
       assert.equal((await api.page('')).revision,beforePartnership);
     });
+  });
+
+  await t.test('鸿蒙提醒对接独立账套，保留修订检查，日历按税务事项定位且不能占档', async () => {
+    const get = async month => tax.checkedDashboard(await api.workspaceGet(tax.taxPath(month)));
+    const post = async (...args) => tax.checkedDashboard(await api.workspacePost(tax.TAX_API, tax.taxRequest(...args)));
+    assert.equal((await exchange(tax.TAX_API)).status, 401);
+    const current = await get('2026-12');
+    assert.equal(current.canConfigure, true);
+    assert.equal(current.canAnalyze, false);
+    const draft = { ...tax.taxDraft(current), vatType: 'general', vatCycle: 'month', leadDays: '10' };
+    const updated = await post(current, 'configure', '', '', draft);
+    assert.equal(updated.profile.leadDays, 10);
+    assert.equal(updated.month, '2026-12');
+    await assert.rejects(post(current, 'configure', '', '', draft), { status: 409 });
+    const event = tax.taxEvents(updated, false).find(e => e.id.startsWith('vat-general-month-'));
+    assert.ok(event);
+    const chosen = await post(updated, 'date', event.id, updated.today);
+    const calendar = await api.workspaceGet('/ledger/api/calendar/state');
+    const row = calendar.events.find(e => e.kind === 'tax' && e.ref === event.id);
+    assert.deepEqual([row.start, row.editable, row.busy], [updated.today, false, false]);
+    const marked = await post(chosen, 'mark', event.id);
+    assert.ok(tax.taxEvents(marked, true).some(e => e.id === event.id));
+    const cleared = await post(marked, 'date', event.id, '');
+    assert.equal(cleared.profile.dates[event.id], undefined);
+    const reopened = await post(cleared, 'mark', event.id);
+    assert.equal(tax.taxEvents(reopened, false).find(e => e.id === event.id).dueDate, event.dueDate);
+    const currentMonth = current.today.slice(0, 7);
+    const small = await post(await get(currentMonth), 'configure', '', '', { ...draft, vatType: 'small', vatCycle: 'quarter' });
+    assert.equal(small.evidence.possibleSavingFen, null);
+    assert.equal(small.events.some(e => e.id.startsWith('input-') && e.id.slice(-7) >= currentMonth), false);
+    assert.ok(small.events.some(e => e.id.startsWith('vat-small-quarter-')));
+    assert.equal(tax.taxPeriodProfile(small).vatType, 'small');
+    const previous = await get('2025-12');
+    assert.equal(previous.profile.vatType, 'small');
+    assert.equal(tax.taxPeriodProfile(previous).vatType, currentMonth > '2025-12' ? 'general' : 'small');
+    assert.deepEqual((await json(tax.TAX_API, { cookie: ownerCookie })).profile, small.profile);
   });
 
   const nativeCookie = nativeSession.cookie;

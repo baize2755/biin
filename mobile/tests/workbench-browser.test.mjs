@@ -491,6 +491,44 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
     } finally { await context.close(); }
   });
 
+  await t.test('tax shortcut shares settings with HarmonyOS and never starts a paid analysis on navigation', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    const analysis = [];
+    try {
+      page.on('request', req => {
+        if (req.method() === 'POST' && req.postData()?.includes('"analyze"')) analysis.push(req.url());
+      });
+      await open(page, 'tax');
+      const desk = page.getByRole('region', { name: '智能税务提醒' });
+      const button = name => desk.getByRole('button', { name, exact: true });
+      for (const [type, cycle, caption] of [['general', 'month', '一般纳税人 · 增值税按月'], ['small', 'quarter', '小规模纳税人 · 增值税按季']]) {
+        await button('提醒设置').click();
+        await desk.getByLabel('增值税纳税人身份').selectOption(type);
+        await noOverflow(page);
+        await button('保存提醒设置').click();
+        await desk.getByText(caption, { exact: true }).waitFor();
+        await button('提醒设置').waitFor();
+        const dashboard = await studio.json('/ledger/api/mobile/tax-reminders', downstream());
+        assert.equal(dashboard.profile.vatType, type);
+        assert.equal(dashboard.profile.vatCycle, cycle);
+        assert.ok(dashboard.events.some(event => event.id.startsWith('vat-' + type + '-' + cycle + '-')));
+        await button('催票清单').click();
+        await desk.getByText(/年待补凭证 · \d+ 笔/).waitFor();
+        const dateHeading = await desk.getByRole('heading', { name: /^截至 .* 的账内业务$/ }).innerText();
+        const month = dateHeading.match(/\d{4}-\d{2}/)[0];
+        const review = await studio.json('/ledger/api/mobile/tax-reminders?month=' + month, downstream());
+        const periodType = month < dashboard.month ? 'general' : type;
+        assert.equal(review.periodProfile.vatType, periodType);
+        assert.equal(await desk.getByText(/^待确认进项 · \d+ 笔$/).count(), periodType === 'general' ? 1 : 0);
+        await noOverflow(page);
+        await button('AI 分析').click();
+        await noOverflow(page);
+      }
+      assert.deepEqual(analysis, []);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
   await t.test('sales can open authorized CRM, while financial and collaboration services refuse restricted direct access', async () => {
     const { page, context, errors } = await signedIn(studio, phone, restricted);
     try {
@@ -505,7 +543,7 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       assert.equal(await page.evaluate(() => window.BiinMobile.open('drive')), 0);
       assert.equal(new URL(page.url()).hash, '#crm');
       assert.equal(await page.evaluate(() => window.BiinMobile.ready('drive')), 0);
-      for (const route of ['/ledger/api/drive/state', '/ledger/api/opc/state', '/ledger/api/reimbursements']) {
+      for (const route of ['/ledger/api/drive/state', '/ledger/api/opc/state', '/ledger/api/reimbursements', '/ledger/api/mobile/tax-reminders']) {
         assert.equal((await studio.request(route, { cookie: salesCookie })).status, 403, route);
       }
       assert.deepEqual(errors, []);

@@ -1,0 +1,87 @@
+import { appController as app } from '../services/AppController';
+import { DataRecord, LedgerError, text } from '../core/LedgerCore';
+import { checkedDashboard, taxEvents, taxTeaser, TAX_API } from '../core/TaxReminders';
+import { LedgerStatus } from './LedgerUI';
+
+@Component
+export struct TaxSummary {
+  @Prop @Watch('refresh') active: boolean = false;
+  @Prop @Watch('refresh') refreshKey: number = 0;
+  @StorageLink('locked') @Watch('refresh') private locked: boolean = true;
+  @StorageLink('appVisible') @Watch('refresh') private visible: boolean = true;
+  @State private label: string = '';
+  @State private count: number = 0;
+  @State private urgent: boolean = false;
+  private generation: number = 0;
+  private mounted: boolean = false;
+  onOpen: () => void = (): void => {};
+
+  aboutToAppear(): void {
+    this.mounted = true;
+    this.refresh();
+  }
+
+  aboutToDisappear(): void {
+    this.mounted = false;
+    this.generation++;
+  }
+
+  private async refresh(): Promise<void> {
+    const token = ++this.generation;
+    const scope = app.scope;
+    this.label = '';
+    this.count = 0;
+    this.urgent = false;
+    if (!this.active || !this.visible || this.locked || !scope || !this.mounted) {
+      return;
+    }
+    const client = app.client;
+    const valid = (): boolean => token === this.generation && scope === app.scope && client === app.client &&
+      !this.locked && this.visible && this.active && this.mounted;
+    try {
+      const response = await client.workspaceGet(TAX_API);
+      if (!valid()) {
+        return;
+      }
+      const data = checkedDashboard(response);
+      const upcoming = taxEvents(data, false).filter((event: DataRecord): boolean => text(event, 'status') !== 'later');
+      this.urgent = upcoming.some((event: DataRecord): boolean => ['today', 'overdue'].includes(text(event, 'status')));
+      this.count = upcoming.length;
+      this.label = taxTeaser(data);
+    } catch (failure) {
+      if (!valid()) {
+        return;
+      }
+      const status = (failure as LedgerError).status;
+      if (status === 401) {
+        app.lock();
+      } else if (status === 403 || status === 404) {
+        this.label = '请核对工作台版本及财务权限';
+      } else {
+        this.label = '暂未读取，点此查看并重试';
+      }
+    }
+  }
+
+  build() {
+    if (this.active && this.visible && !this.locked) {
+      Button() {
+        Row({ space: 12 }) {
+          Column({ space: 7 }) {
+            Row({ space: 10 }) {
+              Text('税务提醒').fontSize(17).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.text_primary')).layoutWeight(1).textAlign(TextAlign.Start)
+              if (this.count) {
+                LedgerStatus({ label: String(this.count) + ' 项待核对', tone: this.urgent ? 'danger' : 'warning' })
+              }
+            }.width('100%')
+            Text(this.label || '正在核对工作室日程…').fontSize(14).lineHeight(22).textAlign(TextAlign.Start)
+              .fontColor(this.urgent ? $r('app.color.contract_danger') : $r('app.color.text_secondary')).width('100%')
+          }.layoutWeight(1)
+          Image($r('app.media.contract_forward')).width(16).height(16).accessibilityLevel('no')
+        }.width('100%')
+      }.type(ButtonType.Normal).padding(20).width('100%').backgroundColor($r('app.color.surface'))
+        .borderRadius(20).margin({ bottom: 16 }).onClick(() => { this.onOpen(); })
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import {taxDashboard,taxToday} from '../lib/tax-reminders.mjs';
 import {useOpenFunds} from './JointFinance';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowRight,CalendarDays,UserRoundPlus,Plus,FolderOpen,ArrowUpRight,Check,Wallet,Handshake,ChevronRight,Settings2,RefreshCw} from 'lucide-react';
@@ -60,6 +61,17 @@ export default function WorkspaceHome({agenda,month,setMonth,records,calc,rights
  }
  for(const p of calc.projects)if(p.ar>0)push('财务',p.name,'应收余额 ¥'+money(p.ar),'',()=>detail(p));
  for(const r of calc.issues.filter((i:Row)=>i.level==='error'||i.level==='warn'))push('财务',r.text,'月结核对 · '+month,'',()=>go('tax'));
+ const chinaDay=taxToday();
+ const tax=React.useMemo(()=>calc.settings.taxReminders?taxDashboard(records,{month,today:chinaDay,calc}):null,[records,calc,month,chinaDay]);
+ if(tax&&month<=chinaDay.slice(0,7)){
+  const {missingCount,missingFen,pendingCount}=tax.evidence;
+  if(missingCount)push('财务',missingCount+' 笔成本待补凭证 · ¥'+money(missingFen),'截至 '+tax.evidence.asOf+' · 查看催票清单','',()=>go('tax'));
+  if(pendingCount)push('财务',pendingCount+' 笔进项待确认',month+' · 核对抵扣资格和税差','',()=>go('tax'));
+ }
+ for(const item of tax?.events||[]){
+  if(item.done||item.status==='later')continue;
+  inbox.push({id:'tax-'+item.id,type:'财务',text:item.title,desc:item.period+' · '+item.source+(item.days<0?' · 待核实':''),day:item.dueDate,run:()=>go('tax')});
+ }
  inbox.sort(compareInbox);
  const todos=inbox.filter(i=>filter==='全部'||filter===i.type);
  const incomplete=records.length<2||!calc.settings.taxConfirmed;

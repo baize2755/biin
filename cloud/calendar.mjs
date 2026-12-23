@@ -1,3 +1,4 @@
+import {taxTimeline} from '../lib/tax-reminders.mjs';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {calendarRows,shiftProposal} from '../lib/calendar.mjs';
 import {emptyPlan,validDate,validateLifecycle,PHASES} from '../lib/project-lifecycle.mjs';
@@ -203,6 +204,15 @@ export function createCalendar({store,saveOps,opc,crm,askAI,serial=fn=>fn()}){
   const aliases=namesAt(store,records,cache);
   const events=labelCalendarRows(calendarRows(records,cache.orders,cache.meCode,personal.items,true,sales),aliases.list);
   for(const e of events)if(e.kind==='task'&&!canWrite||e.kind==='order'&&warning||e.kind==='follow'&&!actor.permissions?.includes('sales.write'))e.editable=false;
+  // Only private authenticated calendars. Never add tax events to calendarRows,
+  // which is also used for the public screen and partner availability.
+  if(actor?.permissions?.includes('finance.read')){
+   for(const item of taxTimeline(records))events.push({
+    id:'tax:'+item.id,kind:'tax',ref:item.id,title:item.title,start:item.dueDate,end:item.dueDate,
+    detail:item.period+' · '+item.source,note:item.detail,done:item.done,busy:false,editable:false
+   });
+   events.sort((a,b)=>(a.start||'9999').localeCompare(b.start||'9999'));
+  }
   return {events,aliases:canWrite?aliases:null,warning,orderSync:cache.at,revision:store.revision(),crmVersion:sales?.revision??null,personalVersion:personal.version,
     projects:canWrite?records.filter(p=>p.kind==='project'&&!['已归档','已完工'].includes(p.status)).map(p=>({id:p.id,name:p.name,code:p.code||''})):[],
     screen:screen?{label:screen.label,theme:screen.theme,detail:screen.detail,expiresAt:screen.expiresAt}:null};

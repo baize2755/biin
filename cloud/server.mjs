@@ -1,3 +1,4 @@
+import {createTaxService} from './tax-reminders.mjs';
 import {publicGuide} from './guide.mjs';
 import {createDrive} from './drive.mjs';
 import {createDriveNaming} from './drive-naming.mjs';
@@ -70,6 +71,7 @@ const crm=createAgencyCRM({store,saveOps,drive,onProjectWon:(actor,id)=>assessme
 const operations=createAgencyOperations({store});
 const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
+const taxService=createTaxService({store,saveOps,ask:askWorkspaceAI,status:workspaceAIStatus});
 const maintenance=standalone?createMaintenance({root,cloud:process.platform==='linux'&&!!process.env.BAICE_PUBLIC_ORIGIN}):null;
 const ledgerExports=createLedgerExports({directory:store.directory});
 
@@ -557,7 +559,7 @@ async function route(req,res){
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
  if(p===externalPath.slice(0,-1)||p.startsWith(externalPath))return handleExternal(req,res,p);
- if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['joint-finance','project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
+ if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['joint-finance','tax-reminders','project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
  if(p.startsWith('/internal/')){
   if(req.method!=='GET'||!secureEqual((req.headers.authorization||'').replace(/^Bearer /,''),bridgeToken))throw fail('Unauthorized',401);
   const records=store.snapshot().records;
@@ -593,6 +595,17 @@ async function route(req,res){
     if(accounts.authenticate(localSession(req).token)?.id!==actor.id)throw fail('请重新登录。',401);
    });
    return send(res,result,202);
+  }
+  if(p==='/api/mobile/tax-reminders'){
+   if(!standalone||!localActor(actor)||!has(actor,'finance.read'))throw fail('需要独立工作台财务查看权限。',403);
+   if(!['GET','POST'].includes(req.method))throw fail('仅支持读取和提交。',405);
+   if(req.method==='POST'){
+    requireLocalOrigin(req);
+    if(req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从原工作台操作。',403);
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+   }
+   const body=req.method==='POST'?await bodyJSON(req,8192):null;
+   return send(res,await taxService({actor,body,month:u.searchParams.get('month'),authenticate:()=>requestActor(req)}));
   }
   if(p==='/api/mobile/overview'){
    if(req.method!=='GET')throw fail('经营概况仅支持读取。',405);
@@ -794,7 +807,7 @@ async function route(req,res){
     const output=await projects.command(body,{actor:actor.id});
     return send(res,localActor(actor)&&!has(actor,'finance.read')?projectProductionView(output,store,actor):output);
    }
-   if(p==='/api/mobile'&&req.method==='GET')return send(res,{version:VERSION,projectLifecycle:true,projectRecognitionJobs:true,signatureVerification:true,projectDocumentDeletion:true,projectRecognitionProvider:'doubao',nativeContracts:true,sharedProjectIdentifiers:true,projectReimbursements:true,projectAddons:true,contactRecognition:true,attachmentPreview:true,originalFileStreaming:true,templateTextEditing:true,contactEmail:true,defaults:{...DEFAULTS,id:'settings',kind:'settings'}});
+   if(p==='/api/mobile'&&req.method==='GET')return send(res,{version:VERSION,taxReminders:true,projectLifecycle:true,projectRecognitionJobs:true,signatureVerification:true,projectDocumentDeletion:true,projectRecognitionProvider:'doubao',nativeContracts:true,sharedProjectIdentifiers:true,projectReimbursements:true,projectAddons:true,contactRecognition:true,attachmentPreview:true,originalFileStreaming:true,templateTextEditing:true,contactEmail:true,defaults:{...DEFAULTS,id:'settings',kind:'settings'}});
    if(p==='/api/info'&&req.method==='GET')return send(res,{version:VERSION,cloud:!installedLocal,data:installedLocal?'本机正式账套':'云端正式账套',records:store.snapshot().records.length,revision:store.revision(),lastBackupError:backupError,role:actor.role,actor:actor.id,receiptRecognition:true,...(localActor(actor)?{identity:publicActor(actor),localAccount:true}:{})});
    if(p==='/api/data'&&['GET','POST'].includes(req.method)){
     const body=req.method==='POST'?await bodyJSON(req):undefined;

@@ -146,16 +146,29 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await nav('合作方');
   await capture('contacts',btn('登记合作方'),'登记合作方','登记客户或供应商，方便以后对账。',clip(78,390));
   await nav('税务与月结');
-  await capture('close',page.getByRole('button',{name:/查漏补缺/}).first(),'查漏补缺','先查看缺项，再核对账实、准备月结。',clip(348,342));
-  await capture('portalTax',text('属地电子税务局'),'属地电子税务局','先设置税务登记地，确认后打开当地税务网站。',clip(78,270));
+  async function near(id,target,label,caption,height=310){
+    await center(target);
+    await capture(id,target,label,caption,async()=>{
+      const box=await target.boundingBox();
+      return clip(Math.min(960-height,Math.max(78,2*Math.round((box.y-height*.42)/2))),height);
+    });
+  }
+  const desk=page.getByRole('region',{name:'智能税务提醒'});
+  await btn('提醒设置',desk).click();
+  await desk.getByLabel('增值税纳税人身份').selectOption('general');
+  await near('taxAlerts',desk.getByLabel('增值税纳税人身份'),'增值税纳税人身份','按核定信息选择身份和周期，确认适用税费后保存。',370);
+  await btn('保存提醒设置',desk).click();
+  await near('taxEvidence',btn('催票清单',desk),'催票清单','查看待补凭证与待确认进项。按需切到 AI 分析。',320);
+  await near('close',page.getByRole('button',{name:/查漏补缺/}).first(),'查漏补缺','查看缺项，核对账实，准备月结。');
+  await near('portalTax',text('属地电子税务局'),'属地电子税务局','先设置税务登记地，确认后打开当地税务网站。');
   await nav('工资与劳务');
   await capture('teamPay',btn('个人劳务'),'个人劳务','切换到个人劳务，区分外聘人员与本公司员工。',clip(78,226));
   await nav('固定资产');
   await capture('assets',btn('记录设备购置'),'记录设备购置','首次录入设备时，从购置业务开始。',clip(164,360));
 
   await nav('公司与设置');
-  await capture('settings',text('旧账启用'),'旧账启用','在录入第一笔业务前接续已有余额。',clip(364,314));
-  await capture('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',clip(520,326));
+  await near('settings',text('旧账启用'),'旧账启用','在录入第一笔业务前接续已有余额。',314);
+  await near('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',326);
   await text('高级维护').click();
   const migration=text('迁移到新服务器');
   await center(migration);
