@@ -49,7 +49,8 @@ const routes:Record<string,string[]> = {
  assets:['购入设备','登记原值和年限','每月核对折旧'],
  portalTax:['核对所属地区','打开电子税务局','核对申报结果'],
  member:['登录个人账号','看分配的项目','更新获准的排期'],
- migrate:['配对空目标','在线预同步','确认暂停并切换']
+ filmledger:['选择完整备份','核对项目与附件','确认导入'],
+ migrate:['选择搬迁范围','检查新工作台','确认切换']
 };
 
 export function GuideIllustration({topic,print=false,variant}:{topic:Topic;print?:boolean;variant?:string}){

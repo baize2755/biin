@@ -39,3 +39,7 @@ playwright-report/
 .incoming-*/
 .opc-transfer*
 .test-biin-first-owner-*/
+
+# Temporary imports stay private
+.biin-import-*/
+.filmledger-*/

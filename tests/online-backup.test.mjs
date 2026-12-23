@@ -38,7 +38,7 @@ test('在线整套备份含已提交 WAL、云盘、财务附件和协作凭据�
   const session=await accounts.completeSetup({...login,brand:'合成工作室',month:'2026-12'},{token:first.token});
   const config='opc-connection.bin',value=randomUUID();
   fs.writeFileSync(path.join(root,config),cloudSecretStorage(secret).encryptString(value));
-  for(const dir of ['auto-backups','preview-Temp01','upload-Temp02']){
+  for(const dir of ['auto-backups','preview-Temp01','upload-Temp02','data/attachments/.filmledger-Test01']){
     fs.mkdirSync(path.join(root,dir));
     fs.writeFileSync(path.join(root,dir,'private'),'exclude');
   }
@@ -76,7 +76,7 @@ test('在线整套备份含已提交 WAL、云盘、财务附件和协作凭据�
   const destination=path.join(x.base,'new');
   const restored=restore({archive,password,destination});
   assert.equal(restored.files,info.files);
-  for(const name of ['.running','auto-backups','preview-Temp01','upload-Temp02','drive/probe.part','history.baice']){
+  for(const name of ['.running','auto-backups','preview-Temp01','upload-Temp02','data/attachments/.filmledger-Test01','drive/probe.part','history.baice']){
     assert.equal(fs.existsSync(path.join(destination,name)),false);
   }
   const fresh=new LocalStore(path.join(destination,'data'));
