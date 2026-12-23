@@ -535,7 +535,7 @@ export function createAgencyAccounts({ store, now = Date.now, activationTtlMs = 
     if(!timingSafeEqual(check,stored.hash)||current?.status!=='active'||
       current.authGeneration!==row.authGeneration||current.passwordHash!==row.passwordHash)credentialError();
     db.prepare('DELETE FROM agency_account_attempts WHERE attempt_hash=?').run(key);
-    audit(actor.id,actor.id,action==='backup'?'backup_request':'migration_request',now());
+    audit(actor.id,actor.id,action==='backup'?'backup_request':action==='filmledger'?'filmledger_import_request':'migration_request',now());
   }
 
   async function login(input, { ip } = {}) {

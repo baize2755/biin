@@ -23,6 +23,7 @@ import {fileURLToPath} from 'node:url';
 import {initializeStore,OWNER} from '../desktop/store.mjs';
 import * as dataRoute from '../desktop/data-route.mjs';
 import * as filesRoute from '../desktop/files-route.mjs';
+import {createFilmledgerImport,chunkSize as importChunkSize} from './filmledger-import.mjs';
 import {createMaintenance} from './maintenance.mjs';
 import {createLedgerExports} from '../desktop/ledger-exports.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
@@ -73,6 +74,10 @@ const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
 const taxService=createTaxService({store,saveOps,ask:askWorkspaceAI,status:workspaceAIStatus});
 const maintenance=standalone?createMaintenance({root,cloud:process.platform==='linux'&&!!process.env.BAICE_PUBLIC_ORIGIN}):null;
+const filmledgerImport=standalone?createFilmledgerImport({
+ root,store,exclusive,available:()=>!stopping&&!updates?.busy?.()&&!maintenance.busy(),
+ afterImport:autoBackup
+}):null;
 const ledgerExports=createLedgerExports({directory:store.directory});
 
 const opc=createOpcNetwork({store,root,bridgeToken,drive,saveOps,exclusive,analyzed:(actor,input)=>analyzed(actor,input)});
@@ -167,7 +172,7 @@ async function workspaceAPI(req,res,p,u,actor){
   if(p.startsWith('/api/updates/')){
    const {createUpdates}=await import('./updates.mjs');
    updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION,maintenance});
-   if(p==='/api/updates/install'&&maintenance?.busy())throw fail('请等备份或迁移结束再升级。',409);
+   if(p==='/api/updates/install'&&(maintenance?.busy()||filmledgerImport?.busy()))throw fail('请等备份或迁移结束再升级。',409);
    return await updates.handle({req,res,path:p,actor,query:u.searchParams});
   }
   if(p.startsWith('/api/opening/')){
@@ -583,12 +588,32 @@ async function route(req,res){
    if(req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从工作台设置操作。',403);
    const file=/^\/api\/maintenance\/download\/([a-f0-9-]{36})$/.exec(p);
    if(file&&req.method==='GET')return maintenance.download(actor.id,file[1],req,res);
+   if(p==='/api/maintenance/filmledger'||p==='/api/maintenance/filmledger/chunk'){
+    if(req.method!=='POST')throw fail('仅支持提交。',405);
+    if(req.headers.origin!==origin||!has(actor,'finance.write')||!has(actor,'finance.read'))throw fail('请由主账号在当前工作台操作。',403);
+    const chunk=p.endsWith('/chunk');
+    const type=chunk?/^application\/octet-stream$/i:/^application\/json(?:\s*;|$)/i;
+    if(!type.test(req.headers['content-type']||''))throw fail('文件上传格式无效。',415);
+    const input=chunk?{action:'chunk',id:req.headers['x-import-id'],offset:req.headers['x-import-offset']}:await bodyJSON(req,8192);
+    const data=chunk?await bytes(req,importChunkSize):undefined;
+    const session=localSession(req).token;
+    const authenticate=()=>{
+     const current=accounts.authenticate(session);
+     if(!current||current.id!==actor.id||!studioAdmin(current)||scopedStaff(current)||!accounts.isWorkspaceOwner(current.id)||
+        !has(current,'finance.write')||!has(current,'finance.read'))throw fail('请重新登录当前工作台主账号。',401);
+    };
+    authenticate();
+    const result=await filmledgerImport.handle({owner:actor.id,session,input,bytes:data,authenticate,
+     reauthenticate:password=>accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,'filmledger')});
+    return send(res,result);
+   }
    if(p!=='/api/maintenance')throw fail('操作不存在。',404);
    if(req.method==='GET')return send(res,await maintenance.handle(actor.id));
    if(req.method!=='POST')throw fail('仅支持读取或提交。',405);
    if(req.headers.origin!==origin)throw fail('请从工作台设置操作。',403);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
    const body=await bodyJSON(req,8192);
+   if(filmledgerImport?.busy())throw fail('请等账套导入结束再操作。',409);
    if(updates?.busy?.())throw fail('请等工作台升级结束再操作。',409);
    const result=await maintenance.handle(actor.id,body,async password=>{
     await accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,body.action);
@@ -843,7 +868,7 @@ async function route(req,res){
     try{fs.writeFileSync(dest,Buffer.from(await file.arrayBuffer()),{mode:0o600});const i=inspectBackup(dest);i.zip.close();const id=crypto.randomUUID();previews.set(id,{directory,file:dest,revision:store.revision(),actor:actor.id,expires:Date.now()+600000});return send(res,{confirmation:id,records:i.records,files:i.files,date:i.date,currentRecords:store.snapshot().records.length,expiresSeconds:600})}catch(e){fs.rmSync(directory,{recursive:true,force:true});throw e}
    }
    if(p==='/api/backup/restore'&&req.method==='POST'){
-    if(maintenance?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
+    if(maintenance?.busy()||filmledgerImport?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
     const b=await bodyJSON(req),i=previews.get(b.confirmation);if(!i||i.expires<Date.now()||i.actor!==actor.id)throw fail('预览已过期，请重新上传',409);if(store.revision()!==i.revision)throw fail('账套在预览后有更新，请重新预览',409);
     const action=installedLocal?'替换本机账套':'替换云端账套';
     if(store.snapshot().records.length&&b.replace!==action)throw fail('已有数据，请输入“'+action+'”确认替换',409);
@@ -897,6 +922,7 @@ export async function shutdownForUpdate(){
  if(stopping)return;
  stopping=true;driveNaming?.shutdown();assistantTasks.shutdown();projects.stopJobs();clearInterval(timer);clearTimeout(backupTimer);clearTimeout(publishTimer);
  await new Promise(resolve=>server.close(resolve));await queue;
+ filmledgerImport?.shutdown();
  await Promise.all([maintenance?.shutdown(),ledgerExports.shutdown()]);clearTimeout(backupTimer);clearTimeout(publishTimer);backup();store.close();
 }
 async function stop(){if(stopping)return;await shutdownForUpdate();process.exit(0)}

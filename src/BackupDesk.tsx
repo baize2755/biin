@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
-import {Archive,CheckCircle2,ChevronRight,Download,LockKeyhole,RefreshCw,ServerCog} from 'lucide-react';
+import {Archive,CheckCircle2,ChevronRight,Copy,Download,FileArchive,LockKeyhole,RefreshCw,ServerCog,Upload} from 'lucide-react';
+import FilmledgerImport from './FilmledgerImport';
 
 const route='/ledger/api/maintenance';
 const phases={scan:'清点文件',snapshot:'创建数据快照',encrypt:'加密打包',verify:'校验备份'};
@@ -83,13 +84,85 @@ function BackupForm({submit,busy,cancel,replace}:{submit:(input:Action)=>void;bu
  </form>;
 }
 
-function MigrationDesk({job,busy,submit,error,waitForBackup}:{job:Migration;busy:boolean;submit:(input:Action)=>void;error?:string;waitForBackup:boolean}){
+type LedgerExport=Progress&{state:'idle'|'running'|'ready'|'failed';id?:string;files?:number;size?:number;percent?:number;expiresAt?:number;message?:string};
+
+function LedgerMove({disabled}:{disabled:boolean}){
+ const [job,setJob]=useState<LedgerExport>(),[sending,send]=useState(false),[error,fail]=useState('');
+ useEffect(()=>{
+  if(sending)return;
+  if(job?.state==='ready'){
+   const expiry=window.setTimeout(()=>setJob(undefined),Math.min(60000,Math.max(1000,(job.expiresAt??0)-Date.now())));
+   return()=>clearTimeout(expiry);
+  }
+  if(job&&job.state!=='running')return;
+  let stopped=false;
+  const timer=window.setTimeout(async()=>{
+   try{
+    const status=await window.filmledger.backupStatus();
+    if(!stopped)setJob(status);
+   }catch{
+    if(!stopped)fail('暂时无法读取导出进度，请重新展开高级维护查看。');
+   }
+  },job?1000:0);
+  return()=>{stopped=true;clearTimeout(timer)};
+ },[job,sending]);
+ async function start(){
+  send(true);fail('');
+  try{setJob(await window.filmledger.backup())}
+  catch(e){fail(e instanceof Error?e.message:'暂时无法导出，请稍后重试。')}
+  finally{send(false)}
+ }
+ const ready=job?.state==='ready',running=job?.state==='running';
+ return <div>
+  <strong><FileArchive size={16}/>只搬账套</strong>
+  <p>先让同事暂停记账。在旧工作台导出文件，再登录新工作台，点上方的「导入片场账本」。核对后只在新站记账。</p>
+  <p>.flbackup 未加密，请保存到私人设备。</p>
+  {running&&<ProgressBar title="正在导出账套" progress={job} percent={job.percent}/>}
+  {ready&&<p role="status">账套文件已生成，含 {job.files} 个附件，大小 {size(job.size??0)}。请尽快下载。</p>}
+  {(error||job?.state==='failed')&&<p role="alert">{error||job?.message||'导出未完成，请重试。'}</p>}
+  <div className="bkp-actions">
+   {ready&&job.id&&<a className="button primary" href={'/ledger/api/backup/download?id='+encodeURIComponent(job.id)} download><Download size={15}/>下载账套文件</a>}
+   {!running&&<button type="button" className="button" disabled={disabled||sending} onClick={start}>{sending?'正在提交…':ready?'重新导出账套':'导出账套文件'}</button>}
+  </div>
+ </div>;
+}
+
+const preparation=[
+ '请协助我把柏应独立工作台迁移到新服务器，暂时只做准备。',
+ '1. 核对整套加密备份可以还原。确认新服务器使用相同版本、全新数据目录，磁盘空间充足。',
+ '2. 为原域名准备有效证书和切换、回退方案，按工作台迁移指引完成新旧服务器的安全配对。',
+ '3. 请告诉我已配对的新服务器名称和预计停机时间。等我核对并确认后再切换，避免新旧工作台同时写入。'
+].join('\n');
+
+function WholeMove({cloud}:{cloud:boolean}){
+ const [copied,mark]=useState<'copied'|'manual'>();
+ async function copy(){
+  try{await navigator.clipboard.writeText(preparation);mark('copied')}
+  catch{mark('manual')}
+ }
+ return <div>
+  <strong><ServerCog size={16}/>整套工作台</strong>
+  <p>要保留账号、客户管理和云盘，请先在本页上方导出并下载 .baice 加密备份。</p>
+  {cloud?<><p>将准备清单发给维护人员，请对方在两端完成安全配对。完成后刷新本页，由你确认切换。</p>
+   {copied==='copied'&&<p role="status">准备清单已复制，可粘贴发给维护人员。</p>}
+   {copied==='manual'&&<label>请手动复制准备清单<textarea readOnly rows={6} onFocus={e=>e.target.select()} value={preparation}/></label>}
+   <div className="bkp-actions"><button type="button" className="button" onClick={copy}><Copy size={14}/>复制给维护人员</button></div></>:
+   <p>当前环境不支持在线整站切换。请安排维护人员在全新的工作台目录恢复备份。</p>}
+ </div>;
+}
+
+type MaintenanceProps={
+ job:Migration|null;busy:boolean;submit:(input:Action)=>void;error?:string;waitForBackup:boolean;
+ workspaceName?:string;importing:boolean;setImporting:(value:boolean)=>void;
+};
+function MigrationDesk({job,busy,submit,error,waitForBackup,workspaceName,importing,setImporting}:MaintenanceProps){
  const [open,setOpen]=useState(false),[confirmation,confirm]=useState('');
- const {status,target,id}=job;
+ const {status,target,id}=job??{status:'unpaired',target:''};
  useEffect(()=>confirm(''),[target,status,id]);
  const prepared=status==='prepared';
  const copying=status==='copying',switching=status==='switching';
  const allow=!!target&&!waitForBackup&&(status==='idle'||(prepared&&!!id));
+ const available=status==='unpaired'||status==='completed'||status==='failed';
  const summary=copying?'预同步中':prepared?'等待确认':switching?'切换中':status==='blocked'?'请核对迁移状态':status==='completed'?'已接收':status==='failed'?'请核对上次迁移':'';
  function start(e:FormEvent<HTMLFormElement>){
   e.preventDefault();
@@ -101,22 +174,25 @@ function MigrationDesk({job,busy,submit,error,waitForBackup}:{job:Migration;busy
  }
  return <details className="bkp-maintenance" onToggle={e=>{setOpen(e.currentTarget.open);confirm('')}}>
   <summary><ServerCog size={15}/>高级维护{summary&&<span>· {summary}</span>}<ChevronRight size={15}/></summary>
-  {open&&<section>
+  {importing?<FilmledgerImport workspaceName={workspaceName} busy={busy||waitForBackup||!available} close={()=>setImporting(false)}/>:
+   open&&<section>
+   {available&&<div className="bkp-row fl-entry">
+    <div><strong>已有片场账本备份？</strong><p>把 .flbackup 文件导入当前空账套，换了服务器也无需配对。</p></div>
+    <button type="button" className="button primary" disabled={busy||waitForBackup} onClick={()=>setImporting(true)}><Upload size={16}/>导入片场账本</button>
+   </div>}
    <h3>迁移到新服务器</h3>
-   <p>仅迁移本工作台，柏应中台和其他服务保持原样。请提前准备原域名的证书，并安排访问切换。</p>
-   {status==='unpaired'&&<ol>
-    <li>请运维人员在新服务器准备同版本工作台、全新数据位置和足够的磁盘空间。</li>
-    <li>在两端完成安全配对后刷新本页。此处无需填写服务器密码或私钥。</li>
-    <li>确认目标并开始预同步。正式切换前还会再请你确认。</li>
-   </ol>}
-   {target&&<p>已配对目标　<bdi>{target}</bdi></p>}
-   {job.message&&!copying&&<p role={status==='failed'||status==='blocked'?'alert':'status'}>{job.message}</p>}
-   {copying&&<ProgressBar title="预同步云盘与附件 · 工作台可继续使用" progress={job}/>}
-   {switching&&<p>正在同步最后的变更。连接可能中断，请让运维人员核对目标服务和域名后再登录，切勿重复切换。</p>}
-   {waitForBackup&&status==='idle'&&<p>请先完成备份操作，再开始迁移。</p>}
+   {waitForBackup&&<p>请先完成备份操作，再开始导入或迁移。</p>}
+   {available&&<div className="fl-move"><LedgerMove disabled={busy||waitForBackup}/><WholeMove cloud={!!job}/></div>}
+   {target&&<div className="bkp-row">
+    <p>已配对的新服务器　<bdi>{target}</bdi></p>
+    {allow&&!prepared&&<button type="button" className="button" onClick={()=>confirm(target)}>填入这个目标</button>}
+   </div>}
+   {job?.message&&status!=='unpaired'&&!copying&&<p role={status==='failed'||status==='blocked'?'alert':'status'}>{job.message}</p>}
+   {copying&&job&&<ProgressBar title="预同步云盘与附件 · 工作台可继续使用" progress={job}/>}
+   {switching&&<p>正在同步最后的变更。连接可能中断，请让维护人员核对目标服务和域名后再登录，切勿重复切换。</p>}
    {allow&&<form key={[target,id,status].join('/')} className={'bkp-form'+(prepared?' bkp-switch':'')} onSubmit={start} method="post" autoComplete="off">
-    <p>{prepared?'确认后将暂停原工作台，同步最后的变更。请先备份并让运维人员准备切换。超时需重新配对。':'先检查目标，再在后台预同步。此时可照常工作，切换前会再次确认。'}</p>
-    <div className="bkp-fields"><label>{prepared?'再次输入目标主机名':'输入目标主机名'}<input value={confirmation} onChange={e=>confirm(e.target.value)} required spellCheck={false} autoCapitalize="none" autoComplete="off" placeholder="与已配对目标一致"/></label>
+    <p>{prepared?'第 2 步 · 确认后暂停原工作台，同步最后的变更。请先下载备份，核对维护人员提供的新服务器名称，通知同事保存并退出。':'第 1 步 · 核对新服务器名称，再输入当前工作台的登录密码。先复制云盘和附件，此时可以继续工作，切换前会再次确认。'}</p>
+    <div className="bkp-fields"><label>{prepared?'再次输入目标主机名':'输入目标主机名'}<input value={confirmation} onChange={e=>confirm(e.target.value)} required spellCheck={false} autoCapitalize="none" autoComplete="off" placeholder="与上方新服务器名称一致"/></label>
      {!prepared&&<AccountPassword/>}</div>
     <div className="bkp-actions"><button type="submit" className="button primary" disabled={busy||confirmation.trim()!==target}>{busy?'正在提交…':prepared?'确认暂停并切换':'开始迁移'}</button></div>
    </form>}
@@ -125,7 +201,8 @@ function MigrationDesk({job,busy,submit,error,waitForBackup}:{job:Migration;busy
  </details>;
 }
 
-export default function BackupDesk(){
+export default function BackupDesk({workspaceName}:{workspaceName?:string}){
+ const [importing,setImporting]=useState(false);
  const [state,setState]=useState<State>(),[editing,edit]=useState(false);
  const [pending,setPending]=useState<Action['action']>(),[failures,setFailures]=useState(0);
  const [error,setError]=useState<{action?:Action['action'];message:string}>();
@@ -194,7 +271,7 @@ export default function BackupDesk(){
  return <section className="bw-safe bkp" aria-label="工作台与备份">
   <div className="bkp-row">
    <div><h2><Archive size={17}/>工作台与备份</h2><p>账号、客户、项目、账务、云盘、门户和协作凭据将加密打包为 .baice 文件。</p></div>
-   {state&&!editing&&!running&&!moving&&<button type="button" className={'button'+(backup?.status==='ready'?'':' primary')} disabled={busy}
+   {state&&!editing&&!running&&!moving&&!importing&&<button type="button" className={'button'+(backup?.status==='ready'?'':' primary')} disabled={busy}
     onClick={()=>{setError(undefined);edit(true)}}>{backup?.status==='ready'?'重新备份':backup?.status==='failed'?'重试备份':'导出完整备份'}</button>}
   </div>
   {!state&&!error&&!failures&&<p role="status">正在读取后台任务…</p>}
@@ -210,7 +287,7 @@ export default function BackupDesk(){
    {!!failures&&<p role="alert">{switchPending?'切换期间可能暂时无法连接。请核对目标服务器和域名，勿重复提交。':'暂时无法确认后台状态。正在重连，请勿重复提交。'}</p>}
    <button type="button" className="button" disabled={!!pending} onClick={()=>void request()}><RefreshCw size={15}/>刷新状态</button>
   </div>}
-  {migration&&<MigrationDesk job={migration}
+  {state&&<MigrationDesk job={state.migration} workspaceName={workspaceName} importing={importing} setImporting={setImporting}
    busy={busy} waitForBackup={running||editing} submit={request} error={error?.action&&error.action!=='backup'?error.message:undefined}/>}
  </section>;
 }
