@@ -496,3 +496,93 @@ test('迟到的可见偏好不能覆盖当前工作台的隐藏选择，读取�
  assert.equal(page.displayedMetric('receivable'),'••••');
  assert.match(page.message,/已隐藏/);
 });
+
+test('项目详情主操作只打开当前项目，不写入数据。记业务预填项目和往来方且不误报修改',()=>{
+ const h=harness();
+ const project=h.app.snapshot.records[1];
+ project.contactId='c1';
+ h.page.openRecord(project);
+ h.page.openProjectAction('contracts');
+ h.page.openProjectAction('lifecycle');
+ assert.deepEqual(h.routes,[
+  {url:'pages/Contracts',params:{projectId:'p1',addonId:'',contractId:''}},
+  {url:'pages/ProjectLifecycle',params:{projectId:'p1',fileId:''}}
+ ]);
+ h.page.openProjectAction('entry');
+ assert.equal(h.page.editorKind,'entry');
+ assert.equal(h.page.editorVisible,true);
+ assert.equal(h.page.formProject,'p1');
+ assert.equal(h.page.formContact,'c1');
+ h.page.closeEditor();
+ assert.equal(h.page.editorVisible,false);
+ assert.equal(h.prompts.length,0);
+ h.page.openProjectAction('edit');
+ assert.equal(h.page.editorKind,'project');
+ assert.equal(h.page.editorId,'p1');
+ h.page.formName='未保存的标题';
+ h.page.openProjectAction('entry');
+ h.page.openProjectAction('new');
+ h.page.openProjectAction('contracts');
+ assert.equal(h.page.formName,'未保存的标题');
+ assert.equal(h.page.editorKind,'project');
+ assert.equal(h.routes.length,2);
+ assert.equal(h.saved.length,0);
+});
+
+test('项目悬浮按钮和更多菜单按数据写权限展示，范围员工、锁屏与过期项目不能记业务或改项目',()=>{
+ const writer=harness();
+ writer.page.tab=1;
+ writer.page.openProjectAction('new');
+ assert.equal(writer.page.editorKind,'project');
+ assert.equal(writer.page.editingJSON,'');
+ assert.equal(writer.page.editorVisible,true);
+ assert.equal(writer.saved.length,0);
+ for(const options of [{permissions:['project.read','project.write']},{permissions:['finance.read']},
+   {permissions:['finance.write']},{roles:['employee']},{roles:['contractor']}]){
+  const h=harness(options);
+  assert.equal(h.page.canWriteProject(),false);
+  h.page.openProjectAction('new');
+  h.page.openRecord(h.app.snapshot.records[1]);
+  h.page.openProjectAction('entry');
+  h.page.openProjectAction('edit');
+  assert.equal(h.page.editorVisible,false);
+  assert.equal(h.saved.length,0);
+  h.page.openProjectAction('contracts');
+  h.page.openProjectAction('lifecycle');
+  assert.equal(h.routes.some(r=>r.url==='pages/Contracts'),h.page.canReadFinance());
+  assert.equal(h.routes.some(r=>r.url==='pages/ProjectLifecycle'),h.page.canViewLifecycle());
+ }
+ for(const guard of ['locked','hidden','stale','busy','scope','other']){
+  const h=harness();
+  h.page.openRecord(h.app.snapshot.records[1]);
+  if(guard==='locked')h.page.locked=true;
+  if(guard==='hidden')h.page.visible=false;
+  if(guard==='stale')h.page.detailId='missing';
+  if(guard==='busy')h.page.busy=true;
+  if(guard==='scope')h.app.scope='';
+  if(guard==='other')h.app.scope='second';
+  for(const action of ['new','edit','entry','contracts','lifecycle'])h.page.openProjectAction(action);
+  assert.equal(h.page.editorVisible,false);
+  assert.equal(h.routes.length,0);
+ }
+});
+
+test('页头小星星跟随五个页签和我的子页面，项目底栏不重复全周期及编辑入口',()=>{
+ const h=harness();
+ assert.deepEqual([0,1,2,3,4].map(index=>{h.page.tab=index;return h.page.workspaceGuideTopic();}),
+  ['overview','projects','calendar','entries','profile']);
+ for(const [section,topic] of Object.entries({contacts:'contacts',sync:'sync',security:'settings',finance:'report'})){
+  h.page.meSection=section;
+  assert.equal(h.page.workspaceGuideTopic(),topic);
+ }
+ const src=fs.readFileSync(path.join(root,'entry/src/main/ets/pages/Index.ets'),'utf8');
+ const part=(from,to)=>src.slice(src.indexOf('  '+from+'('),src.indexOf('  '+to+'('));
+ const menu=part('recordMenu','businessList');
+ assert.match(menu,/content: '编辑'/);
+ assert.doesNotMatch(menu,/全周期管理|查看项目合同|记项目业务/);
+ assert.match(part('recordSummary','recordActions'),/Text\('全周期管理'\)/);
+ assert.match(part('recordActions','recordDestination'),/Button\('合同'\)[\s\S]+Button\('记业务'\)[\s\S]+bindMenu\(this.recordMenu\)/);
+ assert.match(part('recordOverview','recordDocuments'),/linkedContractsOpen[\s\S]+recordDocuments/);
+ assert.match(src,/Alignment.BottomEnd[\s\S]+index === 1 && this.canWriteProject\(\)[\s\S]+accessibilityText\('新建项目'\)/);
+ assert.doesNotMatch(src,/Button\(index === 1 \? '新建项目'/);
+});

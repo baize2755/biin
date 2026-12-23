@@ -4,8 +4,6 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -82,6 +80,8 @@ final class NativeWorkspace {
 
     private final MainActivity host;
     private final NativeBridge bridge, assistant, weather;
+    private final NativeGuide guide;
+    private boolean openingProject;
     private final ArrayDeque<Page> history = new ArrayDeque<>();
     private Page page;
     private ScrollView scroll;
@@ -102,7 +102,19 @@ final class NativeWorkspace {
         bridge = new NativeBridge(source, origin, trusted);
         assistant = new NativeBridge(source, origin, trusted);
         weather = new NativeBridge(source, origin, trusted);
+        guide = new NativeGuide(host, new NativeBridge(source, origin, trusted));
         nearby = new NearbyCity(host);
+    }
+
+    void help() {
+        if (!inBrowser && !suspended && page != null) guide.open(page.route.equals("more") ? "profile" : page.route);
+    }
+
+    LinearLayout helpHeading(String title, String topic) {
+        LinearLayout bar = horizontal();
+        bar.addView(heading(title), new LinearLayout.LayoutParams(0, -2, 1));
+        bar.addView(host.helpIcon(() -> guide.open(topic)));
+        return bar;
     }
 
     void locationResult() { nearby.permissionResult(); }
@@ -159,6 +171,7 @@ final class NativeWorkspace {
     void suspend() {
         if (inBrowser) return;
         suspended = true;
+        guide.close();
         cancelHeader();
         if (editor != null) {
             resumeAfterEdit = true;
@@ -198,6 +211,8 @@ final class NativeWorkspace {
     }
 
     private void clearContent() {
+        guide.close();
+        openingProject = false;
         cancelHeader();
         privacy = null;
         todayHeader = null;
@@ -263,12 +278,13 @@ final class NativeWorkspace {
     private void render() {
         wide = useColumns();
         boolean overview = page.route.equals("overview");
-        LinearLayout panel = host.panel(overview ? 20 : 16);
+        LinearLayout panel = host.panel(20);
         if (overview) {
             overview(panel);
+        } else if (page.route.equals("project")) {
+            projectSummary(panel);
         } else {
             if (page.monthly() || page.route.equals("calendar")) period(panel);
-            if (page.route.equals("project")) add(panel, heading(snapshot.optString("title")), 8);
             String subtitle = snapshot.optString("subtitle");
             if (!subtitle.isEmpty() && !subtitle.equals(YearMonth.from(page.date).toString())) {
                 add(panel, host.text(subtitle, 14, host.muted, false), 6);
@@ -300,6 +316,12 @@ final class NativeWorkspace {
         }
         webButton(panel);
         scroll = host.showPanel(panel);
+        if (page.route.equals("projects") && snapshot.optBoolean("canCreate")) {
+            ImageView create = host.iconButton(R.drawable.ic_add, "新建项目", () -> projectAction("create"));
+            create.setBackground(host.actionBackground(29));
+            create.setColorFilter(host.onAction);
+            host.floatOver(scroll, create, true);
+        } else if (page.route.equals("project")) projectBar();
         int position = page.scrollY;
         ScrollView current = scroll;
         current.post(() -> current.scrollTo(0, position));
@@ -318,8 +340,87 @@ final class NativeWorkspace {
         }
     }
 
+    private void projectSummary(LinearLayout panel) {
+        LinearLayout title = host.column();
+        add(title, host.text("项目情况", 14, host.accent, true), 10);
+        add(title, heading(snapshot.optString("title")), 5);
+        String meta = snapshot.optString("subtitle");
+        if (!meta.isEmpty()) add(title, host.text(meta, 14, host.muted, false), 4);
+        JSONArray metrics = snapshot.optJSONArray("metrics");
+        FinancialOverview card = new FinancialOverview(host, title,
+                metrics == null ? new JSONArray() : metrics, false);
+        if (snapshot.optBoolean("canLifecycle")) {
+            Button lifecycle = action("全周期管理", false, () -> projectAction("lifecycle"));
+            lifecycle.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_calendar, 0, R.drawable.ic_next, 0);
+            lifecycle.setCompoundDrawableTintList(ColorStateList.valueOf(host.accent));
+            lifecycle.setCompoundDrawablePadding(host.dp(8));
+            lifecycle.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            lifecycle.setBackground(host.buttonBackground(host.accentContainer));
+            lifecycle.setPaddingRelative(host.dp(14), host.dp(8), host.dp(10), host.dp(8));
+            add(card, lifecycle, 18);
+        }
+        add(panel, card, 6);
+    }
+
+    private void projectBar() {
+        LinearLayout bar = horizontal();
+        bar.setPadding(host.dp(8), host.dp(8), host.dp(8), host.dp(8));
+        bar.setBackground(host.glass());
+        if (snapshot.optBoolean("canContracts")) {
+            Button contracts = action("合同", false, () -> projectAction("contracts"));
+            contracts.setBackground(host.buttonBackground(Color.TRANSPARENT));
+            contracts.setPadding(host.dp(12), 0, host.dp(12), 0);
+            bar.addView(contracts, new LinearLayout.LayoutParams(-2, -2));
+        }
+        if (snapshot.optBoolean("canRecord")) {
+            Button record = action("记业务", true, () -> projectAction("entry"));
+            record.setPadding(host.dp(8), host.dp(6), host.dp(8), host.dp(6));
+            record.setTextSize(16);
+            bar.addView(record, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        if (snapshot.optBoolean("canEdit")) {
+            bar.addView(host.iconButton(R.drawable.ic_ellipsis, "更多项目操作", this::projectMenu));
+        }
+        if (bar.getChildCount() > 0) host.floatOver(scroll, bar, false);
+    }
+
+    private void projectMenu() {
+        LinearLayout items = host.panel();
+        add(items, action("编辑", false, () -> {
+            dialog.dismiss();
+            projectAction("edit");
+        }), 12);
+        show(new AlertDialog.Builder(host).setView(items).setNegativeButton("取消", null).create());
+    }
+
+    private void projectAction(String operation) {
+        if (openingProject || suspended || inBrowser || snapshot == null) return;
+        boolean list = page.route.equals("projects");
+        boolean detail = page.route.equals("project") && !page.id.trim().isEmpty();
+        boolean allowed = switch (operation) {
+            case "create" -> list && snapshot.optBoolean("canCreate");
+            case "edit" -> detail && snapshot.optBoolean("canEdit");
+            case "entry" -> detail && snapshot.optBoolean("canRecord");
+            case "contracts" -> detail && snapshot.optBoolean("canContracts");
+            case "lifecycle" -> detail && snapshot.optBoolean("canLifecycle");
+            default -> false;
+        };
+        if (!allowed) return;
+        Map<String, Object> input = new HashMap<>();
+        input.put("operation", operation);
+        if (!operation.equals("create")) input.put("id", page.id);
+        openingProject = true;
+        host.openingProject(true);
+        bridge.send("projectAction", input, result -> {
+            openingProject = false;
+            host.openingProject(false);
+            if (result != null && result.optBoolean("ok")) host.showProjectAction();
+            else if (result != null && result.optInt("status") == 401) host.signInAgain();
+            else host.notice(result == null ? "暂时无法打开，请刷新后重试。" : result.optString("error", "请刷新后重试。"));
+        });
+    }
+
     private void overview(LinearLayout panel) {
-        panel.setBackground(TodayHeader.dawn(host));
         if (todayHeader == null) {
             privacy = new OverviewPrivacy(host, snapshot.optString("accountKey"));
             todayHeader = new TodayHeader(host, snapshot, assistant, weather, nearby, privacy, this::show);
@@ -370,10 +471,6 @@ final class NativeWorkspace {
         }
         if (snapshot.optBoolean("canWrite") && snapshot.optLong("revision", -1) >= 0) {
             Button lead = createButton("记线索", () -> edit(null));
-            GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{host.getColor(R.color.lead_start), host.getColor(R.color.lead_end)});
-            gradient.setCornerRadius(host.dp(24));
-            lead.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), gradient, null));
             lead.setTextSize(16);
             add(panel, lead, 14);
         }
@@ -438,7 +535,9 @@ final class NativeWorkspace {
             case "entries" -> "管理收支与报销";
             default -> "在工作台管理" + page.title();
         };
-        add(panel, action(text, false, () -> host.shortcut(page.webRoute())), 18);
+        Button open = action(text, false, () -> host.shortcut(page.webRoute()));
+        if (page.route.equals("project")) open.setBackground(host.buttonBackground(Color.TRANSPARENT));
+        add(panel, open, 18);
     }
 
     private void period(LinearLayout panel) {
@@ -510,7 +609,7 @@ final class NativeWorkspace {
         JSONArray metrics = snapshot.optJSONArray("metrics");
         if (metrics == null || metrics.length() == 0) return;
         LinearLayout group = host.column();
-        group.setBackground(background(host.accentContainer, host.dp(24)));
+        group.setBackground(host.glass());
         group.setPadding(host.dp(18), host.dp(4), host.dp(18), host.dp(18));
         LinearLayout line = null;
         for (int i = 0; i < metrics.length(); i++) {
@@ -543,7 +642,7 @@ final class NativeWorkspace {
         search.setHintTextColor(host.muted);
         search.setPadding(host.dp(16), host.dp(10), host.dp(16), host.dp(10));
         search.setMinHeight(host.dp(52));
-        search.setBackground(background(host.surface, host.dp(28)));
+        search.setBackground(host.glass());
         search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
         search.setCompoundDrawableTintList(ColorStateList.valueOf(host.muted));
         search.setCompoundDrawablePadding(host.dp(12));
@@ -630,8 +729,10 @@ final class NativeWorkspace {
     private View row(JSONObject item) {
         LinearLayout card = horizontal();
         boolean home = page.route.equals("overview");
-        card.setPadding(home ? 0 : host.dp(16), host.dp(12), home ? 0 : host.dp(10), host.dp(12));
-        card.setBackground(host.buttonBackground(home ? Color.TRANSPARENT : host.surface));
+        boolean schedule = page.route.equals("project");
+        int inset = schedule ? host.dp(8) : host.dp(12);
+        card.setPadding(home || schedule ? 0 : host.dp(16), inset, home || schedule ? 0 : host.dp(10), inset);
+        card.setBackground(host.buttonBackground(home || schedule ? Color.TRANSPARENT : host.surface));
         card.setMinimumHeight(host.dp(64));
         card.setFocusable(true);
         card.setOnClickListener(view -> detail(item));
@@ -664,8 +765,17 @@ final class NativeWorkspace {
         TextView title = host.text(label, 17, host.text, true);
         title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        add(description, title, 2);
-        if (!subtitle.isEmpty()) add(description, host.text(subtitle, 14, host.muted, false), 3);
+        if (schedule && wide && !subtitle.isEmpty() && subtitle.length() <= 6) {
+            LinearLayout task = horizontal();
+            task.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView phase = host.text(subtitle, 13, host.muted, false);
+            phase.setPaddingRelative(host.dp(8), 0, host.dp(4), 0);
+            task.addView(phase);
+            add(description, task, 2);
+        } else {
+            add(description, title, 2);
+            if (!subtitle.isEmpty()) add(description, host.text(subtitle, 14, host.muted, false), 3);
+        }
         if (!value.isEmpty()) add(description, host.text(value, 18, host.accent, true), 6);
         card.addView(description, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView next = new ImageView(host);
@@ -703,7 +813,14 @@ final class NativeWorkspace {
 
     LinearLayout describe(JSONObject item) {
         LinearLayout details = host.panel();
-        add(details, heading(shown(item.optString("title"))), 10);
+        String topic = switch (item.optString("kind")) {
+            case "entry" -> "entry";
+            case "lead", "follow" -> "leads";
+            case "tax" -> "tax";
+            case "personal", "task", "milestone", "order" -> page.route.equals("project") ? "project" : "calendar";
+            default -> page.route;
+        };
+        add(details, helpHeading(shown(item.optString("title")), topic), 2);
         String date = dateLabel(item);
         if (!date.isEmpty()) add(details, host.text(date, 15, host.accent, true), 6);
         for (String key : new String[]{"status", "amount", "subtitle", "detail", "note"}) {

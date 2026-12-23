@@ -306,6 +306,9 @@ public class WorkspaceUITest {
         screen.click("日历");
         assertTrue(screen.texts().contains("客户提案沟通"));
         screen.capture("calendar-night");
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.capture("project-night");
     }
 
     @Test @Config(qualifiers = "zh-rCN-w960dp-h720dp-xhdpi")
@@ -330,6 +333,159 @@ public class WorkspaceUITest {
         assertEquals("projects", web.action);
         assertTrue(screen.texts().contains(PROJECT));
         assertFalse(screen.texts().contains("银行手续费"));
+    }
+
+    private void checkProjectAction(String operation) {
+        assertEquals("projectAction", web.action);
+        assertEquals(operation, web.payload.optString("operation"));
+        if ("create".equals(operation)) assertEquals(1, web.payload.length());
+        else {
+            assertEquals("mock-p1", web.payload.optString("id"));
+            assertEquals(2, web.payload.length());
+        }
+        assertEquals(0, web.moduleOpens);
+        assertFalse(screen.hasAction("页面帮助"));
+        assertFalse(screen.hasAction("新建项目"));
+        assertFalse(screen.hasAction("记业务"));
+        assertTrue(screen.texts().contains("工作台"));
+    }
+
+    @Test public void projectActionsOpenExactlyOnceAndProtectDraft() {
+        screen.click("项目");
+        screen.click("新建项目");
+        checkProjectAction("create");
+        web.draft = true;
+        screen.click("返回");
+        checkProjectAction("create");
+        web.draft = false;
+        screen.click("返回");
+        assertEquals("projects", web.action);
+        screen.click(PROJECT);
+        for (String[] step : new String[][]{{"合同", "contracts"}, {"记业务", "entry"}, {"全周期管理", "lifecycle"}}) {
+            screen.click(step[0]);
+            checkProjectAction(step[1]);
+            screen.click("返回");
+            assertEquals("project", web.action);
+        }
+        screen.click("更多项目操作");
+        Screen.clickInDialog(dialog(), "编辑");
+        checkProjectAction("edit");
+        screen.click("返回");
+        screen.click("返回");
+        assertEquals("projects", web.action);
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void projectPermissionFallback() throws Exception {
+        web.fixture.getJSONObject("projects").remove("canCreate");
+        var detail = web.fixture.getJSONObject("project");
+        detail.put("canEdit", false).put("canContracts", false).put("canRecord", false).remove("canLifecycle");
+        screen.click("项目");
+        assertFalse(screen.hasAction("新建项目"));
+        screen.click(PROJECT);
+        for (String action : List.of("新建项目", "记业务", "更多项目操作", "合同", "全周期管理")) {
+            assertFalse(action, screen.hasAction(action));
+        }
+        assertTrue(screen.hasAction("打开项目管理"));
+        detail.put("canLifecycle", true);
+        screen.click("刷新");
+        web.failNext(403, "权限已变更");
+        screen.click("全周期管理");
+        assertEquals("projectAction", web.action);
+        assertTrue(screen.hasAction("项目详情"));
+        assertEquals(0, web.moduleOpens);
+    }
+
+    @Test public void projectGuideAndLocalFallback() throws Exception {
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("页面帮助");
+        var guide = dialog();
+        assertEquals("guide", web.action);
+        assertEquals(2, web.payload.length());
+        assertEquals("project", web.payload.getString("topic"));
+        assertFalse(web.payload.getBoolean("generate"));
+        assertEquals(0, web.generated);
+        assertTrue(Screen.inDialog(guide, "注意事项"));
+        assertTrue(Screen.inDialog(guide, "生成 AI 建议"));
+        screen.capture("help", false, guide);
+        Screen.clickInDialog(guide, "关闭");
+        web.failNext(503, "离线");
+        screen.click("页面帮助");
+        assertTrue(Screen.inDialog(dialog(), "当前显示本机提示。"));
+        assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
+        Screen.clickInDialog(dialog(), "关闭");
+        screen.click("我的");
+        web.guideAvailable = false;
+        screen.click("页面帮助");
+        assertEquals("profile", web.payload.getString("topic"));
+        assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
+        Screen.clickInDialog(dialog(), "关闭");
+        screen.click("日历");
+        screen.click("外景勘察与机位确认");
+        var details = dialog();
+        Screen.clickInDialog(details, "页面帮助");
+        assertEquals("calendar", web.payload.getString("topic"));
+        Screen.clickInDialog(dialog(), "关闭");
+        assertTrue(details.isShowing());
+        assertEquals(0, web.generated);
+    }
+
+    @Test public void guideDuringEventKeepsInputWhenGenerationFails() throws Exception {
+        screen.click("日历");
+        screen.click("添加个人日程");
+        var form = dialog();
+        title(form).setText("会前沟通");
+        Screen.clickInDialog(form, "页面帮助");
+        assertEquals("eventForm", web.payload.getString("topic"));
+        assertFalse(web.payload.getBoolean("generate"));
+        web.failNext(503, "暂时无法生成");
+        Screen.clickInDialog(dialog(), "生成 AI 建议");
+        assertEquals(2, web.payload.length());
+        assertEquals("eventForm", web.payload.getString("topic"));
+        assertTrue(web.payload.getBoolean("generate"));
+        assertTrue(Screen.inDialog(dialog(), "注意事项"));
+        assertTrue(Screen.inDialog(dialog(), "暂时无法生成，请稍后再试。"));
+        Screen.clickInDialog(dialog(), "关闭");
+        assertTrue(form.isShowing());
+        assertEquals("会前沟通", title(form).getText().toString());
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void leadGuideDoesNotSendOrReplaceDraft() throws Exception {
+        screen.click("记线索");
+        var form = dialog();
+        title(form).setText("仅留在本机的文字");
+        Screen.clickInDialog(form, "页面帮助");
+        assertEquals("guide", web.action);
+        assertEquals("leadForm", web.payload.getString("topic"));
+        assertEquals(2, web.payload.length());
+        assertFalse(web.payload.getBoolean("generate"));
+        assertEquals(0, web.generated);
+        Screen.clickInDialog(dialog(), "生成 AI 建议");
+        assertTrue(web.payload.getBoolean("generate"));
+        assertEquals(2, web.payload.length());
+        assertEquals("leadForm", web.payload.getString("topic"));
+        assertEquals(1, web.generated);
+        Screen.clickInDialog(dialog(), "关闭");
+        assertTrue(form.isShowing());
+        assertEquals("仅留在本机的文字", title(form).getText().toString());
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test @Config(qualifiers = "zh-rCN-w320dp-h740dp-xhdpi")
+    public void narrowProjectActions() {
+        float initial = org.robolectric.RuntimeEnvironment.getFontScale();
+        try {
+            org.robolectric.RuntimeEnvironment.setFontScale(1.65f);
+            screen.click("项目");
+            screen.click(PROJECT);
+            screen.capture("project-large");
+            screen.click("记业务");
+            checkProjectAction("entry");
+        } finally {
+            org.robolectric.RuntimeEnvironment.setFontScale(initial);
+        }
     }
 
     @Test public void searchAndBackPreserveQuery() {

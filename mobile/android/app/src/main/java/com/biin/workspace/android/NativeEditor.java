@@ -74,7 +74,7 @@ final class NativeEditor {
             submit = done ? "撤销登记" : "登记已办理";
         } else if (route.equals("leads")) {
             command = "createLead";
-            builder.setTitle("记录线索");
+            content.addView(screens.helpHeading("记录线索", "leadForm"));
             values.put("requestId", UUID.randomUUID().toString());
             input("title", "线索内容（必填）", 160, false);
             input("company", "客户名称", 160, false);
@@ -85,7 +85,7 @@ final class NativeEditor {
             submit = "保存线索";
         } else {
             command = "createEvent";
-            builder.setTitle("添加个人日程");
+            content.addView(screens.helpHeading("添加个人日程", "eventForm"));
             input("title", "日程名称（必填）", 96, false);
             date("start", "开始日期", day.toString());
             date("end", "结束日期", day.toString());

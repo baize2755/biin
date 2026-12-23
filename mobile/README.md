@@ -1,6 +1,15 @@
 # 柏应工作台 · 移动端
 
-[鸿蒙 0.4.3（403）](harmony/README.md)、[iOS 0.3.1（4）](ios/README.md)、[Android 0.3.1（301）](android/README.md) 为研发候选。三端主入口依次是「总览、项目、日历、流水、我的」。「往来」在「我的」中。手机使用工作室的 OPC 账号，按原有权限进入同一账套。
+[鸿蒙 0.4.4（404）](harmony/README.md)、[iOS 0.3.2（5）](ios/README.md)、[Android 0.3.2（302）](android/README.md) 为研发候选。三端主入口依次是「总览、项目、日历、流水、我的」。「往来」在「我的」中。手机使用工作室的 OPC 账号，按原有权限进入同一账套。
+
+## 项目和小星星
+
+1. 打开「项目」，先搜索已有项目。点右下角「＋」新建。进入项目详情后，在顶部项目情况中点「全周期管理」看排期和履约。
+2. 底部「合同」查看本项目的合同。「记业务」带入当前项目和往来方。点右侧「更多 → 编辑」修改资料。请核对客户、项目、业务类型、日期和金额后再保存。
+3. 鸿蒙沿用原生页面。iOS 与 Android 在应用内切到完整工作台办理，打开不会入账。如果提示有操作未完成，先回到工作台保存或关闭已有表单。未授权或旧工作台可能缺少入口。
+4. 小星星会说明本页怎么做、哪些地方容易填错。基础提示不收费。已配置服务且有权限的主账号可主动生成 AI 示例或建议，可能消耗额度。助手只根据固定页面主题和通用说明举例，不读取业务字段或附件。临时离线仍可查看内置提示。
+
+安卓总览的客户实收、供应商实付各占一行。四项辅助金额按可用空间排成两列或一列。界面开发参照[多端设计 Skill](../.agents/skills/biin-design/SKILL.md)。
 
 ## 今日总览
 
@@ -10,7 +19,7 @@
 4. 点「经营情况」旁的小眼睛，隐藏首页金额，再点恢复。手机按工作台和账号记住选择。打开项目或流水详情时仍按原权限显示，请留意周围环境。
 5. 有销售读写权限时，点「记线索」录入新需求。这个长条按钮在经营情况下方，没有财务权限时也可以按商务授权访问。
 
-完整体验需要含 [BIIN-035](../tasks/BIIN-035.md) 的工作台和对应新客户端。旧服务器缺少收付数据时显示「待核对」或「—」。未配置天气或 AI 仍可处理业务。网页端也可使用今日助理、天气和金额开关，各设备分别记住偏好。
+完整体验需要含 [BIIN-036](../tasks/BIIN-036.md) 的工作台和对应新客户端。旧服务器缺少收付数据时显示「待核对」或「—」。未配置天气或 AI 仍可处理业务。网页端也可使用今日助理、天气和金额开关，各设备分别记住偏好。
 
 ## 连接与工作内容
 
@@ -74,7 +83,7 @@ npm run typecheck
 npm run build:workspace
 npm test
 node --test mobile/tests/workbench-browser.test.mjs
-node --test tests/home-browser.mjs
+node --test tests/home-browser.mjs tests/guide-star-browser.mjs tests/page-assistant.test.mjs
 node mobile/harmony/scripts/test-parity.mjs
 node --test mobile/harmony/tests/*.test.mjs
 node mobile/harmony/scripts/check-record-keys.cjs

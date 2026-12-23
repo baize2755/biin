@@ -1,0 +1,6 @@
+interface:
+  display_name: "柏应多端设计"
+  short_description: "沿用柏应总览的视觉层级、原生交互、金额隐私和小星星操作指引"
+  default_prompt: "使用 $biin-design 完成本次多端界面设计，按平台落地，并验证操作、权限和小星星提示。"
+policy:
+  allow_implicit_invocation: true

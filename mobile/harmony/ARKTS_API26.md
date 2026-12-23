@@ -15,6 +15,8 @@ OpenHarmony 7.0 Beta1 的发行说明列出的公开 SDK 为 `26.0.0.25`。其 A
 - `CloudClient` 与附件请求保留 `maxRedirects: 0`，此字段自 API 23 起提供。工作云盘使用原生页面与同源认证请求，系统选择器负责选取和保存文件。上传表单为每个字段提供 API 26 所需的 `contentType`。[HTTP 接口声明](https://github.com/openharmony/interface_sdk-js/blob/3de42ffeecdcc26d28995e2503bac4b9ef757792/api/@ohos.net.http.d.ts#L441-L452)
 - DevEco 26 实际构建报告覆盖的代码采用 `InputType.NUMBER_DECIMAL`、显式声明的 `SelectOption[]` 和不含指定字段的新记录。附件的异步拒绝保留原有业务错误，ArkUI 的 `if` 块后直接跟下一个组件。便携源码测试覆盖这些模式，官方 SDK 构建验证完整声明式语法。[API 26 输入组件接口](https://github.com/openharmony/interface_sdk-js/blob/3de42ffeecdcc26d28995e2503bac4b9ef757792/api/%40internal/component/ets/text_input.d.ts#L164-L171) · [API 26 选择组件接口](https://github.com/openharmony/interface_sdk-js/blob/3de42ffeecdcc26d28995e2503bac4b9ef757792/api/%40internal/component/ets/select.d.ts#L31-L41)
 
+页面指引沿用 ArkUI 半模态面板，独立页面放在原页头，项目、往来、流水和合同的子路由通过 [NavDestination.menus 自定义构建器](https://github.com/openharmony/interface_sdk-js/blob/master/api/%40internal/component/ets/nav_destination.d.ts) 保留系统返回。项目列表的悬浮按钮使用 [ShadowStyle](https://github.com/openharmony/interface_sdk-js/blob/master/api/%40internal/component/ets/common.d.ts)，在滚动区末尾为操作与底栏留出空间。上述声明用于源码核对，实际支持情况以本工程 API 26 编译结果为准。
+
 ## 原生构建验收
 
 1. 在 DevEco 的 SDK Manager 选择 HarmonyOS API 26。打开 `mobile/harmony`，按 [工程说明](README.md#本机准备与构建) 导入原版德佟 HAR 并同步 `entry / default` 依赖。

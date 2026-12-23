@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { LedgerBackButton } from '../components/LedgerUI';
 import { addonsForProject } from '../core/ProjectAddons';
@@ -664,6 +665,7 @@ struct Contracts {
     Row({space:10}) {
       LedgerBackButton({ label: '返回账本', onBack: () => { this.back(); } })
       Text('合同管理').fontSize(26).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ topic: 'contracts' })
       Button() { Image($r('app.media.contract_more')).width(24).height(24) }.height(44).width(44).backgroundColor(Color.Transparent).enabled(!this.busy).bindMenu(this.rootMenu).accessibilityText('更多合同管理操作')
     }.width('100%').padding({left:12,right:16,top:8,bottom:4})
   }
@@ -1126,6 +1128,10 @@ struct Contracts {
     }.width('100%').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).enabled(!this.busy).margin({top:8,bottom:12})
   }
   @Builder
+  contractGuide() {
+    PageGuide({ topic: 'contracts' })
+  }
+  @Builder
   destination(name: string) {
     NavDestination() {
       if (!this.active() || !this.visible) { Text('账本已锁定').fontSize(16) }
@@ -1145,13 +1151,16 @@ struct Contracts {
           Column() {this.actionBar(name)}.width('100%').constraintSize({maxWidth:760}).padding({left:16,right:16})
         }.width('100%').height('100%')
       }
-    }.title(this.pageTitle(name)).backButtonIcon($r('app.media.contract_back'), '返回')
+    }.title(this.pageTitle(name)).menus(this.contractGuide).backButtonIcon($r('app.media.contract_back'), '返回')
       .backgroundColor($r('app.color.canvas')).onBackPressed(()=>{this.back();return true;})
   }
   @Builder
   filtersSheet() {
     Column() {
-      ContractHeading({title:'筛选合同'})
+      Row() {
+        ContractHeading({title:'筛选合同'}).layoutWeight(1)
+        PageGuide({ topic: 'contracts' })
+      }.width('100%').padding({ right: 44 })
       Text('所属项目').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8})
       Select(this.projectOptions()).value(this.filterProject ? this.label(this.filterProject) : '全部项目').height(52).width('100%').onSelect((index:number)=>{this.filterProject=index ? text(this.list('project')[index-1],'id') : '';}).margin({bottom:24})
       Text('履约状态').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8})
@@ -1165,7 +1174,10 @@ struct Contracts {
   @Builder
   selectionSheet() {
     Column() {
-      ContractHeading({title:this.selectionTarget === 'templateId' ? '选择合同模板' : this.selectionTarget === 'projectId' ? '选择项目' : '选择合作方'})
+      Row() {
+        ContractHeading({title:this.selectionTarget === 'templateId' ? '选择合同模板' : this.selectionTarget === 'projectId' ? '选择项目' : '选择合作方'}).layoutWeight(1)
+        PageGuide({ topic: 'contracts' })
+      }.width('100%').padding({ right: 44 })
       Search({value:this.selectionQuery,placeholder:'输入名称搜索'}).height(48).backgroundColor($r('app.color.input_surface')).borderRadius(14).onChange((value:string)=>{this.selectionQuery=value;}).margin({bottom:16})
       Scroll() {
         Column() {
@@ -1182,7 +1194,10 @@ struct Contracts {
   mappingSheet() {
     Scroll() {
       Column() {
-        ContractHeading({title:'调整填充字段'})
+        Row() {
+          ContractHeading({title:'调整填充字段'}).layoutWeight(1)
+          PageGuide({ topic: 'contracts' })
+        }.width('100%').padding({ right: 44 })
         ContractField({label:'字段名称',value:this.mappingName,error:this.mappingError,onValueChange:(value:string)=>{this.mappingName=value;this.mappingError='';}})
         Text('资料来源').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8})
         Select(bindingKeys().map((key:string):SelectOption=>{return {value:bindingLabel(key)};})).value(bindingLabel(this.mappingBinding)).height(52).width('100%').onSelect((index:number)=>{this.mappingBinding=bindingKeys()[index];}).margin({bottom:20})
@@ -1197,7 +1212,10 @@ struct Contracts {
   @Builder
   clauseSheet() {
     Column({space:16}) {
-      ContractHeading({title:'修改条款文字',subtitle:'应用到草稿后，点保存模板生成修订版 Word'})
+      Row() {
+        ContractHeading({title:'修改条款文字',subtitle:'应用到草稿后，点保存模板生成修订版 Word'}).layoutWeight(1)
+        PageGuide({ topic: 'contracts' })
+      }.width('100%').padding({ right: 44 })
       TextArea({text:this.clauseText}).layoutWeight(1).width('100%').fontSize(16).fontColor($r('app.color.text_primary')).backgroundColor($r('app.color.input_surface')).accessibilityText('本段文字').onChange((v:string)=>{this.clauseText=v;})
       if (this.clauseError) { Text(this.clauseError).fontSize(14).fontColor($r('app.color.warning_text')).width('100%') }
       Button('应用到模板草稿').width('100%').height(48).enabled(!this.busy).onClick(()=>{this.applyClause();})

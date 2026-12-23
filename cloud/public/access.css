@@ -8,3 +8,32 @@ label{display:block;font-weight:600;font-size:14px;margin-top:16px}input{display
 #first-use summary:focus-visible{outline:2px solid #177c67;outline-offset:2px;border-radius:8px}
 #first-use p{margin:0;padding:0 12px 12px}
 @media(max-width:760px){main{display:block;padding:12px}.art{height:135px;padding:22px}.copy{display:none}.visual{bottom:-65%;left:17%;max-height:240%;width:100%}.login form{width:min(90%,415px)}h1{font-size:26px}}@media(prefers-reduced-motion:reduce){.visual{animation:none}}
+
+.access-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#access-help,#access-help-close{border:0;padding:0;background:none;min-height:44px;border-radius:16px;display:grid;place-items:center;font:inherit;color:#354da4}
+#access-help{flex:0 0 44px;height:44px;margin:-11px -8px -11px 0}
+#access-help svg{display:block}
+#access-help:hover,#access-help-close:hover{background:#e8ecfb}
+#access-help:focus-visible,#access-help-close:focus-visible{outline:3px solid #354da4;outline-offset:1px}
+#access-notes{width:min(420px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:0;margin:auto;border:0;
+  border-radius:24px;background:linear-gradient(125deg,#eeeefe,#edf6fc 55%,#e1f6f0) top/100% 100px no-repeat,#fff;
+  color:#192d47;box-shadow:0 16px 60px #10152130;overscroll-behavior:contain;overflow:auto}
+#access-notes[open]{display:flex;flex-direction:column}
+#access-notes::backdrop{background:#101d3457}
+.access-notes-heading{display:flex;align-items:center;gap:8px;padding:14px 12px 12px 22px;flex:none}
+#access-notes-title{margin:0;font-size:20px;line-height:1.4;flex:1}
+#access-help-close{min-width:56px;font-size:14px;font-weight:600}
+.access-notes-copy{padding:6px 22px 22px;overflow:auto;overscroll-behavior:contain;background:white;border-radius:18px 18px 0 0}
+.access-notes-copy h3{font-size:14px;line-height:1.5;margin:16px 0 5px;color:#354da4}
+.access-notes-copy p{font-size:15px;line-height:1.72;margin:0;color:#192d47}
+.access-notes-copy small{display:block;margin-top:18px;font-size:13px;line-height:1.6;color:#445875}
+@media(prefers-color-scheme:dark){
+  #access-notes{background:linear-gradient(125deg,#242641,#1d2b40,#153238);color:#eff3ff}
+  .access-notes-copy{background:#1c2536}
+  .access-notes-copy p{color:#eff3ff}
+  .access-notes-copy h3,#access-help-close{color:#b6c4ff}
+  .access-notes-copy small{color:#bcc8dc}
+  #access-help-close:hover{background:#242641}
+  #access-help-close:focus-visible{outline-color:#b6c4ff}
+}
+@media(forced-colors:active){#access-help path{fill:ButtonText}}

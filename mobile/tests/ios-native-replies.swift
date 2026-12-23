@@ -72,9 +72,36 @@ enum NativeReplyTests {
         precondition(pages["project"]?.items.first?.subtitle == "前期筹备")
         precondition(pages["project"]?.items.last?.period == "2026-12-31 至 2027-01-01")
 
+        guard let list = pages["projects"], let detail = pages["project"] else {
+            preconditionFailure("missing project permissions")
+        }
+        precondition(ProjectOperation.create.payload(for: .projects, id: "ignored", permissions: list)
+                     == ["operation": "create"])
+        precondition(ProjectOperation.create.payload(for: .project, id: "p1", permissions: detail) == nil)
+        for operation in ProjectOperation.allCases {
+            let section: NativeSection = operation == .create ? .projects : .project
+            precondition(operation.payload(for: section, id: "p1", permissions: legacy) == nil)
+            precondition(operation.payload(for: .overview, id: "p1", permissions: detail) == nil)
+            if operation == .create { continue }
+            precondition(operation.payload(for: .project, id: " ", permissions: detail) == nil)
+            precondition(operation.payload(for: .project, id: "p1", permissions: detail)
+                         == ["operation": operation.rawValue, "id": "p1"])
+            precondition(operation.payload(for: .projects, id: "p1", permissions: list) == nil)
+        }
+        var limited = detail
+        limited.canRecord = false
+        precondition(ProjectOperation.entry.payload(for: .project, id: "p1", permissions: limited) == nil)
+        precondition(ProjectOperation.contracts.payload(for: .project, id: "p1", permissions: limited) != nil)
+        precondition(ProjectOperation.entry.topic == .entry && ProjectOperation.edit.topic == .projectForm)
+        precondition(GuideTopic.allCases.count == 19)
+        precondition(GuideTopic.allCases.allSatisfy {
+            !$0.guidance.title.isEmpty && !$0.guidance.attention.isEmpty && !$0.guidance.steps.isEmpty
+        })
+        precondition(GuideTopic(rawValue: "user-text") == nil)
+
         let instant = ISO8601DateFormatter().date(from: "2026-12-31T16:10:00Z")!
         precondition(WorkspaceDates.day(instant) == "2027-01-01")
         precondition(WorkspaceDates.time(instant) == "00:10")
-        print("PASS 18 shared responses, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
+        print("PASS 18 shared responses, 5 scoped project operations, 19 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
     }
 }

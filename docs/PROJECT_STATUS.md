@@ -1,5 +1,10 @@
 # BIIN 项目状态｜2026-12-23
 
+## BIIN-036 · 统一设计、小星星和移动项目
+
+- [BII-9](https://linear.app/biin/issue/BII-9) · [任务与验收](../tasks/BIIN-036.md) · [设计规范](../.agents/skills/biin-design/SKILL.md) · [使用指南](../cloud/public/guide/manual.pdf)。
+- 工作台 3.6.0 字段保留。鸿蒙 0.4.4（404）、iOS 0.3.2（5）和安卓 0.3.2（302）为研发候选。工作台与客户端需一起升级才能使用全部项目入口及按需示例。未发布安装包或更新线上服务。
+
 ## BIIN-035 · 今日总览、财务显示与前台定位
 
 - [PR #17](https://github.com/baize2755/biin/pull/17) · [验收记录](../tasks/BIIN-035.md) · [移动端操作](../mobile/README.md) · [图解指南第 6 和 61 页](../cloud/public/guide/manual.pdf)。BII-8，基线 `4f43f6f`，分支 `feat/BIIN-035-overview`。吸收 BIIN-030 候选历史与原生功能，更新鸿蒙 0.4.3（403）、iOS 0.3.1（4）、Android 0.3.1（301）和工作台。

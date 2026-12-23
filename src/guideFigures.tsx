@@ -9,7 +9,7 @@ const shots:Record<string,Point>={...core,...details};
 const aliases:Record<string,string>={intelligence:'cost',setup:'settings',verify:'qcc',budget:'cost',cost:'',quote:'won'};
 export const guideRoot='/ledger/guide/';
 export function pathFor(t:Topic){
- if(t.id==='mobile')return ['鸿蒙、iOS 和 Android','总览'];
+ if(t.id==='mobile')return ['鸿蒙、iOS 和 Android','项目'];
  return [...(t.page==='website'?['公司与设置']:[]),pages[t.page],...(t.path?.split(' → ')||[])];
 }
 

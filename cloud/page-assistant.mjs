@@ -24,8 +24,8 @@ export function createPageAssistant({ask,clock=Date.now}){
     text:JSON.stringify({页面:title,操作:step,注意:check}),timeout:12000
    });
    const tip=typeof value?.tip==='string'&&Object.keys(value).length===1?value.tip.trim():'';
-   if(!/^[\p{Script=Han} ，。；、！：？“”「」（）]{6,100}$/u.test(tip)||
-     /密码|密钥|验证码|汇款|转账|授权|删除|重置|清空|已提交|已保存|已发送|已入账|点击确认|直接确认/.test(tip)){
+   if(!/^[\p{Script=Han} ，。；、！：？“”「」（）]{6,80}$/u.test(tip)||
+     /密码|密钥|验证码|发送|外发|支付|付款给|打款|提交|上传|汇款|转账|授权|删除|重置|清空|已提交|已保存|已发送|已入账|点击确认|直接确认/.test(tip)){
      reject(422,'示例暂不可用，请先看本页操作提示。');
    }
    await verify();

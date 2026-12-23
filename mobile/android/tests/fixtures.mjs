@@ -24,7 +24,7 @@ const records = [
 ];
 const samples = {
   info: { localAccount: true, identity: { id: 'sim-user',
-    permissions: ['finance.read', 'project.read', 'project.write', 'sales.read', 'sales.write'] } },
+    permissions: ['finance.read', 'finance.write', 'project.read', 'project.write', 'sales.read', 'sales.write'] } },
   data: { revision: 41, records },
   'projects/overview': {
     project, clientName: client.name,
@@ -75,13 +75,25 @@ samples['mobile/brief'] = {
 };
 samples['mobile/weather'] = { city: '杭州', temperature: 18, label: '多云', condition: 'cloudy', asOf: date + 'T01:00:00Z' };
 
+const openings = [];
 const window = {
   crypto: webcrypto,
   location: { origin: 'https://studio.example.org', protocol: 'https:', pathname: '/ledger/' },
-  addEventListener() {}, dispatchEvent() {},
+  addEventListener() {},
+  dispatchEvent(event) {
+    if (event.type !== 'biin-open-project-action') return true;
+    openings.push({ ...event.detail });
+    return false;
+  },
   async fetch(url, options) {
     assert.ok(url.startsWith('/ledger/api/'));
     const route = url.slice('/ledger/api/'.length).split('?')[0];
+    if (route === 'mobile/guide') {
+      const ai = options.method === 'POST';
+      if (ai) assert.deepEqual(JSON.parse(options.body), {topic: 'leadForm'});
+      else assert.ok(url.endsWith('?topic=leadForm'));
+      return Response.json({ summary: '核对拍摄主题和交付时间。', canAsk: true, ai });
+    }
     if (options.method === 'POST') {
       if (route === 'mobile/brief') return Response.json({ ...samples[route], ai: true,
         summary: '上午先去勘景，下午留好提案和报价沟通的时间。' });
@@ -102,7 +114,7 @@ const window = {
 };
 window.top = window;
 const document = {
-  querySelector: selector => selector.includes('app-shell') ? {} : null,
+  querySelector: selector => selector.includes('app-shell') ? {dataset: {biinProjects: '1'}} : null,
   querySelectorAll: () => [], activeElement: null
 };
 vm.runInNewContext(readFileSync(bridgePath, 'utf8'), { window, document, crypto: webcrypto, TextEncoder, AbortController, setTimeout, clearTimeout, CustomEvent });
@@ -132,6 +144,16 @@ for (const action of ['overview', 'projects', 'project', 'calendar', 'entries', 
   'tax', 'contracts', 'drive', 'reimbursements']) {
   responses[action] = await request(action, { month, id: project.id });
 }
+assert.equal(responses.projects.canCreate, true);
+for (const operation of ['create', 'lifecycle', 'contracts', 'entry', 'edit']) {
+  const input = operation === 'create' ? { operation } : { operation, id: project.id };
+  await request('projectAction', input);
+  assert.deepEqual(openings.shift(), { operation, id: input.id || '', actor: 'sim-user' });
+}
+await request('projectAction', { operation: 'edit', id: 'wrong' }, 409);
+assert.equal((await request('guide', { topic: 'leadForm', generate: false })).ai, false);
+assert.equal((await request('guide', { topic: 'leadForm', generate: true })).ai, true);
+await request('guide', { topic: 'leadForm', generate: true, title: '额外字段' }, 400);
 responses.brief = await request('brief');
 responses.cities = await request('weather');
 responses.weather = await request('weather', { city: '杭州' });
@@ -144,6 +166,10 @@ const event = { title: '剧本围读', start: date, end: date, revision: respons
 await request('createEvent', event, 412);
 responses.createEvent = await request('createEvent', { ...event, confirmOverlap: true });
 samples.info.identity.permissions = ['project.read'];
+assert.equal((await request('projects')).canCreate, false);
+await request('projectAction', { operation: 'entry', id: project.id }, 403);
+await request('projectAction', { operation: 'create' }, 403);
+assert.equal(openings.length, 0);
 responses.readOnlyCalendar = await request('calendar');
 await request('createEvent', event, 403);
 writeFileSync(outputPath, JSON.stringify(responses));

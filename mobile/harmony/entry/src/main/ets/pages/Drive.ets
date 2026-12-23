@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { appController as app } from '../services/AppController';
@@ -360,6 +361,9 @@ struct Drive {
   sheetContent() {
     Scroll() {
       Column({space:12}) {
+        Row() {
+          PageGuide({ topic: 'drive' })
+        }.width('100%').padding({ right: 44 }).justifyContent(FlexAlign.End)
         if (this.sheetKind === 'upload') {
           LedgerHeading({title:'上传资料',subtitle:'从手机选择文件，单份不超过 24 MB。'})
           this.uploadChoice(true,'仅内部资料','仅限工作室内使用，无法生成外部链接。')
@@ -498,6 +502,7 @@ struct Drive {
         LedgerBackButton({ tapEnabled: !this.progress, onBack: () => { this.back(); } })
         Text(this.activeId ? '文件详情' : this.naming ? '智能整理' : '工作云盘').fontSize(24).fontWeight(FontWeight.Medium).layoutWeight(1)
           .fontColor($r('app.color.text_primary'))
+        PageGuide({ topic: 'drive' })
         if (this.current() && this.visible && !this.naming) {
           Button() {
             Image($r('app.media.contract_more')).width(22).height(22)

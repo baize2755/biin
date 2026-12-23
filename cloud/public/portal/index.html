@@ -20,7 +20,14 @@
       <div class="gate-grid" aria-hidden="true"></div>
     </aside>
     <section class="gate-panel" aria-labelledby="gate-title">
-      <p id="gate-eyebrow" class="eyebrow">账号登录</p>
+      <div class="access-heading"><p id="gate-eyebrow" class="eyebrow">账号登录</p>
+<button id="access-help" type="button" aria-label="查看本页指引" aria-haspopup="dialog" aria-controls="access-notes">
+  <svg width="23" height="23" viewBox="0 0 26 26" aria-hidden="true">
+    <defs><linearGradient id="access-spark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5763CE"/><stop offset=".5" stop-color="#8D62DF"/><stop offset="1" stop-color="#039CA2"/></linearGradient></defs>
+    <path fill="url(#access-spark)" d="M10.8 3.2C12.6 10.8 13.6 12 21.2 14c-7.6 1.9-8.6 3-10.4 10.7C9 17 8 16 0.5 14 8 12 9 11 10.8 3.2ZM21 .5Q21.7 4.6 25.5 5.3Q21.7 6 21 10Q20.2 6.1 16.4 5.3Q20.2 4.7 21 .5Z"/>
+  </svg>
+</button>
+</div>
       <h2 id="gate-title">登录柏策work</h2>
       <p id="gate-copy" class="gate-intro">使用管理员分配的账号登录。登录后只显示你可以访问的工作空间。</p>
       <form id="login-form" class="auth-form" method="post" hidden>
@@ -62,5 +69,27 @@
       <footer><button id="dialog-cancel" type="button" class="button">取消</button><button id="dialog-submit" type="submit" class="button primary">确认</button></footer>
     </form>
   </dialog>
+
+<dialog id="access-notes" aria-labelledby="access-notes-title">
+  <div class="access-notes-heading">
+    <h2 id="access-notes-title">登录提示</h2>
+    <button type="button" id="access-help-close" autofocus>关闭</button>
+  </div>
+  <div class="access-notes-copy">
+    <section id="access-login-tips">
+      <h3>怎么做</h3>
+      <p>使用管理员分配的账号和已设置的密码登录。登录后可进入已获授权的工作空间。</p>
+      <h3>注意事项</h3>
+      <p>第一次使用时，请先打开管理员发来的完整激活链接。忘记密码或找不到工作空间，请联系管理员。</p>
+    </section>
+    <section id="access-setup-tips" hidden>
+      <h3>怎么做</h3>
+      <p>设置一个 12–128 个字符的密码，再输入一次。两次一致后点「激活并登录」。</p>
+      <h3>注意事项</h3>
+      <p>激活链接只供本人使用。链接失效请找管理员重新生成，不要转发链接或密码。</p>
+    </section>
+    <small>本机指引 · 不读取填写内容，不调用 AI。</small>
+  </div>
+</dialog>
 </body>
 </html>

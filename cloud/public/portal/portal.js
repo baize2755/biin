@@ -87,6 +87,28 @@
     el('new-password').value = '';
     el('confirm-password').value = '';
   }
+  // The signed-out help uses only bundled copy and a mode flag.
+  const helpControl = document.getElementById('access-help');
+  const helpPanel = document.getElementById('access-notes');
+  let helpReturnFocus = null;
+  helpControl.addEventListener('pointerdown', () => {
+   helpReturnFocus = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
+  });
+  helpControl.addEventListener('click', event => {
+   if (!event.detail) helpReturnFocus = null;
+   if (!helpPanel.open) helpPanel.showModal();
+  });
+  document.getElementById('access-help-close').addEventListener('click', () => helpPanel.close());
+  helpPanel.addEventListener('close', () => {
+   helpReturnFocus?.focus({ preventScroll: true });
+   helpReturnFocus = null;
+  });
+  function setHelpMode(setup) {
+   document.getElementById('access-notes-title').textContent = setup ? '账号激活提示' : '登录提示';
+   document.getElementById('access-login-tips').hidden = setup;
+   document.getElementById('access-setup-tips').hidden = !setup;
+  }
+
   function showGate(mode = 'login', message = '', isError = false) {
     requestId++;
     actor = null;
@@ -104,6 +126,7 @@
     el('profile-name').textContent = '';
     el('startup').hidden = true;
     const activate = mode === 'activate';
+    setHelpMode(activate);
     if (!activate) token = '';
     el('gate-eyebrow').textContent = activate ? '账号激活' : '账号登录';
     el('gate-title').textContent = activate ? '激活你的柏策work账号' : '登录柏策work';
@@ -125,6 +148,7 @@
     const permissions = permissionsOf(actor);
     access = { company: [...permissions].some(p => internal.has(p)), client: permissions.has('portal.client'), supplier: permissions.has('portal.supplier') };
     el('profile-name').textContent = actor.displayName || actor.name || actor.username || '当前账号';
+    if (helpPanel.open) helpPanel.close();
     el('gate').hidden = true;
     el('startup').hidden = true;
     el('workspace').hidden = false;

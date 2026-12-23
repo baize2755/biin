@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
@@ -821,6 +822,7 @@ struct TeamPlanner {
       Row({ space: 10 }) {
         LedgerBackButton({ onBack: () => { this.back(); } })
         Text('项目总览与智能组队').fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: 'planner' })
       }.width('100%').padding({ left: 12, right: 16, top: 10, bottom: 12 })
       if (!this.active() || !this.visible) {
         LedgerEmpty({ title: '当前工作台已锁定' })

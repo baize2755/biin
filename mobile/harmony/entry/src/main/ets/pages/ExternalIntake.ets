@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { picker, fileIo } from '@kit.CoreFileKit';
@@ -473,6 +474,7 @@ struct ExternalIntake {
         LedgerBackButton({ tapEnabled: !this.actionProgress, onBack: () => { this.back(); } })
         Text(this.pageTitle()).fontSize(22).layoutWeight(1)
           .fontColor($r('app.color.text_primary'))
+        PageGuide({ topic: 'intake' })
         if (this.mode === 'list' && !this.locked) {
           Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
             .enabled(!this.inboxLoading).onClick(() => { this.reload(); })

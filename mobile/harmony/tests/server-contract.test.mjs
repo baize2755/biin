@@ -51,6 +51,7 @@ function loadNativeModules(http) {
     partnerships: load(path.join(nativeSource, 'core/Partnership.ts')),
     enterprise: load(path.join(nativeSource, 'core/EnterpriseChecks.ts')),
     tax: load(path.join(nativeSource, 'core/TaxReminders.ts')),
+    pageGuide: load(path.join(nativeSource, 'core/PageGuide.ts')),
     collaboration: load(path.join(nativeSource, 'core/Collaboration.ts')),
     workspaceHome: load(path.join(nativeSource, 'core/WorkspaceHome.ts')),
     scheduleForms: load(path.join(nativeSource, 'core/ProjectWorkspace.ts'))
@@ -229,7 +230,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   assert.ok(loginCookie, '首次开通完成后应签发管理员登录 Cookie');
   const ownerCookie = loginCookie.split(';')[0];
 
-  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, finance, enterprise, tax } = loadNativeModules(nativeNetworkKit(edgePort, ca));
+  const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, finance, enterprise, tax, pageGuide } = loadNativeModules(nativeNetworkKit(edgePort, ca));
   const api = new CloudClient(origin);
   const nativeSession = await api.login(owner.username, owner.password);
   assert.equal(nativeSession.origin, origin);
@@ -247,6 +248,22 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   const listed = await api.page('');
   assert.deepEqual(listed.records.filter(row => row.kind === 'project'), [{ ...project, code: 'P001' }]);
   assert.equal(listed.next, null);
+
+  await t.test('小星星仅接受已登录的固定页面主题，未配置 AI 只读提示，禁止提交业务字段', async () => {
+    const endpoint = pageGuide.GUIDE_API;
+    const route = endpoint + '?topic=projectForm';
+    assert.equal((await exchange(route)).status, 401);
+    const response = pageGuide.readGuide(await api.workspaceGet(route));
+    assert.equal(response.canAsk, false);
+    assert.equal(response.ai, false);
+    assert.ok(response.summary.includes('项目'));
+    assert.ok(!response.summary.includes(project.name));
+    await assert.rejects(api.workspaceGet(endpoint + '?topic=unlisted'), { status: 400 });
+    await assert.rejects(api.workspaceGet(route + '&name=ignored'), { status: 400 });
+    await assert.rejects(api.workspacePost(endpoint, { topic: 'entry', project: project.name }), { status: 400 });
+    await assert.rejects(api.workspacePost(endpoint, { topic: 'entry' }), { status: 403 });
+    assert.deepEqual(await api.page(''), listed);
+  });
 
   await t.test('主账号未连接豆包时仍可立项、查看预算，不创建空评估或触发额外调用', async () => {
     const read = { action: 'read', projectId: project.id };

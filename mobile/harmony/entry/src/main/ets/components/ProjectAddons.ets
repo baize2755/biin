@@ -1,3 +1,4 @@
+import { PageGuide } from './PageGuide';
 import { util } from '@kit.ArkTS';
 import { DataRecord,LedgerError,text,formatMoney } from '../core/LedgerCore';
 import { recordArray,copyRecord } from '../core/ContractForms';
@@ -278,7 +279,10 @@ export struct ProjectAddons {
   editor(){
     Scroll(){
       Column({space:9}){
-        LedgerHeading({title:this.previous?'编辑增项':'新增项目增项'})
+        Row() {
+          LedgerHeading({title:this.previous?'编辑增项':'新增项目增项'}).layoutWeight(1)
+          PageGuide({ topic: 'projectAddon' })
+        }.width('100%').padding({ right: 44 })
         if(this.error){Text(this.error).fontSize(14).fontColor($r('app.color.contract_danger')).width('100%')}
         FormField({label:'增项名称',value:text(this.form,'name'),placeholder:'例如 补拍一组采访',onValueChange:(value:string)=>{this.patch('name',value);}})
         FormDate({label:'客户提出日期',value:text(this.form,'requestedOn'),onPick:()=>{this.pick();}})
@@ -298,7 +302,10 @@ export struct ProjectAddons {
   contractPicker(){
     Scroll(){
       Column({space:14}){
-        LedgerHeading({title:'从合同中心关联'})
+        Row() {
+          LedgerHeading({title:'从合同中心关联'}).layoutWeight(1)
+          PageGuide({ topic: 'contracts' })
+        }.width('100%').padding({ right: 44 })
         Text('选择本次增补对应的合同。合同原有金额全额归入本增项，保留原合同和已有流水。')
           .fontSize(14).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%')
         if(this.error){Text(this.error).fontSize(14).fontColor($r('app.color.contract_danger')).width('100%')}

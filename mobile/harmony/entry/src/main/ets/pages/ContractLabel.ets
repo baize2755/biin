@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { LedgerBackButton } from '../components/LedgerUI';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -201,6 +202,7 @@ struct ContractLabel {
     Row({space:10}) {
       LedgerBackButton({ label: '返回合同详情', onBack: () => { this.goBack(); } })
       Text('打印归档标签').fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ topic: 'contractLabel' })
     }.width('100%').padding({left:12,right:20,top:8,bottom:10})
   }
 

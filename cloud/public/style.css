@@ -3540,3 +3540,69 @@ button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
  .qcc-control:has(>button.qcc-trigger)>:is(input,select){min-height:44px}
  .qcc-control>button.qcc-trigger{width:42px;right:1px}
 }
+
+/* Shared workspace and desktop renderer. The star never floats over a field. */
+.app-shell,.biin-star-panel{--biin-indigo:#354da4;--biin-mint:#08786d;--biin-wash:linear-gradient(112deg,#eeeefe 0%,#edf6fc 49%,#e1f6f0 100%)}
+.app-shell .main-shell{background:linear-gradient(105deg,#ebeffb 0%,#eaf6f6 100%) top / 100% 185px no-repeat,var(--bg)}
+.app-shell .topbar{background:rgba(255,255,255,.96)}
+body button.biin-star-trigger{display:inline-grid;place-items:center;align-self:center;vertical-align:middle;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;cursor:pointer;border-radius:50%;border:0;background:transparent;padding:0;box-shadow:none}
+body button.biin-star-trigger svg{width:24px;height:24px;transition:transform .22s}
+body button.biin-star-trigger:hover,body button.biin-star-trigger:focus-visible{background:#edf0ff}
+body button.biin-star-trigger:hover svg{transform:rotate(-9deg) scale(1.07)}
+body button.biin-star-trigger:focus-visible,.biin-star-panel button:focus-visible{outline:3px solid #217a84;outline-offset:-2px}
+dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;color:#192d47;max-width:calc(100vw - 28px);width:424px;max-height:calc(100dvh - 38px);margin:auto;box-shadow:0 22px 88px #081f4530;text-align:left;overscroll-behavior:contain}
+.biin-star-panel::backdrop{background:rgba(19,34,65,.32)}
+.biin-star-inner{background:var(--biin-wash) 0 0/100% 105px no-repeat;padding:12px 24px 26px;position:relative}
+.biin-star-inner:before{content:"";position:absolute;top:45px;left:0;right:0;height:63px;background:linear-gradient(transparent,#fff);pointer-events:none}
+.biin-star-inner>*{position:relative}
+.biin-star-inner header{display:flex;align-items:center;gap:8px;color:#384d94;font-weight:600;font-size:14px}
+.biin-star-inner button{background:transparent;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer;color:inherit;height:44px;width:44px;border-radius:22px}
+.biin-star-inner header button{margin-left:auto;margin-right:-10px}
+.biin-star-inner header button:hover{background:#fff9}
+.biin-star-inner h2{font-size:24px;line-height:1.4;margin:8px 0 22px}
+.biin-star-inner h3{color:#203853;display:flex;gap:7px;align-items:center;font-size:16px;margin:16px 0 5px}
+.biin-star-inner h3 svg{width:18px;height:18px;color:var(--biin-mint)}
+.biin-star-inner p{font-size:15px;line-height:1.75;margin:0;color:#445875}
+.biin-star-inner section,.biin-star-inner footer{margin-top:20px}
+.biin-star-inner section{background:#f1f3fc;padding:15px;border-radius:16px;color:var(--biin-indigo);font-size:14px}
+.biin-star-inner section p{margin-top:4px}
+.biin-star-inner footer button{width:100%;background:var(--biin-indigo);color:white;font-weight:600;gap:7px}
+.biin-star-inner footer small{display:block;font-size:12px;line-height:1.65;margin-top:10px;color:#5a6e83}
+.biin-star-inner footer button:disabled{opacity:.7}
+.biin-star-inner [role=status]{color:#844b1b;margin-top:12px}
+@media(max-width:560px){
+ .app-shell .topbar{gap:3px;padding-inline:8px}
+ .app-shell .topbar .global-search{min-width:0;flex:1}
+ .app-shell .topbar .global-search input{min-width:0}
+ .app-shell .topbar .breadcrumb{min-width:0;overflow:hidden}
+ .app-shell .topbar:has(.biin-star-trigger) .avatar{display:none}
+ dialog.biin-star-panel{margin:auto auto 10px;border-radius:24px;width:calc(100vw - 20px);max-width:none}
+ .biin-star-inner{padding:10px 20px max(22px,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){body button.biin-star-trigger svg{transition:none}body button.biin-star-trigger:hover svg{transform:none}}
+@media print{.biin-star-panel,body button.biin-star-trigger{display:none!important}}
+
+.biin-project-life,.biin-project-actions{display:none}
+@media screen and (max-width:760px){
+ .app-shell .heading-actions button.biin-project-add{display:grid;place-items:center;position:fixed;z-index:28;right:max(20px,env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));min-width:56px;width:56px;height:56px;padding:0;gap:0;font-size:0;line-height:0;border:0;border-radius:50%;background:var(--biin-indigo);color:white;box-shadow:0 7px 20px #253b8233}
+ .app-shell .heading-actions button.biin-project-add svg{width:26px;height:26px;display:block}
+ .app-shell .content:has(.biin-project-add){padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+ .project-detail .biin-wide-action{display:none}
+ .drawer-header{gap:6px;padding:14px 16px}
+ .drawer-header>div:first-child{min-width:0;flex:1;overflow-wrap:anywhere}
+ .drawer-header>.icon-button{order:2}
+ .project-detail .project-detail-body{padding:16px;flex:1 1 auto;min-height:0}
+ .project-detail .detail-title{padding:16px;border-radius:20px;background:var(--biin-wash);margin-bottom:16px;gap:12px;flex-wrap:wrap}
+ .project-detail .detail-title>div{min-width:0;flex:1;overflow-wrap:anywhere}
+ .project-detail .detail-title h3{font-size:15px;color:#243958}
+ .biin-project-life,.biin-project-actions button,.biin-project-actions summary{display:flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:15px;font-weight:600;min-height:46px;background:#eef2fc;color:var(--biin-indigo);border:0;cursor:pointer;padding:0 12px;border-radius:24px}
+ .biin-project-life{flex:0 0 100%;background:#fff9}
+ .biin-project-life svg:last-child{margin-left:auto}
+ .biin-project-actions{display:flex;align-items:center;flex:none;padding:12px 14px max(12px,env(safe-area-inset-bottom));border-top:1px solid #edf0f6;gap:10px}
+ .biin-project-actions>button{flex:1}
+ .biin-project-actions .biin-project-record{background:var(--biin-indigo);color:white;flex:2}
+ .biin-project-actions details{position:relative}
+ .biin-project-actions summary{width:48px;padding:0;list-style:none;gap:0;flex-direction:column;font-size:11px;background:transparent}
+ .biin-project-actions summary::-webkit-details-marker{display:none}
+ .biin-project-actions details>button{position:absolute;right:0;bottom:calc(100% + 14px);background:white;box-shadow:0 3px 28px #23315729;width:120px;border-radius:14px}
+}

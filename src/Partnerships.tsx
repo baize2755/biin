@@ -84,7 +84,7 @@ function Plan({ctx,items,projectId,seed,canInvite,act,close}:{ctx:Context;items:
  const valid=!!current&&!existing&&validBudget(draft)&&canInvite&&!locked;
  const people=ctx.members.filter(m=>m.code!==ctx.me.code&&m.available);
  const terms={projectId:draft.projectId,title:title.trim(),invitees,poolBps:pool,revenueCents:revenue,budgetCents:budget,stages:draft.stages.map(s=>({...s,name:s.name.trim()}))};
- return <div className="pt-stack pt-card">
+ return <div className="pt-stack pt-card" data-biin-draft="pending">
   <div className="pt-row"><h3>{invite?'确认项目份额':'项目预算'}</h3><button type="button" className="pt-btn pt-icon" aria-label="关闭预算编辑" onClick={close}><X/></button></div>
   {!invite?<>{!projects.length?<p>请在项目中立项，再回来分析预算。</p>:<>
    <label>工作台项目<select value={draft.projectId} onChange={e=>{lock(true);setDraft(chooseDraft(ctx,e.target.value));order([]);describe('');accept(false)}}>
@@ -157,7 +157,7 @@ function AddExpense({ctx,x,act}:{ctx:Context;x:Item;act:Act}){
  const amountCents=cents(amount),taxCents=cents(tax);
  const valid=amountCents>0&&amountCents<=x.budgetCents-x.expenseCents&&taxCents>=0&&taxCents<=amountCents&&(!ref||!!row&&cents(String(row.amount))===amountCents);
  const split=valid?splitExpense(amountCents,x.expenseCents,x.budgetCents,x.shares,x.shares.map(s=>s.dueCents+s.pendingCents+s.paidCents)):[];
- return <details className="pt-card"><summary><Plus/>录入共同开支<ChevronRight/></summary>
+ return <details className="pt-card" data-biin-draft={title||ref||amount||tax!=='0'||invoice!=='pending'?'pending':undefined}><summary><Plus/>录入共同开支<ChevronRight/></summary>
  <div className="pt-stack">
   <label>关联本项目费用流水<select value={ref} onChange={e=>choose(e.target.value)}>
    <option value="">直接录入共同费用</option>{entries.map(e=><option key={e.id} value={linkedRef(e)}>{e.date} · {e.doc} · {money(cents(String(e.amount)))}</option>)}
