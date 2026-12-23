@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旧站已暂停 · 柏应</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f2;color:#1c332e;font:16px/1.7 system-ui,sans-serif}
+main{max-width:610px;margin:7vh auto;background:white;padding:clamp(20px,5vw,42px);border-radius:22px}
+h1{font-size:26px;margin:8px 0}h2{font-size:18px}p,small{color:#50635d}a,button{color:#006a55;font-weight:600}
+a.primary,button{display:inline-block;background:#165548;color:white;padding:10px 18px;border:0;border-radius:10px;text-decoration:none;font-size:16px;cursor:pointer}
+[hidden]{display:none!important}button:disabled{opacity:.45}input:not([type=checkbox]){width:100%;font-size:16px;padding:12px;margin:6px 0 14px;border:1px solid #bbc7c1;border-radius:9px}
+input[type=checkbox]{accent-color:#165548}details{border-top:1px solid #ddd;margin:22px 0;padding-top:16px}summary{cursor:pointer}
+#message{color:#9a4618}#out{background:none;color:#165548;padding-left:0}
+</style>
+<main>
+<small>柏应　/　整站搬家</small>
+<h1>旧站已暂停使用</h1>
+<p>旧站资料仍在。搬家期间，请大家先不要记账或提交资料。新站启用后，请统一使用新站。</p>
+<p id="message" role="status">正在核对主账号…</p>
+<div hidden id="owner">
+<a id="file" class="primary" hidden>下载搬家文件</a>
+<p>保存好文件和备份密码。到新站的「公司与设置 → 工作台与备份 → 高级维护 → 新站导入」继续。</p>
+<details id="pack">
+<summary>重新打包</summary>
+<p>原下载链接会失效。生成新文件期间，旧站继续暂停。</p>
+<form autocomplete="off">
+<label>旧站主账号登录密码<input name="currentPassword" type="password" required autocomplete="current-password"></label>
+<label>新备份密码（至少 12 个字符，与登录密码不同）<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+<label>再输一次备份密码<input name="again" type="password" required autocomplete="new-password"></label>
+<button>重新生成搬家文件</button>
+</form>
+</details>
+<details id="resume">
+<summary>取消搬家，恢复旧站使用</summary>
+<p>如果新站已经开始记账，重新开放旧站会让两边的数据不一致。请保持旧站暂停。</p>
+<form autocomplete="off">
+<label><input type="checkbox" required> 我确认新站没有投入使用，大家只在旧站工作。</label>
+<label>旧站主账号登录密码<input name="currentPassword" type="password" required autocomplete="current-password"></label>
+<button>恢复旧站使用</button>
+</form>
+</details>
+</div>
+<button id="out">切换账号</button>
+</main>
+<script src="./move-paused.js"></script>
+</html>

@@ -7,7 +7,7 @@ import {chromium} from 'playwright';
 import {firstOwnerFixture, firstOwnerForm} from './first-owner-https-fixture.mjs';
 test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   const out=new URL('../cloud/public/guide/',import.meta.url);
-  const app=await firstOwnerFixture(t);
+  const app=await firstOwnerFixture(t,{managed:true});
   if(!app)return;
   const executablePath=process.env.BROWSER_EXECUTABLE||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
   const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
@@ -171,17 +171,23 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await near('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',326);
   await text('高级维护').click();
   const importButton=btn('导入片场账本');
-  const migrateButton=btn('导出账套文件');
-  const maintenance=page.locator('.bkp-maintenance');
-  await center(maintenance);
-  await capture('filmledger',importButton,'导入片场账本','在新工作台选择原始备份，先检查，再决定是否写入。',async()=>{
+  await center(importButton);
+  await capture('filmledger',importButton,'导入片场账本','在空白工作台选择原始备份，先检查，再决定是否写入。',async()=>{
     const top=Math.floor((await page.locator('.bw-safe.bkp').boundingBox()).y)-6;
     return clip(top,2*Math.floor(((await text('迁移到新服务器').boundingBox()).y-top-4)/2));
   });
-  await capture('migrate',migrateButton,'导出账套文件','仅搬账套时从这里导出。需要整套工作台时，请核对右侧的准备事项。',async()=>{
+  const move=page.locator('.ws-move'),reset=page.locator('.ws-reset');
+  await center(move);
+  await capture('migrate',btn('旧站打包'),'旧站打包','新站能登录以后，在旧站下载加密文件，再到新站点「新站导入」。',async()=>{
     const top=Math.floor((await text('迁移到新服务器').boundingBox()).y)-9;
-    const block=await maintenance.boundingBox();
-    return clip(top,2*Math.ceil((block.y+block.height-top+22)/2));
+    const block=await move.boundingBox();
+    return clip(top,2*Math.ceil((block.y+block.height-top+12)/2));
+  });
+  await center(reset);
+  await capture('reset',btn('重置工作台'),'重置工作台','先下载备份，最后一步确认重置才会清空当前工作台。',async()=>{
+    const top=Math.floor((await page.locator('.fl-move').boundingBox()).y)-8;
+    const block=await reset.boundingBox();
+    return clip(top,2*Math.ceil((block.y+block.height-top+18)/2));
   });
   await text('高级维护').click();
   await text('版本与升级').click();

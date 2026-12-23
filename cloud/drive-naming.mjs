@@ -299,5 +299,5 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
    return !!drive.applyAutoTags(entry.id,result.tags,result.tagSource,who,entry.kind)
   }catch{return false}
  }
- return {list,handle,onAnalyzed,stopAll,shutdown}
+ return {busy:()=>!!(queue.length||controllers.size||auto.size),list,handle,onAnalyzed,stopAll,shutdown}
 }

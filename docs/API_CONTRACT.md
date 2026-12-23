@@ -2,6 +2,28 @@
 
 本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
 
+## BIIN-032 · 整站搬家与工作台重置
+
+[向导](备份恢复.md) · [任务与验收](../tasks/BIIN-032.md) · [切换前检查](../lib/workspace-replacement.mjs) · [启动恢复](../lib/workspace-swap.mjs)
+
+沿用独立工作台主账号、管理权限、同源、受信任传输、无查询串及密码复验限制。整站接收和重置还要求有财务读写权限及新版启动服务。旧版服务缺字段时客户端保留原有入口。以下路径相对 `/ledger`，提交使用 JSON，只有文件段使用二进制。
+
+| 请求 | 行为 |
+| --- | --- |
+| GET /api/maintenance | 增加 `movePaused` 和 `workspaceSwapEnabled`。专用备份增加 `purpose` 和 `downloaded` |
+| POST /api/maintenance | 原 `backup` 可加 `purpose: "move"` 或 `"reset"`。前者先持久暂停旧站的业务请求，后者绑定当前登录并记录业务摘要。均要求独立备份密码和登录密码，均在隔离目录试恢复。未指定用途时保留普通备份行为 |
+| GET /api/maintenance/download/{id} | 按原协议下载，仅完整传输完成后记录下载成功。重置备份限发起会话查看与下载。服务端无法感知用户是否保留了本地文件，另需主动勾选 |
+| POST /api/maintenance | `action: "resume"` 与 `currentPassword` 只解除旧站暂停。已暂停的旧站可登录、重新打包、下载或取消搬家。禁止工作台业务、分享、外部提交、升级与其他切换 |
+| POST /api/workspace-change | `start` 传 `size`，仅空白目标返回 `id, chunkSize`。同一工作台限一个整站上传。临时目录和文件名完全由服务端指定 |
+| POST /api/workspace-change/chunk | `application/octet-stream`，头 `X-Import-Id`、`X-Import-Offset`。顺序追加，每段最多 4 MiB，返回下一 `offset` |
+| POST /api/workspace-change | `preview` 传 `id, password`，隔离验证归档、账号、数据库、附件和云盘，返回 `id, summary, expiresSeconds`。摘要仅含工作台名称和记录、项目、账号、文件数。30 分钟空闲过期，用 `cancel, id` 取消 |
+| POST /api/workspace-change | `restore` 传预检的 `id`，或 `reset` 传 1 小时内完整下载的 `backupId`。均需 `currentPassword` 和 `confirm: true`。202 的 `{accepted:true,id}` 仅表示已受理，禁止自动重发 |
+| GET /health | 仅当 `X-Workspace-Change` 匹配最后受理且已结束的操作时，附带 `workspaceChange: {id,status}`。状态为 `completed` 或 `failed`。切换中可能短暂断连或 503。失去回执时只查询并重新登录核对 |
+
+向导不接收服务器命令、路径、主机名或证书。整站备份只用于受控的自有工作台。接收时保留目标的发布信任，撤销旧会话和未完成的激活、开通、外部报销邀请。新站使用归档内的业务凭据。重置使用新的内部密钥，只保留本地主账号登录和名称，恢复默认设置与当月启用日。在用目标不会被整站导入或片场账本导入直接覆盖。
+
+切换前暂停接入，等候工作进程退出，复核目标业务摘要和待启用目录的完整性。临时文件、自动备份、会话及瞬时认证活动不计入业务变化。同文件系统重命名并持久记录中间状态，候选工作台启动成功并写入完成记录后才开放服务。失败优先回到原目录，目录身份不确定时拒绝创建新库。部署必须同时更新启动器和服务文件，旧启动器单独接收 OTA 时不开放目录切换。旧版在线配对通道和原有账套接口保留。
+
 ## BIIN-031 · 导入片场账本
 
 [任务与验收](../tasks/BIIN-031.md) · [操作说明](备份恢复.md) · [上传与会话](../cloud/filmledger-import.mjs) · [账套校验与写入](../desktop/filmledger-import.mjs)

@@ -24,6 +24,8 @@ import {initializeStore,OWNER} from '../desktop/store.mjs';
 import * as dataRoute from '../desktop/data-route.mjs';
 import * as filesRoute from '../desktop/files-route.mjs';
 import {createFilmledgerImport,chunkSize as importChunkSize} from './filmledger-import.mjs';
+import {parentPort,workerData} from 'node:worker_threads';
+import {createWorkspaceChange,sourceHold} from './workspace-change.mjs';
 import {createMaintenance} from './maintenance.mjs';
 import {createLedgerExports} from '../desktop/ledger-exports.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
@@ -74,19 +76,43 @@ const accounts=createAgencyAccounts({store});
 const standalone=process.env.BAICE_STANDALONE==='1';
 const taxService=createTaxService({store,saveOps,ask:askWorkspaceAI,status:workspaceAIStatus});
 const maintenance=standalone?createMaintenance({root,cloud:process.platform==='linux'&&!!process.env.BAICE_PUBLIC_ORIGIN}):null;
+const hold=standalone?sourceHold(root):null;
+const workspaceSwapEnabled=standalone&&workerData?.workspaceSwapEnabled===true&&!!parentPort;
+let swapPending=workerData?.workspaceSwapPending===true,swapResult=workerData?.workspaceSwap,inFlight=0;
+function checkQuiet(){
+ if(inFlight>1||publishTimer||publishing||assistantTasks.busy()||driveNaming?.busy()||
+    store.sqlite.prepare("SELECT 1 FROM project_recognition_jobs WHERE state IN ('queued','running') LIMIT 1").get())
+  throw fail('还有请求或后台任务正在处理，请等大家保存并退出后重试。',409);
+}
+const change=standalone?createWorkspaceChange({
+ root,enabled:workspaceSwapEnabled,pending:swapPending,protect:maintenance.protection,
+ available:()=>!stopping&&!hold.active()&&!swapPending&&!updates?.busy?.()&&!maintenance.busy()&&!filmledgerImport.busy(),
+ commit(message){
+  checkQuiet();
+  swapPending=true;
+  // Send only after the handler has queued its 202 response. The parent closes
+  // the listener and drains accepted requests before validating the old store.
+  setImmediate(()=>parentPort.postMessage(message));
+ }
+}):null;
 const filmledgerImport=standalone?createFilmledgerImport({
- root,store,exclusive,available:()=>!stopping&&!updates?.busy?.()&&!maintenance.busy(),
+ root,store,exclusive,available:()=>!stopping&&!hold.active()&&!swapPending&&!change.busy()&&!updates?.busy?.()&&!maintenance.busy(),
  afterImport:autoBackup
 }):null;
 const ledgerExports=createLedgerExports({directory:store.directory});
 
 const opc=createOpcNetwork({store,root,bridgeToken,drive,saveOps,exclusive,analyzed:(actor,input)=>analyzed(actor,input)});
 const website=createWebsite({store,root,drive,opc});
-let publishTimer;
+let publishTimer,publishing=0;
 function updateSharedPlan(ops){
  if(!Array.isArray(ops)||!ops.some(o=>o?.action==='delete'||['project','projectPlan'].includes(o?.record?.kind)))return;
  clearTimeout(publishTimer);
- publishTimer=setTimeout(()=>opc.syncProjects().catch(()=>{}),250);
+ publishTimer=setTimeout(()=>{
+  publishTimer=null;
+  if(hold?.active()||swapPending)return;
+  publishing++;
+  opc.syncProjects().catch(()=>{}).finally(()=>publishing--);
+ },250);
  publishTimer.unref();
 }
 async function statementUpload(req,res,actor){
@@ -171,8 +197,8 @@ async function workspaceAPI(req,res,p,u,actor){
   }
   if(p.startsWith('/api/updates/')){
    const {createUpdates}=await import('./updates.mjs');
-   updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION,maintenance});
-   if(p==='/api/updates/install'&&(maintenance?.busy()||filmledgerImport?.busy()))throw fail('请等备份或迁移结束再升级。',409);
+   updates??=createUpdates({root,bridgeToken,send,bodyJSON,version:VERSION,maintenance:{busy:()=>maintenance?.busy()||change?.busy()||filmledgerImport?.busy()||swapPending||hold?.active()}});
+   if(p==='/api/updates/install'&&(maintenance?.busy()||filmledgerImport?.busy()||change?.busy()))throw fail('请等备份或迁移结束再升级。',409);
    return await updates.handle({req,res,path:p,actor,query:u.searchParams});
   }
   if(p.startsWith('/api/opening/')){
@@ -541,6 +567,8 @@ async function handleExternal(req,res,p){
 import {isIP} from 'node:net';
 async function route(req,res){
  const u=new URL(req.url,'http://filmledger.local');
+ if(swapPending||stopping)throw fail('工作台正在切换，请稍后重新登录。',503);
+ if(hold?.active()&&u.pathname==='/ledger/internal/setup/reissue')throw fail('旧站已暂停。',423);
  if(u.pathname==='/ledger/internal/setup/reissue')return reissueSetup(req,res,u);
  if(standalone){
   const host=process.env.BAICE_PUBLIC_ORIGIN?new URL(process.env.BAICE_PUBLIC_ORIGIN).host:loopbackHost(req);
@@ -559,12 +587,25 @@ async function route(req,res){
   if(u.pathname==='/'&&req.method==='GET'&&!localSession(req).present)return send(res,Buffer.alloc(0),302,{location:'/ledger/access/'});
  }
  const p=u.pathname;
+ if(hold?.active()){
+  if(req.method==='GET'&&['/','/index.html','/move-paused.js'].includes(p)){
+   const js=p==='/move-paused.js';
+   return send(res,fs.readFileSync(path.join(source,'public',js?'move-paused.js':'move-paused.html')),200,{
+    'content-type':js?'text/javascript; charset=utf-8':'text/html; charset=utf-8',
+    'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+   });
+  }
+  const allowed=['/api/maintenance','/auth/login','/auth/logout'].includes(p)||
+   req.method==='GET'&&(['/auth/me','/auth/setup','/health','/icon.png'].includes(p)||p.startsWith('/access/')||
+     p.startsWith('/api/maintenance/download/')||p.startsWith('/guide/'));
+  if(!allowed)throw fail('搬家期间旧站已暂停。请刷新页面查看搬家进度。',423);
+ }
  if(p==='/guide'||p.startsWith('/guide/'))return publicGuide(req,res,p);
  if(p.startsWith('/share/d/')||p.startsWith('/share/w/')||p.startsWith('/share/c/'))return workspaceAPI(req,res,p,u,null);
  if(p.startsWith('/auth/'))return handleLocalAuth(req,res,p);
  if(p==='/external/agency')return handleExternalAgency(req,res,u.search);
  if(p===externalPath.slice(0,-1)||p.startsWith(externalPath))return handleExternal(req,res,p);
- if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,features:['joint-finance','tax-reminders','project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
+ if(req.method==='GET'&&p==='/health')return send(res,{ok:true,version:VERSION,...(swapResult&&req.headers['x-workspace-change']===swapResult.id?{workspaceChange:{id:swapResult.id,status:swapResult.status}}:{}),features:['joint-finance','tax-reminders','project-assessment','company-reference-prices','project-reimbursements','external-reimbursement-intake','external-reimbursement-bank','external-reimbursement-ocr','reimbursement-mixed-vouchers','reimbursement-pdf-text','reimbursement-advance-settlement','business-cases','project-position','project-addons','doubao-receipts','contract-textboxes','contract-multiline-docx','shared-contract-ai','native-contracts','doubao-contacts','shared-project-identifiers','attachment-preview','doubao-project-lifecycle','project-recognition-jobs','project-workbook-batches']});
  if(p.startsWith('/internal/')){
   if(req.method!=='GET'||!secureEqual((req.headers.authorization||'').replace(/^Bearer /,''),bridgeToken))throw fail('Unauthorized',401);
   const records=store.snapshot().records;
@@ -582,13 +623,15 @@ async function route(req,res){
   if(standalone)bindWorkspaceActor(actor);
   // Installed clients including iOS only accept direct same-origin API downloads.
   if(p==='/api/guide/manual.pdf')return publicGuide(req,res,'/guide/manual.pdf');
-  if(p==='/api/maintenance'||p.startsWith('/api/maintenance/')){
+  const changing=p==='/api/workspace-change'||p==='/api/workspace-change/chunk';
+  if(changing||p==='/api/maintenance'||p.startsWith('/api/maintenance/')){
    if(!maintenance||!studioAdmin(actor)||!accounts.isWorkspaceOwner(actor.id)||scopedStaff(actor))throw fail('仅限本工作台主账号。',403);
    const origin=requireSetupTransport(req);
    if(req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从工作台设置操作。',403);
+   const identity=crypto.createHash('sha256').update(JSON.stringify([actor.id,localSession(req).token])).digest('hex');
    const file=/^\/api\/maintenance\/download\/([a-f0-9-]{36})$/.exec(p);
-   if(file&&req.method==='GET')return maintenance.download(actor.id,file[1],req,res);
-   if(p==='/api/maintenance/filmledger'||p==='/api/maintenance/filmledger/chunk'){
+   if(file&&req.method==='GET')return maintenance.download(actor.id,file[1],req,res,identity);
+   if(changing||p==='/api/maintenance/filmledger'||p==='/api/maintenance/filmledger/chunk'){
     if(req.method!=='POST')throw fail('仅支持提交。',405);
     if(req.headers.origin!==origin||!has(actor,'finance.write')||!has(actor,'finance.read'))throw fail('请由主账号在当前工作台操作。',403);
     const chunk=p.endsWith('/chunk');
@@ -603,23 +646,34 @@ async function route(req,res){
         !has(current,'finance.write')||!has(current,'finance.read'))throw fail('请重新登录当前工作台主账号。',401);
     };
     authenticate();
-    const result=await filmledgerImport.handle({owner:actor.id,session,input,bytes:data,authenticate,
-     reauthenticate:password=>accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,'filmledger')});
-    return send(res,result);
+    if(!input||typeof input!=='object'||(!chunk&&input.action==='chunk'))throw fail('请求格式无效。',400);
+    const result=await (changing?change:filmledgerImport).handle({owner:actor.id,session,input,bytes:data,authenticate,
+     reauthenticate:(password,action)=>accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,changing?action:'filmledger')});
+    return send(res,result,changing&&result.accepted?202:200);
    }
    if(p!=='/api/maintenance')throw fail('操作不存在。',404);
-   if(req.method==='GET')return send(res,await maintenance.handle(actor.id));
+   const status=result=>({...result,movePaused:hold.active(),workspaceSwapEnabled});
+   if(req.method==='GET')return send(res,status(await maintenance.handle(actor.id,null,null,{identity})));
    if(req.method!=='POST')throw fail('仅支持读取或提交。',405);
    if(req.headers.origin!==origin)throw fail('请从工作台设置操作。',403);
    if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
    const body=await bodyJSON(req,8192);
-   if(filmledgerImport?.busy())throw fail('请等账套导入结束再操作。',409);
+   if(hold.active()&&body.action!=='resume'&&!(body.action==='backup'&&body.purpose==='move'))throw fail('请先完成搬家或恢复旧站。',423);
+   if(body.purpose==='reset'&&!workspaceSwapEnabled)throw fail('请先让 ChatGPT Work 更新工作台启动服务。',409);
+   if(filmledgerImport?.busy()||change.busy()||swapPending)throw fail('请等账套导入结束再操作。',409);
    if(updates?.busy?.())throw fail('请等工作台升级结束再操作。',409);
    const result=await maintenance.handle(actor.id,body,async password=>{
     await accounts.verifyMaintenance(actor,password,authRequestContext(req).ip,body.action);
-    if(accounts.authenticate(localSession(req).token)?.id!==actor.id)throw fail('请重新登录。',401);
+    const current=accounts.authenticate(localSession(req).token);
+    if(current?.id!==actor.id||!studioAdmin(current)||scopedStaff(current)||!accounts.isWorkspaceOwner(current.id))throw fail('请重新登录。',401);
+   },{
+    identity,
+    beforeBackup(purpose){
+     if(purpose==='move'){checkQuiet();hold.pause()}
+    },
+    resume(){hold.resume();projects.resumeJobs()}
    });
-   return send(res,result,202);
+   return send(res,status(result),202);
   }
   if(p==='/api/mobile/tax-reminders'){
    if(!standalone||!localActor(actor)||!has(actor,'finance.read'))throw fail('需要独立工作台财务查看权限。',403);
@@ -868,7 +922,7 @@ async function route(req,res){
     try{fs.writeFileSync(dest,Buffer.from(await file.arrayBuffer()),{mode:0o600});const i=inspectBackup(dest);i.zip.close();const id=crypto.randomUUID();previews.set(id,{directory,file:dest,revision:store.revision(),actor:actor.id,expires:Date.now()+600000});return send(res,{confirmation:id,records:i.records,files:i.files,date:i.date,currentRecords:store.snapshot().records.length,expiresSeconds:600})}catch(e){fs.rmSync(directory,{recursive:true,force:true});throw e}
    }
    if(p==='/api/backup/restore'&&req.method==='POST'){
-    if(maintenance?.busy()||filmledgerImport?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
+    if(maintenance?.busy()||filmledgerImport?.busy()||change?.busy())throw fail('请等备份或迁移结束再恢复账套。',409);
     const b=await bodyJSON(req),i=previews.get(b.confirmation);if(!i||i.expires<Date.now()||i.actor!==actor.id)throw fail('预览已过期，请重新上传',409);if(store.revision()!==i.revision)throw fail('账套在预览后有更新，请重新预览',409);
     const action=installedLocal?'替换本机账套':'替换云端账套';
     if(store.snapshot().records.length&&b.replace!==action)throw fail('已有数据，请输入“'+action+'”确认替换',409);
@@ -909,20 +963,32 @@ async function route(req,res){
  }
  send(res,output,200,{'Content-Type':types[n.split('.').at(-1)]||'application/octet-stream','Content-Security-Policy':collaboration?collaborationCSP:"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...(collaboration?collaborationHeaders:{}),...(n==='sw.js'?{'Service-Worker-Allowed':'/ledger/'}:{})});
 }
-export const server=http.createServer((req,res)=>workspaceRequest(()=>route(req,res)).catch(e=>{
+async function dispatch(req,res){
+ // Include reads that can trigger synchronization or background jobs.
+ const count=!/^\/(?:ledger\/)?(?:health|api\/maintenance|auth\/me)$/.test(req.url)||req.method!=='GET';
+ if(count)inFlight++;
+ try{return await route(req,res)}
+ finally{if(count)inFlight--}
+}
+export const server=http.createServer((req,res)=>workspaceRequest(()=>dispatch(req,res)).catch(e=>{
  if(e?.arkSafe||e?.receiptSafe===true)return send(res,{error:e.message},e.status||502);
  if(res.headersSent)return res.destroy();
  if(req.baiceworkLocal&&(!e.status||e.status>=500))return send(res,{error:'柏策work暂未完成此操作，请稍后重试。'},e.status||500);
  return send(res,{error:e.status?e.message:'操作未完成：'+String(e.message||'服务器错误').slice(0,180)},e.status||400);
 }));
 server.requestTimeout=600000;server.headersTimeout=15000;
-const timer=setInterval(()=>{cleanPreviews();exclusive(()=>{externalReimbursements.cleanup();dailyBackup(store,root);backupError='' }).catch(()=>{backupError='自动备份未完成'})},3600000);timer.unref();
-server.listen(Number(process.env.LEDGER_PORT||8787),process.env.LEDGER_HOST||'127.0.0.1',()=>{projects.resumeJobs();console.log('Filmledger cloud v'+VERSION+' ready port='+server.address().port);});
+if(workspaceSwapEnabled)parentPort.on('message',message=>{
+ if(message?.type!=='workspace-swap-ready')return;
+ swapPending=false;swapResult=message.workspaceSwap;
+ if(!hold.active())projects.resumeJobs();
+});
+const timer=setInterval(()=>{if(hold?.active()||swapPending)return;cleanPreviews();exclusive(()=>{externalReimbursements.cleanup();dailyBackup(store,root);backupError='' }).catch(()=>{backupError='自动备份未完成'})},3600000);timer.unref();
+server.listen(Number(process.env.LEDGER_PORT||8787),process.env.LEDGER_HOST||'127.0.0.1',()=>{if(!swapPending&&!hold?.active())projects.resumeJobs();console.log('Filmledger cloud v'+VERSION+' ready port='+server.address().port);});
 export async function shutdownForUpdate(){
  if(stopping)return;
  stopping=true;driveNaming?.shutdown();assistantTasks.shutdown();projects.stopJobs();clearInterval(timer);clearTimeout(backupTimer);clearTimeout(publishTimer);
  await new Promise(resolve=>server.close(resolve));await queue;
- filmledgerImport?.shutdown();
+ filmledgerImport?.shutdown();change?.shutdown();
  await Promise.all([maintenance?.shutdown(),ledgerExports.shutdown()]);clearTimeout(backupTimer);clearTimeout(publishTimer);backup();store.close();
 }
 async function stop(){if(stopping)return;await shutdownForUpdate();process.exit(0)}
