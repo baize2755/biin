@@ -138,12 +138,19 @@ async function sha256(bytes){
 const decode = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 function json(bytes,code){
   try{
-    return JSON.parse(typeof bytes==='string'?bytes:decode.decode(bytes),(key,value)=>{
+    let sealed=0;
+    const result=JSON.parse(typeof bytes==='string'?bytes:decode.decode(bytes),(key,value)=>{
+      if(key==='externalBankEnvelope')sealed++;
       requireCheck(!['__proto__','constructor','prototype'].includes(key)&&
         !(typeof value==='number'&&!Number.isFinite(value)),code);
       return value;
     });
-  }catch{throw new CheckError(code)}
+    if(sealed){
+      const rows=code==='schema'&&Array.isArray(result?.records)?result.records:code==='records'?[result]:[];
+      requireCheck(rows.filter(row=>row&&Object.hasOwn(row,'externalBankEnvelope')).length===sealed,'external');
+    }
+    return result;
+  }catch(error){throw error instanceof CheckError?error:new CheckError(code)}
 }
 const text = (value,limit=Infinity) => typeof value==='string' && value.length>0 && value.length<=limit && !value.includes('\0');
 const date = value => text(value,64)&&Number.isFinite(Date.parse(value));
@@ -223,6 +230,34 @@ const allowedMime=new Set([
 const kinds=new Set(['projectPlan','projectDocument','contractTemplate','contract','contractEvent',
   'projectAddon','businessLink','projectReimbursement','workReminder','entry','project','contact',
   'employee','payroll','labor','asset','settings','adjustment','taxPeriod','close','opening']);
+// Standalone copy of lib/filmledger-portable.mjs. Kept in sync by tests.
+function legacyEmptyDelete(a){
+ return a?.action==='manualDelete'&&a.before==='{}'&&a.after===''&&
+  typeof a.record_id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(a.record_id);
+}
+
+function receiptCheck(){
+ const bills=new Map(),receipts=new Map();
+ function accept(row,id){
+  if(!row||!Object.hasOwn(row,'externalBankEnvelope'))return true;
+  const {externalBankEnvelope:sealed,externalReceipt:receipt}=row;
+  if(row.kind!=='projectReimbursement'||row.id!==id||typeof id!=='string'||
+     !/^external-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id)||
+     typeof receipt!=='string'||!/^BXW-[A-F0-9]{16}$/.test(receipt)||
+     typeof sealed!=='string'||sealed.length<160||sealed.length>4096||!/^[A-Za-z0-9_-]+$/.test(sealed))return false;
+  // A base64url value must not have padding, extra unused bits or missing bytes.
+  const raw=sealed.replaceAll('-','+').replaceAll('_','/');
+  if(raw.length%4===1||btoa(atob(raw)).replace(/=+$/,'')!==raw)return false;
+  const current=bills.get(id);
+  if(current)return current.receipt===receipt&&current.sealed===sealed;
+  if(receipts.has(receipt))return false;
+  bills.set(id,{receipt,sealed});
+  receipts.set(receipt,id);
+  return true;
+ }
+ return {accept,get size(){return bills.size}};
+}
+
 function checkLedger(data,entries,report){
   report.app=data?.app==='filmledger-offline'?'offline':data?.app==='filmledger-cloud'?'cloud':'unknown';
   report.schema=data?.schema===1?'v1':'unknown';
@@ -236,16 +271,16 @@ function checkLedger(data,entries,report){
       !/^\.+$/.test(value)&&(!owner||owner===value),'owner');
     owner=value;
   }
-  const auditIds=new Set();
+  const auditIds=new Set(),receipts=receiptCheck();
   for(const a of audit){
     requireCheck(recordId(a?.id)&&!auditIds.has(a.id)&&date(a.at)&&text(a.action,8192)&&recordId(a.record_id),'records');
     requireCheck(!a.id.startsWith('finlink_')&&!/^fin_[a-f0-9]{64}$/.test(a.record_id),'external');
-    for(const encoded of [a.before,a.after]){
+    if(!legacyEmptyDelete(a))for(const encoded of [a.before,a.after]){
       if(encoded===null)continue;
       requireCheck(text(encoded,4_000_000),'records');
       const history=json(encoded,'records');
       requireCheck(history&&typeof history==='object'&&!Array.isArray(history),'records');
-      requireCheck(!history.externalBankEnvelope,'external');
+      requireCheck(receipts.accept(history,a.record_id),'external');
     }
     if(a.owner!==undefined)checkOwner(a.owner);
     auditIds.add(a.id);
@@ -268,7 +303,7 @@ function checkLedger(data,entries,report){
     requireCheck(kinds.has(row.kind),'unsupported');
     requireCheck((row.kind==='settings')===(row.id==='settings'),'records');
     requireCheck(!row.opcOrderId&&!row.crmOpportunityId&&!row.driveId&&!row.driveFileId&&
-      !row.externalBankEnvelope&&!/^fin_[a-f0-9]{64}$/.test(row.id),'external');
+      receipts.accept(row,row.id)&&!/^fin_[a-f0-9]{64}$/.test(row.id),'external');
     ids.set(row.id,row.kind);
     if(row.kind==='project')projects++;
     if(row.kind==='entry')entriesCount++;
@@ -306,7 +341,7 @@ function checkLedger(data,entries,report){
       links(row.payment?.attachments);
     }
   }
-  return {projects,entries:entriesCount,audit:audit.length,files:files.size,records:records.length};
+  return {encryptedBills:receipts.size,projects,entries:entriesCount,audit:audit.length,files:files.size,records:records.length};
 }
 async function inspect(file,report,signal){
   requireCheck(file&&/\.flbackup$/i.test(file.name),'select');
@@ -367,6 +402,7 @@ function show(report,counts){
   $('hint').textContent=counts?
     '请用主账号登录刚开通的空白工作台，进入「公司与设置 → 工作台与备份 → 高级维护 → 导入片场账本」，选择原文件并核对预览。':problems[report.code];
   if(counts){
+    if(counts.encryptedBills)$('hint').textContent+=' 其中 '+counts.encryptedBills+' 张报销单含加密收款资料。密钥留在旧服务器，请保留旧系统，付款前另行核实账号。';
     $('stats').hidden=false;
     for(const id of ['projects','entries','audit','files'])$(id).textContent=counts[id].toLocaleString('zh-CN');
     $('total').textContent='账套记录共 '+counts.records.toLocaleString('zh-CN')+' 条，附件和操作记录另计。';

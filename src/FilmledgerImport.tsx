@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-import {Check,CheckCircle2,FileArchive,RefreshCw,Upload} from 'lucide-react';
+import {ShieldCheck,Check,CheckCircle2,FileArchive,RefreshCw,Upload} from 'lucide-react';
 
 const endpoint='/ledger/api/maintenance/filmledger';
-type Preview={records:number;projects:number;entries:number;files:number;audit:number;date:string;expiresSeconds:number;contacts?:number;contracts?:number;settings?:boolean};
+type Preview={records:number;projects:number;entries:number;files:number;audit:number;date:string;expiresSeconds:number;contacts?:number;contracts?:number;settings?:boolean;encryptedBills?:number};
 type Step='choose'|'upload'|'inspect'|'preview'|'commit'|'done'|'unknown';
 type Job={id?:string;abort:AbortController;committing?:boolean};
 type Props={workspaceName?:string;busy:boolean;close:()=>void};
@@ -44,6 +44,11 @@ function Summary({data}:{data:Preview}){
  return <>
   <p>备份时间　{new Date(data.date).toLocaleString('zh-CN',{hour12:false})}</p>
   <dl className="fl-counts">{metrics.map(([label,n])=><div key={label}><dt>{label}</dt><dd>{count(n)}</dd></div>)}</dl>
+  {!!data.encryptedBills&&<p className="fl-encrypted" role="note">
+   <ShieldCheck size={17} aria-hidden="true"/>
+   <span><strong>{count(data.encryptedBills)} 张报销单含加密收款资料</strong>
+   报销记录和付款状态会保留。备份不含旧服务器的解密密钥，新工作台可能无法查看收款账号。请保留旧系统，付款前另行核实账号。</span>
+  </p>}
  </>;
 }
 
@@ -106,7 +111,7 @@ export default function FilmledgerImport({workspaceName,busy,close}:Props){
    go('inspect');
    const data:Preview=await action({action:'preview',id},deadline(job,14*60*1000));
    if(active.current!==job)return;
-   if(![data.records,data.projects,data.entries,data.files,data.audit,data.expiresSeconds].every(n=>Number.isSafeInteger(n)&&n>=0)
+   if(![data.records,data.projects,data.entries,data.files,data.audit,data.expiresSeconds,data.encryptedBills??0].every(n=>Number.isSafeInteger(n)&&n>=0)
       ||!Number.isFinite(Date.parse(data.date)))throw Error();
    show(data);setExpiry(Date.now()+data.expiresSeconds*1000);go('preview');
   }catch(e){

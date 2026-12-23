@@ -1,5 +1,6 @@
 // Local detailed diagnosis. Return only enumerated check names and result
 // categories. Never serialize IDs, names, values, arbitrary keys or messages.
+import {legacyEmptyDelete,receiptCheck} from '../lib/filmledger-portable.mjs';
 import {validateRecord,calculate,recordDates,DEFAULTS} from '../lib/ledger.mjs';
 import {validateAdvanceCapacity} from '../lib/reimbursement-advances.mjs';
 import {vatChoiceErrors} from '../lib/vat-choice.mjs';
@@ -29,7 +30,7 @@ const known=new Set(['projectPlan','projectDocument','contractTemplate','contrac
 const validText=(s,max)=>typeof s==='string'&&!!s&&s.length<=max&&!s.includes('\0');
 export function diagnose(data){
  const flags=new Set(),alarm=s=>flags.add(s);
- const seen=new Set();
+ const seen=new Set(),receipts=receiptCheck();
  const hasId=(key,s)=>{
   const type=shape(s);
   if(type!=='plain')alarm(key+'.'+type);
@@ -44,6 +45,8 @@ export function diagnose(data){
   if(!validText(a?.action,8192))alarm('audit.action.'+shape(a?.action));
   hasId('audit.reference',a?.record_id);
   if(!a?.record_id&&a?.recordId)alarm('audit.camelCase');
+  if(a?.id?.startsWith?.('finlink_')||/^fin_[a-f0-9]{64}$/.test(a?.record_id))alarm('external.link');
+  if(legacyEmptyDelete(a))continue;
   for(const side of ['before','after']){
    const value=a?.[side];
    if(value===null)continue;
@@ -54,7 +57,7 @@ export function diagnose(data){
      return v;
     });
     if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))alarm('audit.'+side+'.json-'+shape(parsed));
-    if(parsed?.externalBankEnvelope)alarm('external.envelope');
+    if(!receipts.accept(parsed,a?.record_id))alarm('external.envelope');
    }catch{alarm('audit.'+side+'.nonJson')}
   }
  }
@@ -70,7 +73,7 @@ export function diagnose(data){
   if((r?.kind==='settings')!==(r?.id==='settings'))alarm('row.settings.key');
   if(r?.kind==='taxPeriod'&&r.id!=='tax-'+r.month||r?.kind==='close'&&r.id!=='close-'+r.month)alarm('row.month.key');
   if(r?.kind==='projectReimbursement'&&!Array.isArray(r.lines))alarm('row.lines.'+shape(r?.lines));
-  if(r?.opcOrderId||r?.crmOpportunityId||r?.driveId||r?.driveFileId||r?.externalBankEnvelope)alarm('external.link');
+  if(r?.opcOrderId||r?.crmOpportunityId||r?.driveId||r?.driveFileId||!receipts.accept(r,r?.id)||/^fin_[a-f0-9]{64}$/.test(r?.id))alarm('external.link');
   if(Array.isArray(r?.attachments)&&r.attachments.some(a=>!attachments.has(a?.id)))alarm('row.attachment');
   try{
    for(const error of validateRecord(r,records)){

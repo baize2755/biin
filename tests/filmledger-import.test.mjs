@@ -274,3 +274,61 @@ test('只有公司名称的旧设置也受保护，缺少财税参数且无法�
  assert.equal(store.revision(),1);
  assert.deepEqual(fs.readdirSync(store.attachments),[]);
 });
+
+test('旧版手动删除的空结果可原样迁入，其他操作不能借用空串，也不能导入跨公司资金关联',t=>{
+ const {file,store,commit}=fixture(t);
+ const deletion={record_id:randomUUID(),action:'manualDelete',before:'{}',after:''};
+ const {data}=legacy(file,d=>Object.assign(d.audit[0],deletion));
+ assert.equal(commit().audit,1);
+ const archived=store.snapshot().audit.find(a=>a.id===data.audit[0].id);
+ assert.deepEqual({...archived},{...data.audit[0],owner:OWNER});
+ const bad=[
+  {action:'create'},{record_id:'plain-id'},{before:'[]'},{before:null},{before:'{"kind":"entry"}'},
+  {after:' '},{after:'null'},{id:'finlink_'+'a'.repeat(64)},{record_id:'fin_'+'b'.repeat(64),after:null}
+ ];
+ for(const [i,override] of bad.entries()){
+  const other=file+'.bad'+i;
+  legacy(other,d=>Object.assign(d.audit[0],deletion,override));
+  assert.throws(()=>inspectFilmledger(other),{status:400});
+ }
+});
+
+test('报销历史允许保留与回执匹配的密文，拒绝错配、嵌套、截断和无关记录',t=>{
+ const {file,store,commit}=fixture(t);
+ const bill={kind:'projectReimbursement',id:'external-'+randomUUID(),externalReceipt:'BXW-AB0123456789ABCD',
+  externalBankEnvelope:Buffer.alloc(180,175).toString('base64url')};
+ const snapshot=JSON.stringify(bill);
+ function historic(data){
+  Object.assign(data.audit[0],{record_id:bill.id,before:snapshot,after:null});
+ }
+ const {data}=legacy(file,d=>{
+  historic(d);
+  d.audit[0].before=snapshot.replace('externalBankEnvelope','externalBankEnvel\\u006fpe');
+ });
+ const preview=inspectFilmledger(file);
+ assert.equal(preview.encryptedBills,1);
+ assert.ok(!JSON.stringify(preview).includes(bill.externalBankEnvelope));
+ assert.equal(commit().encryptedBills,1);
+ const record=store.snapshot().audit.find(a=>a.id===data.audit[0].id);
+ assert.equal(record.before,snapshot);
+ assert.deepEqual(JSON.parse(record.before),bill);
+ const bad=[
+  d=>{d.audit[0].record_id='external-'+randomUUID()},
+  d=>{d.audit[0].before=JSON.stringify({...bill,kind:'entry'})},
+  d=>{d.audit[0].before=JSON.stringify({...bill,externalReceipt:'unknown'})},
+  d=>{d.audit[0].before=JSON.stringify({...bill,externalBankEnvelope:'short'})},
+  d=>{d.audit[0].before=JSON.stringify({...bill,externalBankEnvelope:bill.externalBankEnvelope+'='})},
+  d=>{d.audit[0].before=JSON.stringify({...bill,externalBankEnvelope:bill.externalBankEnvelope+'A'})},
+  d=>{d.audit[0].before=JSON.stringify({...bill,externalBankEnvelope:bill.externalBankEnvelope+'AB'})},
+  d=>{d.audit[0].before=JSON.stringify({nested:bill})},
+  d=>{d.records[0].nested=bill},
+  d=>{d.audit[0].after=JSON.stringify({...bill,externalReceipt:'BXW-FFFFFFFFFFFFFFFF'})},
+  d=>{d.audit[0].after=JSON.stringify({...bill,externalBankEnvelope:Buffer.alloc(180).toString('base64url')})},
+  d=>{const id='external-'+randomUUID();d.audit.push({...d.audit[0],id:randomUUID(),record_id:id,before:JSON.stringify({...bill,id})})}
+ ];
+ for(const [i,edit] of bad.entries()){
+  const other=file+'.bad'+i;
+  legacy(other,d=>{historic(d);edit(d)});
+  assert.throws(()=>inspectFilmledger(other),e=>e.status===400&&!e.message.includes(bill.externalBankEnvelope),'case '+i);
+ }
+});

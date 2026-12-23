@@ -12,11 +12,12 @@
 | --- | --- | --- |
 | 开始 | `action=start`，`size` 为完整文件的字节数 | 返回 `id,chunkSize`。每个工作台一次处理一份临时备份 |
 | 顺序上传 | `POST /ledger/api/maintenance/filmledger/chunk`，`application/octet-stream`，请求头 `X-Import-Id` 和 `X-Import-Offset`。从 0 开始，每段最多 4 MiB | `offset` 为下一段的首字节位置，客户端核对后再继续 |
-| 试导入 | `action=preview` 和 `id`，须已收齐文件 | 返回 `date,records,projects,entries,contacts,contracts,files,audit,settings,expiresSeconds`。数量按来源统计，`settings` 表示是否包含设置。预览不写目标账套 |
+| 试导入 | `action=preview` 和 `id`，须已收齐文件 | 返回 `date,records,projects,entries,contacts,contracts,files,audit,settings,expiresSeconds`。数量按来源统计，`settings` 表示是否包含设置。有加密收款资料时附加正整数 `encryptedBills`，按来源报销单编号去重，包含操作历史。预览不写目标账套 |
 | 确认 | `action=confirm`、`id`、布尔值 `confirm=true` 和当前主账号登录密码 `currentPassword` | 成功返回 `ok=true`、新 `revision` 和来源摘要。确认操作不得自动重试 |
 | 取消 | `action=cancel` 和 `id` | 返回 `ok=true`。试导入中取消会在工作线程结束后清理。开始正式写入后不可用此操作撤销 |
 
 - **文件范围。** 接受原始未加密、无压缩的 ZIP32 账套，文件最大 4 GiB 减 1 字节，单项不超过 256 MiB。清单为 `filmledger-full-backup` 第 1 版，数据为 `filmledger-offline` 或 `filmledger-cloud` 的 schema 1。核对目录、文件头、大小、CRC、清单 SHA-256、业务引用及原件。拒绝混合归属，统一把有效附件归到本账套，保留原 ID。独立账号、云盘、客户管理和协作凭据不随账套导入。
+- **片场账本历史格式。** 支持旧版 `manualDelete` 记录的特定空快照组合，保留删除历史。只允许外部报销单及其对应历史在顶层携带符合格式的加密收款字段，核对单号、回执及同一单据的密文一致性。仅校验密文格式，不代表能在新站解密。旧站收款密钥不随账套导入。摘要、账套和历史读取接口不返回密文。协作资金关联、云盘及客户管理依赖仍阻止账套导入。
 - **写入保护。** 上传空闲和预览有效期各为 15 分钟。临时工作台试导入后，确认时再次核对密码、会话、文件摘要、账套版本及空白条件。写入前生成并回读 `auto-backups/before-filmledger-*.flbackup`。在事务内写入业务、操作历史、项目编号进度和 `import-filmledger` 记录。出现原件冲突则拒绝覆盖，回滚数据库并撤回本次已放置的原件。
 - **错误处理。** 认证或权限问题返回 401 或 403，文件格式、大小、媒体类型错误可返回 400、413 或 415，任务过期、偏移不符、目标已使用或校验后发生变化可返回 409。确认响应丢失先刷新核对账套。旧服务不支持此入口时应升级目标工作台，禁止自动改用旧版覆盖恢复接口。
 - **验证入口。** [归档与回滚](../tests/filmledger-import.test.mjs)、[权限与会话](../tests/filmledger-http.test.mjs)、[跨服务器浏览器演练](../tests/filmledger-browser.mjs)、[本机自检](../tests/filmledger-offline-browser.mjs) 使用合成测试资料。真实账套可用性须单独核对。

@@ -23,7 +23,8 @@ test('跨服务器 · 从片场账本备份试导入、确认、对账，导出�
  const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+[first.spki,second.spki].join(',')]});
  t.after(()=>browser.close());
  const tmp=path.dirname(first.dataRoot),n=large?16:2;
- const {file,records}=filmledgerSource(tmp,n,17*1024*1024);
+ const {file,records}=filmledgerSource(tmp,n,17*1024*1024,{legacyRecords:true});
+ const bill=records.find(r=>r.kind==='projectReimbursement');
  const initial=fs.readFileSync(path.join(tmp,'source','data','attachments',records.find(r=>r.attachments)?.attachments[0].id));
  const page=await browser.newPage({viewport:{width:1320,height:990},locale:'zh-CN'});
  const allowed=[first.origin,second.origin];
@@ -65,10 +66,43 @@ test('跨服务器 · 从片场账本备份试导入、确认、对账，导出�
   await wizard.locator('input[accept=".flbackup"]').setInputFiles(filename);
   await button(wizard,'检查备份').click();
  }
+ function redacted(text){
+  assert.ok(!text.includes(bill.externalBankEnvelope));
+  assert.doesNotMatch(text,/externalBankEnvelope|0000000012345678|测试垫付人|样例银行/);
+ }
+ async function checkNotice(){
+  const notice=await wizard.innerText();
+  assert.match(notice,/收款资料/);
+  assert.match(notice,/\b1\s*张/);
+  redacted(await wizard.innerHTML());
+ }
+ async function checkPrivateFields(app,result){
+  assert.deepEqual(result.records.find(r=>r.id===bill.id),bill);
+  const history=result.audit.filter(a=>a.record_id===bill.id);
+  assert.equal(history.length,2);
+  for(const value of history.flatMap(a=>[a.before,a.after]).filter(Boolean))
+   assert.equal(JSON.parse(value).externalBankEnvelope,bill.externalBankEnvelope);
+  assert.ok(result.audit.some(a=>a.action==='manualDelete'&&a.before==='{}'&&a.after===''));
+  const cookies=await page.context().cookies(app.origin+'/ledger/api/data');
+  const headers={Cookie:cookies.map(c=>c.name+'='+c.value).join('; ')};
+  async function readPublic(route){
+   const {status,data}=await app.public('/ledger/api/'+route,{headers});
+   assert.equal(status,200);
+   redacted(JSON.stringify(data));
+   return data;
+  }
+  const visible=await readPublic('data');
+  assert.ok(visible.records.some(r=>r.id===bill.id));
+  const audit=await readPublic('data?audit=1');
+  assert.equal(audit.audit.filter(a=>a.recordId===bill.id).length,history.length);
+  const detail=await readPublic('reimbursements?id='+bill.id);
+  assert.deepEqual(detail.bankAccount,{unavailable:true});
+ }
  async function preview(){
   await wizard.getByText('检查通过，尚未写入').or(wizard.getByRole('alert')).first().waitFor();
   assert.equal(await wizard.getByRole('alert').count(),0,await wizard.innerText());
   assert.ok(await button(wizard,'确认导入').isDisabled());
+  await checkNotice();
  }
  async function confirm(password){
   await wizard.getByLabel('当前工作台登录密码').fill(password);
@@ -78,7 +112,9 @@ test('跨服务器 · 从片场账本备份试导入、确认、对账，导出�
  async function validate(app,brand){
   await wizard.getByText('导入完成',{exact:true}).or(wizard.getByRole('alert')).first().waitFor();
   assert.equal(await wizard.getByRole('alert').count(),0,await wizard.innerText());
+  await checkNotice();
   const result=read(app);
+  await checkPrivateFields(app,result);
   assert.equal(result.records.find(r=>r.kind==='settings').workspaceName,brand);
   assert.equal(result.records.length,records.length);
   assert.deepEqual(calculate(result.records).balance,calculate(records).balance);

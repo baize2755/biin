@@ -62,6 +62,9 @@
 .bkp .fl-counts div{padding:10px 12px;background:#f3f7fc;border-radius:8px}
 .bkp .fl-counts dt{font-size:12px;color:#506680}
 .bkp .fl-counts dd{margin:2px 0 0;color:#214271;font-size:19px;font-weight:650}
+.bkp .fl-import .fl-encrypted{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;background:#fff6e6;color:#704511;border-radius:8px;font-size:13px;line-height:1.65}
+.bkp .fl-encrypted svg{flex:none;margin-top:2px}
+.bkp .fl-encrypted strong{display:block;font-size:14px}
 .bkp .fl-import>strong{color:#086459}
 .bkp .fl-confirm{cursor:pointer;min-height:36px;font-size:13px}
 .bkp .fl-confirm input{flex:none;width:18px;height:18px;margin:0;accent-color:#345b94}

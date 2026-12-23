@@ -7,6 +7,8 @@ import path from 'node:path';
 import {chromium} from 'playwright';
 import {makeBackup,inspectBackup} from '../desktop/backup.mjs';
 import {sha256,writeZip} from '../desktop/archive.mjs';
+import {legacyEmptyDelete,receiptCheck} from '../lib/filmledger-portable.mjs';
+import {filmledgerSource} from './filmledger-source.mjs';
 import {demoRecords} from '../lib/ledger.mjs';
 
 const source=new URL('../tools/片场账本备份自检.html',import.meta.url);
@@ -40,6 +42,7 @@ function createLargeFixture(dir){
   return file;
 }
 function createVariant(dir,type){
+  if(type==='legacy')return filmledgerSource(dir,1,2048,{legacyRecords:true}).file;
   const id=randomUUID(),bytes=Buffer.from('small '+marker),owner=marker;
   const entry={id,object_key:owner+'/'+id,size:bytes.length,name:marker,mime:'text/plain',at};
   const data={app:'filmledger-cloud',schema:1,createdAt:at,records:demoRecords(),audit:[],uploads:[entry]};
@@ -54,6 +57,8 @@ function createVariant(dir,type){
   if(type==='settings')data.records=data.records.filter(r=>r.kind!=='settings');
   if(type==='empty')data.records=data.records.filter(r=>r.kind==='settings');
   if(type==='external')data.records[2].driveId='private';
+  if(type==='falseDelete')data.audit=[{id:randomUUID(),record_id:randomUUID(),at,action:'delete',before:'{}',after:''}];
+  if(type==='falseReceipt')data.records[2].externalBankEnvelope='bad';
   if(type==='audit')data.audit=[{id:'test.id',record_id:'document',at,action:'create',before:'',after:'null'}];
   if(type==='history')data.audit=[{id:randomUUID(),record_id:'document',at,action:'create',before:null,after:'[bad-json]'}];
   if(type==='contract')data.records.push({id:'c1',kind:'contractEvent',outputHash:'0'.repeat(64),attachments:[{id}]});
@@ -103,6 +108,8 @@ test('local .flbackup check reads the official exporter, diagnoses damaged archi
     assert.equal(await page.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
     return report;
   }
+  const standalone=fs.readFileSync(source,'utf8');
+  for(const fn of [legacyEmptyDelete,receiptCheck])assert.ok(standalone.includes(fn.toString()),'自检页的兼容规则需同步');
   const large=createLargeFixture(dir);
   const before=sha256(fs.readFileSync(large));
   // Cancel synchronously after the picker event so the check cannot win the race on a fast disk.
@@ -115,11 +122,12 @@ test('local .flbackup check reads the official exporter, diagnoses damaged archi
   }
   assert.equal(sha256(fs.readFileSync(large)),before);
   await page.setViewportSize({width:360,height:720});
-  const variants={cloud:'ok',crc:'integrity',hash:'integrity',schema:'schema',owner:'owner',metadata:'metadata',reference:'reference',nested:'reference',duplicate:'records',path:'directory',header:'directory',manifest:'manifest',compressed:'method',settings:'settings',empty:'empty',external:'external',history:'records',contract:'reference',unsupported:'unsupported'};
+  const variants={cloud:'ok',legacy:'ok',falseDelete:'records',falseReceipt:'external',crc:'integrity',hash:'integrity',schema:'schema',owner:'owner',metadata:'metadata',reference:'reference',nested:'reference',duplicate:'records',path:'directory',header:'directory',manifest:'manifest',compressed:'method',settings:'settings',empty:'empty',external:'external',history:'records',contract:'reference',unsupported:'unsupported'};
   for(const [type,expected] of Object.entries(variants)){
     await page.locator('#again').click();
     assert.equal(await page.locator('#report').textContent(),'');
     const report=await check(createVariant(dir,type),expected);
+    if(type==='legacy')assert.match(await page.locator('#hint').innerText(),/1 张报销单含加密收款资料/);
     if(type==='schema'){
       await page.locator('#info summary').click();
       const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);
@@ -148,7 +156,7 @@ test('第二版脱敏诊断继续检查附件，区分操作历史的空字段�
   await page.context().setOffline(true);
   await page.goto(pageURL);
   page.setDefaultTimeout(12000);
-  for(const name of ['large','duplicate','history','hash','schema','audit']){
+  for(const name of ['large','legacy','falseDelete','falseReceipt','duplicate','history','hash','schema','audit']){
    const file=name==='large'?createLargeFixture(dir):createVariant(dir,name);
    await page.locator('#file').setInputFiles(file);
    await page.locator('#result').waitFor();
@@ -158,7 +166,10 @@ test('第二版脱敏诊断继续检查附件，区分操作历史的空字段�
    assert.doesNotMatch(raw,/private-marker|never-share|<img|onerror|2025|content/);
    const result=JSON.parse(raw);
    assert.equal(result.version,'BIIN-FL-2');
-   if(name==='large'){assert.equal(result.code,'ok');assert.deepEqual(result.checks,[])}
+   if(name==='legacy')assert.match(await page.locator('#hint').innerText(),/1 张报销单含加密收款资料/);
+   if(name==='falseReceipt')assert.ok(result.checks.includes('external.link'));
+   if(name==='falseDelete')assert.deepEqual(result.checks,['audit.after.empty']);
+   if(name==='large'||name==='legacy'){assert.equal(result.code,'ok');assert.deepEqual(result.checks,[])}
    if(name==='history')assert.deepEqual(result.checks,['audit.after.nonJson']);
    if(name==='duplicate')assert.ok(result.checks.includes('row.duplicate'));
    if(name==='hash')assert.equal(result.code,'integrity');

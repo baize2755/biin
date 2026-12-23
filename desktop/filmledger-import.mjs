@@ -9,6 +9,7 @@ import {inspectBackup,makeBackup} from './backup.mjs';
 import {calculate,DEFAULTS,recordDates,validateRecord} from '../lib/ledger.mjs';
 import {projectSequence} from '../lib/identifiers.mjs';
 import {validateAdvanceCapacity} from '../lib/reimbursement-advances.mjs';
+import {legacyEmptyDelete,receiptCheck} from '../lib/filmledger-portable.mjs';
 import {vatChoiceErrors} from '../lib/vat-choice.mjs';
 
 class ImportProblem extends Error{
@@ -30,11 +31,19 @@ const docx='application/vnd.openxmlformats-officedocument.wordprocessingml.docum
 const types=new Set(['application/pdf','image/jpeg','image/png','image/webp',docx,'application/msword',
  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','text/plain','text/markdown','text/csv']);
 const decoder=new TextDecoder('utf-8',{fatal:true});
-function parse(bytes){
- return JSON.parse(typeof bytes==='string'?bytes:decoder.decode(bytes),(key,value)=>{
+function parse(bytes,scope){
+ // Only top-level bill keys can be suppressed by the record and history APIs.
+ let sealed=0;
+ const result=JSON.parse(typeof bytes==='string'?bytes:decoder.decode(bytes),(key,value)=>{
+  if(key==='externalBankEnvelope')sealed++;
   if(key==='__proto__'||key==='constructor'||key==='prototype'||(typeof value==='number'&&!Number.isFinite(value)))reject(invalid);
   return value;
  });
+ if(sealed){
+  const rows=scope==='data'&&Array.isArray(result?.records)?result.records:scope==='history'?[result]:[];
+  if(rows.filter(r=>object(r)&&Object.hasOwn(r,'externalBankEnvelope')).length!==sealed)reject(external);
+ }
+ return result;
 }
 
 // Eligibility is checked again inside the write transaction, including tables
@@ -72,7 +81,7 @@ function failure(error){
  reject(damaged);
 }
 
-function checkMetadata(data,files){
+function checkMetadata(data,files,receipts){
  let origin;
  function owner(value){
   if(!text(value,256)||/[\s/\\\u0000-\u001f\u007f]/.test(value)||/^\.+$/.test(value)||origin!==undefined&&value!==origin)
@@ -97,22 +106,28 @@ function checkMetadata(data,files){
   if(a.owner!==undefined)owner(a.owner);
   if(a.id.startsWith('finlink_')||/^fin_[a-f0-9]{64}$/.test(a.record_id))reject(external);
   auditIds.add(a.id);
-  for(const s of [a.before,a.after])if(s!==null){
+  if(legacyEmptyDelete(a))continue;
+  for(const side of ['before','after']){
+   const s=a[side];
+   if(s===null)continue;
    if(!text(s,4_000_000))reject(invalid);
-   const history=parse(s);
+   const history=parse(s,'history');
    if(!object(history))reject(invalid);
-   if(history.externalBankEnvelope)reject(external);
+   if(!receipts.accept(history,a.record_id))reject(external);
+   // The read API recognizes the literal key to redact the encrypted value.
+   // Normalize escaped property names without changing any ciphertext.
+   if(Object.hasOwn(history,'externalBankEnvelope')&&!s.includes('"externalBankEnvelope"'))a[side]=JSON.stringify(history);
    sequence=projectSequence([history],sequence);
   }
  }
  return {uploads,sequence};
 }
 
-function checkRecords(data,files,uploads){
+function checkRecords(data,files,uploads,receipts){
  const byId=new Map();
  for(const r of data.records){
   if(!id(r?.id)||!text(r.kind,50)||byId.has(r.id))reject('业务记录编号无效或重复，请在原账本核对后重新导出。');
-  if(r.opcOrderId||r.crmOpportunityId||r.driveId||r.driveFileId||r.externalBankEnvelope||/^fin_[a-f0-9]{64}$/.test(r.id))reject(external);
+  if(r.opcOrderId||r.crmOpportunityId||r.driveId||r.driveFileId||!receipts.accept(r,r.id)||/^fin_[a-f0-9]{64}$/.test(r.id))reject(external);
   if((r.kind==='settings')!==(r.id==='settings')||r.kind==='taxPeriod'&&r.id!=='tax-'+r.month||
      r.kind==='close'&&r.id!=='close-'+r.month)reject(invalid);
   byId.set(r.id,r);
@@ -184,11 +199,12 @@ function readLedger(file,stage){
    if(sha256(bytes)!==files.get(name).sha256)reject(damaged);
    return bytes;
   }
-  const data=parse(verified('data.json'));
+  const data=parse(verified('data.json'),'data');
   if(!['filmledger-offline','filmledger-cloud'].includes(data?.app)||data.schema!==1||!date(data.createdAt)||
      !Array.isArray(data.records)||!Array.isArray(data.audit)||!Array.isArray(data.uploads))reject(format);
-  const {uploads,sequence}=checkMetadata(data,files);
-  checkRecords(data,files,uploads);
+  const receipts=receiptCheck();
+  const {uploads,sequence}=checkMetadata(data,files,receipts);
+  checkRecords(data,files,uploads,receipts);
   // At most one attachment needs to be resident at a time. Never extract ZIP
   // names, or use the filename or storage prefix supplied in the backup.
   for(const id of uploads.keys()){
@@ -199,6 +215,7 @@ function readLedger(file,stage){
   const summary={records:data.records.length,files:data.uploads.length,projects:count('project'),entries:count('entry'),
    contacts:count('contact'),contracts:count('contract'),audit:data.audit.length,settings:count('settings')===1,
    date:new Date(data.createdAt).toISOString()};
+  if(receipts.size)summary.encryptedBills=receipts.size;
   return {data,summary,sequence:projectSequence(data.records,sequence)};
  }catch(e){failure(e)}finally{zip?.close()}
 }
