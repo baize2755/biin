@@ -34,7 +34,10 @@ async function run(){
  if(initialize&&!fresh)throw Error('该网络已存在。直接启动或使用 owner 生成新的管理员邀请。');
  if(origin?.startsWith('http:')&&origin!==local)throw Error('本机请使用 '+local);
  if(fresh && origin && !/^https:\/\/[^/?#]+$/.test(origin)&&origin!==local)throw Error('请输入正确的 https://域名，不含路径或结尾斜杠。');
- hub=openHub(dir,{origin});
+ const bindLocal=command==='serve'&&process.env.BAOYING_BIND_LOCAL==='1';
+ if(bindLocal&&(!origin?.startsWith('https:')||process.env.BAOYING_PRIVATE_ADMIN!=='1'))
+   throw Error('本机转公网需要配置 HTTPS 协作域名并隔离运营入口。');
+ hub=openHub(dir,{origin,bindLocal});
  const consoleUrl=hub.adminOrigin+'/admin/';
  function announce(){
    console.log('柏应 · 私有运营中台（仅管理员）');

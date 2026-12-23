@@ -288,6 +288,10 @@ function members(rows){
   html(Object.keys(permNames).filter(k=>m.permissions[k]).map(k=>permNames[k]).join(' / ')||'只读及履约'),datestr(m.created),isOwner()?btn(m.revoked?'恢复原号':'管理','member',m.code):'—'
  ]))
 }
+function inviteDestination(){
+ if(data.origin.startsWith('http:'))return '<p role="alert"><b>仅限本机</b> · 只有与中台同一台服务器上的工作台可以领取。跨服务器请先配置 HTTPS 协作域名。</p>';
+ return '<p>工作室将连接至 <b>'+html(data.origin)+'</b>。请核对协作地址。</p>';
+}
 function inviteList(){
  if(!canInvite()||!data.invites.length)return '';
  return '<section class="by-block"><div class="by-sub"><h2>未领取的邀请</h2><small>仅创建时显示完整链接</small></div>'+table(['预留号码','邀请备注','类型','创建人','失效时间',''],data.invites.map(i=>[html(i.restore||i.code||'自动分配'),html(i.note||'—'),i.restore?'恢复原号':i.admin?'可邀请成员':'普通工作室',html(i.issuer),datestr(i.expiry),isOwner()||i.issuer==='ops:'+admin.username?btn('撤销','cancelInvite',i.id):'—']))+'</section>';
@@ -465,10 +469,12 @@ async function submit(body){
  if(busy)return;
  busy=true;
  try{
+  if(['invite','recover'].includes(body.action)&&data.origin.startsWith('http:')&&location.protocol==='https:')
+   throw Error('中台仍绑定本机，无法签发跨服务器邀请。请先完成协作域名核对。');
   const result=await api('/command',body);
   if(result.ticket){
    const member=['invite','recover'].includes(body.action);
-   modal(member?'inviteLink':'activateLink',member?'工作室接入邀请':'运营账号激活链接','<p>'+(member?'请核对身份后私下发送。对方在自己的工作台「协作网络」粘贴邀请，24 小时内可领取一次。':'账号 <b>'+html(body.username)+'</b>。仅供本人 30 分钟内激活一次，请通过私密渠道交付。')+'</p><textarea id="by-secret" aria-label="一次性链接" readonly>'+html(result.ticket)+'</textarea><p>关闭后不再显示完整地址。</p>'+btn('复制链接','copy','','main'));
+   modal(member?'inviteLink':'activateLink',member?'工作室接入邀请':'运营账号激活链接',(member?inviteDestination():'')+'<p>'+(member?'请核对身份后私下发送。对方在自己的工作台「协作网络」粘贴邀请，24 小时内可领取一次。':'账号 <b>'+html(body.username)+'</b>。仅供本人 30 分钟内激活一次，请通过私密渠道交付。')+'</p><textarea id="by-secret" aria-label="一次性链接" readonly>'+html(result.ticket)+'</textarea><p>关闭后不再显示完整地址。</p>'+btn('复制链接','copy','','main'));
   }else{dlg.close();toast('操作已记录')}
   await refresh()
  }catch(e){error(e)}finally{busy=false}
@@ -494,7 +500,7 @@ function act(action,id){
  }
  if(action==='close'){dlg.close();return}
  if(action==='prev'||action==='next'){offset+=action==='prev'?-30:30;updateList();return}
- if(action==='invite')return form('invite','分配柏应号','<label>指定六位号码（可留空）<input name="code" inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" placeholder="留空时，领取后自动分配"></label><label>备注（只有中台可见）<input name="note" maxlength="48" placeholder="如工作室简称"></label>'+(isOwner()?checkbox('invite','允许该工作室邀请新成员'):'')+'<p>拥有邀请权限的工作室仍然不能登录中台。</p>',v=>({action,code:v.code,note:v.note,invite:!!v.invite}),'生成一次性邀请');
+ if(action==='invite')return form('invite','分配柏应号',inviteDestination()+'<label>指定六位号码（可留空）<input name="code" inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" placeholder="留空时，领取后自动分配"></label><label>备注（只有中台可见）<input name="note" maxlength="48" placeholder="如工作室简称"></label>'+(isOwner()?checkbox('invite','允许该工作室邀请新成员'):'')+'<p>拥有邀请权限的工作室仍然不能登录中台。</p>',v=>({action,code:v.code,note:v.note,invite:!!v.invite}),'生成一次性邀请');
  if(action==='account')return form('account','新增运营账号','<label>登录账号<input required name="username" minlength="3" maxlength="40" placeholder="以字母开头，至少三位"></label>'+selectRole()+'<p>这两种角色都可以查看网络委托金额，请核对人员身份。</p>',v=>({action,...v}),'生成激活链接');
  if(action==='cancelInvite')return ask('撤销邀请','未领取的邀请会立即失效，预留号码将释放。',{action,id},'确认撤销');
  if(action==='detail'){
