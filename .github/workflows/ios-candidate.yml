@@ -10,7 +10,8 @@ permissions:
   contents: read
 jobs:
   simulator:
-    runs-on: macos-15
+    # Exercise the same Xcode 26 project on Intel for BIIN-030 after the arm64 run.
+    runs-on: ${{ github.ref_name == 'feat/BIIN-030-native-mobile' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
