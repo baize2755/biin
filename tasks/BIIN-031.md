@@ -1,6 +1,6 @@
 # BIIN-031 · 导入片场账本与换服务器向导
 
-研发中。总控协调 02 工作台、03 桌面、05 迁移、06 验收。基线 origin/develop 48c046b1d122eb1633191bcd7606b40724c5dcd4。分支 feat/BIIN-031-filmledger-import。
+Review · [草稿 PR #11](https://github.com/baize2755/biin/pull/11) 指向 develop。总控协调 02 工作台、03 桌面、05 迁移、06 验收。基线 origin/develop 48c046b1d122eb1633191bcd7606b40724c5dcd4。分支 feat/BIIN-031-filmledger-import。
 
 ## 变更提案与验收
 
@@ -15,3 +15,12 @@
 - 主账号复验登录密码并确认后才写入。重查临时文件摘要和目标，事务中回读保护备份再写库，按附件编号发布已校验文件。文件冲突或事务异常时撤回本次新放入的原件，保留已有原件。整站配对切换仍由 BIIN-027 控制，网页提供准备清单。主账号能在旧工作台导出账套文件后搬到新工作台。
 - 涉及 [上传协议](../docs/API_CONTRACT.md)、[备份说明](../docs/备份恢复.md)、[图解指南](../cloud/public/guide/manual.pdf) 第 57、58 页。提供[本机检查页](../tools/片场账本备份自检.html)，可用 `node build/filmledger-doctor.mjs` 在 renderer 生成包含业务检查的第二版。只输出枚举化的检查结果。导入 API 不执行模型调用、自动核价、入账推断或对外发送。
 - 回退程序需先核实正在进行的导入，禁止中断写入中的工作线程。原服务器不会自动停写。已导入的账套若需回退，先停止登记，单独保留新记录，与负责人核对后在隔离位置验证导入前保护备份。不得用代码回退替代数据核对，也不得直接覆盖历史账套。断电时可能保留未登记原件，须核对文件与数据库，不能盲删。
+
+
+## 研发验收 · 2026-12-23
+
+- 程序与图解 [1ca9c7e](https://github.com/baize2755/biin/commit/1ca9c7eb7b9eeae57bd603d0b2ada4eb3fb5e2db)。Linux、Node.js 24.22.3、Chromium。npm ci、npm run build:workspace、npm run typecheck、bash -n deploy/cloud/setup.sh、npm run guide:pdf、npm run guide:check 通过。图解指南 8 章、57 篇、59 页、46 张图，核对第 57 和 58 页按钮与箭头。未改工作台 3.6.0 版本号。
+- npm test 共 485 项通过，0 失败、0 跳过。新增 9 项账套与 6 项接口及维护保护测试。涵盖原件与操作历史、税务规则、合同模板、项目编号、恢复保护、跨会话、口令复验、取消和导入前后账套变化。npm run test:browser 6 个流程、npm run test:guide 2 个流程通过。原有 maintenance-browser 和 ledger-export-browser 专项通过。
+- tests/filmledger-browser.mjs 经本机回环 HTTPS 连接两个独立工作台，以合成数据运行 34 MiB 和 272 MiB 账套导入、导出及再次导入，分别传了 18 和 138 个分段。核对原件、银行等余额、项目与流水、操作记录、工作台名称、登录状态及导入前备份。仅表示本机隔离环境通过。生产网络、反向代理、真实设备、异常断电及具体历史账套另行验收。
+- tests/filmledger-offline-browser.mjs 2 个流程通过。Chromium 用本机虚拟地址离线加载完整自检页，演练有效包、压缩、截断、校验失败、数据归属和引用异常，验证诊断文件及无外部网络请求。此处浏览器环境限制 file://，未以真实本地双击方式测试。
+- 人工审查修正了临时清理目录权限可能影响启动、目标初始设置未进入试导入，以及临时附件目录须从在线备份和预同步中排除的问题。未合并主线，未迁移生产数据、部署、同步 Gitee 或触发 OTA。
