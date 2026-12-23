@@ -74,19 +74,21 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
     if(job?.folder)remove(job.folder);
     job=null;
   }
-  function visible(owner){
+  function visible(owner,identity){
     if(job?.view.expiresAt<=now())drop();
-    return job?.owner===owner&&!job.discard?{...job.view}:null;
+    return job?.owner===owner&&!job.discard&&(job.view.purpose!=='reset'||identity===job.identity)?{...job.view}:null;
   }
-  function launch(owner,password){
+  function launch(owner,password,purpose,identity){
     if(job?.readers)fail('还有备份正在下载，请稍后再试。');
     drop();
-    const folder=fs.mkdtempSync(path.join(directory,prefix));
+    let folder;
+    try{folder=fs.mkdtempSync(path.join(directory,prefix))}
+    catch{fail('未能准备临时文件，请检查可用空间和权限。')}
     const view={id:randomUUID(),status:'running',phase:'scan',done:0,total:0,files:0,
-      percent:null,etaSeconds:null,startedAt:now()};
+      percent:null,etaSeconds:null,startedAt:now(),...(purpose?{purpose,downloaded:false}:{})};
     const archive=path.join(folder,'workspace.baice');
-    const current=job={owner,folder,archive,view,readers:0};
-    let start=now(),ready=false,space=false;
+    const current=job={owner,folder,archive,view,readers:0,identity};
+    let start=now(),ready=false,space=false,changed=false;
     function finish(){
       if(job!==current)return;
       worker=null;
@@ -96,7 +98,7 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
         view.percent=100;view.status='ready';
       }else{
         view.status='failed';
-        view.error=space?'临时磁盘空间不足，请清理空间后重试。':'未能生成可校验的备份，请检查原件、可用空间或稍后重试。';
+        view.error=changed?'备份时工作台有更新，请等大家保存并退出后重新备份。':space?'临时磁盘空间不足，请清理空间后重试。':'未能生成可校验的备份，请检查原件、可用空间或稍后重试。';
         remove(folder);
       }
       view.expiresAt=now()+ttl;
@@ -104,10 +106,10 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
     }
     try{
       ownerOnly(folder,true);
-      worker=new Worker(new URL('./backup-job.mjs',import.meta.url),{workerData:{root,archive,password}});
+      worker=new Worker(new URL('./backup-job.mjs',import.meta.url),{workerData:{root,archive,password,purpose,owner}});
       worker.on('message',m=>{
-        if(m.ready){view.files=m.files;ready=true;return}
-        if(m.failed){space=m.space;return}
+        if(m.ready){current.stamp=m.stamp;view.files=m.files;ready=true;return}
+        if(m.failed){space=m.space;changed=m.changed;return}
         if(!Object.hasOwn(span,m.phase))return;
         if(m.phase!==view.phase)start=now();
         const {phase,done,total,files}=m;
@@ -124,15 +126,23 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
     }catch{finish()}
   }
 
-  async function handle(owner,body,reauthenticate){
+  async function handle(owner,body,reauthenticate,options={}){
     if(!body){
       const migration=cloud?await transfer(root,{action:'status'}).catch(()=>({...idle,status:'blocked',message:'迁移状态暂不可用，请联系运维核对。'})):null;
-      return {backup:visible(owner),migration};
+      return {backup:visible(owner,options.identity),migration};
     }
     if(closing||worker||authorizing)fail('正在执行维护任务，请稍后查看进度。');
     authorizing=true;
     try {
-      const {action,password,target,id,confirm}=body;
+      const {action,password,target,id,confirm,purpose}=body;
+      if(action==='resume'&&options.resume){
+        await reauthenticate(body.currentPassword);
+        if(closing||job?.readers)fail('请等文件下载结束。');
+        options.resume();
+        drop();
+        return {backup:null,migration:idle};
+      }
+      if(purpose!==undefined&&(!options.beforeBackup||!['move','reset'].includes(purpose)||action!=='backup'))fail('备份用途无效。',400);
       if(!['backup','prepare','switch'].includes(action))fail('请选择支持的操作。',400);
       let migration=cloud?await transfer(root,{action:'status'}):null;
       if(action==='backup'){
@@ -141,7 +151,11 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
            password===body.currentPassword||password.includes('\0'))fail('请使用与登录密码不同的独立备份密码，至少 12 个字符。',400);
         await reauthenticate(body.currentPassword);
         if(closing)fail('工作台正在关闭。');
-        launch(owner,password);
+        if(purpose){
+          if(job?.readers||cloud&&fs.existsSync(transferSocket(root)))fail('请先完成下载或已有的配对迁移。');
+          options.beforeBackup(purpose);
+        }
+        launch(owner,password,purpose,options.identity);
       }else{
         if(!migration?.target||migration.target!==target)unavailable();
         if(job?.readers)fail('请先完成本机备份下载，避免切换时中断。');
@@ -154,12 +168,12 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
         if(closing)fail('工作台正在关闭。');
         migration=await transfer(root,{action,target,id: migration.id,owner});
       }
-      return {backup:visible(owner),migration};
+      return {backup:visible(owner,options.identity),migration};
     }finally{authorizing=false}
   }
 
-  function download(owner,id,req,res){
-    const view=visible(owner);
+  function download(owner,id,req,res,identity){
+    const view=visible(owner,identity);
     if(!view||view.status!=='ready'||view.id!==id)fail('备份不存在或已经到期，请重新生成。',404);
     const current=job;
     const {size}=view;
@@ -176,12 +190,19 @@ export function createMaintenance({root,cloud,ttl=3600000,now=Date.now,transfer=
     }
     current.readers++;
     res.writeHead(range?206:200,{...headers,'Content-Length':end-start+1});
-    pipeline(fs.createReadStream(current.archive,{start,end}),res,()=>{
+    pipeline(fs.createReadStream(current.archive,{start,end}),res,error=>{
+      if(!error&&res.writableFinished&&start===0&&end===size-1&&view.purpose)current.view.downloaded=true;
       current.readers--;
       if(!current.readers&&current.discard&&job===current)drop();
     });
   }
-  return {handle,download,busy:()=>Boolean(worker||authorizing||cloud&&fs.existsSync(transferSocket(root))),async shutdown(){
+  function protection(owner,id,identity){
+    const view=visible(owner,identity);
+    if(!view||view.id!==id||view.purpose!=='reset'||job.identity!==identity||!job.stamp||
+       view.status!=='ready'||!view.downloaded||job.readers)fail('请在本次登录中先生成并完整下载重置备份。');
+    return job.stamp;
+  }
+  return {handle,download,protection,busy:()=>Boolean(worker||authorizing||job?.readers||cloud&&fs.existsSync(transferSocket(root))),async shutdown(){
     closing=true;
     if(worker)await worker.terminate();
     drop();

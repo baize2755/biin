@@ -192,6 +192,7 @@ export default function FilmledgerImport({workspaceName,busy,close}:Props){
   {step==='unknown'&&<p role="alert">{error||'暂时没有收到导入结果。'}请勿再次提交，先刷新工作台并核对项目、流水和操作记录。</p>}
   {step==='choose'&&error&&<p role="alert">{error}</p>}
   {!confirming&&(step!=='preview'||expired)&&<div className="bkp-actions">
+   {step==='choose'&&error.startsWith('此工作台已有业务')&&<p>想清空这里再导入？先点「取消」，回到「高级维护」选择「重置工作台」。先备份，再核对清空范围。已有资料需要保留时，请另开空白工作台。</p>}
    {step==='done'||step==='unknown'?<button type="button" className="button primary" onClick={()=>window.location.reload()}><RefreshCw size={15}/>刷新工作台</button>:<>
     {step==='choose'&&<button type="button" className="button primary" disabled={!file||busy} onClick={inspect}>检查备份</button>}
     {step==='preview'&&<button type="button" className="button primary" onClick={reset}>上一步</button>}

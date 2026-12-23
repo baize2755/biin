@@ -30,9 +30,9 @@ async function freePort() {
     return port;
 }
 
-function request(port, route, { method = 'GET', ca, headers = {}, body } = {}) {
+function request(port, route, { method = 'GET', ca, headers = {}, body, raw: binary } = {}) {
     return new Promise((resolve, reject) => {
-        const payload = body === undefined ? undefined : JSON.stringify(body);
+        const payload = body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body);
         const req = (ca ? https : http).request({
             host: loopback,
             port,
@@ -52,7 +52,7 @@ function request(port, route, { method = 'GET', ca, headers = {}, body } = {}) {
             response.on('end', () => {
                 try {
                     const raw = Buffer.concat(parts).toString('utf8');
-                    const data = response.headers['content-type']?.includes('application/json') ? JSON.parse(raw) : raw;
+                    const data = binary ? Buffer.concat(parts) : response.headers['content-type']?.includes('application/json') ? JSON.parse(raw) : raw;
                     resolve({ status: response.statusCode, headers: response.headers, data });
                 } catch (error) { reject(error); }
             });
@@ -63,8 +63,8 @@ function request(port, route, { method = 'GET', ca, headers = {}, body } = {}) {
     });
 }
 
-function child(script, directory, env) {
-    const job = spawn(process.execPath, [path.join(codeRoot, script)], {
+function child(script, directory, env, preload = []) {
+    const job = spawn(process.execPath, [...preload, path.join(codeRoot, script)], {
         cwd: directory,
         env: { ...process.env, ...env },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -97,7 +97,7 @@ async function untilReady(callback, jobs) {
     throw Error('Temporary setup process did not become ready');
 }
 
-export async function firstOwnerFixture(t) {
+export async function firstOwnerFixture(t, { managed = false, mockServerMove = false } = {}) {
     const scratch = process.env.BIIN_TEST_SCRATCH || codeRoot;
     const directory = fs.mkdtempSync(path.join(scratch, '.test-biin-first-owner-'));
     const jobs = [];
@@ -137,10 +137,16 @@ export async function firstOwnerFixture(t) {
         AI_INTERNAL_URL: 'http://127.0.0.1:0',
     };
     const directRequest = (route, options = {}) => request(ledgerPort, route, options);
-    const publicRequest = (route, { method = 'GET', headers = {}, body } = {}) =>
-        request(edgePort, route, { method, ca, headers: { ...(method === 'POST' ? { Origin: origin } : {}), ...headers }, body });
+    const publicRequest = (route, { method = 'GET', headers = {}, body, raw } = {}) =>
+        request(edgePort, route, { method, ca, raw, headers: { ...(method === 'POST' ? { Origin: origin } : {}), ...headers }, body });
 
-    jobs.push(child('cloud/server.mjs', directory, env));
+    if (managed) {
+        fs.mkdirSync(dataRoot, { mode: 0o700 });
+        fs.writeFileSync(path.join(dataRoot, 'bridge.secret'), bridge, { mode: 0o600, flag: 'wx' });
+    }
+    const preload = mockServerMove ? ['--import', new URL('./server-move-fixture.mjs', import.meta.url).href] : [];
+    const launch = () => child(managed ? 'start.mjs' : 'cloud/server.mjs', directory, env, preload);
+    jobs.push(launch());
     await untilReady(() => directRequest('/health'), jobs);
     jobs.push(child('deploy/cloud/front.mjs', directory, {
         ...env, BIIN_TLS_ROLE: 'workspace', BIIN_UPSTREAM_PORT: String(ledgerPort), BIIN_TLS_LISTEN: loopback,
@@ -148,6 +154,11 @@ export async function firstOwnerFixture(t) {
     await untilReady(() => publicRequest('/ledger/health'), jobs);
     const bearer = { Authorization: `Bearer ${bridge}` };
     return {
+        async restart() {
+            await stop(jobs[0]);
+            jobs[0] = launch();
+            await untilReady(() => directRequest('/health'), jobs);
+        },
         origin,
         spki,
         dataRoot,

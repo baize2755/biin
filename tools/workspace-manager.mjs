@@ -1,4 +1,6 @@
 import {Worker} from 'node:worker_threads';
+import {pathToFileURL} from 'node:url';
+import {assertWorkspaceOwner,beginWorkspaceSwap,commitWorkspaceSwap,recoverWorkspaceSwap,cleanupWorkspaceSwap,ownedWorkspace,swapResult,workspaceBridge} from '../lib/workspace-swap.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -10,7 +12,7 @@ const mode={mode:0o600,flag:'wx',flush:true};
 const loadJSON=p=>fs.existsSync(p)?JSON.parse(fs.readFileSync(p,'utf8')):null;
 const saveJSON=(p,v)=>{const t=p+'.'+randomUUID();fs.writeFileSync(t,JSON.stringify(v),mode);fs.renameSync(t,p)};
 const job=new URL('./workspace-worker.mjs',import.meta.url);
-export async function manage(root,original){
+export async function manage(root,original,lastSwap=null){
  const cache=path.join(path.dirname(root),'.BaiceVersions-'+digest(fs.realpathSync.native(root)).slice(0,16));
  const pointer=path.join(cache,'active.json'),report=path.join(cache,'last.json');
  const builtin={program:original,version:VERSION};
@@ -47,27 +49,43 @@ export async function manage(root,original){
   if(!/^[a-f0-9-]{36}$/.test(active.id))throw Error('本机版本指针无效。');
   current=stage(active,fs.readFileSync(path.join(cache,active.id,'package.bup')));
  }
- function run(release,precheck=false){
+ function run(release,precheck=false,pending=false){
+  if(!precheck){
+   if(live&&!live.closed)throw Error('工作台服务尚未关闭。');
+   assertWorkspaceOwner(root);
+   process.env.LEDGER_BRIDGE_TOKEN=workspaceBridge(root);
+  }
   let env=process.env;
   if(precheck){
    const temp=fs.mkdtempSync(path.join(cache,'check-'));
    env={SystemRoot:process.env.SystemRoot||'',PATH:process.env.PATH||'',TEMP:temp,TMP:temp,HOME:temp,USERPROFILE:temp,LEDGER_DATA_DIR:temp,LEDGER_HOST:'127.0.0.1',LEDGER_PORT:'0',LEDGER_BRIDGE_TOKEN:randomBytes(48).toString('hex'),BAICE_STANDALONE:'1'};
   }
-  const worker=new Worker(job,{env,workerData:{baiceSupervisor:1,program:release.program,last:loadJSON(report)}});
+  const worker=new Worker(job,{env,workerData:{
+   baiceSupervisor:1,program:release.program,last:loadJSON(report),
+   workspaceSwapEnabled:!precheck&&fs.lstatSync(root).isDirectory(),workspaceSwap:precheck?null:lastSwap,workspaceSwapPending:pending
+  }});
   const handle={worker,closed:false,expected:false};
   if(!precheck)live=handle;
   return new Promise((resolve,reject)=>{
-   let ready=false;
-   const timer=setTimeout(()=>{handle.expected=true;worker.terminate();reject(Error('工作台启动超时。'))},45000);
-   worker.on('error',e=>{clearTimeout(timer);if(!ready)reject(e);else console.error('工作台服务异常，请查看启动记录。')});
-   worker.on('exit',code=>{clearTimeout(timer);handle.closed=true;if(!ready)reject(Error('程序启动未成功。'));else if(!handle.expected&&!quitting&&!precheck){console.error('工作台进程已停止。');process.exitCode=code||1}});
+   let ready=false,failure;
+   // Wait for exit on *every* startup failure before permitting a rollback.
+   const abort=error=>{failure=error;handle.expected=true;worker.terminate()};
+   const timer=setTimeout(()=>abort(Error('工作台启动超时。')),45000);
+   worker.on('error',e=>{clearTimeout(timer);if(!ready)failure=e;else console.error('工作台服务异常，请查看启动记录。')});
+   worker.on('exit',code=>{clearTimeout(timer);handle.closed=true;if(!ready)reject(failure||Error('程序启动未成功。'));else if(!handle.expected&&!quitting&&!precheck){console.error('工作台进程已停止。');process.exitCode=code||1}});
    worker.on('message',m=>{
-    if(m.type==='ready'){
+    if(m.type==='ready'&&!ready&&!handle.expected){
      clearTimeout(timer);
-     if(m.version!==release.version){handle.expected=true;worker.terminate();reject(Error('版本自检失败。'));return}
+     if(m.version!==release.version)return abort(Error('版本自检失败。'));
      ready=true;resolve(handle);
-    }else if(!precheck&&m.type==='install'&&handle===live&&!busy&&!quitting){
-     apply(m).catch(()=>{console.error('无法恢复服务，请核对备份。');process.exitCode=1})
+    }else if(ready&&!precheck&&handle===live&&!handle.expected&&!quitting){
+     if(m.type==='workspace-swap'){
+      if(busy)return worker.postMessage({type:'workspace-swap-ready',workspaceSwap:swapResult(m,'failed')});
+      replace(m).catch(()=>{console.error('工作台切换未完成，请核对恢复记录和备份。');process.exitCode=1});
+     }else if(m.type==='install'){
+      if(busy)return worker.postMessage({type:'update-result',last:{status:'failed',note:'请等工作台切换完成后再升级。'}});
+      apply(m).catch(()=>{console.error('无法恢复服务，请核对备份。');process.exitCode=1})
+     }
     }
    })
   });
@@ -76,10 +94,41 @@ export async function manage(root,original){
   if(!h||h.closed)return;
   h.expected=true;
   return new Promise((resolve,reject)=>{
-   const timeout=setTimeout(()=>{h.worker.terminate();reject(Error('服务关闭超时，取消切换。'))},60000);
-   h.worker.once('exit',code=>{clearTimeout(timeout);code?reject(Error('未正常关闭。')):resolve()});
+   let expired=false;
+   const timeout=setTimeout(()=>{expired=true;h.worker.terminate()},60000);
+   h.worker.once('exit',code=>{clearTimeout(timeout);code||expired?reject(Error('服务未正常关闭，取消切换。')):resolve()});
    h.worker.postMessage('stop')
   })
+ }
+ async function replace({id,mode,owner,stamp}){
+  const request={id,mode,owner,stamp};
+  const failed=swapResult(request,'failed');
+  busy=true;
+  let originalStore;
+  try{
+   originalStore=ownedWorkspace(root);
+   await stop(live);
+   if(ownedWorkspace(root)!==originalStore)throw Error();
+   const {verifyWorkspaceSwap}=await import(pathToFileURL(path.join(current.program,'lib','workspace-replacement.mjs')).href);
+   if(quitting)throw Error();
+   await beginWorkspaceSwap(root,request,verifyWorkspaceSwap);
+   if(quitting)throw Error();
+   const next=await run(current,false,true);
+   if(quitting||next.closed)throw Error();
+   lastSwap=commitWorkspaceSwap(root,request);
+   next.worker.postMessage({type:'workspace-swap-ready',workspaceSwap:lastSwap});
+  }catch{
+   await stop(live).catch(()=>{});
+   if(!live.closed)throw Error();
+   const recovered=recoverWorkspaceSwap(root,request);
+   lastSwap=recovered?.id===id?recovered:failed;
+   if(lastSwap.status!=='completed'&&ownedWorkspace(root)!==originalStore)throw Error();
+   cleanupWorkspaceSwap(root,id);
+   if(!quitting)await run(current);
+  }finally{
+   busy=false;
+   if(quitting)await stop(live).catch(()=>{process.exitCode=1});
+  }
  }
  async function apply(m){
   busy=true;
