@@ -1,0 +1,68 @@
+name: BIIN iOS unsigned device IPA
+on:
+  push:
+    branches: [test/BIIN-030-ios-shots]
+    paths: ['.github/workflows/ios-ipa.yml']
+permissions:
+  contents: read
+jobs:
+  device:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 98547f6c97dc37bc662453ef9e7c794f9da1319a
+          persist-credentials: false
+      - name: Build iOS Release for arm64 from PR 10 without signing
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR="/Applications/Xcode_26.3.app/Contents/Developer"
+          xcodebuild -version
+          test "$(git rev-parse HEAD)" = 98547f6c97dc37bc662453ef9e7c794f9da1319a
+          xcodebuild -quiet -project mobile/ios/Biin.xcodeproj -scheme Biin \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/BiinDevice" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Check device binary, assets, version and package layout
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR="/Applications/Xcode_26.3.app/Contents/Developer"
+          APP="$RUNNER_TEMP/BiinDevice/Build/Products/Release-iphoneos/Biin.app"
+          EXE="$APP/Biin"
+          test -x "$EXE"
+          test -f "$APP/Assets.car"
+          test ! -e "$APP/embedded.mobileprovision"
+          cmp mobile/shared/workspace.js "$APP/workspace.js"
+          file "$EXE"
+          test "$(xcrun lipo -archs "$EXE")" = arm64
+          xcrun vtool -show-build "$EXE" | tee "$RUNNER_TEMP/platform.txt"
+          grep -E 'platform +IOS$' "$RUNNER_TEMP/platform.txt"
+          /usr/bin/strings "$EXE" > "$RUNNER_TEMP/strings.txt"
+          if grep -E -- 'NativeTestWorkspace|--native-sample|BIIN_SCREEN' "$RUNNER_TEMP/strings.txt"; then exit 1; fi
+          python3 - "$APP/Info.plist" <<'PY'
+          import plistlib,sys
+          with open(sys.argv[1], 'rb') as file:
+              info = plistlib.load(file)
+          for k,v in {'CFBundleIdentifier':'com.biin.workspace', 'CFBundleExecutable':'Biin',
+                      'CFBundleVersion':'3', 'CFBundleShortVersionString':'0.3.0',
+                      'DTPlatformName':'iphoneos', 'CFBundleSupportedPlatforms':['iPhoneOS']}.items():
+              print(k,info[k])
+              assert info[k] == v
+          PY
+          export COPYFILE_DISABLE=1
+          mkdir -p "$RUNNER_TEMP/staging/Payload"
+          ditto --norsrc "$APP" "$RUNNER_TEMP/staging/Payload/Biin.app"
+          cd "$RUNNER_TEMP/staging"
+          ipa="$RUNNER_TEMP/BIIN-iOS-0.3.0-3-unsigned.ipa"
+          /usr/bin/zip -q -r -y -X "$ipa" Payload
+          /usr/bin/unzip -tq "$ipa"
+          /usr/bin/unzip -p "$ipa" Payload/Biin.app/Biin | cmp - "$EXE"
+          shasum -a 256 "$ipa"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: BIIN-030-unsigned-iphoneos
+          path: ${{ runner.temp }}/BIIN-iOS-0.3.0-3-unsigned.ipa
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
