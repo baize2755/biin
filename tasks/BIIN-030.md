@@ -1,5 +1,7 @@
 # BIIN-030 · iOS 和 Android 原生工作台
 
+> 后续由 [BIIN-035](BIIN-035.md) 接续并纳入 0.3.1。下文记录 0.3.0 候选当时的开发状态。
+
 状态 Review。主责 04，协同 02、05、06。[Linear BII-3](https://linear.app/biin/issue/BII-3) · [草稿 PR #10](https://github.com/baize2755/biin/pull/10) → develop。
 
 ## 基线与交付
