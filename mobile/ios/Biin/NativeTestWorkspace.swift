@@ -1,0 +1,89 @@
+#if DEBUG && targetEnvironment(simulator)
+import SwiftUI
+
+/// Explicit simulator fixtures only. No WebKit, credentials, persisted preferences or network.
+@MainActor
+struct NativeTestWorkspace: View {
+    @State private var lead = ""
+    @State private var marked = false
+
+    var body: some View {
+        NativeTabs(client: NativeClient(request: reply, open: { _ in }, session: 1, available: true)) {
+            Text("我的")
+        }
+    }
+
+    private func reply(_ action: String, payload: [String: Any]) async throws -> WorkspaceReply {
+        func item(_ title: String, id: String = "sample", subtitle: String = "", kind: String = "",
+                  date: String = "", start: String = "", end: String = "", done: Bool = false) -> WorkspaceItem {
+            WorkspaceItem(id: id, title: title, subtitle: subtitle, detail: "", status: "", amount: "",
+                          date: date, end: "", kind: kind, ref: "", fromTime: start, toTime: end,
+                          note: "", done: done, fields: [])
+        }
+        let day = WorkspaceDates.day(Date())
+        let schedule = [
+            item("外景勘察与机位确认", id: "a1", subtitle: "项目排期 · 春日短片", kind: "task",
+                 date: day, start: "09:30", end: "11:00"),
+            item("客户提案沟通", id: "a2", subtitle: "个人日程", kind: "personal",
+                 date: day, start: "14:00", end: "15:30")
+        ]
+        let projects = [item("春日短片", subtitle: "P-026 · 云岚文化", kind: "project")]
+        var page = WorkspaceReply(ok: true, status: 200, error: "", title: "春日短片", subtitle: "",
+                                  revision: 1, canWrite: true, metrics: [], items: [])
+        switch action {
+        case "overview":
+            let test = ProcessInfo.processInfo.arguments
+            let restricted = test.contains("--sales-only")
+            let large = test.contains("--large-money")
+            let metrics = [
+                WorkspaceField(label: "本月客户实收", value: large ? "¥78,912,345,678,901.01" : "¥261,890.00"),
+                WorkspaceField(label: "本月供应商实付", value: "¥151,745.29"),
+                WorkspaceField(label: "期末应收", value: "¥42,000.00"),
+                WorkspaceField(label: "本月确认收入", value: "¥168,000.00"),
+                WorkspaceField(label: "本月项目毛利", value: large ? "¥-98,765,432.08" : "¥68,460.00"),
+                WorkspaceField(label: "期末银行账面", value: "¥281,630.00")
+            ]
+            page = WorkspaceReply(ok: true, status: 200, error: "", title: "总览",
+                                  subtitle: restricted ? "待跟进线索" : WorkspaceDates.month(Date()),
+                                  revision: 1, canWrite: !restricted, metrics: restricted ? [] : metrics,
+                                  items: restricted ? [] : [item("外景交通费待补凭证", subtitle: "月结核对")])
+            page.agenda = schedule
+            page.projects = restricted ? nil : projects
+            page.greeting = "早上好"
+            page.summary = "今天有 2 项日程，上午勘景，下午和客户沟通提案。"
+            page.canAsk = !restricted
+            page.city = "杭州"
+            page.date = day
+        case "brief":
+            page.date = day
+            page.summary = "上午勘景后，别忘了给下午的提案留出准备时间。"
+            page.ai = true
+        case "weather":
+            let cities = ["杭州", "上海", "广州"]
+            if let city = payload["city"] as? String {
+                page.city = city
+                page.condition = city == "广州" ? "rain" : city == "上海" ? "cloudy" : "sun"
+                page.label = city == "广州" ? "小雨" : city == "上海" ? "多云" : "晴"
+                page.temperature = 18
+                page.asOf = ISO8601DateFormatter().string(from: Date())
+            } else {
+                page.cities = cities
+            }
+        case "projects": page = rows(projects)
+        case "calendar": page = rows(schedule)
+        case "project": page = rows([item("分镜讨论")])
+        case "leads": page = rows(lead.isEmpty ? [] : [item(lead)])
+        case "createLead": lead = payload["title"] as? String ?? ""
+        case "tax": page = rows([item("增值税核对", done: marked)])
+        case "markTax": marked = payload["done"] as? Bool ?? false
+        default: break
+        }
+        return page
+    }
+
+    private func rows(_ values: [WorkspaceItem]) -> WorkspaceReply {
+        WorkspaceReply(ok: true, status: 200, error: "", title: "春日短片", subtitle: "",
+                       revision: 1, canWrite: true, metrics: [], items: values)
+    }
+}
+#endif

@@ -1,0 +1,334 @@
+import SwiftUI
+
+@MainActor
+struct NativeScreen: View {
+    let section: NativeSection
+    let client: NativeClient
+    var projectID = ""
+    var reminderID = ""
+    @State private var reply: WorkspaceReply?
+    @State private var failure: String?
+    @State private var busy = false
+    @State private var day = Date()
+    @State private var search = ""
+    @State private var editorOpen = false
+    @State private var leadSaved = false
+    @State private var generation = UUID()
+    @State private var needsRefresh = false
+    @State private var showAllReminders = false
+    @State private var taxFilter = TaxFilter.all
+    @State private var selectedMonth = Date()
+
+    private enum TaxFilter: String, CaseIterable {
+        case all = "全部", pending = "待办", done = "已登记"
+    }
+
+    private var month: String { WorkspaceDates.month(selectedMonth) }
+    private var requestKey: String { "\(client.session)-\(client.available)-\(month)-\(needsRefresh)" }
+    private var keyword: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Group {
+            if section == .overview, let reply {
+                OverviewScreen(client: client, reply: reply, selectedMonth: $selectedMonth, leadSaved: $leadSaved,
+                               createLead: { leadSaved = false; editorOpen = true }, reload: refresh)
+                    .id(generation)
+            } else if section.hasSearch {
+                content.searchable(text: $search, prompt: "搜索\(section.title)")
+            } else {
+                content
+            }
+        }
+        .navigationTitle(section.title)
+        .navigationBarTitleDisplayMode(section == .project || section == .overview ? .inline : .automatic)
+        .environment(\.calendar, WorkspaceDates.calendar)
+        .environment(\.timeZone, WorkspaceDates.calendar.timeZone)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let reply, reply.canWrite && (section == .leads || section == .calendar) {
+                    Button { editorOpen = true } label: {
+                        Label(section == .calendar ? "新建个人日程" : "新增线索", systemImage: "plus")
+                    }
+                    .disabled(busy)
+                    .accessibilityIdentifier("native-create-\(section.id)")
+                }
+                Menu {
+                    Button { Task { await refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
+                    if section == .entries || section == .overview {
+                        Button { client.open(.quickEntry) } label: {
+                            Label("记一笔业务", systemImage: "square.and.pencil")
+                        }
+                    }
+                    if section == .projects {
+                        Button { client.open(.planner) } label: { Label("智能组队", systemImage: "person.3") }
+                        Button { client.open(.finance) } label: { Label("资金与收益", systemImage: "banknote") }
+                    }
+                    fullWorkspace
+                } label: {
+                    Label("更多操作", systemImage: "ellipsis.circle")
+                }
+            }
+        }
+        .navigationDestination(isPresented: $editorOpen) {
+            if let reply {
+                NativeEditor(section: section == .overview ? .leads : section,
+                             client: client, revision: reply.revision, day: day) { savedDay in
+                    if section == .overview { leadSaved = true }
+                    if let savedDay { day = savedDay }
+                    needsRefresh.toggle()
+                }
+            }
+        }
+        .task(id: requestKey) {
+            guard client.available, !editorOpen else { return }
+            await refresh()
+        }
+    }
+
+    private var fullWorkspace: some View {
+        Button { client.open(section.module) } label: {
+            Label("打开完整工作台", systemImage: "rectangle.on.rectangle")
+        }
+    }
+
+    private var content: some View {
+        List {
+            if section.hasMonth && section != .overview {
+                MonthSelector(selected: $selectedMonth)
+            }
+            if section == .calendar {
+                DatePicker("选择日期", selection: $day, in: WorkspaceDates.interval, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+            }
+            if let reply {
+                if section == .calendar && !reply.subtitle.isEmpty {
+                    Label(reply.subtitle, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
+                }
+                if section == .project {
+                    Section {
+                        Text(reply.title).font(.title2.bold())
+                        if !reply.subtitle.isEmpty { Text(reply.subtitle).foregroundStyle(.secondary) }
+                    }
+                }
+                if !reply.metrics.isEmpty {
+                    MetricSummary(fields: reply.metrics)
+                }
+            }
+            if section == .overview && failure != nil {
+                Section {
+                    destination(.leads)
+                    destination(.tax)
+                    destination(.reimbursements)
+                }
+            }
+            if let failure {
+                Section {
+                    ContentUnavailableView {
+                        Label("暂时无法查看", systemImage: "exclamationmark.circle")
+                    } description: {
+                        Text(failure)
+                    } actions: {
+                        Button("重新加载") { Task { await refresh() } }.buttonStyle(.bordered)
+                    }
+                    fullWorkspace
+                }
+            } else if let reply {
+                rows(reply)
+            } else if busy {
+                ProgressView("正在读取\(section.title)…")
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .refreshable { await refresh() }
+    }
+
+    private func destination(_ target: NativeSection) -> some View {
+        NavigationLink {
+            NativeScreen(section: target, client: client)
+        } label: {
+            Label(target.title, systemImage: target.module.symbol)
+        }
+        .accessibilityIdentifier("native-\(target.id)")
+    }
+
+    private func matchingRows(_ rows: [WorkspaceItem]) -> [WorkspaceItem] {
+        let selected = WorkspaceDates.day(day)
+        return rows.filter { item in
+            if section == .calendar {
+                return item.date <= selected && selected <= (item.end.isEmpty ? item.date : item.end)
+            }
+            if section == .tax && !showAllReminders && !reminderID.isEmpty && item.id != reminderID { return false }
+            if section == .tax && taxFilter != .all && item.done != (taxFilter == .done) { return false }
+            return item.matches(keyword)
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ reply: WorkspaceReply) -> some View {
+        let records = matchingRows(reply.items)
+        if section == .tax {
+            Section {
+                if !reminderID.isEmpty && !showAllReminders {
+                    Button("显示全部提醒") { showAllReminders = true }
+                }
+                Picker("办理情况", selection: $taxFilter) {
+                    ForEach(TaxFilter.allCases, id: \.self) { choice in
+                        Text(choice.rawValue).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        Section {
+            if records.isEmpty {
+                if !keyword.isEmpty {
+                    ContentUnavailableView.search(text: keyword)
+                    Button("清除搜索") { search = "" }
+                } else {
+                    ContentUnavailableView(section.emptyTitle, systemImage: section.module.symbol)
+                }
+            }
+            ForEach(records) { item in
+                NavigationLink {
+                    if section == .projects || item.kind == "project" {
+                        NativeScreen(section: .project, client: client, projectID: item.id)
+                    } else {
+                        NativeDetail(section: section, item: item, client: client,
+                                     month: month, revision: reply.revision, canWrite: reply.canWrite) {
+                            needsRefresh.toggle()
+                        }
+                    }
+                } label: {
+                    WorkspaceRow(item: item)
+                }
+            }
+        } header: {
+            if section == .calendar {
+                HStack {
+                    Text("\(WorkspaceDates.day(day))  ·  \(records.count) 项")
+                    Spacer()
+                    if !WorkspaceDates.calendar.isDateInToday(day) {
+                        Button("今天") { day = Date() }
+                    }
+                }
+
+            } else if section == .project {
+                Text("执行排期")
+            } else if !reply.subtitle.isEmpty {
+                Text(reply.subtitle)
+            }
+        }
+    }
+
+    private func refresh() async {
+        let token = UUID()
+        generation = token
+        busy = true
+        failure = nil
+        reply = nil
+        defer { if token == generation { busy = false } }
+        var payload = [String: Any]()
+        if section.hasMonth { payload["month"] = month }
+        if section == .project { payload["id"] = projectID }
+        do {
+            let next = try await client.request(section.id, payload)
+            guard !Task.isCancelled, generation == token else { return }
+            if next.ok {
+                reply = next
+            } else {
+                failure = next.error.isEmpty ? "请核对账号权限和工作台版本。" : next.error
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            guard generation == token else { return }
+            failure = error.localizedDescription
+        }
+    }
+}
+
+struct MonthSelector: View {
+    @Binding var selected: Date
+    var compact = false
+
+    var body: some View {
+        HStack {
+            moveMonth(-1, label: "上个月", symbol: "chevron.left")
+            if !compact { Spacer() }
+            Button { selected = Date() } label: {
+                VStack(spacing: 2) {
+                    Text(WorkspaceDates.month(selected)).font(compact ? .subheadline.weight(.medium) : .headline).monospacedDigit()
+                    if WorkspaceDates.month(selected) != WorkspaceDates.month(Date()) {
+                        Text("回到本月").font(.caption)
+                    }
+                }
+            }
+            .frame(minHeight: 44)
+            .accessibilityLabel("\(WorkspaceDates.month(selected))，回到本月")
+            if !compact { Spacer() }
+            moveMonth(1, label: "下个月", symbol: "chevron.right")
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func moveMonth(_ offset: Int, label: String, symbol: String) -> some View {
+        let next = WorkspaceDates.calendar.date(byAdding: .month, value: offset, to: selected) ?? selected
+        return Button { selected = next } label: {
+            Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .disabled(!WorkspaceDates.interval.contains(next))
+    }
+}
+
+private struct MetricSummary: View {
+    let fields: [WorkspaceField]
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 128),
+                                     spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 20) {
+            ForEach(fields.indices, id: \.self) { index in
+                let metric = fields[index]
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(metric.label).font(.subheadline).foregroundStyle(.secondary)
+                    Text(metric.value).font(.title3.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(index == 0 ? Color.accentColor : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+}
+
+struct WorkspaceRow: View {
+    let item: WorkspaceItem
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+            layout {
+                Text(item.title).font(.headline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
+                if !item.amount.isEmpty {
+                    Text(item.amount).font(.headline).monospacedDigit().foregroundStyle(Color.accentColor)
+                }
+            }
+            if !item.subtitle.isEmpty {
+                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            if !item.period.isEmpty || !item.status.isEmpty {
+                Text([item.period, item.status].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 5)
+        .accessibilityElement(children: .combine)
+    }
+}

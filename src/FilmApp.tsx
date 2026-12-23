@@ -207,6 +207,14 @@ export default function FilmApp(){
  const opening:any=useMemo(()=>page==='reports'?openingBalance(records as any,month):null,[records,month,page]);
  const notify=(s:string)=>{setToast(s);setTimeout(()=>setToast(''),4200)};
  async function load(background:boolean=false){if(!background)setLoading(true);setSyncError('');try{let rows:Row[]=[],cursor='',rev:number|undefined;for(;;){const res=await fetch('/api/data'+(cursor?'?cursor='+encodeURIComponent(cursor):''),{cache:'no-store'});const data:any=await res.json();if(!res.ok)throw Error(data.error||'暂时无法连接');if(rev!==undefined&&rev!==data.revision)throw Error('读取期间账套有更新，请重新刷新。');rev=data.revision;rows.push(...data.records);if(!data.next)break;cursor=data.next;}const nextRevision=rev||0;if(nextRevision>=formalRevision.current){formalRevision.current=nextRevision;setFormal(rows);setRevision(nextRevision);}}catch(e:any){setSyncError(e.message);}finally{if(!background)setLoading(false);}}
+ useEffect(()=>{
+  if(!standalone)return;
+  const refresh=(event:Event)=>{
+   if((event as CustomEvent).detail==='markTax')void load(true);
+  };
+  window.addEventListener('biin-mobile-saved',refresh);
+  return()=>window.removeEventListener('biin-mobile-saved',refresh);
+ },[]);
  useEffect(()=>{window.filmledger?.getUI().then((x:any)=>{if(x.month)setMonth(x.month)});load();if(!standalone)try{const p=localStorage.getItem('filmledger-demo-v1');setDemo(p?JSON.parse(p):demoRecords());}catch{setDemo(demoRecords());}const h=window.location.hash.slice(1);if(PAGE_TITLES[h]&&(h!=='crm'||cloud))setPage(h as Page);},[]);
  useEffect(()=>{if(page!=='contracts')setContractRoute(null);window.location.hash=page;setSearch('');setFilterProject(page==='entries'?agencyBook:'');setFilterType('');setTab('');setMobileNav(false);setDetail(page==='projects'?addonRoute.current:null);addonRoute.current=null;},[page,agencyBook]);
  useEffect(()=>{if(demo.length)localStorage.setItem('filmledger-demo-v1',JSON.stringify(demo));},[demo]);
