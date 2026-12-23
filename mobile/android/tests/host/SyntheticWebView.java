@@ -1,0 +1,111 @@
+package com.biin.workspace.android;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertTrue;
+
+/** Replace only the WebView transport. MainActivity, NativeBridge and the Views run unchanged. */
+final class SyntheticWebView extends WebView {
+    private static final String REQUEST = "window.BiinMobile.request(";
+    private static final String PAYLOAD = ",JSON.parse(";
+    final JSONObject fixture;
+    final List<String> mutations = new ArrayList<>();
+    final List<JSONObject> writes = new ArrayList<>();
+    String action;
+    String holdNext;
+    boolean draft;
+    private String lastId;
+    private boolean firstPoll;
+    private JSONObject failure;
+
+    SyntheticWebView(MainActivity app) throws Exception {
+        super(app);
+        Path data = Path.of(System.getProperty("biin.fixtures"));
+        fixture = new JSONObject(new String(Files.readAllBytes(data), StandardCharsets.UTF_8));
+        // Enter the verified-document path without configuring an address or contacting a server.
+        set(app, "web", this);
+        set(app, "origin", WorkspaceOrigin.parse("studio.example.org"));
+        var verify = MainActivity.class.getDeclaredMethod("verifyDocument", WebView.class, String.class);
+        verify.setAccessible(true);
+        verify.invoke(app, this, getUrl());
+    }
+
+    private static void set(MainActivity app, String name, Object value) throws ReflectiveOperationException {
+        var field = MainActivity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(app, value);
+    }
+
+    @Override public String getUrl() {
+        return "https://studio.example.org/ledger/#overview";
+    }
+
+    void failNext(int status, String error) throws JSONException {
+        failure = new JSONObject().put("ok", false).put("status", status).put("error", error);
+    }
+
+    private void request(String source) throws JSONException {
+        assertTrue(source.startsWith("location.origin==="));
+        String args = source.substring(source.indexOf(REQUEST) + REQUEST.length());
+        int start = args.indexOf(PAYLOAD);
+        JSONArray header = new JSONArray("[" + args.substring(0, start) + "]");
+        lastId = header.getString(0);
+        action = header.getString(1);
+        firstPoll = true;
+        if (List.of("createLead", "createEvent", "markTax").contains(action)) {
+            String encoded = args.substring(start + PAYLOAD.length(), args.length() - 2);
+            mutations.add(action);
+            writes.add(new JSONObject(new JSONArray("[" + encoded + "]").getString(0)));
+        }
+    }
+
+    private String take(String source) throws JSONException {
+        assertTrue(source.contains(lastId));
+        if (firstPoll || action.equals(holdNext)) {
+            firstPoll = false;
+            return JSONObject.quote("");
+        }
+        JSONObject response = failure == null ? fixture.getJSONObject(action) : failure;
+        failure = null;
+        return JSONObject.quote(response.toString());
+    }
+
+    private String evaluate(String source) throws JSONException {
+        if (source.contains("return 'ledger'")) return JSONObject.quote("ledger");
+        if (source.contains("Boolean(window.BiinMobile")) return "true";
+        if (source.contains("biinSaveBlob")) return "null"; // Export channel initialization.
+        if (source.contains(REQUEST)) {
+            request(source);
+            return "1";
+        }
+        if (source.contains("window.BiinMobile.take(")) return take(source);
+        if (source.contains("window.BiinMobile.canLeave(")) return draft ? "false" : "true";
+        if (source.contains("window.BiinMobile.cancel(") || source.contains("window.BiinMobile.open(")
+                || source.contains("window.BiinMobile.ready(")) return "1";
+        throw new AssertionError("Unexpected script on synthetic WebView");
+    }
+
+    @Override public void evaluateJavascript(String source, ValueCallback<String> callback) {
+        try {
+            String answer = evaluate(source);
+            if (callback != null) {
+                new Handler(Looper.getMainLooper()).post(() -> callback.onReceiveValue(answer));
+            }
+        } catch (JSONException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+}

@@ -4,8 +4,10 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.Dialog;
 import android.app.TimePickerDialog;
+import android.os.Build;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -16,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -41,6 +44,8 @@ final class NativeEditor {
     private ScrollView scroll;
     private String command;
     private boolean reload;
+    private String saveLabel;
+    private boolean refreshed;
     private LocalDate savedDay;
 
     NativeEditor(MainActivity host, NativeWorkspace screens, NativeBridge bridge, long revision, LocalDate day) {
@@ -99,11 +104,41 @@ final class NativeEditor {
         }
         host.addBlock(content, error, 12, -2);
         scroll = screens.scrollable(content);
+        saveLabel = submit;
         form = builder.setView(scroll).setNegativeButton("取消", null).setPositiveButton(submit, null).create();
         form.setCanceledOnTouchOutside(false);
-        form.setOnDismissListener(ignored -> screens.editingEnded(reload, savedDay));
+        form.setOnDismissListener(ignored -> screens.editingEnded(reload || refreshed, savedDay));
         form.show();
         form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> submit());
+        form.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(view -> closeDraft());
+        if (Build.VERSION.SDK_INT >= 33) {
+            form.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, this::closeDraft);
+        } else {
+            form.setOnKeyListener((dialog, code, event) -> {
+                if (code != KeyEvent.KEYCODE_BACK) return false;
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) closeDraft();
+                return true;
+            });
+        }
+    }
+
+    private boolean edited() {
+        for (EditText field : inputs.values()) if (field.length() != 0) return true;
+        if (command.equals("createLead")) return !"".equals(values.get("followUpDate"));
+        return command.equals("createEvent") && (timed.isChecked() || !Boolean.TRUE.equals(values.get("busy"))
+                || !day.toString().equals(values.get("start")) || !day.toString().equals(values.get("end")));
+    }
+
+    private void closeDraft() {
+        if (!form.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled()) return;
+        if (!edited()) {
+            form.dismiss();
+            return;
+        }
+        picker = new AlertDialog.Builder(host).setTitle("放弃填写的内容？")
+                .setNegativeButton("继续填写", null)
+                .setPositiveButton("放弃", (dialog, which) -> form.dismiss()).show();
     }
 
     private CheckBox option(String label, boolean checked) {
@@ -180,7 +215,8 @@ final class NativeEditor {
 
     private void submit() {
         if (reload) {
-            form.dismiss();
+            if (command.equals("markTax")) form.dismiss();
+            else refreshDraft();
             return;
         }
         Map<String, Object> request = new HashMap<>(values);
@@ -203,13 +239,60 @@ final class NativeEditor {
                 return;
             }
         }
+        send(request);
+    }
+
+    private void beginRequest(String message) {
         form.setCancelable(false);
         form.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
         enableInputs(false);
         error.setTextColor(host.accent);
-        error.setText("正在提交…");
+        error.setText(message);
         error.setVisibility(View.VISIBLE);
+    }
+
+    private Button endRequest() {
+        form.setCancelable(true);
+        form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+        Button positive = form.getButton(AlertDialog.BUTTON_POSITIVE);
+        positive.setEnabled(true);
+        return positive;
+    }
+
+    private void refreshDraft() {
+        beginRequest("正在核对最新记录…");
+        bridge.send(command.equals("createLead") ? "leads" : "calendar", new HashMap<>(), result -> {
+            if (result != null && result.optInt("status") == 401) {
+                host.signInAgain();
+                return;
+            }
+            Button positive = endRequest();
+            if (result == null || !result.optBoolean("ok") || !result.optBoolean("canWrite")
+                    || result.optLong("revision", -1) < 0 || result.optJSONArray("items") == null) {
+                warn("未能核对，请检查网络和账号权限后重试。");
+                return;
+            }
+            values.put("revision", result.optLong("revision"));
+            refreshed = true;
+            reload = false;
+            positive.setText(saveLabel);
+            enableInputs(true);
+            String title = inputs.get("title").getText().toString().trim();
+            JSONArray items = result.optJSONArray("items");
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null && title.equals(item.optString("title"))) {
+                    warn("已有同名记录，请先确认是否重复。");
+                    return;
+                }
+            }
+            warn("已刷新。请核对填写内容后再保存。");
+        });
+    }
+
+    private void send(Map<String, Object> request) {
+        beginRequest("正在提交…");
         bridge.send(command, request, result -> {
             int status = result == null ? 0 : result.optInt("status");
             if (status == 401) {
@@ -223,11 +306,21 @@ final class NativeEditor {
                 form.dismiss();
                 return;
             }
-            form.setCancelable(true);
-            form.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
-            Button positive = form.getButton(AlertDialog.BUTTON_POSITIVE);
-            positive.setEnabled(true);
+            Button positive = endRequest();
             String message = result == null ? "未确认保存结果，请先刷新核对。" : result.optString("error");
+            if (status == 412 && command.equals("createEvent")) {
+                enableInputs(true);
+                error.setVisibility(View.GONE);
+                picker = new AlertDialog.Builder(host)
+                        .setTitle("档期有重叠")
+                        .setMessage(message)
+                        .setNegativeButton("返回修改", null)
+                        .setPositiveButton("仍要安排", (dialog, which) -> {
+                            request.put("confirmOverlap", true);
+                            send(request);
+                        }).show();
+                return;
+            }
             if (status == 409 || status == 403 || status == 408 || status == 0 || status >= 500) {
                 reload = true;
                 positive.setText("刷新核对");

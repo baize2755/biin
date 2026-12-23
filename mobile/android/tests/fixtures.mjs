@@ -1,0 +1,130 @@
+// Generate every response with the packaged bridge and a strictly in-memory studio.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import vm from 'node:vm';
+
+const [bridgePath, date, outputPath] = process.argv.slice(2);
+const month = date.slice(0, 7);
+const offset = days => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
+const project = { kind: 'project', id: 'mock-p1', name: '山海之间 · 春季品牌片', code: 'P-026',
+  status: '制作中', contactId: 'mock-c1', dueDate: offset(7) };
+const client = { kind: 'contact', id: 'mock-c1', name: '云岚文化', role: '客户', person: '林然' };
+const related = { contactId: client.id, projectId: project.id };
+const records = [
+  client, project,
+  { kind: 'project', id: 'mock-p2', name: '麦田计划 · 新品发布会', code: 'P-027', status: '筹备中', dueDate: offset(9) },
+  { kind: 'project', id: 'mock-p3', name: '野岸咖啡 · 城市系列', code: 'P-025', status: '后期制作', dueDate: offset(3) },
+  { ...related, kind: 'entry', id: 'e1', type: 'bank_fee', date, doc: 'Y-026', amount: '28.00', memo: '银行转账手续费' },
+  { ...related, kind: 'contract', id: 'ct1', name: '春季品牌片拍摄合同', code: 'HT-026', role: '乙方',
+    amount: '98000', signDate: offset(-7) },
+  { ...related, kind: 'projectReimbursement', id: 'r1', code: 'BX-026', createdAt: date, status: 'draft',
+    lines: [{ amount: '860', purpose: '外景交通', category: '交通费', date }] }
+];
+const samples = {
+  info: { localAccount: true, identity: { id: 'sim-user',
+    permissions: ['finance.read', 'project.read', 'project.write', 'sales.read', 'sales.write'] } },
+  data: { revision: 41, records },
+  'projects/overview': {
+    project, clientName: client.name,
+    finance: { quoteGrossCents: 9800000, budgetCents: 6200000, actualCents: 4235000, forecastCents: 5870000 },
+    plan: { tasks: [
+      { id: 't0', title: '分镜脚本确认', phase: 'preproduction', actualDate: offset(-1), startDate: offset(-1), done: true },
+      { id: 't1', title: '外景勘察与机位确认', phase: 'preproduction', startDate: date, endDate: date, location: '滨江公园' },
+      { id: 't2', title: '主视觉拍摄', phase: 'shoot', startDate: offset(1), endDate: offset(2), location: '影棚 A' }
+    ] }
+  },
+  'mobile/overview': {
+    month, metrics: { revenue: 16800000, grossProfit: 6846000, receivable: 4200000, bank: 28163000 },
+    items: [
+      { id: 'ar-mock-p1', title: project.name, kind: 'receivable', detail: '应收余额 ¥42,000.00', target: project.id },
+      { id: 'issue-1', title: '外景交通费待补凭证', kind: 'issue', detail: '月结核对 · ' + month }
+    ]
+  },
+  'calendar/state': {
+    personalVersion: 11, events: [
+      { id: 'a1', title: '外景勘察与机位确认', ref: project.id, kind: 'task', phase: 'preproduction', projectName: project.name,
+        start: date, end: date, detail: '与摄影指导核对路线和光线', busy: true, fromTime: '09:30', toTime: '11:00' },
+      { id: 'a2', title: '客户提案沟通', kind: 'personal', start: date, end: date,
+        fromTime: '14:00', toTime: '15:30', note: '确认第二版创意方向及拍摄档期', busy: true },
+      { id: 'a3', title: '跟进新品发布会报价', kind: 'follow', start: date, end: date,
+        fromTime: '16:00', toTime: '16:30', busy: false }
+    ]
+  },
+  'mobile/tax-reminders': {
+    month, revision: 41, canConfigure: true, periodProfile: { vatType: 'general' },
+    evidence: { missingFen: 186000, pendingFen: 11200 },
+    events: [{ id: 'tax1', title: '年度成本凭证盘点', period: month, source: '内部提醒', status: 'today', dueDate: date, done: false }]
+  },
+  crm: { revision: 51, permissions: ['sales.write'], leads: [
+    { id: 'l1', title: '新品视频拍摄', company: client.name, person: client.person,
+      followUpDate: offset(1), status: 'open', expectedCents: 8500000 }
+  ] },
+  'drive/state': {
+    files: [{ id: 'f1', name: '分镜草图.pdf', folderId: 'd1', at: date, mime: 'application/pdf', size: 173802 }],
+    folders: [{ id: 'd1', name: '制作资料' }]
+  }
+};
+
+const window = {
+  location: { protocol: 'https:', pathname: '/ledger/' },
+  addEventListener() {}, dispatchEvent() {},
+  async fetch(url, options) {
+    assert.ok(url.startsWith('/ledger/api/'));
+    const route = url.slice('/ledger/api/'.length).split('?')[0];
+    if (options.method === 'POST') {
+      if (route === 'mobile/tax-reminders') {
+        return Response.json({ events: [{ id: 'tax1', done: JSON.parse(options.body).done }] });
+      }
+      assert.ok(['crm', 'calendar/personal'].includes(route));
+      return Response.json({ ok: true, id: 'sample' });
+    }
+    assert.ok(Object.hasOwn(samples, route), route);
+    return Response.json(samples[route]);
+  }
+};
+window.top = window;
+const document = {
+  querySelector: selector => selector.includes('app-shell') ? {} : null,
+  querySelectorAll: () => [], activeElement: null
+};
+vm.runInNewContext(readFileSync(bridgePath, 'utf8'), { window, document, AbortController, setTimeout, clearTimeout, CustomEvent });
+
+const bridge = window.BiinMobile;
+async function request(action, payload = {}, status = 200) {
+  const id = randomUUID();
+  assert.equal(bridge.request(id, action, payload), 1, action);
+  try {
+    let reply = '';
+    for (let i = 0; i < 100 && !reply; i++) {
+      await delay(5);
+      reply = bridge.take(id);
+    }
+    assert.ok(reply, action);
+    const response = JSON.parse(reply);
+    assert.equal(response.status, status, action + ' ' + response.error);
+    assert.equal(response.ok, status === 200);
+    return response;
+  } finally {
+    bridge.cancel(id);
+  }
+}
+
+const responses = {};
+for (const action of ['overview', 'projects', 'project', 'calendar', 'entries', 'contacts', 'leads',
+  'tax', 'contracts', 'drive', 'reimbursements']) {
+  responses[action] = await request(action, { month, id: project.id });
+}
+responses.createLead = await request('createLead', {
+  revision: responses.leads.revision, requestId: randomUUID(), title: '春日茶会剪辑'
+});
+responses.markTax = await request('markTax', { id: 'tax1', done: true, month, revision: responses.tax.revision });
+
+const event = { title: '剧本围读', start: date, end: date, revision: responses.calendar.revision, busy: true };
+await request('createEvent', event, 412);
+responses.createEvent = await request('createEvent', { ...event, confirmOverlap: true });
+samples.info.identity.permissions = ['project.read'];
+responses.readOnlyCalendar = await request('calendar');
+await request('createEvent', event, 403);
+writeFileSync(outputPath, JSON.stringify(responses));
