@@ -1,6 +1,28 @@
 # API 与数据契约
 
-本文是 3.5.2 交付包的接口索引（服务代码版本 3.5.0），不是生成的完整 OpenAPI。实现及测试为真值；改动公共接口必须更新本文、消费端和契约测试。
+本文以 3.5.2 交付包为起点，按工单维护接口索引。以实现和契约测试为准。改动公共接口时同步更新本文、消费端和契约测试。
+
+## BIIN-030 · iOS 与 Android 的应用内数据读取
+
+本次沿用独立工作台的现有 HTTPS 接口、数据库、金额口径和登录权限。没有新增中台接口或数据库迁移。下表的路径统一以 `/ledger/api/` 开头。
+
+| 客户端操作 | 工作台请求 | 约束 |
+| --- | --- | --- |
+| overview | GET mobile/overview?month=YYYY-MM | 财务读权限。无财务权限时只根据授权读取销售线索或项目 |
+| projects、entries、contacts、contracts、reimbursements | GET data，按 next 游标翻页 | 读取本账号可见记录，页间修订号不同则丢弃结果。流水按月筛选，账套金额用元，概况与项目指标用分 |
+| project | GET projects/overview?compact=1&projectId=… | 按项目授权，核对返回的项目 ID。未下发的指标不显示 |
+| leads、createLead | GET / POST crm | 新建使用 save_lead、revision 及每份表单独立的 requestId，重复保存受服务端校验 |
+| calendar、createEvent | GET calendar/state，POST calendar/personal | 公司管理员与项目读写权限。使用 personalVersion，按北京时间处理。占用档期前检查重叠，选择继续后才发送创建请求 |
+| tax、markTax | GET / POST mobile/tax-reminders | 显示所选月适用的指标，按 canConfigure 提供登记和撤销。仅提交 mark、revision、month、id、done |
+| drive | GET drive/state | 列出当前可见且未回收的文件信息。文件打开、下载及编辑沿用工作台 |
+
+`mobile/shared/workspace.js` 随两个应用打包，仅在已验证工作台顶层文档运行。SwiftUI 与 Android Views 调用 `BiinMobile.request(id, action, input)`，以 UUID 关联请求。受理返回 1，不支持的动作、重复编号或超过并发限制返回 0。每次先核对 `info` 的本地账号身份，凭据留在原会话中。原生端接收展示所需数据，不能指定任意请求地址、方法或请求头。
+
+- `take(id)` 等待期间返回空字符串。完成时只返回一次 JSON，包含 ok、status、error、title、subtitle、revision、canWrite、metrics、items。详情字段是 label/value 对。离页或切换工作室后取消读取并丢弃结果。取消不能撤销服务端已经提交的记录。
+- 401 要求重新登录，403 表示权限不足。409 表示表单尚未处理、数据变化或需要核对提交结果。412 是客户端档期冲突提示，返回修改或本次明确选择继续。客户端的 confirmOverlap 只用于确认当前提交，不写入服务端。超时和冲突后先核对，禁止自动重放。
+- 已确认的原生写入通过同页 `biin-mobile-saved` 事件通知工作台。事件只带动作名，业务页面自行重新读取。旧工作台不监听时可手动刷新。旧客户端原有的 open、ready、canLeave 仍可用。
+
+回归见 [隔离 HTTPS 验证](../mobile/tests/workbench-browser.test.mjs)、[Android 原生界面](../mobile/android/README.md) 和 [iOS 模拟器](../mobile/ios/README.md)。
 
 ## BIIN-029 · 工作室税务提醒
 

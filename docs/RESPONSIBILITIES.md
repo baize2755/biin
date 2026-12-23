@@ -8,7 +8,7 @@
 | 01 柏应 Network | `network/hub.mjs`、`network/protocol.mjs`、`network/control*.mjs/html/css`、`network/releases.mjs`、`network/release-panel.*`；协同 02 的 `cloud/opc-network.mjs`、`cloud/partner-projects.mjs` | 成员、能力报价、柏应号、协作协议、委托、中台、发布目录 |
 | 02 OPC 工作台 | `src/`、`cloud/`、`lib/`、`desktop/schema.sql`、`desktop/store.mjs`及数据/文件路由、合同、AI；共享构建文件同 03/05 联审 | CRM、项目、合同、财税、报销、云盘、门户、日历、AI、协作经营联动、私有数据 |
 | 03 桌面客户端 | `install/`（`pack-win/`、`pack-mac/`、`launch.cjs`、`connection.cjs`、`branding.cjs` 等），`desktop/main.mjs`、`desktop/preload.cjs` | Windows/Mac 云端连接版、纯本地版、柏应管理端的启动、安装、连接、品牌个性化 |
-| 04 移动客户端 | 此源码包尚无独立原生客户端目录；协同 02 审查移动 Web/PWA、`cloud/public/`、`tests/mobile-130.test.mjs`、`tests/mobile-contract-http.test.mjs`；未来源码路径由总控批准 | 未来鸿蒙/Android/iOS 原生应用、拍照上传、通知；先确认技术栈、签名与发布资格 |
+| 04 移动客户端 | `mobile/harmony/`、`mobile/android/`、`mobile/ios/`、`mobile/shared/`、`mobile/tests/`，与 02 联审工作台界面、权限和移动接口 | 三端原生页面、会话、附件、打印与移动测试，分别记录构建、真机和发行验收 |
 | 05 部署 / OTA / 发布 | `deploy/`、`tools/build-update.mjs`、`build/`、`cloud/updates.mjs`（与 02 联审）、`lib/update-format.mjs`、`docs/Doubao-*.md`、`docs/doubao-release*.mjs`；版本记录与 01 联审 | 部署、TLS、备份、迁移、发行、OTA、Gitee 镜像、豆包安装 |
 | 06 QA 与安全 | `tests/`、回归计划、发布验证记录；发现缺陷开工单交责任线，不私改生产业务代码 | 单元、集成、浏览器、跨工作台、平台真机、权限隔离、升级恢复、安全审查 |
 

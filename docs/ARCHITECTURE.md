@@ -5,7 +5,7 @@
 ## 逻辑拓扑
 
 ```text
-普通 OPC 浏览器 / Windows / macOS
+普通 OPC 浏览器 / Windows / macOS / 鸿蒙 / Android / iOS
     -> 本地宿主或 HTTPS 工作台网关
     -> cloud/server.mjs (/ledger/)
        -> SQLite + 附件、独立工作室账号/权限
@@ -23,6 +23,8 @@
 柏应是独立服务、各 OPC 账套是独立服务+数据目录。成员不需要运行中台。网络端不直接读取成员私有 SQLite。跨组织的共享内容既有授权也可能被网络数据库保存，不能笼统宣称“全部数据不出本机”。
 
 ## 代码与技术栈
+
+- `mobile/`（BIIN-030）。鸿蒙使用 ArkTS 工作台客户端。iOS SwiftUI 和 Android Views 展示原生列表、详情与表单，通过 `mobile/shared/workspace.js` 复用已登录的同源工作台会话。WKWebView 和 WebView 承载登录与复杂编辑，原生页面只接收展示字段及修订号。见 [移动端契约](API_CONTRACT.md)。
 
 - `src/`: React 19 + TypeScript。使用 lucide-react、CSS；`build/build-renderer.mjs` 构建，`cloud/build-cloud.mjs` 生成 Web 运行资源。对源代码修改需重新构建并核对生成产物。`cloud/public/` 同时含访问页、合作页、客户门户及生成的应用资源，不能全部视为可覆盖的产物。
 - `lib/`: 共用业务计算、标识、流程状态、税务准备以及项目规划格式（含 `ledger.mjs`, `project-addons.mjs`, `project-share.mjs`, `partner-budget.mjs`, `plan-schema.mjs`, `update-format.mjs`）。跨域变更先列出服务/UI/协议依赖。
@@ -49,7 +51,7 @@
 | HUB | network/，协议及运营中台测试 | protocol ⇄ cloud/opc-network.mjs, lib/project-share.mjs |
 | WORKSPACE | src/, cloud/, lib/, desktop/ 的业务存储适配 | 共用账务、账号、云盘接口与数据库 |
 | DESKTOP | install/, desktop/main.mjs/preload.cjs、安装客户端测试 | TLS、首次启动、品牌、升级、数据目录 |
-| MOBILE | 先定义移动 API 与原生工程规划；当前无原生工程 | 工作台 API、权限、媒体上传、版本渠道 |
+| MOBILE | mobile/harmony、mobile/android、mobile/ios、mobile/shared、mobile/tests | 工作台 API、权限、媒体上传、版本渠道 |
 | OPS | deploy/, tools/, build/, release 文档与发行流水线 | 网关、发布协议、签名、备份/恢复 |
 | QA | tests/, 验收清单、安全测试 | 独立验证上述所有变更 |
 
