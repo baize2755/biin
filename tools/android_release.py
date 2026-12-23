@@ -132,9 +132,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("plan", "prepare", "stage"))
     parser.add_argument("--signed", type=Path)
+    parser.add_argument("--output", type=Path, help="GitHub Actions output file for expected package metadata")
     args = parser.parse_args()
     target = plan()
     if args.action == "plan":
+        if args.output and target:
+            name, code = target
+            with args.output.open("a", encoding="utf-8") as output:
+                print(f"name={name}\ncode={code}", file=output)
         print("update" if target else "current")
     elif args.action == "prepare":
         if target:
