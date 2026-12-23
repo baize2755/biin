@@ -3,6 +3,7 @@ import {checkOrderBankRef, cleanFinance, finance, financeSchema, financeTasks} f
 import {partnership,cleanPartnership} from './partnerships.mjs';
 import {createProviders} from './providers.mjs';
 import {randomBytes, randomInt, createPublicKey, verify} from 'node:crypto';
+import {HUB_VERSION} from './hub-update.mjs';
 import {createControl} from './control.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
@@ -437,7 +438,7 @@ export function openHub(directory,config={}) {
     list:()=>all("SELECT m.code,m.admin,m.revoked,COALESCE(p.suspended,0) AS suspended,json_extract(m.profile,'$.name') AS name FROM members m LEFT JOIN by_permissions p ON m.code=p.code ORDER BY m.code"),
     close:()=>db.close()
   };
-  const control=createControl({hub,get,all,run,commit,audit,invitation,disable,member,permissions});
+  const control=createControl({hub,upgrade:config.upgrade,get,all,run,commit,audit,invitation,disable,member,permissions});
   if(bind)commit(()=>{
     run("INSERT INTO config VALUES ('public_origin',?)",origin);
     audit('operator','bind-public',{});
@@ -458,7 +459,7 @@ export function hubServer(hub) {
     try{
       // Ephemeral routing diagnostic. No persistent identifier or invitation is exposed.
       if(['/health','/v1/join','/admin/session'].includes(req.url))res.setHeader('x-biin-instance',instance);
-      if(req.method==='GET'&&req.url==='/health')return reply(res,200,{ok:true});
+      if(req.method==='GET'&&req.url==='/health')return reply(res,200,{ok:true,hubVersion:HUB_VERSION});
       if(req.url==='/admin'||req.url.startsWith('/admin/')||req.url.startsWith('/v1/releases/'))return await hub.handleControl(req,res,(status,data)=>reply(res,status,data));
       if(req.method!=='POST'||!/^\/v1\/(join|state|profile|order|action|cost|costFile|disconnect|invite|partnerships|finance|providers)$/.test(req.url))fail('请在自己的工作台使用协作功能。',404);
       if(req.headers.origin||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']||''))fail('需要服务器端 JSON 请求。',415);
