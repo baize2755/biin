@@ -177,5 +177,5 @@ export function createAssistantTasks({root,safe,run,clock=Date.now,checkFile,sav
   const id=randomUUID();
   return handle(actor,{action:'start',kind:'assessment',id,title,input},true);
  }
- return {handle:(actor,body)=>handle(actor,body),startAssessment,stopAll,shutdown,fileReferences};
+ return {busy:()=>!!(workers.size||waiting.length),handle:(actor,body)=>handle(actor,body),startAssessment,stopAll,shutdown,fileReferences};
 }

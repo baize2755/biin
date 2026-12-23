@@ -37,7 +37,7 @@ footer a{gap:8px}
 .columns{display:grid;grid-template-columns:1fr 1fr;gap:40px}
 .columns h2{font-size:17px;color:#0c6559;line-height:1.55;margin:18px 0 6px;display:flex;align-items:center;gap:9px}
 .columns h2 span{font-size:13px;font-weight:600;background:#edf6f4;padding:2px 6px;border-radius:4px}
-.columns section a{line-height:24px;font-size:14px;color:#315159;font-variant-numeric:tabular-nums;gap:12px}
+.columns section a{line-height:22.5px;font-size:14px;color:#315159;font-variant-numeric:tabular-nums;gap:12px}
 .columns a i{flex:1;border-bottom:1px dotted #abbdbd}
 .lesson-title{margin:21px 0 15px}
 .lesson h1{font-size:30px;margin:4px 0 6px;line-height:1.45}

@@ -64,8 +64,11 @@ function choose(accept){return new Promise(resolve=>{const i=document.createElem
 async function contract(name,arg){return call('/api/contracts/'+name,{arg})}
 function saveDownload(r){if(r?.download){const bytes=Uint8Array.from(atob(r.download.base64),c=>c.charCodeAt(0));download(new Blob([bytes]),r.download.name);delete r.download;}return r}
 async function pickContract(name,accept,id){const file=await choose(accept);return file?fileCall('/api/contracts/'+name,file,id):{canceled:true}}
+// An accepted workspace change revokes every session. Let its receipt finish
+// polling before a stale background request redirects the owner to login.
+const switchingWorkspace=()=>window.BAICE_STANDALONE&&document.querySelector('[data-workspace-switching="true"]');
 function showLogin(error=''){
- if(authOpen)return;authOpen=true;
+ if(authOpen||switchingWorkspace())return;authOpen=true;
  localStorage.removeItem('xb_token');
  location.replace(window.BAICE_STANDALONE?'/ledger/access/':localMode?'/ledger/portal/':'/account/?next='+encodeURIComponent('/ledger/'));
 }
@@ -179,6 +182,6 @@ async function boot(){const hash=new URLSearchParams(location.hash.slice(1));if(
  try{const r=await raw('/api/info'),info=await r.json();if(!r.ok)return showLogin(info.error);markLocalMode(info.localAccount===true);if(!localMode)localStorage.setItem('xb_token',token);revision=info.revision;readyResolve();window.dispatchEvent(new CustomEvent('filmledger:cloud-ready'))}catch{connectionError('请检查网络连接，或稍后刷新页面重试。')}
 }
 document.addEventListener('DOMContentLoaded',boot);
-setInterval(async()=>{if((!localMode&&!token&&!window.XBAccount?.authenticated)||authOpen||document.hidden)return;try{const r=await raw('/api/info');if(r.status===401||r.status===403&&!localMode)return showLogin('此连接已失效，请重新连接');if(!r.ok)return;const info=await r.json();if(Number.isInteger(revision)&&Number.isInteger(info.revision)&&revision!==info.revision&&!document.getElementById('fl-remote-change')){const b=document.createElement('button');b.id='fl-remote-change';b.className='fl-refresh';b.textContent='另一台设备已更新账套，点此刷新';b.onclick=()=>location.reload();document.body.appendChild(b)}}catch{}},20000);
+setInterval(async()=>{if((!localMode&&!token&&!window.XBAccount?.authenticated)||authOpen||document.hidden||switchingWorkspace())return;try{const r=await raw('/api/info');if(r.status===401||r.status===403&&!localMode)return showLogin('此连接已失效，请重新连接');if(!r.ok)return;const info=await r.json();if(Number.isInteger(revision)&&Number.isInteger(info.revision)&&revision!==info.revision&&!document.getElementById('fl-remote-change')){const b=document.createElement('button');b.id='fl-remote-change';b.className='fl-refresh';b.textContent='另一台设备已更新账套，点此刷新';b.onclick=()=>location.reload();document.body.appendChild(b)}}catch{}},20000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/ledger/sw.js',{scope:'/ledger/'}).catch(()=>{});
 })();
