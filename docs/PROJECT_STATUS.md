@@ -4,6 +4,7 @@
 
 ## 当前交接与多端协作
 
+- [BIIN-029 后的 Codex Cloud 接管复验](TAKEOVER_REVIEW.md)记录当前主线、测试证据、移动端与桌面发行边界，以及东京和伙伴仍待回执的事项。
 - [BIIN-029](../tasks/BIIN-029.md) · Merged · [PR #9](https://github.com/baize2755/biin/pull/9) 已通过 develop 合入 [48c046b](https://github.com/baize2755/biin/commit/48c046b1d122eb1633191bcd7606b40724c5dcd4)，并核对远端 main 和 develop 同步。全量 470 项、原 6 个浏览器流程及类型检查通过。保留 3.6.0 版本字段及历史标签。
 - [三端对照](https://github.com/baize2755/biin/blob/48c046b1d122eb1633191bcd7606b40724c5dcd4/docs/BIIN-029-移动端对齐.md) · 鸿蒙原生候选 0.4.2，Android 和 iOS 0.2.0 共用升级后的工作台。全局税务提醒、真实成本凭据、进项税差与按需 AI 分析已纳入 58 页指南。待真机、正式签名与真实模型验证。
 - **东京使用[BIIN-029 ChatGPT Work 执行稿](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-029-Tax-Main.md)**。程序和清单已核验，未操作服务器，待实机回执。中台运行依赖一致时保持运行，保护原账号、数据、证书与 Xray。
