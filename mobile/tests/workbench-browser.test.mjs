@@ -188,7 +188,7 @@ async function signedIn(studio, viewport, account) {
 async function open(page, id) {
   assert.equal(await page.evaluate(id => window.BiinMobile.open(id), id), 1, id);
   await page.waitForFunction(id => window.BiinMobile.ready(id) === 1, id);
-  assert.equal(new URL(page.url()).hash, '#' + routes[id], id);
+  assert.equal(new URL(page.url()).hash, '#' + (id.startsWith('network-') ? 'network' : routes[id]), id);
 }
 
 async function noOverflow(page) {
@@ -298,7 +298,11 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       });
       await open(page, 'company-settings');
       const service = page.locator('details#company-services[open]');
-      for (const provider of ['企查查', '豆包']) {
+      await service.getByRole('button', { name: '管理企查查', exact: true }).waitFor();
+      assert.equal(await service.locator('.qcc-service select').count(), 0);
+      assert.deepEqual(await service.locator('.qcc-source').allTextContents(), ['未连接', '未连接']);
+      for (const provider of ['豆包', '企查查']) {
+        await service.getByRole('button', { name: '管理' + provider, exact: true }).click();
         assert.equal(await service.getByLabel(provider + '使用来源').inputValue(), 'local');
       }
       await service.getByRole('button', { name: '配置自有企查查' }).click();
@@ -328,6 +332,31 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       await noOverflow(page);
       await dialog.getByRole('button', { name: '关闭企业查询' }).click();
       await dialog.waitFor({ state: 'hidden' });
+      assert.equal((await native(page, 'contacts')).canReport, true);
+      await native(page, 'contactReport', {id:project.contactId, confirmed:true}, 409);
+      await native(page, 'contactReport', {id:project.contactId});
+      assert.equal(await scenario.inputValue(), 'report');
+      assert.equal(await dialog.getByRole('textbox', { name:'企业全称', exact:true }).inputValue(), '合成客户');
+      assert.equal(await dialog.locator('input[type=checkbox]:checked').count(), 0);
+      assert.equal(await dialog.locator('button[type=submit]').isDisabled(), true);
+      await native(page, 'contactReport', {id:project.contactId}, 409);
+      await dialog.getByRole('button', { name: '关闭企业查询' }).click();
+      await dialog.waitFor({ state:'hidden' });
+      // Simulate configured service metadata only. No keys or company requests leave this test.
+      await page.route('**/ledger/api/opc/providers', route => route.fulfill({json:{
+        qcc:{source:'local',configured:true}, doubao:{source:'local',configured:false}
+      }}));
+      await page.route('**/ledger/api/opc/company', route => route.abort());
+      await open(page, 'contacts');
+      await native(page, 'contactReport', {id:project.contactId});
+      const consent = dialog.locator('input[type=checkbox]');
+      await consent.waitFor();
+      assert.equal(await scenario.inputValue(), 'report');
+      assert.equal(await dialog.getByRole('textbox', { name:'企业全称', exact:true }).inputValue(), '合成客户');
+      assert.equal(await consent.isChecked(), false);
+      assert.equal(await dialog.locator('button[type=submit]').isDisabled(), true);
+      await dialog.getByRole('button', { name: '关闭企业查询' }).click();
+      await dialog.waitFor({ state:'hidden' });
       assert.ok(calls.length > 0 && calls.every(([path, action]) =>
         path === '/ledger/api/opc/providers' && action === 'status'));
       assert.deepEqual(errors, []);
@@ -459,6 +488,14 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       await queue.getByRole('button', { name: '关闭任务队列', exact: true }).click();
       await queue.waitFor({ state: 'hidden' });
       assert.equal(await page.evaluate(() => window.BiinMobile.canLeave()), true);
+      const initial = await native(page, 'network');
+      assert.equal(initial.canJoin, true);
+      assert.equal(initial.connected, false);
+      const trial = {name:brand, invitation:'https://hub.example.org/#join='+'a'.repeat(43)};
+      await native(page, 'joinNetwork', trial, 409);
+      const bad = await native(page, 'joinNetwork', {...trial, invitation:studio.invite(), confirmed:true}, 400);
+      assert.ok(!bad.error.includes('#join='));
+      assert.deepEqual(writes, []);
       await open(page, 'opc-network');
       await page.getByLabel('邀请链接', { exact: true }).fill(studio.invite());
       await page.getByRole('button', { name: '确认加入', exact: true }).click();
@@ -467,6 +504,63 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       assert.equal(state.connected, true);
       assert.match(String(state.me.code), /^[1-9]\d{5}$/);
       assert.equal(state.me.name, brand);
+      const snapshot = await native(page, 'network');
+      assert.equal(snapshot.myCode, state.me.code);
+      assert.equal(snapshot.canJoin, false);
+      assert.equal(snapshot.connected, true);
+      assert.equal(snapshot.myName, brand);
+      await native(page, 'joinNetwork', {...trial, confirmed:true}, 409);
+      for (const name of ['find', 'profile', 'settings', 'jobs']) await open(page, 'network-' + name);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  await t.test('joining requires a confirmed public invitation and returns only role-appropriate orders', async () => {
+    const { page, context, errors } = await signedIn(studio, phone, owner);
+    try {
+      const trial = {name:'合成接入方', city:'广州', invitation:'https://network.example.test/#join=' + 'y'.repeat(43)};
+      const state = {connected:false, members:[], orders:[]};
+      const sender = {from:'100001',to:'100002',toName:'伙伴'};
+      const recipient = {from:'100002',to:'100001',fromName:'伙伴'};
+      const network = {
+        connected:true, me:{name:trial.name,code:'100001'}, origin:'https://network.example.test',
+        invitation:trial.invitation, members:[{name:'伙伴',code:'100002',city:'广州',available:true}],
+        orders:[
+          {...recipient, status:'invited'}, {...recipient, status:'invited', quote:{}},
+          {...sender, status:'invited', quote:{}}, {...sender, status:'accepted'},
+          {...recipient, status:'revision'}, {...sender, status:'delivered'}, {...sender, status:'approved'},
+          {...recipient, status:'paid'}, {...recipient, status:'settled'},
+          {...sender, status:'accepted', change:{by:'100002'}},
+          {...sender, status:'accepted', pendingCost:{}, projectView:{allowCost:true}},
+          {from:'100004',to:'100003',status:'paid'}
+        ].map((order,i) => ({...order,id:'order-'+i,title:'合成委托'+i,secret:'private-only',amountCents:4000}))
+      };
+      const posted = [];
+      await page.route('**/ledger/api/opc/state', route => route.fulfill({json:state}));
+      await page.route('**/ledger/api/opc/join', route => {
+        posted.push(route.request().postDataJSON());
+        return posted.length === 1 ? route.fulfill({status:409,json:{error:trial.invitation}}) :
+          route.fulfill({json:network});
+      });
+      const input = {...trial,confirmed:true};
+      await native(page, 'joinNetwork', input, 409);
+      assert.equal((await native(page, 'network')).canJoin, true);
+      await native(page, 'joinNetwork', {...input, invitation:trial.invitation.replace('network.example.test','127.0.0.1')}, 400);
+      await native(page, 'joinNetwork', {...input, extra:true}, 400);
+      assert.deepEqual(posted, []);
+      assert.ok(!JSON.stringify(await native(page, 'joinNetwork', input, 409)).includes('#join='));
+      await native(page, 'joinNetwork', input, 409);
+      assert.deepEqual(posted, [trial]);
+      await native(page, 'network');
+      const result = await native(page, 'joinNetwork', input);
+      assert.equal(result.myName, trial.name);
+      assert.deepEqual(result.items.map(item => item.note === 'pending'),
+        [true,false,true,false,true,true,true,true,false,true,true]);
+      assert.equal(result.items[8].done,true);
+      assert.equal(result.members[0].status,'可接洽');
+      assert.doesNotMatch(JSON.stringify(result),/private-only|#join=|order-11/);
+      await native(page, 'joinNetwork', input, 409);
+      assert.deepEqual(posted, [trial,trial]);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   });
@@ -796,6 +890,9 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
       {label:'本月客户实收',value:'¥5,200.36'},{label:'本月供应商实付',value:'¥0.00'}
     ]);
     assert.equal(overview.canWrite,true);
+    assert.equal(overview.canRecord,true);
+    assert.equal(overview.recentEntries[0].amount,'¥5,200.36');
+    assert.equal(overview.recentEntries[0].note,'');
     assert.match(overview.accountKey,/^[a-f0-9]{64}$/);
     assert.ok(overview.projects.some(item=>item.title===project.name));
     assert.equal(overview.ai,false);
@@ -805,6 +902,8 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.ok(detail.metrics.some(metric => metric.value === '¥7,400.00'));
     assert.equal((await native(page, 'contracts')).items[0].amount, '¥18,000.12');
     const entries = await native(page, 'entries', { month });
+    assert.equal(entries.canWrite, true);
+    assert.equal(detail.canFinance, true);
     assert.equal(entries.items[0].amount, '¥5,200.36');
     assert.equal(entries.items[0].title, TYPES.find(([key]) => key === entry.type)[1]);
     assert.equal((await native(page, 'entries', { month: '2026-11' })).items.length, 0);
@@ -897,6 +996,10 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.deepEqual(restricted.metrics, []);
     assert.equal(restricted.canAsk,false);
     assert.equal(restricted.agenda,undefined);
+    assert.equal(restricted.recentEntries,undefined);
+    await native(other.page, 'network', {}, 403);
+    await native(other.page, 'joinNetwork', {confirmed:true}, 403);
+    await native(other.page, 'contactReport', {id:contact.id}, 403);
     assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
     await native(other.page,'brief',{},403);
     await native(other.page,'projectAction',{operation:'contracts',id:project.id},403);

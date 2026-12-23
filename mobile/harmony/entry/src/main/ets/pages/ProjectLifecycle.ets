@@ -674,7 +674,7 @@ struct ProjectLifecycle {
             LedgerEmpty({ title: '可查看项目基本信息', subtitle: '查看制片排期需要项目负责人授权。' })
           }
         }
-      }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 12, bottom: 24 })
+      }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 12, bottom: 24 })
         .alignItems(HorizontalAlign.Start)
     }.width('100%').layoutWeight(1)
   }
@@ -802,7 +802,7 @@ struct ProjectLifecycle {
                     this.detail()
                   }
                 }.width('100%').constraintSize({ maxWidth: 760 })
-                  .padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 12, bottom: 24 })
+                  .padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 12, bottom: 24 })
                   .alignItems(HorizontalAlign.Start)
               }.width('100%').layoutWeight(1)
             }
@@ -815,7 +815,7 @@ struct ProjectLifecycle {
               Text('正在处理，请稍候；原件与已保存资料保留。').fontSize(12)
                 .fontColor($r('app.color.text_secondary')).margin({ bottom: 8 })
             }
-          }.width('100%').height('100%')
+          }.width('100%').height('100%').padding({ bottom: this.safeBottom })
         }.width('100%').height('100%').mode(NavigationMode.Stack)
           .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
           .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), this.mode === 'overview' && !this.assigned()))
@@ -823,7 +823,8 @@ struct ProjectLifecycle {
             (this.assigned() ? this.assignedScroller : this.overviewScrollers[this.tab]) : this.scroller])
       }
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.sheet, this.editor, {
         height: SheetSize.LARGE, showClose: false, dragBar: true, backgroundColor: $r('app.color.canvas'),

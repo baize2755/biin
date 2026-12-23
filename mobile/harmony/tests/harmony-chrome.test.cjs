@@ -24,6 +24,7 @@ test('全部注册页面共用原生顶栏。独立滚动内容绑定控制器�
   assert.match(chrome, /lightEffect: reduced \? null/);
   for (const name of routes) {
     const page = read(name);
+    assert.match(page, /\.ignoreLayoutSafeArea\(\[LayoutSafeAreaType\.SYSTEM\], \[LayoutSafeAreaEdge\.TOP, LayoutSafeAreaEdge\.BOTTOM\]\)/, name);
     assert.match(page, /HdsNavigation\(/, name);
     assert.match(page, /\.titleBar\(harmonyTitleBar\(/, name);
     assert.match(page, /PageGuide\(\{ glass: true,/, name);
@@ -56,7 +57,7 @@ test('顶栏只呈现当前页和操作，五个底栏入口保留双态系统�
 
 test('总览先待处理再税务提醒，金额标签与数字始终分行且左对齐', () => {
   const overview = part('overview', 'homeStatusRow');
-  const marks = ['this.homeFinancePanel()', "Text('记线索')", 'WorkspaceCalendar(', 'this.todoCard()', 'TaxSummary(', "Text('进行中的项目')"];
+  const marks = ['this.homeFinancePanel()', "Text('记线索')", 'WorkspaceCalendar(', 'this.todoCard()', 'TaxSummary(', "this.overviewHeading('进行中的项目'"];
   let last = -1;
   for (const key of marks) {
     const order = overview.indexOf(key);
@@ -99,5 +100,33 @@ test('项目搜索与四个状态分层，保留筛选值、翻页重置与新�
   assert.match(projects, /width\(24\)\.height\(3\)[\s\S]*accessibilitySelected\(this\.projectStatusFilter === value\)/);
   assert.match(projects, /this\.projectStatusFilter = value; this\.projectLimit = 60/);
   assert.match(projects, /this\.projectQuery = value; this\.projectLimit = 60/);
-  assert.match(index, /index === 1 && this\.canWriteProject\(\)[\s\S]+accessibilityText\('新建项目'\)/);
+  assert.match(index, /index === 1 && this\.canWriteProject\(\)[\s\S]+accessibilityText\(index === 1 \? '新建项目' : index === 3 \? '记一笔'/);
+});
+
+test('滚动层延伸至系统栏，操作保留避让，项目操作条浮在详情上方', () => {
+  assert.match(chrome, /avoidLayoutSafeArea: true/);
+  assert.match(index, /top: this\.safeTop \+ TITLE_BAR_HEIGHT \+ 12/);
+  assert.match(index, /barBottomMargin: [^\n]*this\.safeBottom/);
+  assert.match(index, /onDidScroll\(\(\) => \{ this\.followDetailScroll\(\)/);
+  assert.match(part('recordActions', 'recordHeader'), /detailCompact \? 236 : 424[\s\S]+systemMaterial\(this\.navigationMaterial\(\)\)[\s\S]+bottom: this\.safeBottom/);
+  const summary = read('components/FinanceSummary');
+  assert.doesNotMatch(summary, /WordBreak\.BREAK_ALL/);
+  assert.equal((summary.match(/this\.figure\('/g) || []).length, 4);
+  assert.match(summary, /ScrollDirection\.Horizontal/);
+});
+
+test('综合报告只出现在所有者的往来方详情顶栏，图标打开原查询页面', () => {
+  const header = part('recordHeader', 'recordDestination');
+  assert.match(header, /this\.detailKind === 'contact'[\s\S]*session\.isWorkspaceOwner[\s\S]*scene: 'report', compact: true/);
+  assert.equal((index.match(/scene: 'report'/g) || []).length, 1);
+  const entry = read('components/EnterpriseEntry');
+  assert.match(entry, /!app\.client\.session\.isWorkspaceOwner\) return/);
+  assert.match(entry, /sys\.symbol\.magnifyingglass[\s\S]*\.width\(44\)\.height\(44\)[\s\S]*accessibilityText\([\s\S]*this\.enter\(\)/);
+  assert.doesNotMatch(entry, /workspacePost|fetch\(/);
+});
+
+test('企业服务与授权位于工作台设置的同一圆角分组，主账号之外不显示', () => {
+  const settings = part('workspaceSettings', 'financeSettings');
+  assert.equal((settings.match(/Column\(\)/g) || []).length, 1);
+  assert.match(settings, /Column\(\)[\s\S]*公司资料[\s\S]*canUseCollaboration\(\) && app\.client\.session\.isWorkspaceOwner[\s\S]*scene: 'settings'[\s\S]*账号与权限[\s\S]*版本与升级[\s\S]*borderRadius\(20\)\.clip\(true\)/);
 });

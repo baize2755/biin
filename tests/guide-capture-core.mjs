@@ -211,13 +211,21 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await capture('ai',btn('连接并保存'),'连接并保存','使用本工作台的豆包订阅时，在这里连接。',async()=>clip(Math.round((await btn('连接并保存').boundingBox()).y)-204,322));
   await text('豆包助手').click();
   await text('企业核验与服务来源').click();
-  const provider=page.getByLabel('企查查使用来源');
+  const provider=btn('管理企查查');
   await center(provider);
-  await capture('services',provider,'使用来源','选用工作台自己的账号凭据或已获授权的中台服务。',async()=>clip(Math.round((await provider.boundingBox()).y)-146,322));
+  await capture('services',provider,'管理','平时看来源和余量。需要更换服务时，再点右侧的管理。',async()=>clip(Math.round((await provider.boundingBox()).y)-146,304));
   await text('企业核验与服务来源').click();
   await text('门户网站').click();
   await capture('portal',btn('预览'),'预览','发布前先检查客户将看到的内容。',clip(82,310));
 
+  if(process.env.BIIN_GUIDE_CAPTURE_SERVICES){
+    const all=new URL('core.json',out);
+    const previous=JSON.parse(fs.readFileSync(all,'utf8'));
+    const {bytes,...pointer}=info.services;
+    fs.writeFileSync(new URL('services.png',out),bytes);
+    fs.writeFileSync(all,JSON.stringify({...previous,services:pointer},null,2)+'\n');
+    return;
+  }
   fs.mkdirSync(out,{recursive:true});
   for(const [id,item] of Object.entries(info)){
     fs.writeFileSync(new URL(id+'.png',out),item.bytes);

@@ -222,7 +222,7 @@ struct Updates {
                   Text(this.fingerprint).fontSize(12).lineHeight(19).fontColor($r('app.color.text_secondary')).width('100%').copyOption(CopyOptions.LocalDevice)
                 }.width('100%').alignItems(HorizontalAlign.Start).padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
               }
-            }.width('100%').padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 24 })
+            }.width('100%').padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: this.safeBottom + 24 })
           }.layoutWeight(1).width('100%')
         }.width('100%').height('100%')
       }.width('100%').height('100%').mode(NavigationMode.Stack)
@@ -230,7 +230,8 @@ struct Updates {
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.chromeScroll])
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

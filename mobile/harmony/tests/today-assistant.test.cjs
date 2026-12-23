@@ -258,9 +258,10 @@ test('总览金额遮挡同时处理财务待办、排期标题、读屏和税�
   const page=read('ets/pages/Index.ets');
   assert.match(page,/accessibilityText\(this\.displayedMetric\(key\)\)/);
   assert.match(page,/this\.maskHome\(\) \? '显示首页金额' : '隐藏首页金额'/);
-  assert.match(page,/compact && this\.maskHome\(\) \? HIDDEN_AMOUNT : this\.projectContractValue/);
-  assert.match(page,/compact && this\.maskHome\(\) \? HIDDEN_AMOUNT : this\.projectBudgetValue/);
-  assert.match(page,/compact && this\.maskHome\(\) \? HIDDEN_AMOUNT : '¥ ' \+ this\.recordMoney/);
+  const history=page.slice(page.indexOf('  overviewProject('),page.indexOf('  overview()'));
+  assert.match(history,/this\.maskHome\(\) \? HIDDEN_AMOUNT : this\.projectContractValue/);
+  assert.match(history,/this\.maskHome\(\) \? HIDDEN_AMOUNT : this\.projectBudgetValue/);
+  assert.match(history,/this\.maskHome\(\) \? HIDDEN_AMOUNT : '¥ ' \+ this\.recordMoney/);
   assert.match(read('ets/components/TaxSummary.ets'),/Text\(homeText\(this\.label/);
   assert.match(read('ets/components/WorkspaceCalendar.ets'),/accessibilityText\(homeText/);
 });

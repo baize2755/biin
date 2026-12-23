@@ -360,12 +360,13 @@ struct Workbench {
               }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
             }
           }.layoutWeight(1).width('100%')
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), true))
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.promptVisible, this.promptSheet, { height: SheetSize.MEDIUM, showClose: false,
         onWillDismiss: (action: DismissSheetAction) => { this.cancelPrompt(); action.dismiss(); } })

@@ -521,7 +521,7 @@ struct Drive {
       HdsNavigation() {
         Column() {
           if (!this.current() || !this.visible) {
-            LedgerEmpty({title:'工作云盘暂不可用',subtitle:'请使用本工作室的管理员账号在线登录。'}).margin({ top: TITLE_BAR_HEIGHT + 16 })
+            LedgerEmpty({title:'工作云盘暂不可用',subtitle:'请使用本工作室的管理员账号在线登录。'}).margin({ top: this.safeTop + TITLE_BAR_HEIGHT + 16 })
           } else {
             Scroll(this.chromeScroll) {
               Column({space:10}) {
@@ -547,7 +547,7 @@ struct Drive {
                       (file: DriveItem): void => { this.detail(file); },(file: DriveItem): string => file.id + file.name + file.internal)
                   } else { this.list() }
                 } else if (!this.progress) { this.action('重新读取云盘',() => { this.refresh(); }) }
-              }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 24})
+              }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 24})
                 .alignItems(HorizontalAlign.Start)
             }.layoutWeight(1).width('100%')
             if (this.ready && !this.naming && !this.activeId && this.filter !== 'trash') {
@@ -556,13 +556,14 @@ struct Drive {
               }.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:12})
             }
           }
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.chromeScroll])
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.sheetOpen,this.sheetContent,{height:SheetSize.MEDIUM,showClose:true,dragBar:true,
         backgroundColor:$r('app.color.canvas'),onWillDismiss:(action: DismissSheetAction) => {

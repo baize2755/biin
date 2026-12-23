@@ -1175,10 +1175,10 @@ struct Contracts {
               else if (name === 'template') { this.templateEditor() }
               else if (name === 'event') { this.eventEditor() }
               else if (name === 'company') { this.companyEditor() }
-            }.width('100%').constraintSize({maxWidth:760}).padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 8, bottom: 24 })
+            }.width('100%').constraintSize({maxWidth:760}).padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 8, bottom: 24 })
               .alignItems(HorizontalAlign.Start).enabled(!this.busy)
           }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
-          Column() {this.actionBar(name)}.width('100%').constraintSize({maxWidth:760}).padding({left:16,right:16})
+          Column() {this.actionBar(name)}.width('100%').constraintSize({maxWidth:760}).padding({left:16,right:16,bottom:this.safeBottom})
         }.width('100%').height('100%')
       }
     }.hideBackButton(true).hideTitleBar(!this.active() || !this.visible)
@@ -1278,14 +1278,15 @@ struct Contracts {
             if (this.rootTab !== 2) {
               Row() {Button(this.busy ? '正在处理…' : this.rootTab === 1 ? '上传合同模板' : '新建合同').height(50).width('100%').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy).onClick(()=>{if(this.rootTab === 1)this.uploadTemplate();else this.editContract();})}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:10,bottom:16})
             }
-          }.width('100%').height('100%')
+          }.width('100%').height('100%').padding({ bottom: this.safeBottom })
         }
       }.width('100%').height('100%').mode(NavigationMode.Stack).navDestination(this.destination)
         .hideBackButton(true).hideTitleBar(!this.active() || !this.visible).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), true))
         .bindToScrollable([this.listScrollers[this.rootTab]])
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.sheetVisible,this.activeSheet,{height:this.sheetKind === 'filters' ? SheetSize.MEDIUM : SheetSize.LARGE,showClose:true,backgroundColor:$r('app.color.canvas'),onWillDismiss:(action:DismissSheetAction)=>{this.dismissSheet(action);}})
   }

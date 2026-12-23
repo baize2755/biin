@@ -279,12 +279,13 @@ struct AttachmentPreview {
               Scroll() { Text(this.content || '文档没有可显示的文字').fontColor($r('app.color.text_primary')).fontSize(15).lineHeight(27).copyOption(CopyOptions.LocalDevice).width('100%').padding(20) }.layoutWeight(1).width('100%')
             }
           }
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), true))
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

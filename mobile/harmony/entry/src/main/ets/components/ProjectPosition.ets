@@ -236,10 +236,10 @@ export struct ProjectPosition {
 
   build(){
     Column({space:12}){
-      Row(){
+      Row({ space: 10 }){
         Text('项目经营概况').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         if(this.data['asOf']){Text('截至 '+text(this.data,'asOf')).fontSize(12).fontColor($r('app.color.text_secondary'))}
-      }.width('100%').margin({bottom:2})
+      }.width('100%').margin({bottom:6})
       if(this.data['asOf']){
         this.finances()
         this.deposits()

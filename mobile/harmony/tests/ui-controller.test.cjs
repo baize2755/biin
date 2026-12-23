@@ -587,9 +587,9 @@ test('页头小星星跟随五个页签和我的子页面，项目底栏不重�
  assert.match(menu,/content: '编辑'/);
  assert.doesNotMatch(menu,/全周期管理|查看项目合同|记项目业务/);
  assert.match(part('recordSummary','recordActions'),/Text\('全周期管理'\)/);
- assert.match(part('recordActions','recordDestination'),/Button\('合同'\)[\s\S]+Button\('记业务'\)[\s\S]+bindMenu\(this.recordMenu\)/);
+ assert.match(part('recordActions','recordDestination'),/Text\('合同'\)[\s\S]+Text\('记业务'\)[\s\S]+bindMenu\(this.recordMenu\)/);
  assert.match(part('recordOverview','recordDocuments'),/linkedContractsOpen[\s\S]+recordDocuments/);
- assert.match(src,/Alignment.BottomEnd[\s\S]+index === 1 && this.canWriteProject\(\)[\s\S]+accessibilityText\('新建项目'\)/);
+ assert.match(src,/index === 1 && this.canWriteProject\(\)[\s\S]+Alignment.BottomEnd[\s\S]+if \(this.showsAdd\(index\)\)[\s\S]+accessibilityText\(index === 1 \? '新建项目'/);
  assert.doesNotMatch(src,/Button\(index === 1 \? '新建项目'/);
 });
 
@@ -611,4 +611,44 @@ test('切换主页面时标题与滚动控制器跟随当前页，返回我的�
  page.meSection='';
  page.tab=4;
  assert.equal(page.workspaceTitle(),'我的');
+});
+
+test('流水悬浮按钮只有可写时才会打开编辑，离开流水或锁屏后不可触发',()=>{
+ const h=harness(), page=h.page;
+ page.tab=3;
+ assert.equal(page.showsAdd(3),true);
+ page.addFromTab(3);
+ assert.equal(page.editorKind,'entry');
+ assert.equal(page.editorVisible,true);
+ assert.equal(h.saved.length,0);
+ for(const permissions of [['finance.read'],['finance.write'],[]]){
+  const {page}=harness({permissions});
+  page.tab=3;
+  assert.equal(page.showsAdd(3),false);
+  page.addFromTab(3);
+  assert.equal(page.editorVisible,false);
+ }
+ for(const guard of [{locked:true},{visible:false},{busy:true},{tab:1}]){
+  const {page}=harness();
+  Object.assign(page,{tab:3},guard);
+  page.addFromTab(3);
+  assert.equal(page.editorVisible,false);
+ }
+});
+
+test('详情操作条下滑阅读时收窄，反向滑动恢复，减弱动态效果时保持展开',()=>{
+ const {page}=harness();
+ page.detailKind='project';
+ page.reducedMotion=false;
+ const at=yOffset=>{
+  page.detailScroller.currentOffset=()=>({yOffset});
+  page.followDetailScroll();
+  return page.detailCompact;
+ };
+ assert.deepEqual([0,45,97,115,109,88,95,128,0].map(at),[false,false,true,true,true,false,false,true,false]);
+ page.reducedMotion=true;
+ assert.equal(at(201),false);
+ page.reducedMotion=false;
+ page.detailKind='contact';
+ assert.equal(at(210),false);
 });

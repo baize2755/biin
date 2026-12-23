@@ -67,8 +67,10 @@ export struct FinanceSummary {
   figure(label: string, value: string) {
     Column({ space: 4 }) {
       Text(label).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
-      Text(value).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-        .wordBreak(WordBreak.BREAK_ALL).width('100%')
+      Scroll() {
+        Text(value).maxLines(1).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto)
+        .accessibilityText(value)
     }.layoutWeight(1)
   }
 
@@ -76,7 +78,7 @@ export struct FinanceSummary {
     if (this.visible && !this.locked) {
       Column({ space: 12 }) {
         Row() {
-          Text('资金与收益').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent')).layoutWeight(1)
+          Text('资金与收益').fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
           if (this.books.length > 1) {
             Text(String(this.books.length) + ' 份协作').fontSize(13).fontColor($r('app.color.text_secondary'))
           }
@@ -85,21 +87,25 @@ export struct FinanceSummary {
         if (this.books.length) {
           Text(financeHeadline(this.books[0]) + (this.books.length > 1 ? ' · ' + text(this.books[0], 'title') : ''))
             .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-          Text(headlineAmount(this.books[0])).fontSize(29).fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.accent')).wordBreak(WordBreak.BREAK_ALL).width('100%')
+          Scroll() {
+            Text(headlineAmount(this.books[0])).maxLines(1).fontSize(26).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.accent'))
+          }.width('100%').align(Alignment.Start).scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Auto)
+            .accessibilityText(headlineAmount(this.books[0]))
           Divider().color($r('app.color.contract_line'))
           Row({ space: 12 }) {
             this.figure('待补款', amountText(objectRecord(this.books[0]['my'])['dueCents']))
             this.figure('待收回', amountText(objectRecord(this.books[0]['my'])['receiveCents']))
           }.width('100%')
-          Text('已垫付  ' + amountText(objectRecord(this.books[0]['my'])['advancedCents']) + '   ·   待核实  ' +
-            amountText(objectRecord(this.books[0]['my'])['pendingCents'])).fontSize(13).lineHeight(21)
-            .fontColor($r('app.color.text_secondary')).width('100%')
+          Row({ space: 12 }) {
+            this.figure('已垫付', amountText(objectRecord(this.books[0]['my'])['advancedCents']))
+            this.figure('待核实', amountText(objectRecord(this.books[0]['my'])['pendingCents']))
+          }.width('100%')
         }
         if (this.status) {
-          Text(this.status).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+          Text(this.status).fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
         }
-      }.padding(20).width('100%').borderRadius(20).backgroundColor($r('app.color.accent_container'))
+      }.padding(20).width('100%').borderRadius(20).backgroundColor($r('app.color.surface'))
         .onClick(() => { this.openFunds(); }).accessibilityGroup(true)
     }
   }

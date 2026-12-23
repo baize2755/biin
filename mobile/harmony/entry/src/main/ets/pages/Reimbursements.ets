@@ -850,7 +850,7 @@ struct Reimbursements {
     Column() {
       HdsNavigation() {
         Column() {
-          if (this.locked || !this.visible) { Text('请解锁账本').fontSize(16).padding(24).margin({ top: TITLE_BAR_HEIGHT }) }
+          if (this.locked || !this.visible) { Text('请解锁账本').fontSize(16).padding(24).margin({ top: this.safeTop + TITLE_BAR_HEIGHT }) }
           else {
             Scroll(this.scroll) {
               Column() {
@@ -867,17 +867,18 @@ struct Reimbursements {
                     else {this.actionPage()}
                   }
                 }.width('100%').enabled(!this.progress)
-              }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 20}).alignItems(HorizontalAlign.Start)
+              }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 20}).alignItems(HorizontalAlign.Start)
             }.width('100%').layoutWeight(1)
             if (this.ready) {Column(){this.primary()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:6,bottom:12})}
           }
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.scroll])
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.cloudPickerOpen,this.cloudAttachmentSheet,{height:SheetSize.LARGE,showClose:false,
         backgroundColor:$r('app.color.canvas'),onWillDismiss:(action: DismissSheetAction): void => { this.closeCloudPicker(); action.dismiss(); }})

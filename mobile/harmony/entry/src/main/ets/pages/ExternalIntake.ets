@@ -504,7 +504,7 @@ struct ExternalIntake {
                     .fontColor($r('app.color.text_primary')).width('100%').padding(16)
                     .backgroundColor($r('app.color.surface')).borderRadius(14)
                 }
-              }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 20 })
+              }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: this.topInset + TITLE_BAR_HEIGHT + 16, bottom: 20 })
             }.width('100%').layoutWeight(1)
             Column({space:8}) {
               if (this.message) {
@@ -518,15 +518,16 @@ struct ExternalIntake {
                 .onClick(() => { this.performPrimaryAction(); })
             }.padding({left:20,right:20,top:6,bottom:14}).width('100%')
           } else if (this.locked) {
-            LedgerEmpty({title:'请先解锁账本',subtitle:'返回账本首页登录或解锁后，再打开外部报销。'}).margin({ top: TITLE_BAR_HEIGHT + 16 })
+            LedgerEmpty({title:'请先解锁账本',subtitle:'返回账本首页登录或解锁后，再打开外部报销。'}).margin({ top: this.topInset + TITLE_BAR_HEIGHT + 16 })
           }
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.bottomInset })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.chromeScroll])
     }.width('100%').height('100%')
-      .padding({ top: this.topInset, bottom: this.bottomInset, left: this.leftInset, right: this.rightInset })
+      .padding({ left: this.leftInset, right: this.rightInset })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

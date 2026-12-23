@@ -265,7 +265,12 @@ private struct WorkspaceShell: View {
                 webTopic = action.topic
                 showingWeb = true
             }, session: browser.sessionEpoch,
-            available: !browser.presentationsProtected && (web == showingWeb) && !closing
+            available: !browser.presentationsProtected && (web == showingWeb) && !closing,
+            revealReport: {
+                guard browser.isDashboard, !browser.presentationsProtected, !closing else { return }
+                webTopic = .contacts
+                showingWeb = true
+            }
         )
     }
 
@@ -384,7 +389,7 @@ private struct WorkspaceShell: View {
         NavigationStack {
             List {
                 Section("项目与协作") {
-                    rows([.finance, .partnerships, .network, .planner, .calendar, .drive])
+                    rows([.network, .finance, .partnerships, .planner, .calendar, .drive])
                 }
                 Section("客户与合同") {
                     rows([.leads, .crm, .companyQuery, .contracts, .website])
@@ -410,6 +415,8 @@ private struct WorkspaceShell: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(MobileCanvas())
             .navigationTitle("我的")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { WorkspaceGuide(topic: .profile, client: client) }
@@ -419,7 +426,14 @@ private struct WorkspaceShell: View {
 
     private func rows(_ modules: [WorkspaceModule]) -> some View {
         ForEach(modules) { module in
-            if let section = NativeSection(rawValue: module.rawValue) {
+            if module == .network {
+                NavigationLink {
+                    CollaborationScreen(client: client).id(client.session)
+                } label: {
+                    Label(module.title, systemImage: module.symbol)
+                }
+                .accessibilityIdentifier("workspace-shortcut-opc-network")
+            } else if let section = NativeSection(rawValue: module.rawValue) {
                 NavigationLink {
                     NativeScreen(section: section, client: client)
                 } label: {
@@ -439,7 +453,11 @@ private struct WorkspaceShell: View {
         Task {
             await browser.open(module) {
                 if browser.isDashboard && !closing {
-                    webTopic = module == .quickEntry ? .entry : GuideTopic(rawValue: module.rawValue) ?? .general
+                    switch module {
+                    case .quickEntry: webTopic = .entry
+                    case .network, .networkJobs, .networkFind, .networkProfile, .networkSettings: webTopic = .network
+                    default: webTopic = GuideTopic(rawValue: module.rawValue) ?? .general
+                    }
                     showingWeb = true
                 }
             }
@@ -451,8 +469,17 @@ private struct WorkspaceShell: View {
 struct NativeTabs<More: View>: View {
     let client: NativeClient
     @ViewBuilder let more: () -> More
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if #available(iOS 26.0, *) {
+            tabs.tabBarMinimizeBehavior(reduceMotion ? .never : .onScrollDown)
+        } else {
+            tabs
+        }
+    }
+
+    private var tabs: some View {
         TabView {
             ForEach(WorkspaceTab.allCases) { tab in
                 Group {

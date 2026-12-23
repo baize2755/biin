@@ -275,8 +275,13 @@ public class WorkspaceUITest {
         checkScreen("project", "主视觉拍摄");
         assertTrue(screen.texts().contains("前期筹备"));
         assertTrue(screen.texts().contains("拍摄"));
+        assertTrue(screen.texts().contains("资金与收益"));
+        assertFalse(screen.hasAction("流水"));
+        screen.click("返回");
         screen.click("流水");
         checkScreen("entries", "银行手续费");
+        assertTrue(screen.hasAction("记一笔业务"));
+        assertFalse(screen.texts().contains("记一笔业务"));
         screen.click("我的");
         assertTrue(screen.texts().contains("快速办理"));
         screen.capture("profile");
@@ -295,6 +300,93 @@ public class WorkspaceUITest {
             checkScreen(route[1], route[2]);
         }
         assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void collaborationStartsWithTheNextDecision() {
+        screen.click("我的");
+        screen.click("协作网络");
+        checkScreen("network", "潮汐 · 航拍");
+        assertTrue(screen.texts().contains("待我处理  1"));
+        screen.click("查看邀请，决定是否接单");
+        dialog().dismiss();
+        idle();
+        screen.click("找伙伴");
+        assertTrue(screen.texts().contains("松影影业"));
+        screen.capture("network-members");
+        screen.click("我的主页");
+        assertTrue(screen.texts().contains("公开主页"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void networkInviteReviewOnlyRevealsHttpsOrigin() {
+        String suffix = "/#join=" + "a".repeat(43);
+        assertEquals("https://hub.example.org", NetworkDesk.inviteOrigin("https://hub.example.org" + suffix));
+        for (String origin : List.of("http://hub.example.org", "https://localhost", "https://127.0.0.1",
+                "https://hub.local", "https://a@host.example.org", "https://net.example.org:99999")) {
+            assertEquals("", NetworkDesk.inviteOrigin(origin + suffix));
+        }
+    }
+
+    @Test public void joiningRequiresTwoStepsAndNeverRetriesAfterAnUnknownResult() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
+        screen.click("我的");
+        screen.click("协作网络");
+        screen.capture("network-join");
+        screen.click("核对邀请");
+        AlertDialog first = dialog();
+        EditText ticket = title(first);
+        assertFalse(ticket.isSaveEnabled());
+        ticket.setText("https://hub.example.org/#join=" + "x".repeat(43));
+        Screen.clickInDialog(first, "下一步");
+        assertTrue(web.writes.isEmpty());
+        assertEquals("", ticket.getText().toString());
+        assertTrue(Screen.inDialog(dialog(), "https://hub.example.org"));
+        title(dialog()).setText("合成接入工作室");
+        web.failNext(503, "结果未确认");
+        Screen.clickInDialog(dialog(), "确认加入");
+        assertEquals(List.of("joinNetwork"), web.mutations);
+        assertTrue(web.payload.getBoolean("confirmed"));
+        screen.click("重新加载");
+        assertEquals("network", web.action);
+        assertEquals(1, web.writes.size());
+    }
+
+    @Test public void reportMagnifierOnlyOpensTheOwnerDraft() throws Exception {
+        screen.click("我的");
+        screen.click("往来");
+        screen.click("云岚文化");
+        assertFalse(Screen.inDialog(dialog(), "综合调查报告"));
+        screen.capture("contact-report", false, dialog());
+        Screen.clickInDialog(dialog(), "综合调查报告");
+        assertEquals("contactReport", web.action);
+        assertEquals("mock-c1", web.payload.getString("id"));
+        assertEquals(1, web.payload.length());
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void readOnlyEntriesOmitTheFloatingAction() throws Exception {
+        web.fixture.getJSONObject("entries").put("canWrite", false);
+        screen.click("流水");
+        assertFalse(screen.hasAction("记一笔业务"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void projectDockCompactsOnScrollAndRestoresOnBackscroll() throws Exception {
+        var tasks = web.fixture.getJSONObject("project").getJSONArray("items");
+        for (int i = 0; i < 10; i++) tasks.put(new JSONObject(tasks.getJSONObject(0).toString()).put("id", "task" + i));
+        screen.click("项目");
+        screen.click(PROJECT);
+        ScrollView view = screen.first(ScrollView.class);
+        assertTrue(view.getPaddingTop() >= host.dp(56));
+        assertFalse(view.getClipToPadding());
+        view.scrollTo(0, host.dp(190));
+        idle();
+        assertTrue(screen.hasAction("记业务"));
+        assertFalse(screen.texts().contains("记业务"));
+        screen.capture("project-compact");
+        view.scrollTo(0, 0);
+        idle();
+        assertTrue(screen.texts().contains("记业务"));
     }
 
     @Test @Config(qualifiers = "zh-rCN-w360dp-h740dp-night-xhdpi")
@@ -415,6 +507,7 @@ public class WorkspaceUITest {
         assertTrue(Screen.inDialog(dialog(), "当前显示本机提示。"));
         assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
         Screen.clickInDialog(dialog(), "关闭");
+        screen.click("返回");
         screen.click("我的");
         web.guideAvailable = false;
         screen.click("页面帮助");

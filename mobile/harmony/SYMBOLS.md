@@ -23,7 +23,7 @@
 | 小星星 | `star_fill` | 提示与助理入口共用主题星色，按钮读屏说明用途 |
 | 刷新 | `arrow_clockwise` | 重新读取当前信息 |
 | 更多操作 | `more` | 收起低频操作 |
-| 搜索 | `magnifyingglass` | 原生 Search 组件使用系统默认搜索图标 |
+| 搜索 | `magnifyingglass` | 原生 Search 默认图标，往来方右上角企业查询及综合调查报告使用同名系统符号 |
 | 筛选 | `funnel` | 过滤当前列表 |
 | 可见、隐藏 | `eye`、`eye_slash` | 直接表达金额当前可见性 |
 | 经营月份、表单日期 | `calendar` | 对应日期选择器 |

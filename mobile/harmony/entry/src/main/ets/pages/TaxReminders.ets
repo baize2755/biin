@@ -677,7 +677,7 @@ struct TaxReminders {
                     this.advice()
                   }
                 }
-              }.width('100%').padding({ top: TITLE_BAR_HEIGHT + 12, bottom: 20 }).enabled(!this.busy)
+              }.width('100%').padding({ top: this.topInset + TITLE_BAR_HEIGHT + 12, bottom: 20 }).enabled(!this.busy)
             }.width('100%').layoutWeight(1)
             if (this.busy || this.notice) {
               Text(this.busy || this.notice).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 12 })
@@ -687,14 +687,15 @@ struct TaxReminders {
               this.primary('保存提醒设置', () => { this.submit('configure'); })
             }
           }
-        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: 16 })
+        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: this.bottomInset + 16 })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.scroll])
         .backgroundColor(Color.Transparent)
     }.width('100%').height('100%')
-      .padding({ top: this.topInset, bottom: this.bottomInset, left: this.leftInset, right: this.rightInset })
+      .padding({ left: this.leftInset, right: this.rightInset })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

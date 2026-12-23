@@ -67,7 +67,21 @@ struct WorkspaceReply: Decodable {
     // Optional additions keep older servers and all non-overview replies readable.
     var accountKey, date, greeting, summary: String?
     var canAsk, ai: Bool?
-    var agenda, projects: [WorkspaceItem]?
+    var agenda, projects, recentEntries: [WorkspaceItem]?
+    var connected, revoked, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
+    var myCode, myName, myCity, myHeadline: String?
+    var members: [WorkspaceItem]?
+
+    var collaborationOrders: [WorkspaceItem] {
+        guard ok, connected == true, revoked != true else { return [] }
+        return items.filter { !$0.id.isEmpty && ($0.kind == "received" || $0.kind == "sent") }
+    }
+
+    var pendingOrders: [WorkspaceItem] {
+        collaborationOrders.filter { !$0.done && $0.note == "pending" }
+    }
+
+    var mayJoinNetwork: Bool { ok && canJoin == true && connected == false }
     var cities: [String]?
     var places: [WeatherPlace]?
     var city, condition, label, asOf: String?
@@ -117,7 +131,7 @@ enum NativeSection: String, Identifiable {
 
     var title: String {
         switch self {
-        case .calendar: "日历"
+        case .calendar: "工作日历"
         case .tax: "税务提醒"
         case .project: "项目详情"
         default: module.title
@@ -152,6 +166,8 @@ struct NativeClient {
     let reveal: (ProjectOperation) -> Void
     let session: Int
     let available: Bool
+    // contactReport only prepares the report form. No further navigation or query.
+    var revealReport: () -> Void = {}
 }
 
 enum WorkspaceDates {
@@ -213,7 +229,7 @@ enum ProjectOperation: String, CaseIterable {
 /// This closed vocabulary is the only page context sent to the guide endpoint.
 enum GuideTopic: String, CaseIterable {
     case overview, projects, project, projectForm, entry, contracts, lifecycle, calendar
-    case eventForm, leads, leadForm, entries, contacts, reimbursements, drive, tax, profile, settings, general
+    case eventForm, leads, leadForm, entries, contacts, reimbursements, drive, tax, network, profile, settings, general
 
     var guidance: (title: String, attention: String, steps: String) {
         switch self {
@@ -240,15 +256,17 @@ enum GuideTopic: String, CaseIterable {
         case .leadForm:
             ("新增线索", "先记清客户要做什么。联系方式仅填写获准保存的信息。", "用一句话概括需求。公司和联系人可选填，需要提醒时再设置跟进日期。")
         case .entries:
-            ("流水", "核对核算月份和业务日期，避免将同笔交易重复登记。", "搜索业务单号或往来方，点开记录核对金额、凭证和关联项目。")
+            ("流水", "核对核算月份和业务日期，避免将同笔交易重复登记。", "搜索业务单号或往来方，点开记录核对凭证与项目。有记账权限时点右下角加号录入。")
         case .contacts:
-            ("往来", "名称相似的公司可能是不同的收付款主体。", "按名称搜索，核对角色、联系人和已有交易后再选用。")
+            ("往来", "名称相似的公司可能是不同的收付款主体。", "按名称搜索并核对联系人和交易。主账号可点详情右上角放大镜核对企业全称，在线查询前先确认费用。")
         case .reimbursements:
             ("项目报销", "已批准的报销可能仍待还款，先确认办理状态。", "点开报销单，核对项目、垫付人、费用明细和票据，再到完整工作台办理。")
         case .drive:
             ("工作云盘", "分享前先核对文件版本、授权范围及接收人。", "按名称查找资料，查看文件夹和类型。需要上传或下载时打开完整工作台。")
         case .tax:
             ("税务提醒", "登记完成只更新提醒状态。申报和缴款请在正式渠道办理。", "核对所属期、提醒日期和凭证，实际办妥后再登记。")
+        case .network:
+            ("协作网络", "先和邀请人核对域名，邀请链接只能交给受邀工作室。发单前检查交付范围和金额。", "尚未接入时先核对邀请，再确认工作室公开资料。接入后在「协作单」查看待我处理，或到「找伙伴」选择工作室。")
         case .profile:
             ("我的", "切换工作台或退出前先保存当前表单。", "按业务分类查找功能。在「本机」核对当前工作台，按需开启设备锁。")
         case .settings:

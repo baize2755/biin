@@ -963,7 +963,7 @@ struct JointFinance {
                 } else {
                   this.choicesView()
                 }
-              }.width('100%').padding({ top: TITLE_BAR_HEIGHT + 16, bottom: 24 }).enabled(!this.busy)
+              }.width('100%').padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 24 }).enabled(!this.busy)
             }.width('100%').layoutWeight(1)
             if (this.busy || this.message) {
               Text(this.busy || this.message).fontSize(14).lineHeight(21).width('100%').margin({ bottom: 12 })
@@ -971,14 +971,15 @@ struct JointFinance {
             }
             this.footer()
           }
-        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: 16 })
+        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: this.safeBottom + 16 })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.scroll])
         .backgroundColor(Color.Transparent)
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

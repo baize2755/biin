@@ -1253,7 +1253,7 @@ struct Leads {
                         this.FormContent()
                       }
                     }.width('100%').constraintSize({ maxWidth: 760 })
-                      .padding({ left: 20, right: 20, top: TITLE_BAR_HEIGHT + 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
+                      .padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
                   }.width('100%').height('100%').align(Alignment.Top)
                 }
               }.width('100%').layoutWeight(1)
@@ -1261,14 +1261,15 @@ struct Leads {
                 this.PrimaryAction()
               }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, bottom: 12 })
             }
-          }.width('100%').height('100%')
+          }.width('100%').height('100%').padding({ bottom: this.safeBottom })
         }.width('100%').height('100%').mode(NavigationMode.Stack)
           .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
           .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), this.mode === 'list' || this.section !== 'leads'))
           .bindToScrollable([this.section === 'leads' ?
             (this.mode === 'list' ? this.listScroller : this.formScroller) : this.commerceScroller])
       }.width('100%').height('100%')
-        .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+        .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
         .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
     }
   }

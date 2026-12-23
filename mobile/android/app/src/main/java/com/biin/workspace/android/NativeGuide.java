@@ -34,6 +34,7 @@ final class NativeGuide {
     // Available instantly, including on a disconnected device or with an older workspace.
     private static String[] hints(String topic) {
         return switch (topic) {
+            case "network" -> new String[]{"协作网络", "先看待我处理，核对伙伴、交付内容与日期。", "只向可信任的工作室共享资料。核对实际银行回单后再登记收付。"};
             case "connect" -> new String[]{"连接工作空间", "请先确认工作室的地址。不要在地址栏填写账号、密码或验证码。", "填写工作室提供的 HTTPS 域名。若带端口号，请一并保留。连接成功后，在登录页使用原账号登录。"};
             case "overview" -> new String[]{"总览", "实收和实付反映当月实际收付，确认收入用的是另一种口径。", "核对月份后查看金额。点经营情况旁的小眼睛可隐藏首页金额。"};
             case "projects" -> new String[]{"项目", "先搜索项目名或编号，避免重复建项。", "点项目看排期和预算。有新建权限时，点右下角的加号录入新项目。"};

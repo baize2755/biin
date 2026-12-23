@@ -836,7 +836,7 @@ struct TeamPlanner {
           if (!this.active() || !this.visible) {
             Column() {
               LedgerEmpty({ title: '当前工作台已锁定' })
-            }.width('100%').padding({ top: TITLE_BAR_HEIGHT })
+            }.width('100%').padding({ top: this.safeTop + TITLE_BAR_HEIGHT })
           } else {
             Scroll(this.scroller) {
               Column({ space: 12 }) {
@@ -857,17 +857,18 @@ struct TeamPlanner {
                   if (this.mode === 'files') { this.filesView() }
                   if (this.mode === 'personal') { this.personalView() }
                 }
-              }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: 28 })
+              }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: 28 })
             }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
           }
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.scroller])
         .backgroundColor(Color.Transparent)
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

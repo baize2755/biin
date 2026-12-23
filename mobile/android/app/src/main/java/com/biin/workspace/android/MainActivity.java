@@ -67,6 +67,8 @@ public final class MainActivity extends Activity {
     private final TextView[] tabLabels = new TextView[TAB_IDS.length];
     private SharedPreferences preferences;
     private LinearLayout root;
+    private LinearLayout header;
+    private int floatingSpace;
     private LinearLayout stage;
     private LinearLayout navigation;
     private FrameLayout body;
@@ -122,20 +124,23 @@ public final class MainActivity extends Activity {
         }
 
         root = column();
-        root.setBackgroundColor(canvas);
+        root.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                new android.graphics.drawable.ColorDrawable(canvas), TodayHeader.dawn(this)
+        }));
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
                         | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                root.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                safeEdges(safe.left, safe.top, safe.right, safe.bottom);
             } else {
-                root.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                safeEdges(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                         insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
             }
             return android.os.Build.VERSION.SDK_INT >= 30
                     ? WindowInsets.CONSUMED : insets.consumeSystemWindowInsets();
         });
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        if (android.os.Build.VERSION.SDK_INT >= 29) getWindow().setNavigationBarContrastEnforced(false);
         if (android.os.Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
         getWindow().setStatusBarColor(android.graphics.Color.TRANSPARENT);
         getWindow().setNavigationBarColor(android.graphics.Color.TRANSPARENT);
@@ -144,7 +149,8 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(lightBars | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
 
-        LinearLayout header = new LinearLayout(this);
+        header = new LinearLayout(this);
+        header.setZ(dp(10));
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(16), 0, dp(12), 0);
         backButton = iconButton(R.drawable.ic_back, "返回", this::back);
@@ -172,6 +178,15 @@ public final class MainActivity extends Activity {
         header.addView(refreshButton);
         workspaceButton = iconButton(R.drawable.ic_workspace, "工作空间与退出", this::manageWorkspace);
         header.addView(workspaceButton);
+        for (ImageButton control : new ImageButton[]{backButton, refreshButton, workspaceButton, helpButton}) {
+            GradientDrawable circle = floatingGlass();
+            circle.setCornerRadius(dp(24));
+            circle.setAlpha(160);
+            control.setBackground(new RippleDrawable(ColorStateList.valueOf((accent & 0x00ffffff) | 0x22000000),
+                    new android.graphics.drawable.InsetDrawable(circle, dp(4)), null));
+            control.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+            control.setPadding(dp(12), dp(12), dp(12), dp(12));
+        }
         root.addView(header);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -181,19 +196,24 @@ public final class MainActivity extends Activity {
         root.addView(progress, new LinearLayout.LayoutParams(-1, dp(2)));
 
         stage = new LinearLayout(this);
+        stage.setClipChildren(false);
+        stage.setClipToPadding(false);
         root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
         body = new FrameLayout(this);
+        body.setClipChildren(false);
+        body.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> framePanel());
+        stage.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> framePanel());
         navigation = new LinearLayout(this);
         navigation.setGravity(Gravity.CENTER);
         navigation.setPadding(dp(4), dp(4), dp(4), dp(4));
-        navigation.setBackgroundColor(surface);
+        navigation.setBackground(floatingGlass());
         for (int i = 0; i < tabs.length; i++) {
             final String id = TAB_IDS[i];
             LinearLayout tab = tabs[i] = column();
             tab.setGravity(Gravity.CENTER);
             tab.setContentDescription(TAB_TITLES[i]);
             tab.setFocusable(true);
-            tab.setMinimumHeight(dp(64));
+            tab.setMinimumHeight(dp(56));
             tab.setOnClickListener(view -> protectDraft(() -> {
                 if (screens != null) screens.tab(id);
             }));
@@ -237,10 +257,32 @@ public final class MainActivity extends Activity {
             navigation.addView(tab, rail ? new LinearLayout.LayoutParams(-1, -2)
                     : new LinearLayout.LayoutParams(0, -2, 1));
         }
-        navigation.setElevation(rail ? dp(1) : 0);
+        navigation.setElevation(dp(5));
         stage.addView(body, rail ? new LinearLayout.LayoutParams(0, -1, 1)
                 : new LinearLayout.LayoutParams(-1, 0, 1));
-        stage.addView(navigation, rail ? 0 : 1, new LinearLayout.LayoutParams(rail ? dp(88) : -1, rail ? -1 : -2));
+        LinearLayout.LayoutParams dock = new LinearLayout.LayoutParams(rail ? dp(88) : -1, rail ? -1 : -2);
+        dock.setMargins(dp(12), dp(8), dp(12), dp(10));
+        stage.addView(navigation, rail ? 0 : 1, dock);
+    }
+
+    // Web editors retain their safe viewport. Extend native lists behind the fixed controls
+    // and pad the scroll range so both the first and last rows can be read in full.
+    private void safeEdges(int left, int top, int right, int bottom) {
+        root.setPadding(left, 0, right, 0);
+        header.setPadding(dp(16), top, dp(12), 0);
+        stage.setPadding(0, 0, 0, bottom);
+    }
+
+    private void framePanel() {
+        if (sheet == null || sheet.getParent() != body) return;
+        int top = Math.max(0, stage.getTop());
+        int bottom = Math.max(0, stage.getHeight() - body.getBottom());
+        FrameLayout.LayoutParams frame = (FrameLayout.LayoutParams) sheet.getLayoutParams();
+        if (frame.topMargin != -top || frame.bottomMargin != -bottom) {
+            frame.setMargins(0, -top, 0, -bottom);
+            sheet.setLayoutParams(frame);
+        }
+        sheet.setPadding(0, top, 0, bottom + floatingSpace);
     }
 
     private void showConnect(String message) {
@@ -564,7 +606,7 @@ public final class MainActivity extends Activity {
             tabs[i].setSelected(active);
             tabLabels[i].setTextColor(active ? accent : muted);
             tabIcons[i].setColorFilter(active ? accent : muted);
-            tabIcons[i].setBackground(background(active ? accentContainer : surface, dp(20)));
+            tabIcons[i].setBackground(background(active ? accentContainer : android.graphics.Color.TRANSPARENT, dp(20)));
             tabs[i].setBackground(buttonBackground(android.graphics.Color.TRANSPARENT));
         }
     }
@@ -718,7 +760,15 @@ public final class MainActivity extends Activity {
 
     void setHeader(String label, boolean canGoBack, boolean canRefresh) {
         title.setText(label);
-        brand.setVisibility(canGoBack ? View.GONE : View.VISIBLE);
+        boolean home = label.equals("总览");
+        if (screens != null) {
+            workspaceButton.setVisibility(canGoBack && !screens.showingWeb() ? View.GONE : View.VISIBLE);
+            navigation.setVisibility(label.equals("项目详情") && !screens.showingWeb() ? View.GONE : View.VISIBLE);
+        }
+        brand.setVisibility(!canGoBack && (home || screens == null) ? View.VISIBLE : View.GONE);
+        title.setTextSize(canGoBack ? 18 : 21);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         backButton.setVisibility(canGoBack ? View.VISIBLE : View.GONE);
         helpButton.setVisibility(screens != null && !screens.showingWeb() ? View.VISIBLE : View.GONE);
         refreshButton.setVisibility(canRefresh ? View.VISIBLE : View.GONE);
@@ -905,16 +955,28 @@ public final class MainActivity extends Activity {
         navigationRequest++;
         if (web != null) {
             web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            web.setAlpha(0f);
             web.clearFocus();
         }
-        ScrollView scroll = new ScrollView(this);
+        GradientDrawable fade = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{canvas, (canvas & 0xffffff) | 0xfa000000, (canvas & 0xffffff) | 0xe8000000});
+        fade.setAlpha(0);
+        header.setBackground(fade);
+        ScrollView scroll = new ScrollView(this) {
+            @Override protected void onScrollChanged(int x, int y, int oldX, int oldY) {
+                super.onScrollChanged(x, y, oldX, oldY);
+                fade.setAlpha(Math.min(255, Math.max(0, y * 255 / dp(38))));
+            }
+        };
         scroll.setFocusableInTouchMode(true);
         scroll.setClickable(true);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(canvas);
+        scroll.setClipToPadding(false);
+        content.setBackground(null);
         scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
         body.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         sheet = scroll;
+        framePanel();
         scroll.requestFocus();
         return scroll;
     }
@@ -927,10 +989,12 @@ public final class MainActivity extends Activity {
                 fab ? dp(58) : -2, Gravity.BOTTOM | Gravity.END);
         int margin = dp(fab ? 20 : 14);
         params.setMargins(margin, 0, margin, margin);
-        owner.setClipToPadding(!fab);
+        owner.setClipToPadding(false);
         actions.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             // Include the measured action bar at the end of the scroll range, even with large type.
-            owner.setPadding(0, 0, 0, b - t + margin * 2);
+            if (owner != sheet) return;
+            floatingSpace = b - t + margin * 2;
+            framePanel();
         });
         body.addView(actions, params);
     }
@@ -940,10 +1004,15 @@ public final class MainActivity extends Activity {
         connectGuide = null;
         if (floating != null) body.removeView(floating);
         floating = null;
+        floatingSpace = 0;
+        header.setBackground(null);
         if (sheet == null) return;
         body.removeView(sheet);
         sheet = null;
-        if (web != null) web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (web != null) {
+            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            web.setAlpha(1f);
+        }
     }
 
     LinearLayout panel() { return panel(16); }
@@ -994,6 +1063,14 @@ public final class MainActivity extends Activity {
         card.setCornerRadius(dp(22));
         card.setAlpha(243);
         return card;
+    }
+
+    GradientDrawable floatingGlass() {
+        GradientDrawable result = glass();
+        result.setCornerRadius(dp(36));
+        result.setAlpha(239);
+        result.setStroke(1, (surface & 0x00ffffff) | 0xfa000000);
+        return result;
     }
 
     RippleDrawable actionBackground(int radius) {

@@ -280,13 +280,13 @@ struct ContractLabel {
       HdsNavigation() {
         Column() {
           if (!this.permitted() || !this.visible) {
-            Text('请解锁后查看标签').fontSize(16).fontColor($r('app.color.text_secondary')).padding(24).margin({ top: TITLE_BAR_HEIGHT })
+            Text('请解锁后查看标签').fontSize(16).fontColor($r('app.color.text_secondary')).padding(24).margin({ top: this.safeTop + TITLE_BAR_HEIGHT })
           } else {
             Scroll(this.chromeScroll) {
               Column({space:16}) {
                 this.previewCard()
                 if (this.previewText) { this.printerCard() }
-              }.width('100%').constraintSize({maxWidth:600}).padding({left: 20, right: 20, top: TITLE_BAR_HEIGHT + 16, bottom: 20})
+              }.width('100%').constraintSize({maxWidth:600}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 20})
             }.width('100%').layoutWeight(1)
             if (this.bitmap && this.connected) {
               Row() {
@@ -296,13 +296,14 @@ struct ContractLabel {
               }.width('100%').constraintSize({maxWidth:600}).padding({left:20,right:20,top:8,bottom:14})
             }
           }
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.chromeScroll])
     }.width('100%').height('100%')
-      .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
       .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
   }
 }

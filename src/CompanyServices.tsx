@@ -1,6 +1,7 @@
 import {cloneElement,createContext,useContext,useEffect,useId,useRef,useState,type FormEvent,type ReactElement,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {SearchCheck,ChevronRight,Search,ShieldCheck,X} from 'lucide-react';
+import {CreateCompanyReport,EvidenceSections,QueryAge,ReportHistory,validExtras,dateText,type ReportExtras} from './CompanyReports';
 export const CompanyAccess=createContext(false);
 
 const scenarios={
@@ -30,7 +31,7 @@ type Company={
  name:string;creditCode?:string;status?:string;legalPerson?:string;address?:string;
  startDate?:string;registrationNo?:string;businessRegistrationNo?:string;
 };
-type Report={
+type Report=ReportExtras&{
  scene:Scene;source:string;asOf:string;companies:Company[];summary:string;
  insured?:string;taxRisk?:string;risks:string[];missing:string[];cached:boolean;
  pageIndex?:number;pageSize?:number;totalRecords?:number|null;hasNext?:boolean;
@@ -56,7 +57,7 @@ async function providers(body:Record<string,unknown>):Promise<Status>{
 const validPage=(v:unknown):v is number=>typeof v==='number'&&Number.isInteger(v)&&v>=1&&v<=2147483647;
 function validReport(report:Report,scene:Scene,pageIndex:number){
  const text=(value:unknown)=>typeof value==='string';
- return report?.scene===scene&&[report.asOf,report.summary,report.source].every(text)&&
+ return report?.scene===scene&&validExtras(report)&&[report.asOf,report.summary,report.source].every(text)&&
   (!report.insured||text(report.insured))&&(!report.taxRisk||text(report.taxRisk))&&
   [report.risks,report.missing].every(rows=>Array.isArray(rows)&&rows.every(text))&&
   Array.isArray(report.companies)&&report.companies.length<=100&&
@@ -73,7 +74,7 @@ function candidate(c:Company):Company{
 }
 const errorText=(e:unknown)=>e instanceof Error&&e.message?e.message:'服务暂不可用，请检查工作台版本和权限。';
 type LookupProps={
- scene:Scene;keyword?:string;creditCode?:string;label?:string;
+ scene:Scene;keyword?:string;creditCode?:string;label?:string;preferred?:string;
  onPick?:(company:Company)=>void;localNames?:string[];
  localBrands?:{brand:string;company:string}[];
 };
@@ -108,10 +109,21 @@ export function CompanyLookup({iconOnly=false,...props}:LookupProps&{iconOnly?:b
  </>;
 }
 
-function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],localBrands=[],close,onPick}:LookupProps&{close:()=>void}){
+export function ContactReports({id,name}:{id:string;name:string}){
+ const allowed=useContext(CompanyAccess);
+ const [query,open]=useState(false);
+ if(!allowed||!window.filmledger?.opc||!id||!name)return null;
+ return <>
+  <ReportHistory contactId={id} name={name} query={()=>open(true)}/>
+  {query&&createPortal(<CompanyDialog scene="report" keyword={name} preferred={id} close={()=>open(false)}/>,document.body)}
+ </>;
+}
+
+function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],localBrands=[],close,onPick,preferred}:LookupProps&{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),lock=useRef(false);
- const [scene,setScene]=useState(initial),[name,setName]=useState(()=>fullNameHint(keyword)),[code,setCode]=useState(creditCode);
+ const [scene,setScene]=useState(initial),[name,setName]=useState(()=>initial==='report'?keyword.trim():fullNameHint(keyword)),[code,setCode]=useState(creditCode);
  const [filter,setFilter]=useState(()=>fullNameHint(keyword)?'':keyword);
+ const [aiViaHub,setAiViaHub]=useState(false);
  const [status,setStatus]=useState<Service>(),[error,fail]=useState(''),[pending,setPending]=useState(false);
  const [confirmed,confirmQuery]=useState(false),[result,setResult]=useState<Report>();
  const [requestedPage,requestPage]=useState<number>();
@@ -121,7 +133,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
   const node=dialog.current!;
   node.showModal();
   let active=true;
-  providers({action:'status'}).then(s=>{if(active)setStatus(s.qcc)}).catch(e=>{if(active)fail(errorText(e))});
+  providers({action:'status'}).then(s=>{if(active){setStatus(s.qcc);setAiViaHub(s.doubao.source==='hub')}}).catch(e=>{if(active)fail(errorText(e))});
   return()=>{active=false;node.close()};
  },[]);
  function invalidate(){confirmQuery(false);setResult(undefined);requestPage(undefined);if(status)fail('')}
@@ -178,6 +190,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
   <form onSubmit={run} autoComplete="off">
    <fieldset disabled={pending}>
     {!fuzzy&&<label>企业全称<input value={name} required maxLength={160} minLength={2} onChange={e=>{invalidate();setName(e.target.value);setFilter('');if(scene!=='verify')setCode('')}} placeholder="按营业执照填写，请勿输入品牌或简称"/></label>}
+    {!fuzzy&&query.length>=2&&<ReportHistory key={query} name={query}/>}
     {scene==='verify'&&<label>统一社会信用代码<input required maxLength={18} pattern="[0-9A-HJ-NPQRTUWXY]{18}" value={code} placeholder="18 位字母和数字" onChange={e=>{invalidate();setCode(e.target.value.trim().toUpperCase())}}/></label>}
     {status&&configured?<div className="qcc-confirm">
      <label><input type="checkbox" checked={confirmed} onChange={e=>confirmQuery(e.target.checked)}/>
@@ -189,7 +202,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
    </fieldset>
   </form>
   {error&&<p role="alert">{error}</p>}
-  {result&&<QueryResult result={result} onPick={onPick?c=>{onPick(c);close()}:undefined} select={select}/>}
+  {result&&<QueryResult result={result} preferred={preferred} aiViaHub={aiViaHub} onPick={onPick?c=>{onPick(c);close()}:undefined} select={select}/>}
   {fuzzy&&result&&(page>1||result.hasNext)&&<nav className="qcc-pages" aria-label="企业搜索翻页">
    {requestedPage?<div className="qcc-confirm">
     <p>{via}查询「{query}」第 {requestedPage} 页，可能另行收费。</p><small>{status&&priceText(status,scene)}</small>
@@ -203,14 +216,15 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
  </dialog>;
 }
 
-function QueryResult({result:r,onPick,select}:{result:Report;onPick?:LookupProps['onPick'];select:(c:Company)=>void}){
+function QueryResult({result:r,onPick,select,aiViaHub,preferred}:{result:Report;aiViaHub:boolean;preferred?:string;onPick?:LookupProps['onPick'];select:(c:Company)=>void}){
  const heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{heading.current?.focus();heading.current?.scrollIntoView({block:'start'})},[]);
- const when=Number.isFinite(Date.parse(r.asOf))?new Date(r.asOf).toLocaleString('zh-CN'):'时间未提供';
+ const when=dateText(r.asOf);
  const report=r.scene==='risk'||r.scene==='report';
  return <section className="qcc-result" aria-live="polite">
   <h3 ref={heading} tabIndex={-1}>{scenarios[r.scene][0]}{r.scene==='report'?'':'结果'}</h3>
   <small>{r.source.replace(/(?:410|886|2001|2003|2006) (?=[\u4e00-\u9fff])/g,'')||'企查查'} · {when} · {r.cached?'复用已有结果':'本次查询'}</small>
+  {r.scene!=='fuzzy'&&<QueryAge asOf={r.asOf}/>}
   {r.scene==='fuzzy'&&<strong>第 {r.pageIndex} 页 · {r.totalRecords===null?'总数未提供':'共 '+r.totalRecords+' 家'}</strong>}
   {r.totalRecords===null&&r.hasNext&&<small>可以尝试查询下一页，可能没有更多结果。</small>}
   {r.summary&&<p>{r.summary}</p>}
@@ -227,11 +241,14 @@ function QueryResult({result:r,onPick,select}:{result:Report;onPick?:LookupProps
     {['search','fuzzy'].includes(r.scene)&&<button type="button" onClick={()=>select(candidate(c))}>填写核验资料</button>}
    </div>
   </article>)}
+  {r.scene!=='fuzzy'&&<CreateCompanyReport result={r} viaHub={aiViaHub} preferred={preferred}/>}
   {!['search','fuzzy'].includes(r.scene)&&<dl>
    <dt>参保人数</dt><dd>{r.insured||'未提供'}</dd>
    {(report||r.taxRisk&&r.taxRisk!=='未提供')&&<><dt>税务风险</dt><dd>{r.taxRisk||'未提供'}</dd></>}
   </dl>}
   {r.risks?.length>0?<ul>{r.risks.map((v,i)=><li key={i}>{v}</li>)}</ul>:report&&<p>暂无可展示的风险明细。</p>}
+  <EvidenceSections sections={r.sections}/>
+  {report&&!r.sections&&<small>当前结果只有摘要。使用中台服务时，更新运营中台后可查看更多分类资料。</small>}
   {r.missing?.length>0&&<p>本次未提供 {r.missing.join('、')}</p>}
   <small>未返回的信息仍需核实。查询结果只作参考，签约或付款前请复核主体和原始凭据。</small>
  </section>;
@@ -284,12 +301,13 @@ function PriceEditor({prices,busy,save}:{prices:Prices;busy:boolean;save:(value:
 
 function ServiceEditor({localNames}:{localNames:string[]}){
  const [status,setStatus]=useState<Status>(),[busy,setBusy]=useState(true),[edit,setEdit]=useState(false);
+ const [managing,manage]=useState<Provider>();
  const [pendingSource,setPendingSource]=useState<{provider:Provider;source:Source}>(),[consent,setConsent]=useState(false);
  const [message,say]=useState(''),[error,fail]=useState('');
  const lock=useRef(false);
  useEffect(()=>{
   let active=true;
-  const refresh=()=>providers({action:'status'}).then(s=>{if(active&&!lock.current)setStatus(s)}).catch(e=>{if(active)fail(errorText(e))}).finally(()=>{if(active&&!lock.current)setBusy(false)});
+  const refresh=()=>providers({action:'status'}).then(s=>{if(active&&!lock.current){setStatus(s);if(s.doubao.source==='hub')window.dispatchEvent(new Event('biin-doubao-source'))}}).catch(e=>{if(active)fail(errorText(e))}).finally(()=>{if(active&&!lock.current)setBusy(false)});
   void refresh();
   window.addEventListener('biin-doubao-local',refresh);
   return()=>{active=false;window.removeEventListener('biin-doubao-local',refresh)};
@@ -299,7 +317,7 @@ function ServiceEditor({localNames}:{localNames:string[]}){
   lock.current=true;setBusy(true);fail('');say('');
   try{
    const state=await providers(body);
-   setStatus(state);setEdit(false);say(message);
+   setStatus(previous=>({...state,grants:state.grants??(body.action==='grants'?undefined:previous?.grants)}));setEdit(false);say(message);
    if(body.action==='source'){
     setPendingSource(undefined);setConsent(false);
     if(body.provider==='doubao')window.dispatchEvent(new Event('biin-doubao-source'));
@@ -325,8 +343,22 @@ function ServiceEditor({localNames}:{localNames:string[]}){
    <button type="button" className="button" disabled={busy||edit} onClick={()=>change({action:'grants'},'已读取当前工作室的中台授权。')}>查看中台授权</button></div>
   {status&&(Object.keys(services) as Provider[]).map(id=>{
    const s=status[id],limit=grants?.[id],used=id==='qcc'?grants?.usedQcc:grants?.usedDoubao;
+   const active=managing===id,hub=s.source==='hub';
+   const granted=!!limit&&(id!=='qcc'||!!grants?.scenes.length);
+   const current=hub?(grants&&!granted?'中台未授权':'中台授权'):s.configured?'工作台自有':'未连接';
    return <section key={id} className="wa33-panel qcc-service">
-    <div className="wa33-header"><h3>{services[id]}</h3><span className="wa33-label">当前用{sourceNames[s.source]} · 自有凭据{s.configured?'已保存':'未配置'}</span></div>
+    <div className="qcc-provider-heading">
+     <h3>{id==='qcc'?'企业查询':'豆包助手'}</h3>
+     <span className="qcc-source" data-enabled={hub?granted:s.configured}>{current}</span>
+     <button className="qcc-manage" type="button" aria-label={(active?'收起':'管理')+services[id]} aria-expanded={active}
+       disabled={busy||edit} onClick={()=>{manage(active?undefined:id);setPendingSource(undefined);setConsent(false);fail('');say('')}}>
+       {active?'收起':'管理'}</button>
+    </div>
+    {granted&&limit!==undefined&&used!==undefined?<div className="qcc-allowance">
+     <span>中台今日已用 {used} 次</span><strong>剩余 {Math.max(0,limit-used)} 次</strong>
+    </div>:hub&&!grants&&<small>中台用量暂不可用，请刷新授权。</small>}
+    {granted&&grants&&<small>中台授权用途 · {id==='qcc'?grants.scenes.map(v=>scenarios[v][0]).join('、'):'工作台助手与报告分析'}</small>}
+    {active&&<div className="qcc-options">
     <label>使用来源
      <select aria-label={services[id]+'使用来源'} disabled={busy||edit} value={pendingSource?.provider===id?pendingSource.source:s.source} onChange={e=>source(id,e.target.value as Source)}>
       <option value="local">工作台自有</option><option value="hub">柏应中台授权</option>
@@ -342,7 +374,6 @@ function ServiceEditor({localNames}:{localNames:string[]}){
      <div className="wa33-actions"><button type="button" className="button primary" disabled={!consent||busy} onClick={()=>change({action:'source',...pendingSource,confirmed:true},services[id]+'已切换到'+sourceNames[pendingSource.source]+'。')}>确认切换{services[id]}</button>
       <button type="button" className="button" disabled={busy} onClick={()=>setPendingSource(undefined)}>取消</button></div>
     </div>}
-    {grants&&<p>{limit?'中台今日已用 '+used+' / '+limit+' 次':'中台未授权'}{id==='qcc'&&!!limit&&' · '+grants.scenes.map(v=>scenarios[v][0]).join('、')}</p>}
     {id==='qcc'?<>
      {!edit?<div className="wa33-actions">
       <button type="button" className="button" disabled={busy||!!pendingSource} onClick={()=>setEdit(true)}>{s.configured?'更换':'配置'}自有企查查</button>
@@ -355,10 +386,11 @@ function ServiceEditor({localNames}:{localNames:string[]}){
      {s.prices&&<PriceEditor key={JSON.stringify(s.prices)} prices={s.prices} busy={busy||edit||!!pendingSource}
       save={prices=>void change({action:'prices',prices},'已更新查询参考价。')}/>}
     </>:<small>自有密钥在上方「豆包助手」配置。工作台自动识别和项目自动评估共用这里的来源。</small>}
+    </div>}
    </section>;
   })}
   {busy&&<small>处理中…</small>}
   {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
-  <small>使用中台时，必要数据会经过柏应。密钥由各自服务端保管。授权到期或额度不足时，需手动切换来源。</small>
+  <small>初次连接默认使用已授权的中台服务。必要资料会经柏应处理。额度用完不会自动改用自有服务。</small>
  </div>;
 }

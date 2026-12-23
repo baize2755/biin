@@ -61,6 +61,7 @@ final class NativeWorkspace {
                 case "entries" -> "流水";
                 case "tax" -> "税务提醒";
                 case "contacts" -> "往来";
+                case "network" -> "协作网络";
                 case "leads" -> "线索池";
                 case "drive" -> "工作云盘";
                 case "contracts" -> "合同";
@@ -74,6 +75,7 @@ final class NativeWorkspace {
         }
 
         String webRoute() {
+            if (route.equals("network")) return "opc-network";
             return route.equals("project") ? "projects" : route;
         }
     }
@@ -145,6 +147,7 @@ final class NativeWorkspace {
             case "leads", "tax", "contacts", "drive", "contracts", "reimbursements" ->
                     push(new Page(route));
             case "tax-desk" -> host.shortcut("tax");
+            case "opc-network" -> push(new Page("network"));
             default -> host.shortcut(route);
         }
     }
@@ -271,14 +274,39 @@ final class NativeWorkspace {
         if (!message.isEmpty()) add(panel, host.text(message, 15, host.muted, false), 8);
         if (status != 403) add(panel, action("重新加载", true, this::load), 20);
         if (page.route.equals("overview")) shortcuts(panel);
-        webButton(panel);
+        if (status != 403) webButton(panel);
         scroll = host.showPanel(panel);
+    }
+
+    private void joinNetwork(Map<String, Object> input) {
+        if (suspended || inBrowser || snapshot == null || !page.route.equals("network")
+                || !snapshot.optBoolean("canJoin")) return;
+        snapshot = null;
+        page.scrollY = 0;
+        LinearLayout panel = host.panel();
+        add(panel, heading("正在加入协作网络"), 20);
+        add(panel, host.text("如果连接中断，请先刷新核对结果。", 14, host.muted, false), 12);
+        scroll = host.showPanel(panel);
+        bridge.send("joinNetwork", input, result -> {
+            if (result == null || !result.optBoolean("ok") || !result.optBoolean("connected")) {
+                showFailure(result);
+                return;
+            }
+            snapshot = result;
+            render();
+        });
     }
 
     private void render() {
         wide = useColumns();
         boolean overview = page.route.equals("overview");
         LinearLayout panel = host.panel(20);
+        if (page.route.equals("network")) {
+            new NetworkDesk(host, this, snapshot, this::show, this::joinNetwork).draw(panel);
+            add(panel, action("打开完整协作工作台", false, () -> host.shortcut("opc-network")), 24);
+            scroll = host.showPanel(panel);
+            return;
+        }
         if (overview) {
             overview(panel);
         } else if (page.route.equals("project")) {
@@ -298,7 +326,6 @@ final class NativeWorkspace {
         } else if (!overview) {
             search(panel);
         }
-        if (page.route.equals("entries")) add(panel, createButton("记一笔业务", () -> host.shortcut("quick-entry")), 12);
         if (snapshot.optBoolean("canWrite")) {
             if (page.route.equals("calendar")) add(panel, createButton("添加个人日程", () -> edit(null)), 12);
             if (page.route.equals("leads")) add(panel, createButton("记录线索", () -> edit(null)), 12);
@@ -307,17 +334,19 @@ final class NativeWorkspace {
         add(panel, rows, 6);
         drawRows();
         if (overview) {
-            JSONArray projects = snapshot.optJSONArray("projects");
-            if (projects != null && projects.length() > 0) {
-                section(panel, "进行中的项目", "查看全部", "projects");
-                for (int i = 0; i < projects.length(); i++) add(panel, row(projects.optJSONObject(i)), 0);
-            }
+            homeGroup(panel, "进行中的项目", "查看全部", "projects", snapshot.optJSONArray("projects"));
+            homeGroup(panel, "最近的业务", "全部流水", "entries", snapshot.optJSONArray("recentEntries"));
             shortcuts(panel);
         }
         webButton(panel);
         scroll = host.showPanel(panel);
-        if (page.route.equals("projects") && snapshot.optBoolean("canCreate")) {
-            ImageView create = host.iconButton(R.drawable.ic_add, "新建项目", () -> projectAction("create"));
+        boolean projectFab = page.route.equals("projects") && snapshot.optBoolean("canCreate");
+        boolean entryFab = page.route.equals("entries") && snapshot.optBoolean("canWrite");
+        if (projectFab || entryFab) {
+            ImageView create = host.iconButton(R.drawable.ic_add, projectFab ? "新建项目" : "记一笔业务", () -> {
+                if (projectFab) projectAction("create");
+                else host.shortcut("quick-entry");
+            });
             create.setBackground(host.actionBackground(29));
             create.setColorFilter(host.onAction);
             host.floatOver(scroll, create, true);
@@ -360,12 +389,26 @@ final class NativeWorkspace {
             add(card, lifecycle, 18);
         }
         add(panel, card, 6);
+        if (snapshot.optBoolean("canFinance")) {
+            LinearLayout finance = host.column();
+            int inset = host.dp(18);
+            finance.setPadding(inset, inset, inset, inset);
+            finance.setBackground(host.buttonBackground(host.surface));
+            finance.setFocusable(true);
+            finance.setOnClickListener(v -> host.shortcut("finance"));
+            TextView link = host.text("资金与收益", 17, host.text, true);
+            link.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_next, 0);
+            link.setCompoundDrawableTintList(ColorStateList.valueOf(host.muted));
+            add(finance, link, 0);
+            add(finance, host.text("查看全部协作资金单，按项目核对收付与分成。", 14, host.muted, false), 8);
+            add(panel, finance, 18);
+        }
     }
 
     private void projectBar() {
         LinearLayout bar = horizontal();
         bar.setPadding(host.dp(8), host.dp(8), host.dp(8), host.dp(8));
-        bar.setBackground(host.glass());
+        bar.setBackground(host.floatingGlass());
         if (snapshot.optBoolean("canContracts")) {
             Button contracts = action("合同", false, () -> projectAction("contracts"));
             contracts.setBackground(host.buttonBackground(Color.TRANSPARENT));
@@ -374,9 +417,41 @@ final class NativeWorkspace {
         }
         if (snapshot.optBoolean("canRecord")) {
             Button record = action("记业务", true, () -> projectAction("entry"));
+            record.setContentDescription("记业务");
+            record.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_add, 0, 0, 0);
+            record.setCompoundDrawableTintList(ColorStateList.valueOf(host.onAction));
+            record.setCompoundDrawablePadding(host.dp(4));
             record.setPadding(host.dp(8), host.dp(6), host.dp(8), host.dp(6));
             record.setTextSize(16);
             bar.addView(record, new LinearLayout.LayoutParams(0, -2, 1));
+            if (host.getResources().getConfiguration().fontScale <= 1.15f) {
+                scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+                    int anchor;
+                    boolean compact;
+                    @Override public void onScrollChange(View view, int x, int y, int oldX, int oldY) {
+                        anchor = compact ? Math.max(anchor, y) : Math.min(anchor, y);
+                        if (compact ? y > host.dp(24) && anchor - y < host.dp(44)
+                                : y < host.dp(96) || y - anchor < host.dp(52)) return;
+                        compact = !compact;
+                        anchor = y;
+                        if (!(bar.getParent() instanceof android.widget.FrameLayout frame)) return;
+                        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                            android.transition.TransitionManager.beginDelayedTransition(frame,
+                                    new android.transition.ChangeBounds().setDuration(180));
+                        }
+                        android.widget.FrameLayout.LayoutParams bounds =
+                                (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+                        bounds.width = compact ? -2 : -1;
+                        bounds.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                        bar.setLayoutParams(bounds);
+                        record.setText(compact ? "" : "记业务");
+                        record.setPaddingRelative(host.dp(compact ? 12 : 8), host.dp(6), host.dp(8), host.dp(6));
+                        record.setLayoutParams(new LinearLayout.LayoutParams(compact ? host.dp(48) : 0,
+                                -2, compact ? 0 : 1));
+                        bar.setGravity(Gravity.CENTER);
+                    }
+                });
+            }
         }
         if (snapshot.optBoolean("canEdit")) {
             bar.addView(host.iconButton(R.drawable.ic_ellipsis, "更多项目操作", this::projectMenu));
@@ -486,10 +561,64 @@ final class NativeWorkspace {
         add(panel, heading(title + (items != null && items.length() > 0 ? "  " + items.length() : "")), 26);
     }
 
+    private void homeGroup(LinearLayout panel, String title, String action, String route, JSONArray list) {
+        if (list == null || list.length() == 0) return;
+        section(panel, title, action, route);
+        LinearLayout group = host.column();
+        group.setPaddingRelative(host.dp(16), host.dp(4), host.dp(12), host.dp(4));
+        group.setBackground(host.glass());
+        for (int i = 0; i < Math.min(4, list.length()); ++i) {
+            JSONObject item = list.optJSONObject(i);
+            if (item == null) continue;
+            if (i > 0) {
+                View line = new View(host);
+                line.setBackgroundColor((host.muted & 0x00ffffff) | 0x20000000);
+                group.addView(line, new LinearLayout.LayoutParams(-1, 1));
+            }
+            LinearLayout tile = horizontal();
+            tile.setPadding(0, host.dp(13), 0, host.dp(13));
+            tile.setBackground(host.buttonBackground(Color.TRANSPARENT));
+            tile.setFocusable(true);
+            tile.setOnClickListener(v -> detail(item));
+            LinearLayout summary = host.column();
+            TextView label = host.text(shown(item.optString("title")), 16, host.text, true);
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            add(summary, label, 0);
+            String secondary = shown(item.optString("subtitle"));
+            String date = item.optString("date");
+            if (!date.isEmpty()) secondary = date + (secondary.isEmpty() ? "" : "  ·  " + secondary);
+            if (!secondary.isEmpty()) add(summary, host.text(secondary, 13, host.muted, false), 5);
+            String value = shown("amount", item.optString("amount"));
+            String badge = value.isEmpty() ? shown(item.optString("status")) : value;
+            TextView tag = host.text(badge, 14, host.accent, true);
+            tag.setFontFeatureSettings("tnum");
+            tile.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
+            if (!badge.isEmpty()) {
+                if (wide && badge.length() <= 12) {
+                    tag.setPaddingRelative(host.dp(10), 0, host.dp(8), 0);
+                    tile.addView(tag);
+                } else add(summary, tag, 6);
+            }
+            ImageView next = new ImageView(host);
+            next.setImageResource(R.drawable.ic_next);
+            next.setColorFilter(host.muted);
+            tile.addView(next);
+            add(group, tile, 0);
+        }
+        add(panel, group, 6);
+    }
+
     private void section(LinearLayout panel, String title, String action, String route) {
         LinearLayout bar = horizontal();
         bar.addView(heading(title), new LinearLayout.LayoutParams(0, -2, 1));
-        Button all = action(action, false, () -> tab(route));
+        Button all = action(action, false, () -> {
+            if (route.equals("entries")) {
+                Page next = new Page("entries");
+                next.date = page.date;
+                push(next);
+            } else tab(route);
+        });
         all.setTextSize(14);
         all.setPadding(host.dp(8), 0, 0, 0);
         all.setBackground(host.buttonBackground(Color.TRANSPARENT));
@@ -807,7 +936,8 @@ final class NativeWorkspace {
         LinearLayout details = describe(item);
         AlertDialog.Builder sheet = new AlertDialog.Builder(host)
                 .setView(scrollable(details)).setNegativeButton("关闭", null);
-        sheet.setPositiveButton("在工作台查看", (dialog, which) -> host.shortcut(page.webRoute()));
+        sheet.setPositiveButton("在工作台查看", (dialog, which) ->
+                host.shortcut(kind.equals("entry") ? "entries" : page.webRoute()));
         show(sheet.create());
     }
 
@@ -820,7 +950,25 @@ final class NativeWorkspace {
             case "personal", "task", "milestone", "order" -> page.route.equals("project") ? "project" : "calendar";
             default -> page.route;
         };
-        add(details, helpHeading(shown(item.optString("title")), topic), 2);
+        LinearLayout heading = helpHeading(shown(item.optString("title")), topic);
+        if (topic.equals("contacts") && snapshot.optBoolean("canReport")) {
+            heading.addView(host.iconButton(R.drawable.ic_search, "综合调查报告", () -> {
+                if (openingProject || suspended || inBrowser || dialog == null) return;
+                dialog.dismiss();
+                openingProject = true;
+                host.openingProject(true);
+                Map<String, Object> input = new HashMap<>();
+                input.put("id", item.optString("id"));
+                bridge.send("contactReport", input, response -> {
+                    openingProject = false;
+                    host.openingProject(false);
+                    if (response != null && response.optBoolean("ok")) host.showProjectAction();
+                    else if (response != null && response.optInt("status") == 401) host.signInAgain();
+                    else host.notice("暂时无法打开综合调查报告，请核对权限及工作台版本。");
+                });
+            }));
+        }
+        add(details, heading, 2);
         String date = dateLabel(item);
         if (!date.isEmpty()) add(details, host.text(date, 15, host.accent, true), 6);
         for (String key : new String[]{"status", "amount", "subtitle", "detail", "note"}) {

@@ -1,7 +1,7 @@
 import { LengthMetrics, uiMaterial } from '@kit.ArkUI';
 import { HdsNavigationTitleBarOptions, ScrollEffectType as HdsScrollEffectType, hdsMaterial } from '@kit.UIDesignKit';
 
-// The system insets are applied once by the page. Only the MINI title occupies
+// HDS avoids the status bar for title controls. Only the MINI title occupies
 // these 56 vp. For a scrolling screen the space belongs INSIDE the scroll content.
 export const TITLE_BAR_HEIGHT: number = 56;
 
@@ -20,7 +20,7 @@ export function harmonyTitleBar(header: CustomBuilder, reserveTitle: boolean = f
         materialLevel: hdsMaterial.MaterialLevel.ADAPTIVE
       }
     },
-    avoidLayoutSafeArea: false,
+    avoidLayoutSafeArea: true,
     enableComponentSafeArea: reserveTitle
   };
   return options;
