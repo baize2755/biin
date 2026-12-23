@@ -34,7 +34,9 @@ npm --version
 
 ## 云端复验
 
-[BIIN-031](../tasks/BIIN-031.md) 的主线 `041dead` 为 487 项，develop 已同步。东京工作台升级使用[ChatGPT Work 执行单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-031-OPC-Main.md)，待脱敏实机回执。历史 [BIIN-029](../tasks/BIIN-029.md) 主线 `48c046b` 为 470 项。上一版 [BIIN-028](../tasks/BIIN-028.md) 合并后主线 `9910d15` 为 451 项，原 `v3.6.0` 标签为 434 项，另计浏览器和移动端验收。后续每次迭代核对图解使用指南并与业务操作同步更新。在实际任务源码工作树执行测试。早期交接分支的 363 项仅供历史核对。
+[BIIN-032](../tasks/BIIN-032.md) 和 [BIIN-033](../tasks/BIIN-033.md) 已合并。主线与 develop 均为 `8fdf0d8`，主线 535 项通过。东京工作台按[新版 ChatGPT Work 执行单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-033-OPC-Main.md) 核对目标程序，等待脱敏回执。实际部署以机器核验为准。
+
+历史 [BIIN-031](../tasks/BIIN-031.md) 的主线 `041dead` 为 487 项，develop 已同步。原东京工作台[历史执行单](../deploy/cloud/ChatGPT-Work-Tokyo-BIIN-031-OPC-Main.md)，待脱敏实机回执。历史 [BIIN-029](../tasks/BIIN-029.md) 主线 `48c046b` 为 470 项。上一版 [BIIN-028](../tasks/BIIN-028.md) 合并后主线 `9910d15` 为 451 项，原 `v3.6.0` 标签为 434 项，另计浏览器和移动端验收。后续每次迭代核对图解使用指南并与业务操作同步更新。在实际任务源码工作树执行测试。早期交接分支的 363 项仅供历史核对。
 
 先核对 Node.js 24.20 或更高的兼容 24.x 版本、内置 SQLite、锁定依赖和可用 Chromium。使用合成数据、隔离临时目录和回环端口。只在全新任务工作区按需执行 `npm ci --ignore-scripts`。浏览器路径用当前环境实际值。
 
