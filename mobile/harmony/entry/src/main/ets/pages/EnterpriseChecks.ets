@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { objectRecord, recordList, stringList } from '../core/Collaboration';
@@ -441,6 +442,7 @@ struct EnterpriseChecks {
         LedgerBackButton({ onBack: () => { this.clearSecrets(); this.getUIContext().getRouter().back(); } })
         Text(this.settings ? '企业服务与授权' : '企业查询').fontSize(22).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: this.settings ? 'settings' : 'contacts' })
         Button('刷新设置').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
           .enabled(!this.busy).onClick(() => { this.clearSecrets(); this.request({ action: 'status' }); })
       }.width('100%')

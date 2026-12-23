@@ -899,6 +899,7 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal(restricted.agenda,undefined);
     assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
     await native(other.page,'brief',{},403);
+    await native(other.page,'projectAction',{operation:'contracts',id:project.id},403);
     assert.equal((await native(other.page, 'leads')).items.length, 0);
     for (const action of ['entries', 'tax', 'contracts', 'reimbursements', 'drive', 'calendar']) {
       await native(other.page, action, { month }, 403);
@@ -918,4 +919,78 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     await native(other.page, 'leads', {}, 401);
     assert.deepEqual(errors, []);
   });
+});
+
+test('native project actions keep the right project and drafts without posting', {timeout:65000}, async t=>{
+  const studio=await startStudio(t);
+  const owner=credentials('project-owner');
+  const cookie=await setupOwner(studio,owner,'春晓测试工作室');
+  const api=(route,body)=>studio.json('/ledger/api/'+route,{cookie,body});
+  const phone={width:390,height:844};
+  const rows=['甲','乙'].flatMap((name,i)=>[
+    {id:'c'+i,kind:'contact',name:name+'方客户',role:'客户'},
+    {id:'p'+i,kind:'project',name:name+'方短片',code:'P-02'+i,status:'制作中',contactId:'c'+i,rate:6,budget:7400,contract:18000.12},
+    {id:'ct'+i,kind:'contract',name:name+'方合同',projectId:'p'+i,code:'HT-02'+i,status:'已签署',
+      signDate:'2026-12-02',contactId:'c'+i,role:'乙方',amount:18000.12,rate:6,milestones:[]}
+  ]);
+  await api('data',{revision:(await api('data')).revision,ops:rows.map(record=>({action:'save',record}))});
+  const revision=(await api('data')).revision;
+  const {page,errors}=await signedIn(studio,phone,owner);
+  await page.locator('.bw-home').waitFor();
+  const op=(operation,id='p1',status=200)=>native(page,'projectAction',{operation,id},status);
+  const close=()=>page.getByRole('button',{name:'关闭录入窗口'}).click();
+  const fields=page.locator('.drawer-overlay,.modal-overlay');
+  const selected=()=>fields.locator('select').evaluateAll(xs=>xs.map(x=>x.value));
+  assert.equal((await native(page,'projects')).canCreate,true);
+  const detail=await native(page,'project',{id:'p0'});
+  for(const field of ['canEdit','canRecord','canContracts','canLifecycle'])assert.equal(detail[field],true,field);
+  assert.match((await native(page,'guide',{topic:'project'})).summary,/全周期/);
+  await native(page,'guide',{topic:'project',extra:'ignored'},400);
+  await native(page,'guide',{topic:'entry',generate:true},403);
+  await op('delete','p1',400);
+  await native(page,'projectAction',{operation:'entry',id:'p1',amount:123},400);
+  await op('entry');
+  const values=await selected();
+  assert.ok(values.includes('p1')&&values.includes('c1'),JSON.stringify(values));
+  await op('create','',409);
+  await close();
+  await op('edit');
+  await fields.locator('input[value="乙方短片"]').waitFor();
+  await close();
+  await op('create','');
+  await page.getByRole('button',{name:'关闭录入窗口'}).waitFor();
+  assert.equal(await fields.locator('input[value="乙方短片"]').count(),0);
+  await close();
+  for(const id of ['p0','p1','p1']){
+    await op('contracts',id);
+    await page.waitForFunction(id=>document.querySelector('[aria-label="按项目筛选合同"]')?.value===id,id);
+    await page.locator('.contract-table').getByText(id==='p0'?'甲方合同':'乙方合同',{exact:true}).first().waitFor();
+    await page.locator('[aria-label="按项目筛选合同"]').selectOption('');
+    await page.locator('[aria-label="搜索合同"]').fill('上一个项目的筛选');
+  }
+  await op('lifecycle');
+  await page.locator('.lc-workspace').waitFor();
+  await op('entry','p1',409);
+  await page.getByRole('button',{name:'返回项目',exact:true}).click();
+  await open(page,'ai-settings');
+  const field=page.locator('#wa34-api');
+  await field.fill('synthetic-unsent');
+  await field.blur();
+  await op('entry','p1',409);
+  assert.equal(await field.inputValue(),'synthetic-unsent');
+  assert.equal((await api('data')).revision,revision);
+  assert.deepEqual(errors,[]);
+  const member=credentials('project-reader');
+  const invite=await api('accounts',{action:'invite',username:member.username,displayName:'只读财务',roles:['admin'],
+    clientIds:[],supplierIds:[],overrides:{'finance.write':'deny'}});
+  authCookie(await studio.request('/ledger/auth/activate',{body:{token:invite.activationToken,password:member.password}}));
+  const reader=await signedIn(studio,phone,member);
+  assert.equal((await native(reader.page,'projects')).canCreate,false);
+  const limited=await native(reader.page,'project',{id:'p0'});
+  assert.equal(limited.canEdit,false);
+  assert.equal(limited.canRecord,false);
+  for(const operation of ['create','edit','entry'])await native(reader.page,'projectAction',{operation,id:'p0'},403);
+  await native(reader.page,'guide',{topic:'project',generate:true},403);
+  assert.deepEqual(reader.errors,[]);
+  await reader.context.close();
 });

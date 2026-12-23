@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
@@ -838,6 +839,7 @@ struct Reimbursements {
       Row({space:9}) {
         LedgerBackButton({ onBack: () => { this.back(); } })
         Text(this.title()).fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: 'reimbursements' })
         if (this.mode==='detail' && !this.locked) {Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.detailMenu).accessibilityText('更多报销操作').enabled(!this.progress)}
       }.width('100%').padding({left:12,right:16,top:8,bottom:8})
       if (this.locked || !this.visible) { Text('请解锁账本').fontSize(16).padding(24) }

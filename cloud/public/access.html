@@ -1,7 +1,14 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作室 · 登录</title><link rel="icon" type="image/png" href="/ledger/icon.png"><link rel="stylesheet" href="./access.css"><script defer src="./access.js"></script></head>
 <body><main><div class="art"><div class="sign"><img src="/ledger/icon.png" width="44" height="44" alt="">OPC 工作台</div><div class="copy"><h2>从第一份需求<br>到最后一笔回款。</h2><p>客户、项目、协作与账务，都在自己的工作室。</p></div>
 <svg class="visual" viewBox="0 0 590 415" aria-hidden="true"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#85efe2"/><stop offset="1" stop-color="#e5f678"/></linearGradient></defs><g id="ribbon"></g></svg></div>
-<div class="login"><form method="post"><div class="status"><i></i><span>独立工作台</span></div><h1>登录工作室</h1>
+<div class="login"><form method="post"><div class="access-heading"><div class="status"><i></i><span>独立工作台</span></div>
+<button id="access-help" type="button" aria-label="查看本页指引" aria-haspopup="dialog" aria-controls="access-notes">
+  <svg width="23" height="23" viewBox="0 0 26 26" aria-hidden="true">
+    <defs><linearGradient id="access-spark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#5763CE"/><stop offset=".5" stop-color="#8D62DF"/><stop offset="1" stop-color="#039CA2"/></linearGradient></defs>
+    <path fill="url(#access-spark)" d="M10.8 3.2C12.6 10.8 13.6 12 21.2 14c-7.6 1.9-8.6 3-10.4 10.7C9 17 8 16 0.5 14 8 12 9 11 10.8 3.2ZM21 .5Q21.7 4.6 25.5 5.3Q21.7 6 21 10Q20.2 6.1 16.4 5.3Q20.2 4.7 21 .5Z"/>
+  </svg>
+</button>
+</div><h1>登录工作室</h1>
 <div id="setup" hidden><label>工作室名称<input name="brand" maxlength="40" placeholder="例如柏策、北双" autocomplete="organization"></label><label>账套启用月份<input type="month" name="month"></label><p>选择最早需要入账的月份。名称可在公司设置里更改。</p></div>
 <label id="user"><span>登录账号</span><input name="username" autocomplete="username" value="admin" required></label>
 <label id="pass" for="password"><span>工作台密码</span></label><div class="input"><input id="password" type="password" name="password" minlength="12" maxlength="128" required autocomplete="current-password"><button type="button" id="show" aria-controls="password">显示</button></div>
@@ -9,4 +16,26 @@
 <p id="checking" role="status" hidden>正在核验开通链接…</p><div role="alert"></div><button id="go" disabled>登录</button>
 <details id="first-use"><summary>首次开通工作台</summary><p>云端首次开通时，请向部署管理员领取一次性开通链接。打开完整链接后设置首位管理员。本地版首次启动会自动打开开通页面。</p></details>
 <a id="member-entry" href="../portal/">其他账号激活与外部协作入口 ↗</a>
-<a id="back-to-login" href="./?mode=login" hidden>返回登录</a></form></div></main></body></html>
+<a id="back-to-login" href="./?mode=login" hidden>返回登录</a></form></div></main>
+<dialog id="access-notes" aria-labelledby="access-notes-title">
+  <div class="access-notes-heading">
+    <h2 id="access-notes-title">登录提示</h2>
+    <button type="button" id="access-help-close" autofocus>关闭</button>
+  </div>
+  <div class="access-notes-copy">
+    <section id="access-login-tips">
+      <h3>怎么做</h3>
+      <p>输入当前工作室的账号和密码。新成员请先打开管理员发来的激活链接，设置密码后再登录。</p>
+      <h3>注意事项</h3>
+      <p>首次开通工作台的管理员需打开专用开通页面。云端链接失效时请联系部署管理员重新领取。</p>
+    </section>
+    <section id="access-setup-tips" hidden>
+      <h3>怎么做</h3>
+      <p>填写工作室名称，选择最早需要记账的月份。设置管理员账号，再输入两次相同的密码。</p>
+      <h3>注意事项</h3>
+      <p>账号以字母或数字开头，长度为 3–64 位。密码需 12–128 位，包含英文字母和数字。开通链接和密码请勿转发。</p>
+    </section>
+    <small>本机指引 · 不读取填写内容，不调用 AI。</small>
+  </div>
+</dialog>
+</body></html>

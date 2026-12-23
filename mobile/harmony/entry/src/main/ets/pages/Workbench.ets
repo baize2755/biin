@@ -1,3 +1,5 @@
+import { PageGuide } from '../components/PageGuide';
+import { workspaceTopic } from '../core/PageGuide';
 import { LedgerBackButton } from '../components/LedgerUI';
 import { webview } from '@kit.ArkWeb';
 import { router } from '@kit.ArkUI';
@@ -248,6 +250,7 @@ struct Workbench {
       Row({space:10}) {
         LedgerBackButton({ label: '返回', onBack: () => { this.requestBack(); } })
         Text(getWorkspaceSection(this.section).title).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: workspaceTopic(this.section) })
         Button(){Image($r('app.media.contract_more')).width(24).height(24)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.toolsMenu).accessibilityText('工作台操作菜单')
       }.width('100%').padding({left:12,right:16,top:10,bottom:12})
       if (this.downloadMessage && !this.locked && this.visible) {

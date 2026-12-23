@@ -210,10 +210,42 @@ test('Chromium · 柏应中台 HTTPS 私密开通、刷新、退出和再次登�
     const seen = [];
     page.on('request', request => seen.push(request));
 
+    const panel = page.locator('#by-dialog');
+    const help = async (name, draft, escape = false) => {
+        const scope = await panel.isVisible() ? panel : page.locator('#console');
+        const star = scope.getByRole('button', { name: '小星星操作提示' });
+        const oldValue = draft && await draft.inputValue();
+        if (draft) await draft.focus();
+        const previous = seen.length;
+        const box = await star.boundingBox();
+        assert.ok(box?.width >= 44 && box.height >= 44);
+        await star.click();
+        const guide = page.getByRole('dialog', { name: name + ' · 操作提示', exact: true });
+        await guide.waitFor({ timeout: 2500 });
+        assert.ok(await guide.getByRole('heading', { name: '怎么做' }).isVisible());
+        assert.ok(await guide.getByRole('heading', { name: '注意事项' }).isVisible());
+        assert.equal(await guide.locator('button').count(), 1);
+        const copy = await guide.innerText();
+        if (oldValue) assert.ok(!copy.includes(oldValue), 'The local guide must not include any form data');
+        assert.ok(await guide.evaluate(el => el.scrollWidth <= el.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth), 'No horizontal overflow on ' + name);
+        if (escape) await page.keyboard.press('Escape');
+        else await guide.getByRole('button', { name: '关闭提示' }).click();
+        await guide.waitFor({ state: 'detached' });
+        if (draft) {
+            assert.ok(await draft.inputValue() === oldValue, 'The draft must survive the hint');
+            assert.ok(await draft.evaluate(el => document.activeElement === el), 'Focus returns to the draft');
+        }
+        assert.equal(seen.length, previous, 'Opening a local hint must not send requests');
+        return copy;
+    };
+
+    await page.setViewportSize({ width: 320, height: 740 });
     await page.goto(adminOrigin);
     await heading('开通柏应中台').waitFor();
     await field('管理员开通链接').waitFor();
     assert.ok(await button('验证开通链接').isVisible());
+    await help('管理员开通链接');
     assert.equal(await adminStateStatus(page), 401);
     assert.equal((await context.cookies()).length, 0);
 
@@ -251,6 +283,7 @@ test('Chromium · 柏应中台 HTTPS 私密开通、刷新、退出和再次登�
     await field('运营账号').fill(username);
     await field('设置密码').fill(password);
     await field('再次输入密码').fill(password);
+    await help('开通柏应中台', field('再次输入密码'), true);
     await button('开通并登录').click();
     await heading('运营概览').waitFor();
     const installed = await controlSession(page);
@@ -269,9 +302,78 @@ test('Chromium · 柏应中台 HTTPS 私密开通、刷新、退出和再次登�
     assert.equal(await adminStateStatus(page), 401);
     await field('运营账号').fill(username);
     await field('密码').fill(password);
+    await help('管理员登录', field('密码'));
     await button('进入中台').click();
     await heading('运营概览').waitFor();
     assert.deepEqual((await controlSession(page)).admin, installed.admin);
+
+    await context.setOffline(true);
+    await help('运营概览');
+    await context.setOffline(false);
+    await button('工作室').click();
+    await help('工作室');
+    await button('分配柏应号').click();
+    const note = panel.locator('[name=note]');
+    await note.fill('仅此测试使用的邀请草稿');
+    await help('分配柏应号', note, true);
+    await button('×').click();
+    await button('管理').click();
+    await help('工作室权限');
+    await button('暂停接入').click();
+    await help('暂停接入');
+    await button('×').click();
+    await button('协作单').click();
+    await help('协作单');
+    await button('详情').click();
+    await help('协作单详情');
+    await button('×').click();
+    await button('服务授权').click();
+    await button('配置企查查').waitFor();
+    await help('服务授权');
+    await page.locator('[data-grant="' + first.code + '"]').click();
+    assert.match(await help('管理服务授权'), /尚未配置/);
+    await button('×').click();
+    await page.locator('[data-grant="' + second.code + '"]').click();
+    assert.match(await help('管理服务授权'), /工作室已解除/);
+    await button('×').click();
+    await button('配置企查查').click();
+    const credential = panel.locator('[name=key]');
+    await credential.fill('synthetic-example-only');
+    await help('配置中台企查查', credential, true);
+    await button('×').click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await button('版本发布').click();
+    const notes = page.locator('.brp-form [name=notes]');
+    await notes.fill('合成版本说明');
+    await help('版本发布', notes);
+    await button('操作记录').click();
+    await help('操作记录');
+    await button('运营账号').click();
+    await help('运营账号');
+    await button('新增运营账号').click();
+    await help('新增运营账号');
+    assert.ok(!seen.some(request => new URL(request.url()).pathname === '/admin/command'));
+    await panel.locator('[name=username]').fill('demo-observer');
+    const loaded = page.waitForResponse(r => r.url().endsWith('/admin/state'));
+    await button('生成激活链接').click();
+    await loaded;
+    await help('运营账号激活链接');
+    const invitation = await panel.locator('[aria-label="一次性链接"]').inputValue();
+    await button('×').click();
+    await button('退出').click();
+    await heading('管理员登录').waitFor();
+    try { await page.goto(invitation); } catch { throw Error('Could not open the test activation link'); }
+    await button('激活并登录').waitFor();
+    await help('开通运营账号');
+    await field('设置密码').fill(password);
+    await field('再次输入密码').fill(password);
+    await button('激活并登录').click();
+    await heading('运营概览').waitFor();
+    await button('工作室').click();
+    const readOnly = await help('工作室');
+    assert.match(readOnly, /只读/);
+    assert.doesNotMatch(readOnly, /分配柏应号/);
+    assert.equal(await button('分配柏应号').count(), 0);
 
     const exchanges = [];
     for (const request of seen) {

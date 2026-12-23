@@ -1,3 +1,4 @@
+import { PageGuide } from './PageGuide';
 import { appController as app } from '../services/AppController';
 import { DataRecord,text,formatMoney,LedgerError } from '../core/LedgerCore';
 import { recordArray } from '../core/ContractForms';
@@ -205,7 +206,10 @@ export struct ProjectPosition {
   sourceSheet(){
     Scroll(){
       Column({space:8}){
-        LedgerHeading({title:this.sourceTitle(),subtitle:'金额来源 · 截至 '+text(this.data,'asOf')})
+        Row() {
+          LedgerHeading({ title: this.sourceTitle(), subtitle: '金额来源 · 截至 ' + text(this.data, 'asOf') }).layoutWeight(1)
+          PageGuide({ topic: 'report' })
+        }.width('100%').padding({ right: 44 })
         if(this.focus==='deposit'){
           ForEach(recordArray(this.data,'targets'),(row:DataRecord)=>{
             Column({space:6}){

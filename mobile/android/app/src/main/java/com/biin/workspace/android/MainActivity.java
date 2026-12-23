@@ -72,10 +72,12 @@ public final class MainActivity extends Activity {
     private FrameLayout body;
     private TextView title;
     private ImageButton workspaceButton;
+    private ImageButton helpButton;
     private ImageButton refreshButton;
     private ImageButton backButton;
     private ImageView brand;
     private NativeWorkspace screens;
+    private NativeGuide connectGuide;
     private ProgressBar progress;
     private WebView web;
     private WorkspaceOrigin origin;
@@ -84,7 +86,7 @@ public final class MainActivity extends Activity {
     private WebView pickerWeb;
     private String pickerUrl;
     private long pickerDocument;
-    private View sheet;
+    private View sheet, floating;
     private String remembered = "";
     private String bridgeSource = "";
     private String currentTab = "";
@@ -92,7 +94,7 @@ public final class MainActivity extends Activity {
     private boolean documentFailed;
     private boolean bridgeReady;
     private boolean busy;
-    int canvas, surface, text, muted, accent, accentContainer, action, onAction, errorTone;
+    int canvas, surface, text, muted, accent, accentContainer, onAction, errorTone;
     private long session;
     private long document;
     private long navigationRequest;
@@ -105,7 +107,6 @@ public final class MainActivity extends Activity {
         muted = getColor(R.color.text_secondary);
         accent = getColor(R.color.accent);
         accentContainer = getColor(R.color.accent_container);
-        action = getColor(R.color.action);
         onAction = getColor(R.color.on_action);
         errorTone = getColor(R.color.error_text);
         preferences = getSharedPreferences("workspace", MODE_PRIVATE);
@@ -158,6 +159,12 @@ public final class MainActivity extends Activity {
         titleLayout.setMarginStart(dp(9));
         header.addView(title, titleLayout);
         title.setGravity(Gravity.CENTER_VERTICAL);
+        helpButton = helpIcon(() -> {
+            if (screens != null) screens.help();
+            else if (connectGuide != null) connectGuide.open("connect");
+        });
+        helpButton.setVisibility(View.GONE);
+        header.addView(helpButton);
         refreshButton = iconButton(R.drawable.ic_refresh, "刷新", () -> {
             if (screens != null) screens.reload();
         });
@@ -281,6 +288,8 @@ public final class MainActivity extends Activity {
         });
         input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         showPanel(panel);
+        connectGuide = new NativeGuide(this, null);
+        helpButton.setVisibility(View.VISIBLE);
     }
 
     private void connect(WorkspaceOrigin destination) {
@@ -507,6 +516,15 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // projectAction already chose the project and opened its editor in this verified document.
+    void showProjectAction() {
+        if (!trustedDocument() || screens == null) return;
+        navigationRequest++;
+        screens.webOpened();
+        removePanel();
+        setHeader("工作台", true, false);
+    }
+
     private boolean current(WebView source, long request, long loaded) {
         return web == source && navigationRequest == request && document == loaded && trustedDocument();
     }
@@ -580,7 +598,7 @@ public final class MainActivity extends Activity {
     private void group(LinearLayout parent, String heading, String[][] items) {
         addBlock(parent, text(heading, 14, accent, true), 20, -2);
         LinearLayout group = column();
-        group.setBackground(background(surface, dp(20)));
+        group.setBackground(glass());
         addBlock(parent, group, 8, -2);
         for (String[] item : items) {
             Button button = button(item[1], false);
@@ -694,12 +712,26 @@ public final class MainActivity extends Activity {
         web.reload();
     }
 
+    void openingProject(boolean active) {
+        progress.setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+    }
+
     void setHeader(String label, boolean canGoBack, boolean canRefresh) {
         title.setText(label);
         brand.setVisibility(canGoBack ? View.GONE : View.VISIBLE);
         backButton.setVisibility(canGoBack ? View.VISIBLE : View.GONE);
+        helpButton.setVisibility(screens != null && !screens.showingWeb() ? View.VISIBLE : View.GONE);
         refreshButton.setVisibility(canRefresh ? View.VISIBLE : View.GONE);
         progress.setVisibility(View.INVISIBLE);
+    }
+
+    ImageButton helpIcon(Runnable open) {
+        ImageButton star = iconButton(R.drawable.ic_star, "页面帮助", open);
+        star.clearColorFilter();
+        star.setPadding(dp(12), dp(12), dp(12), dp(12));
+        star.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        star.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        return star;
     }
 
     ImageButton iconButton(int icon, String description, Runnable action) {
@@ -858,6 +890,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (connectGuide != null) connectGuide.close();
         closeWeb();
         background.shutdownNow();
         super.onDestroy();
@@ -886,7 +919,27 @@ public final class MainActivity extends Activity {
         return scroll;
     }
 
+    void floatOver(ScrollView owner, View actions, boolean fab) {
+        if (sheet != owner) return;
+        floating = actions;
+        actions.setElevation(dp(fab ? 6 : 4));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(fab ? dp(58) : -1,
+                fab ? dp(58) : -2, Gravity.BOTTOM | Gravity.END);
+        int margin = dp(fab ? 20 : 14);
+        params.setMargins(margin, 0, margin, margin);
+        owner.setClipToPadding(!fab);
+        actions.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            // Include the measured action bar at the end of the scroll range, even with large type.
+            owner.setPadding(0, 0, 0, b - t + margin * 2);
+        });
+        body.addView(actions, params);
+    }
+
     private void removePanel() {
+        if (connectGuide != null) connectGuide.close();
+        connectGuide = null;
+        if (floating != null) body.removeView(floating);
+        floating = null;
         if (sheet == null) return;
         body.removeView(sheet);
         sheet = null;
@@ -905,6 +958,7 @@ public final class MainActivity extends Activity {
             }
         };
         panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(TodayHeader.dawn(this));
         return panel;
     }
 
@@ -930,13 +984,29 @@ public final class MainActivity extends Activity {
         button.setTextColor(primary ? onAction : accent);
         button.setTextSize(15);
         button.setMinHeight(dp(48));
-        button.setBackground(buttonBackground(primary ? action : surface));
+        button.setBackground(primary ? actionBackground(24) : buttonBackground(surface));
         return button;
+    }
+
+    GradientDrawable glass() {
+        GradientDrawable card = new GradientDrawable(GradientDrawable.Orientation.TR_BL,
+                new int[]{getColor(R.color.home_tint), surface, surface});
+        card.setCornerRadius(dp(22));
+        card.setAlpha(243);
+        return card;
+    }
+
+    RippleDrawable actionBackground(int radius) {
+        GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{getColor(R.color.lead_start), getColor(R.color.lead_end)});
+        gradient.setCornerRadius(dp(radius));
+        return new RippleDrawable(ColorStateList.valueOf(0x33ffffff), gradient, null);
     }
 
     RippleDrawable buttonBackground(int color) {
         return new RippleDrawable(ColorStateList.valueOf((accent & 0x00ffffff) | 0x2a000000),
-                background(color, dp(18)), background(android.graphics.Color.WHITE, dp(18)));
+                color == surface ? glass() : background(color, dp(18)),
+                background(android.graphics.Color.WHITE, dp(color == surface ? 22 : 18)));
     }
 
     void addBlock(LinearLayout parent, View view, int spacing, int height) {

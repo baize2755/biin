@@ -89,6 +89,13 @@ struct NativeDetail: View {
         .navigationTitle(section.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(sending)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                WorkspaceGuide(topic: section == .project ? .lifecycle : GuideTopic(rawValue: section.id) ?? .general,
+                               client: client)
+                    .disabled(sending)
+            }
+        }
     }
 
     private func returnAndRefresh() {
@@ -256,6 +263,10 @@ struct NativeEditor: View {
         .navigationBarBackButtonHidden()
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                WorkspaceGuide(topic: isLead ? .leadForm : .eventForm, client: client)
+                    .disabled(saving)
+            }
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消") {
                     if changed { discard = true } else { dismiss() }

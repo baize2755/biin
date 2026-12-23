@@ -28,6 +28,8 @@ final class SyntheticWebView extends WebView {
     JSONObject payload;
     String holdNext;
     boolean draft;
+    int moduleOpens, generated;
+    boolean guideAvailable = true;
     private String lastId;
     private boolean firstPoll;
     private JSONObject failure;
@@ -81,7 +83,17 @@ final class SyntheticWebView extends WebView {
             return JSONObject.quote("");
         }
         String key = action.equals("weather") && payload.length() == 0 ? "cities" : action;
-        JSONObject response = failure == null ? fixture.getJSONObject(key) : failure;
+        JSONObject response;
+        if (failure != null) response = failure;
+        else if (key.equals("projectAction")) response = new JSONObject().put("ok", true);
+        else if (key.equals("guide")) {
+            boolean ai = payload.getBoolean("generate");
+            if (ai) generated++;
+            String summary = payload.optString("topic").equals("project") ?
+                    "先核对客户和项目编号。排期和交付进全周期管理，收支进记业务，查约定进合同。" : "";
+            response = new JSONObject().put("ok", true).put("canAsk", guideAvailable)
+                    .put("ai", ai).put("summary", ai ? "先说明拍摄主题和交付日期，再补充预算范围。" : summary);
+        } else response = fixture.getJSONObject(key);
         failure = null;
         return JSONObject.quote(response.toString());
     }
@@ -96,6 +108,7 @@ final class SyntheticWebView extends WebView {
         }
         if (source.contains("window.BiinMobile.take(")) return take(source);
         if (source.contains("window.BiinMobile.canLeave(")) return draft ? "false" : "true";
+        if (source.contains("window.BiinMobile.open(")) moduleOpens++;
         if (source.contains("window.BiinMobile.cancel(") || source.contains("window.BiinMobile.open(")
                 || source.contains("window.BiinMobile.ready(")) return "1";
         throw new AssertionError("Unexpected script on synthetic WebView");

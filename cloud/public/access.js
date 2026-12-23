@@ -19,6 +19,28 @@ const showPassword = q('#show');
 const loginTitle = document.title;
 let firstOwner = false;
 
+// The signed-out help uses only bundled copy and a mode flag.
+const helpControl = document.getElementById('access-help');
+const helpPanel = document.getElementById('access-notes');
+let helpReturnFocus = null;
+helpControl.addEventListener('pointerdown', () => {
+ helpReturnFocus = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
+});
+helpControl.addEventListener('click', event => {
+ if (!event.detail) helpReturnFocus = null;
+ if (!helpPanel.open) helpPanel.showModal();
+});
+document.getElementById('access-help-close').addEventListener('click', () => helpPanel.close());
+helpPanel.addEventListener('close', () => {
+ helpReturnFocus?.focus({ preventScroll: true });
+ helpReturnFocus = null;
+});
+function setHelpMode(setup) {
+ document.getElementById('access-notes-title').textContent = setup ? '首次开通提示' : '登录提示';
+ document.getElementById('access-login-tips').hidden = setup;
+ document.getElementById('access-setup-tips').hidden = !setup;
+}
+
 function goToWorkspace(actor) {
  location.replace(actor?.permissions?.some(key => key.endsWith('.read') || key === 'accounts.manage') ? '/ledger/' : '/ledger/portal/');
 }
@@ -43,6 +65,7 @@ async function authRequest(route, body) {
 
 function showForm(setup) {
  firstOwner = setup;
+ setHelpMode(setup);
  document.title = setup ? '首次开通工作室' : loginTitle;
  q('h1').textContent = setup ? '首次开通工作室' : '登录工作室';
  go.textContent = setup ? '创建工作台' : '登录';

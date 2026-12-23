@@ -1,3 +1,4 @@
+import { PageGuide } from './PageGuide';
 import { homeText } from '../core/Today';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
@@ -615,6 +616,7 @@ export struct WorkspaceCalendar {
       Row() {
         Text(this.editing ? (this.draft.id ? '编辑个人日程' : '新增个人日程') : '日程详情')
           .fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: this.editing ? 'eventForm' : 'calendar' })
         Button('关闭').height(44).enabled(!this.saving).fontColor($r('app.color.accent'))
           .backgroundColor(Color.Transparent).onClick(() => { this.closeSheet(); })
       }.width('100%').padding({ left:20, right:12, top:8 })

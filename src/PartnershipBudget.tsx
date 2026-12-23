@@ -7,7 +7,7 @@ export type Stage={name:string;bps:number};
 export type BudgetDraft={projectId:string;revenue:string;budget:string;stages:Stage[];summary?:string;version?:number};
 type Suggestion={summary:string;budgetCents:number;stages:Stage[]};
 const max=100_000_000_000;
-export const money=(c:number)=>new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'}).format(c/100);
+export const money=(c:number)=>new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'}).format(c===0?0:c/100);
 export const pct=(bps:number)=>bps/100+'%';
 export const cents=(text:string)=>/^\d{1,10}(\.\d{1,2})?$/.test(text)&&Math.round(Number(text)*100)<=max?Math.round(Number(text)*100):NaN;
 export function initialBudget(projectId:string,contract:number,cost:number):BudgetDraft{

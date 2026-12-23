@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { amountText, objectRecord, recordList, stringList, updateRecord } from '../core/Collaboration';
@@ -515,6 +516,7 @@ struct TaxReminders {
         } })
         Text(this.editing ? '提醒设置' : '税务提醒').layoutWeight(1).fontSize(22)
           .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        PageGuide({ topic: 'tax' })
         if (!this.editing) {
           Button('刷新').constraintSize({ minHeight: 44 }).backgroundColor(Color.Transparent)
             .fontColor($r('app.color.accent')).enabled(!this.busy)

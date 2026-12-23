@@ -67,6 +67,14 @@ final class Screen {
                 .filter(FinancialOverview.Amount.class::isInstance)
                 .map(FinancialOverview.Amount.class::cast).toList();
         org.junit.Assert.assertEquals(6, values.size());
+        for (int index = 0; index < 2; index++) {
+            var primary = values.get(index);
+            var label = ((ViewGroup) primary.getParent()).getChildAt(0);
+            assertTrue(primary.getTop() >= label.getBottom());
+            org.junit.Assert.assertEquals(label.getLeft(), primary.getLeft());
+            org.junit.Assert.assertEquals(android.view.Gravity.START,
+                    primary.getGravity() & android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK);
+        }
         for (var view : values) {
             var layout = view.getLayout();
             String value = view.getText().toString();
@@ -92,6 +100,16 @@ final class Screen {
                         || field.contains("261,890.00") || field.contains("42,000.00") || field.contains("415元"));
             }
         }
+    }
+
+    boolean hasAction(String label) {
+        return visible(root).stream().anyMatch(view -> label.equals(view.getContentDescription())
+                || view instanceof TextView text && label.contentEquals(text.getText()));
+    }
+
+    static boolean inDialog(AlertDialog popup, String label) {
+        return visible(popup.getWindow().getDecorView()).stream()
+                .anyMatch(view -> view instanceof TextView text && label.contentEquals(text.getText()));
     }
 
     void click(String label) {
@@ -120,7 +138,8 @@ final class Screen {
 
     static void clickInDialog(AlertDialog dialog, String caption) {
         for (View view : visible(dialog.getWindow().getDecorView())) {
-            if (view instanceof TextView text && caption.contentEquals(text.getText())) {
+            if (view instanceof TextView text && caption.contentEquals(text.getText())
+                    || caption.equals(view.getContentDescription())) {
                 assertTrue(view.performClick());
                 idle();
                 return;
@@ -138,7 +157,9 @@ final class Screen {
 
     void capture(String name) { capture(name, false); }
 
-    void capture(String name, boolean fullPage) {
+    void capture(String name, boolean fullPage) { capture(name, fullPage, null); }
+
+    void capture(String name, boolean fullPage, AlertDialog dialog) {
         String directory = System.getProperty("biin.screenshots");
         if (directory == null) return;
         idle();
@@ -158,7 +179,18 @@ final class Screen {
         }
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         try {
-            root.draw(new Canvas(bitmap));
+            Canvas canvas = new Canvas(bitmap);
+            root.draw(canvas);
+            if (dialog != null) {
+                // Robolectric exposes each Android window separately. Draw the actual modal above the Activity.
+                var window = dialog.getWindow();
+                var decor = window.getDecorView();
+                int w = decor.getWidth(), h = decor.getHeight();
+                assertTrue(w > 0 && h > 0);
+                canvas.drawARGB(Math.round(255 * window.getAttributes().dimAmount), 0, 0, 0);
+                canvas.translate((width - w) / 2f, (height - h) / 2f);
+                decor.draw(canvas);
+            }
             Path output = Files.createDirectories(Path.of(directory)).resolve(name + ".png");
             try (var stream = Files.newOutputStream(output)) {
                 assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream));

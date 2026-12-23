@@ -263,10 +263,10 @@
   const writes = new Set(['createLead', 'createEvent', 'markTax']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
-  let documentActor;
+  let documentActor, projectOpening = false;
 
   function failure(status, message) {
     return Object.assign(new Error(message), { status });
@@ -481,10 +481,16 @@
     }
     documentActor = actor.id;
     const has = permission => actor.permissions.includes(permission);
+    const projectsEnabled = workspace()?.dataset.biinProjects === '1';
+    const finance = has('finance.read');
+    const record = projectsEnabled && finance && has('finance.write');
+    const edit = record;
+    const lifecycle = projectsEnabled && (has('project.read') || finance);
     if (Object.hasOwn(ledgerKinds, action)) {
       const allowed = has('finance.read') || (action === 'projects' && has('project.read'));
       if (!allowed) throw failure(403, '当前账号没有此项权限。');
-      return ledger(signal, action, month);
+      const page = await ledger(signal, action, month);
+      return action === 'projects' ? { ...page, canCreate: edit } : page;
     }
     switch (action) {
       case 'overview': {
@@ -532,7 +538,41 @@
         const { temperature, label, condition, asOf } = report;
         return { city: report.city, temperature, label, condition, asOf };
       }
-      case 'project': return projectDetail(signal, input.id);
+      case 'guide': {
+        const {topic, generate} = input;
+        if (typeof topic !== 'string' || !/^[a-zA-Z]{2,28}$/.test(topic) ||
+            ![true, false, undefined].includes(generate) ||
+            Object.keys(input).some(k => !['topic', 'generate'].includes(k))) {
+          throw failure(400, '请从当前页面打开操作提示。');
+        }
+        const guide = await (generate ? call(signal, 'mobile/guide', {topic}) :
+          call(signal, 'mobile/guide?topic=' + topic));
+        return {summary: guide.summary, canAsk: guide.canAsk === true, ai: guide.ai === true};
+      }
+      case 'project': return { ...await projectDetail(signal, input.id), canEdit: edit,
+        canRecord: record, canContracts: projectsEnabled && finance, canLifecycle: lifecycle };
+      case 'projectAction': {
+        const {operation, id} = input;
+        const allowed = {create: edit, edit, entry: record, contracts: projectsEnabled && finance, lifecycle};
+        if (typeof operation !== 'string' || !Object.hasOwn(allowed, operation) ||
+            (operation !== 'create' && (typeof id !== 'string' || !id.trim() || id.length > 256)) ||
+            Object.keys(input).some(key => !['operation','id'].includes(key))) {
+          throw failure(400, '请从项目重新打开。');
+        }
+        if (!projectsEnabled) throw failure(409, '请先升级工作台。');
+        if (!allowed[operation]) throw failure(403, '当前账号无权办理这项业务。');
+        if (!canLeave() || projectOpening) throw failure(409, '请先完成或关闭工作台中的表单。');
+        projectOpening = true;
+        try {
+          // Revalidate the server scope. Never copy a native record into a web editor.
+          if (operation !== 'create') await projectDetail(signal, id);
+          const detail = {operation, id: operation === 'create' ? '' : id, actor: actor.id};
+          if (signal.aborted || !canLeave()) throw failure(409, '请先完成当前操作。');
+          const opened = !window.dispatchEvent(new CustomEvent('biin-open-project-action', {detail, cancelable:true}));
+          if (!opened) throw failure(409, '项目或工作台状态已变化，请刷新后再打开。');
+          return {};
+        } finally { projectOpening = false; }
+      }
       case 'leads': return leads(await call(signal, 'crm'));
       case 'calendar': return calendar(await call(signal, 'calendar/state'), has('project.write'));
       case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));

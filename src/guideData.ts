@@ -8,7 +8,7 @@ export const aiOverview:Topic={
   ['改了脚本，重新估一次','先更新项目资料，点「重新评估该项目」。例如预算一万元，筹备占 45%，执行还剩 5,500 元。拖动滑块，试算新的安排。','budget'],
   ['收尾时，先核票再催票','核对报销识别的金额和税额，用云盘智能整理材料。主账号可在「税务提醒 → AI 分析」请豆包排出核对顺序。','taxEvidence']
  ],
- qa:['哪些事情还需要我确认？','AI 提供草稿和建议。发邀请、确认付款、审批报销、财务入账都要由有权限的人核对。']
+ qa:['哪些事情还需要我确认？','可点小星星看本页提示。AI 提供草稿和建议。发邀请、确认付款、审批报销、财务入账都要由有权限的人核对。']
 };
 export const chapters=sections.map((s,i)=>i?s:{...s,topics:[aiOverview,...s.topics]});
 export const allTopics=chapters.flatMap(c=>c.topics);

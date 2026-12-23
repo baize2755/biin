@@ -1,0 +1,139 @@
+import React,{useEffect,useState,useRef} from 'react';
+import {createPortal} from 'react-dom';
+import {X,CheckCircle2,Lightbulb,LoaderCircle} from 'lucide-react';
+import {isGuideTopic,pageGuide} from '../lib/page-guides.mjs';
+
+const aliases:Record<string,string>={
+ reports:'report',invoices:'invoice',contact:'contactsForm',project:'projectForm',
+ taxPeriod:'tax',employee:'people',payroll:'people',labor:'people',asset:'assets',adjustment:'entry'
+};
+function contextTopic(page:string,form?:string){
+ if(form)return Object.hasOwn(aliases,form)?aliases[form]:form;
+ return page==='reports'?'report':page==='invoices'?'invoice':page;
+}
+function starIcon(){
+ return <svg viewBox="0 0 28 28" width="24" height="24" aria-hidden="true" fill="currentColor">
+  <path d="M11.6 5.6Q12.8 15.1 22 16.4Q12.7 17.6 11.6 27Q10.3 17.6 1 16.4Q10.3 15.2 11.6 5.6" fill="#5763ce"/>
+  <path d="M21 0Q21.9 5.3 27 6Q21.9 6.9 21 12Q20.2 6.9 15 6Q20.2 5.2 21 0" fill="#8d62df"/>
+  <path d="M5 1Q5.5 4 8.5 4.5Q5.5 5 5 8Q4.5 5 1.5 4.5Q4.5 4 5 1" fill="#039ca2"/>
+ </svg>
+}
+
+// Only stable screen identifiers are used. Never inspect field values, selected text or dialog titles.
+function surface(){
+ const dialogs=Array.from(document.querySelectorAll<HTMLElement>(
+  'dialog[open]:not(.biin-star-panel), [role="dialog"][aria-modal="true"]'
+ )).filter(node=>node.getClientRects().length);
+ const target=dialogs.filter(node=>node.tagName==='DIALOG').at(-1)||dialogs.at(-1);
+ if(!target)return null;
+ // The trigger lives in the active header so a modal focus trap never makes help unreachable.
+ return target.querySelector<HTMLElement>([
+  ':scope > header',':scope > .drawer-header',':scope > .dialog-header',':scope > .acrm-dialog-head',
+  ':scope > .gv-bar',':scope > .op-sheet-head',':scope > .wb-line',':scope > .bw-label',
+  ':scope > .drv36-inner > header',':scope > .at-body > header',':scope > .drv > .drv-head > .drv-actions',
+  ':scope > .pm > .pm-heading > .drv-actions',':scope > form > header',':scope > .modal-header'
+ ].join(','));
+}
+const dialogTopics: [string,string][]=[
+ ['.sl-modal','leadForm'],['.contract-modal','contracts'],['.reimburse-dialog','reimbursements'],
+ ['.lc-workspace,.lc-sheet,.aacc-node','lifecycle'],['.qcc-dialog','contacts'],
+ ['.bw-places','weather'],['.at-dialog','tasks'],['.jf-dialog','funds'],
+ ['.drv-dialog,.drv36-organize','drive'],['.gv','planning'],['.wb-modal','website'],['.op-sheet-head','network']
+];
+function contextual(anchor:HTMLElement|null,fallback:string){
+ const calendar=anchor?.closest('.ac-dlg');
+ if(calendar)return calendar.querySelector('input[type="date"]')?'eventForm':'calendar';
+ for(const [selector,topic] of dialogTopics)if(anchor?.closest(selector))return topic;
+ if(fallback==='settings'&&document.querySelector('.bkp .ws-wizard, .bkp .ws-move, .bkp details[open]'))return 'backup';
+ if(fallback==='network'&&document.querySelector('[data-biin-panel="partnerships"]'))return 'partnerships';
+ return isGuideTopic(fallback)?fallback:'general';
+}
+
+type Props={page:string,form?:string,remote:boolean};
+export default function WorkspaceStar({page,form,remote}:Props){
+ const [host,setHost]=useState<HTMLElement|null>(null);
+ const [topic,setTopic]=useState('');
+ const field=useRef<HTMLElement|null>(null);
+ function close(){
+  const previous=field.current;
+  field.current=null;
+  setTopic('');
+  if(previous)requestAnimationFrame(()=>{if(previous.isConnected)previous.focus({preventScroll:true})});
+ }
+ useEffect(()=>{
+  let frame=0;
+  const find=()=>{frame=0;setHost(surface())};
+  find();
+  const observer=new MutationObserver(()=>{if(!frame)frame=requestAnimationFrame(find)});
+  observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','aria-modal']});
+  return()=>{observer.disconnect();cancelAnimationFrame(frame)};
+ },[]);
+ useEffect(()=>setTopic(''),[page,form,host]);
+ const trigger=<button type="button" className="biin-star-trigger" aria-haspopup="dialog" aria-label="小星星操作提示"
+  title="小星星 · 这一步怎么做" onPointerDown={()=>{
+    const current=document.activeElement;
+    field.current=current instanceof HTMLElement&&current.matches('input,textarea,select,[contenteditable=true]')?current:null;
+  }} onClick={event=>{
+    event.stopPropagation();
+    setTopic(contextual(host,contextTopic(page,form)));
+  }}>{starIcon()}</button>;
+ return <>{host?createPortal(trigger,host):trigger}
+  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote} close={close}/>,document.body)}
+ </>;
+}
+
+function GuidePanel({topic,remote,close}:{topic:string,remote:boolean,close:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [title,step,check]=pageGuide(topic);
+ const [canAsk,enable]=useState(false),[busy,wait]=useState(false),[example,setExample]=useState(''),[error,note]=useState('');
+ const request=useRef<AbortController|null>(null);
+ async function read(generate=false){
+  if(!remote||request.current||!window.filmledger?.workspaceFetch)return;
+  const controller=new AbortController();
+  request.current=controller;
+  wait(generate);note('');
+  try{
+   const url='/ledger/api/mobile/guide'+(generate?'':'?topic='+encodeURIComponent(topic));
+   const response=await window.filmledger.workspaceFetch(url,{
+    signal:controller.signal,mode:'same-origin',redirect:'error',cache:'no-store',
+    ...(generate?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic})}:{})
+   });
+   if(!response.ok)throw new Error(response.status===429?'稍后再试':'不可用');
+   const data=await response.json();
+   if(controller.signal.aborted)return;
+   enable(data.canAsk===true);
+   if(generate){
+    if(data.ai!==true||typeof data.summary!=='string'||!data.summary.trim())throw Error();
+    setExample(data.summary);
+   }
+  }catch(e){
+   if(generate&&!controller.signal.aborted)note((e as Error)?.message==='稍后再试'?'请求较频繁，稍后再试。':'暂时无法生成示例，可以继续使用上面的提示。');
+  }finally{
+   if(request.current===controller){request.current=null;wait(false)}
+  }
+ }
+ useEffect(()=>{
+  const panel=dialog.current!;
+  panel.showModal();
+  void read();
+  return()=>{request.current?.abort();request.current=null;panel.close()};
+ },[]);
+ return <dialog className="biin-star-panel" aria-labelledby="biin-star-heading" ref={dialog}
+  onCancel={e=>{e.preventDefault();close()}} onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}
+  onKeyDown={e=>e.stopPropagation()}>
+  <div className="biin-star-inner">
+   <header>{starIcon()}<span>小星星 · 操作提示</span>
+    <button aria-label="关闭操作提示" type="button" onClick={close}><X size={19}/></button>
+   </header>
+   <h2 id="biin-star-heading">{title}</h2>
+   <h3><Lightbulb/>怎么做</h3><p>{step}</p>
+   <h3><CheckCircle2/>注意事项</h3><p>{check}</p>
+   <div aria-live="polite">{example&&<section><b>AI 示例</b><p>{example}</p></section>}
+    {error&&<p role="status">{error}</p>}</div>
+   {canAsk&&!example&&<footer>
+     <button type="button" disabled={busy} onClick={()=>void read(true)}>{busy?<><LoaderCircle className="spin"/>正在整理…</>:'生成 AI 示例'}</button>
+     <small>只发送页面主题和通用提示，不读取你填写的内容。生成示例可能消耗豆包额度。</small>
+   </footer>}
+  </div>
+ </dialog>
+}

@@ -1,0 +1,138 @@
+package com.biin.workspace.android;
+
+import android.app.AlertDialog;
+import android.graphics.Color;
+import android.graphics.drawable.InsetDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** Guide requests carry only a predefined page key and an explicit generation choice. */
+final class NativeGuide {
+    private final MainActivity host;
+    private final NativeBridge channel;
+    private AlertDialog active;
+
+    NativeGuide(MainActivity host, NativeBridge channel) {
+        this.host = host;
+        this.channel = channel;
+    }
+
+    void close() {
+        if (channel != null) channel.cancel();
+        if (active != null) active.dismiss();
+        active = null;
+    }
+
+    // Available instantly, including on a disconnected device or with an older workspace.
+    private static String[] hints(String topic) {
+        return switch (topic) {
+            case "connect" -> new String[]{"连接工作空间", "请先确认工作室的地址。不要在地址栏填写账号、密码或验证码。", "填写工作室提供的 HTTPS 域名。若带端口号，请一并保留。连接成功后，在登录页使用原账号登录。"};
+            case "overview" -> new String[]{"总览", "实收和实付反映当月实际收付，确认收入用的是另一种口径。", "核对月份后查看金额。点经营情况旁的小眼睛可隐藏首页金额。"};
+            case "projects" -> new String[]{"项目", "先搜索项目名或编号，避免重复建项。", "点项目看排期和预算。有新建权限时，点右下角的加号录入新项目。"};
+            case "project" -> new String[]{"项目详情", "先核对项目编号和客户，区分项目预算、实际成本和预计成本。", "在全周期管理里安排阶段和节点。登记收支时，先核对业务日期、金额和往来方。"};
+            case "calendar" -> new String[]{"日历", "个人日程和项目排期都会出现在日历中。请留意时间冲突。", "点选日期查看安排。添加个人日程时，可选择是否占用档期。"};
+            case "eventForm" -> new String[]{"个人日程", "保存前检查起止日期、时间和占用档期的选择。", "名称写清事项。需要具体时段时，打开指定起止时间，再分别选择开始和结束时间。"};
+            case "leads" -> new String[]{"线索池", "先查找客户和需求，避免重复记录同一条线索。", "点开线索核对联系方式和跟进日期，安排下一次沟通。"};
+            case "leadForm" -> new String[]{"记录线索", "先核对客户和联系人，避免记录与合作无关的个人信息。", "线索内容写清客户想做什么。在备注补充交付时间和预算范围，再选下次跟进日期。"};
+            case "entries", "entry" -> new String[]{"流水", "确认业务日期、收付方向和账户，注意是否已有相同记录。", "查找对应项目和凭证。记业务时核对对方、实际金额和付款方式。"};
+            case "contacts" -> new String[]{"往来", "留意相似名称，核对客户或供应商身份。", "用全称搜索后查看详情。新增前确认签约主体和联系人。"};
+            case "contracts" -> new String[]{"合同", "请核对签约主体、合同编号、项目和金额。", "查找合同名称或编号，核对签订日期、收付款条件和交付节点。"};
+            case "reimbursements" -> new String[]{"项目报销", "检查费用是否已报销，确认项目和报销人。", "按实际发生日期逐项核对用途、金额和凭证。"};
+            case "drive" -> new String[]{"工作云盘", "共享前检查文件是否含有内部信息。", "用文件名搜索。在详情里核对目录、格式和文件版本。"};
+            case "tax" -> new String[]{"税务提醒", "登记已办理只更新提醒状态，不能代替正式申报或缴款。", "先核对所属期、截止日期和办理回执，确认后再登记。"};
+            case "profile" -> new String[]{"我的", "操作前核对工作空间地址。切换账号前请保存正在填写的内容。", "按业务分类选择入口。遇到权限限制时，请联系工作空间管理员。"};
+            default -> new String[]{"操作提示", "操作前核对工作空间和当前记录。", "先填写必填项，再检查日期、金额和关联对象。"};
+        };
+    }
+
+    void open(String topic) {
+        close();
+        String[] tips = hints(topic);
+        LinearLayout content = host.panel(20);
+        content.setBackground(null);
+        LinearLayout title = new LinearLayout(host);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView star = new ImageView(host);
+        star.setImageResource(R.drawable.ic_star);
+        title.addView(star);
+        TextView heading = host.text(tips[0] + " · 操作提示", 19, host.text, true);
+        heading.setPaddingRelative(host.dp(10), 0, 0, 0);
+        title.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        host.addBlock(content, title, 12, -2);
+        host.addBlock(content, host.text("注意事项", 14, host.accent, true), 20, -2);
+        host.addBlock(content, host.text(tips[1], 16, host.text, false), 6, -2);
+        host.addBlock(content, host.text("操作与填写", 14, host.accent, true), 18, -2);
+        TextView explanation = host.text(tips[2], 16, host.text, false);
+        host.addBlock(content, explanation, 6, -2);
+
+        TextView status = host.text("", 14, host.muted, false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        host.addBlock(content, status, 18, -2);
+        Button ask = host.button("生成 AI 建议", true);
+        ask.setVisibility(View.GONE);
+        host.addBlock(content, ask, 12, -2);
+        Button done = host.button("关闭", false);
+        done.setBackground(host.buttonBackground(Color.TRANSPARENT));
+        host.addBlock(content, done, 6, -2);
+        ScrollView scroll = new ScrollView(host);
+        scroll.addView(content);
+        AlertDialog popup = new AlertDialog.Builder(host).setView(scroll).create();
+        active = popup;
+        popup.setOnDismissListener(ignored -> {
+            if (active == popup) close();
+        });
+        done.setOnClickListener(v -> popup.dismiss());
+        popup.show();
+        var background = host.glass();
+        background.setAlpha(255);
+        popup.getWindow().setBackgroundDrawable(new InsetDrawable(background, host.dp(16)));
+        if (channel == null) {
+            status.setVisibility(View.GONE);
+            return;
+        }
+        ask.setOnClickListener(v -> request(topic, true, popup, explanation, status, ask));
+        request(topic, false, popup, explanation, status, ask);
+    }
+
+    private void request(String topic, boolean generate, AlertDialog popup, TextView explanation,
+                         TextView status, Button ask) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("topic", topic);
+        data.put("generate", generate);
+        ask.setEnabled(false);
+        status.setText(generate ? "正在生成建议…" : "正在检查助手是否可用…");
+        channel.send("guide", data, result -> {
+            if (active != popup || !popup.isShowing()) return;
+            ask.setEnabled(true);
+            if (result == null || !result.optBoolean("ok")) {
+                if (result != null && result.optInt("status") == 401) {
+                    close();
+                    host.signInAgain();
+                    return;
+                }
+                if (result != null && result.optInt("status") == 403) ask.setVisibility(View.GONE);
+                status.setText(generate ? "暂时无法生成，请稍后再试。" : "当前显示本机提示。");
+                return;
+            }
+            boolean available = result.optBoolean("canAsk");
+            String summary = result.optString("summary").trim();
+            if (generate && result.optBoolean("ai") && !summary.isEmpty()) {
+                status.setText(host.getString(R.string.guide_result, summary));
+                ask.setVisibility(View.GONE);
+                return;
+            }
+            if (!generate && !summary.isEmpty()) explanation.setText(summary);
+            ask.setVisibility(available ? View.VISIBLE : View.GONE);
+            status.setText(!available ? "当前账号暂不可生成 AI 建议。"
+                    : generate ? "暂时无法生成，请稍后再试。" : "只发送页面主题，不发送你填写的内容。生成建议可能消耗 AI 额度。");
+        });
+    }
+}

@@ -132,3 +132,140 @@ test('Chromium · 首次开通刷新可继续，撤销后切回登录，开通�
         'The same raw token reaches the backend only on the successful retry');
     assert.ok(![staleToken, liveToken, invalid].some(secret => app.logs().includes(secret)), 'The ephemeral setup tokens are absent from server logs');
 });
+
+async function checkLocalTips(page, field, title, copy) {
+    const panel = page.locator('#access-notes');
+    const trigger = page.getByRole('button', {name: '查看本页指引'});
+    const box = await trigger.boundingBox();
+    assert.ok(box && box.width >= 44 && box.height >= 44);
+    await page.locator(field).focus();
+    const before = page.url();
+    // Count JS value reads and form serialization, without putting any field data into the test output.
+    await page.evaluate(() => {
+        const inputs = Array.from(document.querySelectorAll('input'));
+        const values = inputs.map(node => node.value);
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        let reads = 0;
+        const onData = () => { reads++; };
+        document.addEventListener('formdata', onData, true);
+        Object.defineProperty(HTMLInputElement.prototype, 'value', {
+            ...descriptor,
+            get() { reads++; return descriptor.get.call(this); }
+        });
+        window.finishHelpCheck = () => {
+            Object.defineProperty(HTMLInputElement.prototype, 'value', descriptor);
+            document.removeEventListener('formdata', onData, true);
+            delete window.finishHelpCheck;
+            return { reads, retained: inputs.every((node, index) => node.value === values[index]) };
+        };
+    });
+    const requests = [];
+    const record = request => requests.push(request.method());
+    page.on('request', record);
+    await page.context().setOffline(true);
+    try {
+        await trigger.click();
+        await panel.waitFor({state:'visible'});
+        assert.equal(await panel.getByRole('heading', { name: title }).count(), 1);
+        assert.match(await panel.innerText(), copy);
+        assert.equal(await panel.locator('input,textarea,a,form').count(), 0);
+        assert.equal(await panel.getByRole('button').count(), 1);
+        assert.ok(await page.evaluate(() => {
+            const notes = document.getElementById('access-notes');
+            const rect = notes.getBoundingClientRect();
+            return document.activeElement.id === 'access-help-close' &&
+                document.documentElement.scrollWidth <= innerWidth &&
+                notes.scrollWidth <= notes.clientWidth && rect.left >= 0 && rect.right <= innerWidth &&
+                rect.top >= 0 && rect.bottom <= innerHeight;
+        }));
+        await page.keyboard.press('Escape');
+        await panel.waitFor({state:'hidden'});
+        await page.waitForFunction(selector => document.activeElement === document.querySelector(selector), field);
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await panel.waitFor({state:'visible'});
+        await panel.getByRole('button', {name:'关闭'}).click();
+        await panel.waitFor({state:'hidden'});
+        await page.waitForFunction(() => document.activeElement.id === 'access-help');
+        assert.ok(page.url() === before, 'Help must not navigate away or change the address');
+        assert.deepEqual(requests, []);
+    } finally {
+        page.off('request', record);
+        await page.context().setOffline(false);
+        assert.deepEqual(await page.evaluate(() => window.finishHelpCheck()), {reads:0, retained:true});
+    }
+}
+
+test('Chromium · 登录前的小星星只展示对应本机提示，不读取或提交表单', {timeout:60000}, async t => {
+    const app = await firstOwnerFixture(t);
+    if (!app) return;
+    const executablePath = process.env.BROWSER_EXECUTABLE || (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
+    const browser = await chromium.launch({
+        headless:true,
+        ...(executablePath ? {executablePath} : {}),
+        args:['--ignore-certificate-errors-spki-list=' + app.spki],
+    });
+    t.after(() => browser.close());
+    async function openPage(width, height, colorScheme) {
+        const context = await browser.newContext({viewport:{width,height}, colorScheme, reducedMotion:'reduce'});
+        return context.newPage();
+    }
+
+    await t.test('工作室登录 · 窄屏键盘与焦点恢复', async () => {
+        const page = await openPage(320, 670, 'light');
+        await page.goto(app.origin + accessPath + '?mode=login');
+        await page.locator('#go:enabled').waitFor();
+        await page.locator('#password').fill(firstOwnerForm.password);
+        await checkLocalTips(page, '#password', '登录提示', /激活链接/);
+        assert.equal(await page.locator('#password').getAttribute('type'), 'password');
+        assert.equal(await page.locator('#first-use').getAttribute('open'), null);
+    });
+
+    const owner = await openPage(390, 845, 'dark');
+    await t.test('首次开通 · 关闭指引后原表单可直接提交', async () => {
+        await openSetup(owner, app.origin, await app.issue());
+        await owner.getByRole('heading', { name: setupHeading, exact:true }).waitFor();
+        await setupFields(owner);
+        await checkLocalTips(owner, 'input[name="brand"]', '首次开通提示', /最早需要记账的月份/);
+        await owner.locator('#go').click();
+        await owner.waitForURL(url => url.origin === app.origin && url.pathname === '/ledger/');
+        assert.equal((await workspaceSession(owner)).actor?.isWorkspaceOwner, true);
+    });
+
+    const portal = app.origin + '/ledger/portal/';
+    const username = 'fixture-local-tips';
+    const password = 'Only-for-test-7362';
+    await t.test('成员激活 · 横屏使用提示后激活合成账号', async () => {
+        const cookie = (await owner.context().cookies()).filter(item => item.path === '/ledger')
+            .map(item => item.name + '=' + item.value).join('; ');
+        const invite = await app.public('/ledger/api/accounts', {method:'POST', headers:{Cookie:cookie}, body:{
+            action:'invite', username, displayName:'指引测试成员', roles:['sales']
+        }});
+        assert.equal(invite.status, 200);
+        const page = await openPage(760, 360, 'light');
+        try {
+            await page.goto(portal + '#activation=' + encodeURIComponent(invite.data.activationToken));
+        } catch {
+            throw Error('Could not open the temporary member activation page');
+        }
+        await page.locator('#activation-form').waitFor();
+        assert.equal(new URL(page.url()).hash, '');
+        await page.locator('#new-password').fill(password);
+        await page.locator('#confirm-password').fill(password);
+        await checkLocalTips(page, '#new-password', '账号激活提示', /只供本人使用/);
+        await page.locator('#activation-button').click();
+        await page.locator('#workspace').waitFor();
+        assert.equal(await page.locator('#access-help').isVisible(), false);
+    });
+
+    await t.test('成员登录 · 窄屏深色指引不影响登录', async () => {
+        const page = await openPage(320, 680, 'dark');
+        await page.goto(portal);
+        await page.locator('#login-form').waitFor();
+        await page.locator('#username').fill(username);
+        await page.locator('#password').fill(password);
+        await checkLocalTips(page, '#password', '登录提示', /管理员分配/);
+        await page.locator('#login-button').click();
+        await page.locator('#workspace').waitFor();
+    });
+});

@@ -1,3 +1,4 @@
+import { PageGuide } from '../components/PageGuide';
 import { bundleManager, common } from '@kit.AbilityKit';
 import { appController as app } from '../services/AppController';
 import { saveHarmonyRelease } from '../services/HarmonyUpdateFiles';
@@ -186,7 +187,8 @@ struct Updates {
     Column() {
       Row({ space: 12 }) {
         LedgerBackButton({ onBack: () => { this.getUIContext().getRouter().back(); } })
-        Text('鸿蒙版本与升级').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        Text('鸿蒙版本与升级').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        PageGuide({ topic: 'updates' })
       }.width('100%').padding({ top: this.safeTop + 8, bottom: 8, left: this.safeLeft + 16, right: this.safeRight + 16 })
       Scroll() {
         Column({ space: 15 }) {

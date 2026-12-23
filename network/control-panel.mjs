@@ -1,7 +1,7 @@
 const root=document.querySelector('#console'), dlg=document.querySelector('#by-dialog'), msg=document.querySelector('#by-toast');
 const html=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const datestr=v=>v?new Date(v).toLocaleString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'}):'—';
-const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigits:cents%100?2:0,maximumFractionDigits:2});
+const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const roles={owner:'主管理员',manager:'成员管理员',observer:'只读管理员'};
 const states={invited:'待接单',accepted:'执行中',revision:'修改中',delivered:'待验收',approved:'待付款',paid:'待确认收款',settled:'已结清',declined:'已谢绝',cancelled:'已撤回'};
 const logNames={'release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
@@ -26,6 +26,63 @@ const blank=text=>'<p class="by-blank">'+html(text)+'</p>';
 let timer,admin,csrf,data,page='overview',filter='',search='',offset=0,starting=false,generation=0;
 let accessGeneration=0,managementOrigin=location.origin;
 const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='manager';
+// The operations console only uses local, fixed copy. No account, field or record is included.
+const tips={
+ link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
+ setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
+ activate:['开通运营账号','核对已指定的账号，连续两次输入同一个密码。密码用 12–128 位，包含英文字母和数字。','账号不属于你时，请联系签发人核对，不要继续激活。'],
+ login:['管理员登录','填写中台运营账号和密码。第一次收到开通链接时，点「使用管理员开通链接」。','工作室成员请从自己的工作台登录。不要把密码或开通链接发给他人。'],
+ reconnect:['重新连接','检查网络和中台地址，再点「重试连接」。','开通结果不明确时，先向负责人核实账号状态。'],
+ overview:['运营概览','点工作室数量查看接入状态，点委托金额查看相关协作单。','已登记付款来自成员登记。实际结算金额请核对双方凭据。'],
+ members:['工作室','按名称、柏应号或城市查找。需要接入新工作室时，先查重，再点「分配柏应号」。','先确认接入对象。工作室邀请只用于接入协作网络。'],
+ browse:['工作室','按名称、柏应号或城市查找，用状态筛选可连接、已暂停或已解除的工作室。','当前账号只读。需要变更接入权限时，请联系主管理员。'],
+ orders:['协作单','按委托名称、工作室或号码查找，用状态筛选后点「详情」。','留意委托金额和已登记付款的差额，实际结算以双方凭据为准。'],
+ services:['服务授权','核对中台服务是否已配置，再按柏应号查找工作室，在「管理授权」里设置限额和查询用途。','调用可能产生费用。开放前请核对服务商许可、收费和资料使用范围。'],
+ releases:['版本发布','先选发布类型和平台，填三段版本号与更新说明。按页面提示选安装包或下载地址，核对校验值。','先核对签名和分发范围。撤回发布不会移除已下载的文件。'],
+ accounts:['运营账号','先查重。新增账号时核对人员职责，给每个人分配独立账号和必要的角色。','只读管理员也能查看协作金额，请先确认对方可以接触这些信息。'],
+ logs:['操作记录','按操作者、事件或记录信息搜索最近 200 条操作。','时间按北京时间显示。没有搜到时，请先检查关键词和记录范围。'],
+ invite:['分配柏应号','指定号码时填首位非零的六位数字。留空则领取时自动分配。可在备注填工作室简称。','生成后先核实接收人，完整邀请链接只在本次显示。'],
+ inviteLink:['工作室接入邀请','对方需在工作台的「协作网络」里粘贴邀请，24 小时内可领取一次。','链接关闭后不再完整显示，请通过私密渠道交给已核实的工作室。'],
+ activateLink:['运营账号激活链接','请核对账号与本人身份，用私密渠道交付链接。对方需在 30 分钟内激活。','链接只能使用一次，关闭后不再完整显示。'],
+ cancelInvite:['撤销邀请','核对邀请备注、预留号码和接收人，确认邀请仍未领取。','撤销后原链接立即失效，预留号码会释放。'],
+ detail:['协作单详情','按协作单号核对发起方与承接方，再对照约定日期和履约状态。','已登记付款不代表对方已确认收款。'],
+ member:['工作室权限','先核对柏应号，再按实际职责分别选择发单、接单、编辑名片和邀请成员权限。','取消发单和接单权限不会终止已经接受的委托。'],
+ recover:['恢复原号','核实工作室身份，确认对方需要用新设备接回原柏应号。','领取后可查看原号的协作历史，之前的恢复邀请会失效。'],
+ revoke:['解除旧设备','先核对工作室和柏应号，确认旧设备需要退出协作网络。','解除会立即切断旧设备的访问。再次接入需要恢复邀请。'],
+ suspend:['暂停接入','先核对工作室和进行中的委托，再评估能否暂停。','暂停会阻止工作室查看和更新协作记录，未领取的邀请也会失效。'],
+ resume:['恢复接入','核对柏应号、原工作台和当前负责人。','恢复后原工作台将重新获得访问权限。'],
+ account:['新增运营账号','账号用英文字母开头，共 3–40 位。只查记录选只读管理员，需要邀请普通工作室时才选成员管理员。','两种角色都能查看委托金额，请先确认授权范围。'],
+ manage:['管理运营账号','核对账号归属和职责。调整已激活账号的角色后，对方需要重新登录。','重新激活会使原密码和会话失效。'],
+ reset:['重新激活账号','先通过可信渠道核实本人身份，确认需要重设登录凭据。','旧密码与已有会话会失效。新链接仅交给账号本人。'],
+ enabled:['恢复账号','核对账号本人和当前角色，确认仍有访问需要。','恢复后，已有有效密码的账号可继续使用原密码登录。'],
+ disable:['停用账号','核对人员和账号，先查清由该账号创建的待领取邀请。','停用会使已有会话、激活链接和待领取邀请失效。'],
+ doubao:['配置中台豆包','在密钥栏填写中台自有的方舟 Agent Plan API Key。','密钥保存后不会回显，更换会影响全部已获授权的工作室。'],
+ qcc:['配置中台企查查','将中台同一组凭据中的 API Key 和 Secret 分别填入对应栏。','密钥保存后不会回显，更换前请核对已获授权的工作室。'],
+ revokedGrant:['管理服务授权','工作室已解除，请先核对柏应号和已有授权。','当前只能关闭授权，不能为这个工作室开通新服务。'],
+ noService:['管理服务授权','请先在「中台服务凭据」中配置所需服务，再回来填写每日次数。','服务尚未配置，次数栏暂不可填写。凭据只在对应的服务配置表单中输入。'],
+ grant:['管理服务授权','按服务填写每日次数上限，填 0 关闭。开通企查查时至少选择一种允许的查询。','每日次数按北京时间统计，修改上限不会清零当天用量。调用可能产生费用。'],
+ clear:['停用中台服务','核对服务名称和当前使用该服务的工作室，确认影响范围。','停用会清除中台凭据并关闭全部相关授权，成员自有凭据不受影响。']
+};
+const stars='<svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path fill="#5763ce" d="M10 2Q11.5 11 20 13Q11.5 14.5 10 23Q8.5 14.5 0 13Q8.5 11 10 2Z"/><path fill="#8d62df" d="M19 0Q20 4 24 5Q20 6 19 10Q18 6 14 5Q18 4 19 0Z"/><path fill="#039ca2" d="M19 16Q20 19 23 20Q20 21 19 24Q18 21 15 20Q18 19 19 16Z"/></svg>';
+const helpButton=topic=>'<button type="button" class="by-star" aria-label="小星星操作提示" aria-haspopup="dialog" data-help="'+html(topic)+'">'+stars+'</button>';
+const closeHelp=()=>byId('by-help')?.close();
+function showHelp(topic){
+ if(topic==='members'&&!canInvite())topic='browse';
+ if(!Object.hasOwn(tips,topic)||byId('by-help'))return;
+ const [title,step,note]=tips[topic];
+ // A separate native dialog keeps the current form, focus and pending confirmation intact.
+ const help=document.createElement('dialog');
+ help.id='by-help';
+ help.setAttribute('aria-labelledby','by-help-title');
+ help.innerHTML='<h2 id="by-help-title">'+stars+html(title)+' · 操作提示</h2>'+
+  '<h3>怎么做</h3><p>'+html(step)+'</p><h3>注意事项</h3><p>'+html(note)+'</p>'+
+  '<button type="button" class="by-btn" autofocus>关闭提示</button>';
+ help.querySelector('button').onclick=()=>help.close();
+ help.onclose=()=>help.remove();
+ document.body.append(help);
+ help.showModal();
+}
+
 function toast(message,error=false){clearTimeout(timer);msg.className=error?'by-bad':'by-good';msg.textContent=message;timer=setTimeout(()=>{msg.textContent=''},4300)}
 async function api(url,body,access=false){
  const expected=admin;
@@ -40,12 +97,15 @@ async function api(url,body,access=false){
  return result;
 }
 function clearConsole(){
+ closeHelp();
  admin=null;csrf='';data=null;generation++;starting=false;dlg.close();dlg.innerHTML='';page='overview';filter=search='';offset=0;
 }
-function accessCard(title,description,content,loading=false){
+function accessCard(title,description,content,topic){
+ closeHelp();
+ const loading=!topic;
  document.title=title+' · 柏应运营中台';
  root.innerHTML='<main class="by-login"><section aria-labelledby="by-access-title">'+brand+
-  '<h1 id="by-access-title" tabindex="-1">'+html(title)+'</h1><p class="by-access-summary"'+(loading?' role="status"':'')+'>'+html(description)+'</p>'+content+'</section></main>';
+  '<div class="by-headline"><h1 id="by-access-title" tabindex="-1">'+html(title)+'</h1>'+(topic?helpButton(topic):'')+'</div><p class="by-access-summary"'+(loading?' role="status"':'')+'>'+html(description)+'</p>'+content+'</section></main>';
  if(!loading)byId('by-access-title').focus({preventScroll:true});
 }
 function setupFragment(fragment){return /^#setup=([A-Za-z0-9_-]{43})$/.exec(fragment)?.[1]||''}
@@ -71,7 +131,7 @@ function privateLink(allowLogin=false,message='',currentAdmin=null,resumeSetup=f
  accessCard('开通柏应中台','打开部署负责人或主管理员私下发给你的开通链接。若已在此页，可直接粘贴完整链接。',
   '<form method="post"><label>管理员开通链接<input name="setupLink" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2048" required placeholder="完整链接"></label>'+
   '<p class="by-error" role="alert">'+html(message)+'</p><button class="by-btn main" type="submit">验证开通链接</button></form>'+
-  (back?'<button type="button" class="by-link" data-access-back>'+back+'</button>':''));
+  (back?'<button type="button" class="by-link" data-access-back>'+back+'</button>':''),'link');
  const form=root.querySelector('form'),field=form.elements.setupLink;
  form.onsubmit=e=>{
   e.preventDefault();
@@ -106,7 +166,7 @@ function showCredentials(setup,allowLogin=false,message=''){
   (setup?'<label>再次输入密码<input type="password" name="check" autocomplete="new-password" required minlength="12" maxlength="128"></label>':'')+
   '<p class="by-error" role="alert">'+html(message)+'</p><button class="by-btn main" type="submit">'+action+'</button></form>'+
   (setup?'<p class="by-auth-note by-auth-foot">开通会话有效至 '+html(datestr(setup.expiresAt))+'（北京时间）</p>':'')+
-  '<button type="button" class="by-link" data-access-link>'+(setup?'使用其他开通链接':'使用管理员开通链接')+'</button>');
+  '<button type="button" class="by-link" data-access-link>'+(setup?'使用其他开通链接':'使用管理员开通链接')+'</button>',setup?(firstOwner?'setup':'activate'):'login');
  const form=root.querySelector('form');
  accessButton('[data-access-password]',e=>{
   const field=form.elements.password,visible=field.type==='text';
@@ -150,7 +210,7 @@ function setupError(error){
 async function enterAccess(hasLink=false,ticket=''){
  const attempt=++accessGeneration;
  clearConsole();
- accessCard(hasLink?'验证开通链接':'连接柏应中台',hasLink?'正在核验开通链接…':'正在检查登录状态…','',true);
+ accessCard(hasLink?'验证开通链接':'连接柏应中台',hasLink?'正在核验开通链接…':'正在检查登录状态…','');
  let exchange,problem='';
  if(hasLink){
   if(ticket){
@@ -175,7 +235,7 @@ async function enterAccess(hasLink=false,ticket=''){
  if(info?.admin)return begin(info);
  if(info?.needsSetup===true)return privateLink();
  if(info?.needsSetup===false)return login();
- accessCard('暂时无法连接','请检查网络后重试。','<button class="by-btn main" type="button" data-access-retry>重试连接</button>');
+ accessCard('暂时无法连接','请检查网络后重试。','<button class="by-btn main" type="button" data-access-retry>重试连接</button>','reconnect');
  accessButton('[data-access-retry]',()=>{void enterAccess()});
 }
 function enterFromAddress(){
@@ -184,10 +244,11 @@ function enterFromAddress(){
  return enterAccess(new URLSearchParams(fragment.slice(1)).has('setup'),setupFragment(fragment));
 }
 async function begin(session){
+ closeHelp();
  if(!session?.admin)return login();
  csrf=session.csrf;admin=session.admin;
  document.title='柏应 · 运营中台';
- root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><h1 id="by-title"></h1><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
+ root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
  byId('by-exit').onclick=async()=>{try{await api('/logout',{});login()}catch(e){toast(e.message,true)}};
  byId('by-refresh').onclick=refresh;
  await refresh();
@@ -311,7 +372,7 @@ async function serviceSettings(el){
  }
  function credentials(id){
   const label=providerNames[id];
-  modal('配置中台'+label,'<p>仅在此处输入中台自有凭据。保存后不会回显。更换凭据会影响已开通该服务的工作室。</p>'+
+  modal(id,'配置中台'+label,'<p>仅在此处输入中台自有凭据。保存后不会回显。更换凭据会影响已开通该服务的工作室。</p>'+
    '<form autocomplete="off"><label>'+label+(id==='qcc'?' API Key':' Agent Plan API Key')+'<input name="key" type="password" autocomplete="new-password" spellcheck="false" required minlength="6" maxlength="512"></label>'+
    (id==='qcc'?'<label>企查查 Secret<input name="secret" type="password" autocomplete="new-password" spellcheck="false" required minlength="6" maxlength="512"></label>':'')+
    '<button class="by-btn main" type="submit">保存凭据</button></form>');
@@ -329,7 +390,8 @@ async function serviceSettings(el){
   if(!m)return;
   const g=lookup(code);
   const limit=id=>'<label>'+providerNames[id]+'每日上限（次）<input type="number" inputmode="numeric" name="'+id+'" step="1" min="0" max="1000" value="'+html(g[id])+'" required '+(!state[id]||m.revoked?'disabled':'')+'></label>';
-  modal('管理服务授权','<p>'+html(m.name)+' · '+html(code)+'。每天每项最多 1000 次，填 0 关闭。已用次数当天保留。'+(m.revoked?'工作室已解除，仅可关闭授权。':'')+'</p><form>'+limit('doubao')+limit('qcc')+
+  const topic=m.revoked?'revokedGrant':!state.qcc&&!state.doubao?'noService':'grant';
+  modal(topic,'管理服务授权','<p>'+html(m.name)+' · '+html(code)+'。每天每项最多 1000 次，填 0 关闭。已用次数当天保留。'+(m.revoked?'工作室已解除，仅可关闭授权。':'')+'</p><form>'+limit('doubao')+limit('qcc')+
    '<fieldset id="by-scopes"><legend>企查查允许的查询</legend><p>工商基础查询需提供企业全称。模糊搜索需单独勾选，每页最多 5 家，翻页可能另行收费。风险排查与综合报告单独授权，同一企业可复用有效结果。</p>'+Object.entries(sceneNames).map(([key,label])=>checkbox(key,label,g.scenes.includes(key))).join('')+'</fieldset>'+
    '<label class="by-check"><input type="checkbox" name="terms">已确认服务商允许向此工作室提供代理调用，知悉可能产生费用。</label>'+
    '<button class="by-btn main" type="submit">保存授权</button></form>');
@@ -357,7 +419,7 @@ async function serviceSettings(el){
   if(key)return credentials(key);
   if(grant)return authorize(grant);
   if(clear){
-   modal('停用中台'+providerNames[clear],'<p>这会清除该服务的中台凭据，并关闭所有工作室对此服务的授权。成员自有凭据不变。</p><button class="by-btn danger" type="button" id="by-confirm-clear">确认停用并清除</button>');
+   modal('clear','停用中台'+providerNames[clear],'<p>这会清除该服务的中台凭据，并关闭所有工作室对此服务的授权。成员自有凭据不变。</p><button class="by-btn danger" type="button" id="by-confirm-clear">确认停用并清除</button>');
    byId('by-confirm-clear').onclick=()=>save({action:'clear',provider:clear});
   }
  };
@@ -391,11 +453,12 @@ async function render(){
   updateList();
  }
 }
-function modal(title,content){
- dlg.innerHTML='<div class="by-sub"><h2 id="by-heading">'+html(title)+'</h2>'+btn('×','close')+'</div><div class="by-content">'+content+'</div><p class="by-error" role="alert"></p>';
+function modal(topic,title,content){
+ closeHelp();
+ dlg.innerHTML='<div class="by-sub"><div class="by-headline"><h2 id="by-heading">'+html(title)+'</h2>'+helpButton(topic)+'</div>'+btn('×','close')+'</div><div class="by-content">'+content+'</div><p class="by-error" role="alert"></p>';
  if(!dlg.open)dlg.showModal();
 }
-dlg.onclose=()=>{dlg.innerHTML=''};
+dlg.onclose=()=>{closeHelp();dlg.innerHTML=''};
 const error=e=>{if(dlg.open)dlg.querySelector('.by-error').textContent=e.message;else toast(e.message,true)};
 let busy=false;
 async function submit(body){
@@ -405,19 +468,25 @@ async function submit(body){
   const result=await api('/command',body);
   if(result.ticket){
    const member=['invite','recover'].includes(body.action);
-   modal(member?'工作室接入邀请':'运营账号激活链接','<p>'+(member?'请核对身份后私下发送。对方在自己的工作台「协作网络」粘贴邀请，24 小时内可领取一次。':'账号 <b>'+html(body.username)+'</b>。仅供本人 30 分钟内激活一次，请通过私密渠道交付。')+'</p><textarea id="by-secret" aria-label="一次性链接" readonly>'+html(result.ticket)+'</textarea><p>关闭后不再显示完整地址。</p>'+btn('复制链接','copy','','main'));
+   modal(member?'inviteLink':'activateLink',member?'工作室接入邀请':'运营账号激活链接','<p>'+(member?'请核对身份后私下发送。对方在自己的工作台「协作网络」粘贴邀请，24 小时内可领取一次。':'账号 <b>'+html(body.username)+'</b>。仅供本人 30 分钟内激活一次，请通过私密渠道交付。')+'</p><textarea id="by-secret" aria-label="一次性链接" readonly>'+html(result.ticket)+'</textarea><p>关闭后不再显示完整地址。</p>'+btn('复制链接','copy','','main'));
   }else{dlg.close();toast('操作已记录')}
   await refresh()
  }catch(e){error(e)}finally{busy=false}
 }
-function form(title,body,action,label='保存'){
- modal(title,'<form>'+body+'<button class="by-btn main" type="submit">'+label+'</button></form>');
+function form(topic,title,body,action,label='保存'){
+ modal(topic,title,'<form>'+body+'<button class="by-btn main" type="submit">'+label+'</button></form>');
  const f=dlg.querySelector('form');
  f.onsubmit=e=>{e.preventDefault();submit(action(Object.fromEntries(new FormData(f))))}
 }
 const selectRole=r=>'<label>角色<select name="role"><option value="observer">只读管理员</option><option value="manager" '+(r==='manager'?'selected':'')+'>成员管理员</option></select></label>';
 const checkbox=(name,label,on=false)=>'<label class="by-check"><input type="checkbox" name="'+name+'" '+(on?'checked':'')+'>'+label+'</label>';
-const ask=(t,p,b,label='确认')=>{modal(t,'<p>'+html(p)+'</p>'+btn(label,'confirm','','main'));dlg.querySelector('[data-act=confirm]').onclick=()=>submit(b)};
+const ask=(t,p,b,label='确认')=>{
+ let topic=b.action;
+ if(topic==='suspend'&&!b.suspended)topic='resume';
+ if(topic==='enabled'&&!b.enabled)topic='disable';
+ modal(topic,t,'<p>'+html(p)+'</p>'+btn(label,'confirm','','main'));
+ dlg.querySelector('[data-act=confirm]').onclick=()=>submit(b);
+};
 function act(action,id){
  if(action==='copy'){
    const input=byId('by-secret');input.select();
@@ -425,33 +494,39 @@ function act(action,id){
  }
  if(action==='close'){dlg.close();return}
  if(action==='prev'||action==='next'){offset+=action==='prev'?-30:30;updateList();return}
- if(action==='invite')return form('分配柏应号','<label>指定六位号码（可留空）<input name="code" inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" placeholder="留空时，领取后自动分配"></label><label>备注（只有中台可见）<input name="note" maxlength="48" placeholder="如工作室简称"></label>'+(isOwner()?checkbox('invite','允许该工作室邀请新成员'):'')+'<p>拥有邀请权限的工作室仍然不能登录中台。</p>',v=>({action,code:v.code,note:v.note,invite:!!v.invite}),'生成一次性邀请');
- if(action==='account')return form('新增运营账号','<label>登录账号<input required name="username" minlength="3" maxlength="40" placeholder="以字母开头，至少三位"></label>'+selectRole()+'<p>这两种角色都可以查看网络委托金额，请核对人员身份。</p>',v=>({action,...v}),'生成激活链接');
+ if(action==='invite')return form('invite','分配柏应号','<label>指定六位号码（可留空）<input name="code" inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" placeholder="留空时，领取后自动分配"></label><label>备注（只有中台可见）<input name="note" maxlength="48" placeholder="如工作室简称"></label>'+(isOwner()?checkbox('invite','允许该工作室邀请新成员'):'')+'<p>拥有邀请权限的工作室仍然不能登录中台。</p>',v=>({action,code:v.code,note:v.note,invite:!!v.invite}),'生成一次性邀请');
+ if(action==='account')return form('account','新增运营账号','<label>登录账号<input required name="username" minlength="3" maxlength="40" placeholder="以字母开头，至少三位"></label>'+selectRole()+'<p>这两种角色都可以查看网络委托金额，请核对人员身份。</p>',v=>({action,...v}),'生成激活链接');
  if(action==='cancelInvite')return ask('撤销邀请','未领取的邀请会立即失效，预留号码将释放。',{action,id},'确认撤销');
  if(action==='detail'){
   const o=data.orders.find(x=>x.id===id);
-  modal(o.title,'<dl>'+[['协作单号',o.id],['状态',states[o.status]],['发起',o.fromName+' · '+o.client],['承接',o.toName+' · '+o.supplier],['开始工作',o.workStart||'未约定'],['结束工作',o.workEnd||'未约定'],['交付',o.due],['约定付款',o.payDue],['委托金额',money(o.amountCents)],['已登记付款',money(o.paidCents)],['更新',datestr(o.updated)]].map(([k,v])=>'<dt>'+k+'</dt><dd>'+html(v)+'</dd>').join('')+'</dl><p>中台仅提供业务摘要，不显示共享材料、私有备注、单方财务和客户数据。</p>');return
+  modal('detail',o.title,'<dl>'+[['协作单号',o.id],['状态',states[o.status]],['发起',o.fromName+' · '+o.client],['承接',o.toName+' · '+o.supplier],['开始工作',o.workStart||'未约定'],['结束工作',o.workEnd||'未约定'],['交付',o.due],['约定付款',o.payDue],['委托金额',money(o.amountCents)],['已登记付款',money(o.paidCents)],['更新',datestr(o.updated)]].map(([k,v])=>'<dt>'+k+'</dt><dd>'+html(v)+'</dd>').join('')+'</dl><p>中台仅提供业务摘要，不显示共享材料、私有备注、单方财务和客户数据。</p>');return
  }
  if(['member','revoke','suspend'].includes(action)){
   const m=data.members.find(m=>m.code===id),name=m.name+' · '+id;
   if(m.revoked)return ask('恢复 '+name,'请先核实工作室真实身份。新设备领取后可以查阅此号码的全部协作历史，之前的恢复邀请将失效。',{action:'recover',code:id},'生成恢复邀请');
   if(action==='revoke')return ask('解除 '+name,'旧设备将立即失去访问权，号码与历史委托保留。重新接入需要恢复邀请。',{action,code:id},'确认解除');
   if(action==='suspend')return ask((m.suspended?'恢复接入 ':'暂停接入 ')+name,m.suspended?'原工作台将恢复访问。':'该工作室将从目录隐藏，无法查看或更新协作记录，未领取的邀请将失效。请先确认在途委托。',{action,code:id,suspended:!m.suspended});
-  form(name,'<p>权限仅作用于柏应网络。取消发单和接单不会中止已接受的协议。</p>'+Object.entries(permNames).map(([k,v])=>checkbox(k,v,m.permissions[k])).join(''),v=>({action:'permissions',code:id,...Object.fromEntries(Object.keys(permNames).map(k=>[k,!!v[k]]))}),'保存权限');
+  form('member',name,'<p>权限仅作用于柏应网络。取消发单和接单不会中止已接受的协议。</p>'+Object.entries(permNames).map(([k,v])=>checkbox(k,v,m.permissions[k])).join(''),v=>({action:'permissions',code:id,...Object.fromEntries(Object.keys(permNames).map(k=>[k,!!v[k]]))}),'保存权限');
   dlg.querySelector('.by-content').insertAdjacentHTML('beforeend','<div class="by-actions">'+btn(m.suspended?'恢复接入':'暂停接入','suspend',id)+btn('解除旧设备','revoke',id,'danger')+'</div>');return
  }
  if(['manage','enabled','reset'].includes(action)){
   const a=data.admins.find(a=>a.username===id);
   if(action==='enabled')return ask('切换账号状态',a.enabled?'停用后已有会话、激活链接和该账号创建的待领取邀请立即失效。':'该账号可以重新使用原密码登录。',{action,username:id,enabled:!a.enabled});
   if(action==='reset')return ask('重新激活 '+id,'旧密码与会话立即失效。请核实本人身份并发送新的激活链接。',{action,username:id},'重置密码并重新激活');
-  if(a.ready)form(id,selectRole(a.role)+'<p>修改后对方需重新登录。</p>',v=>({action:'role',username:id,...v}),'保存角色');
-  else modal(id,'<p>账号暂无有效密码，可以重新发放激活链接。</p>');
+  if(a.ready)form('manage',id,selectRole(a.role)+'<p>修改后对方需重新登录。</p>',v=>({action:'role',username:id,...v}),'保存角色');
+  else modal('manage',id,'<p>账号暂无有效密码，可以重新发放激活链接。</p>');
   dlg.querySelector('.by-content').insertAdjacentHTML('beforeend','<div class="by-actions">'+(a.enabled||a.ready?btn(a.enabled?'停用账号':'恢复账号','enabled',id):'')+btn('重新激活','reset',id,'danger')+'</div>');
  }
 }
+for(const target of [root,dlg])target.addEventListener('mousedown',e=>{
+ // Let the browser return the caret to the same field when the hint closes.
+ if(e.target.closest('.by-star')&&document.activeElement.matches('input,textarea,select'))e.preventDefault();
+});
 for(const target of [root,dlg])target.addEventListener('click',e=>{
  if(e.target.closest('#by-release'))return;
- const b=e.target.closest('button');if(!b||busy)return;
+ const b=e.target.closest('button');if(!b)return;
+ if(b.hasAttribute('data-help'))return showHelp(b.dataset.help||page);
+ if(busy)return;
  try{if(b.dataset.nav)nav(b.dataset.nav);else if(b.dataset.act)act(b.dataset.act,b.dataset.id)}catch(err){error(err)}
 });
 window.addEventListener('hashchange',()=>{
