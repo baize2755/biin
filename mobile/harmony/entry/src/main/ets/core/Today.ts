@@ -65,14 +65,16 @@ export function homeMoneyWidth(value: string, size: number): number {
   return Math.ceil(value.length * 0.6 * size);
 }
 
-export function stackHomeCash(width: number, scale: number, received: string, paid: string): boolean {
-  const label = 34 + 7 * 14 * scale;
-  const amount = Math.max(homeMoneyWidth(received, 23), homeMoneyWidth(paid, 23));
-  return width < label + amount * scale;
+// Both cash figures share a size and leading edge, including on wide devices.
+// A figure too long at the minimum readable size can be scrolled horizontally.
+export function homeCashSize(width: number, scale: number, received: string, paid: string): number {
+  const longest = Math.max(1, received.length, paid.length);
+  const fit = Math.floor(width / (0.6 * longest * Math.max(1, scale)));
+  return Math.max(20, Math.min(30, fit));
 }
 
 export function stackHomeMetrics(width: number, scale: number, values: string[]): boolean {
-  const cell = (width - 16) / 2;
+  const cell = (width - 20) / 2;
   return cell < 6 * 13 * scale || values.some((value: string) => homeMoneyWidth(value, 15) * scale > cell);
 }
 

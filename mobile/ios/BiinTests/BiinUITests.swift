@@ -38,6 +38,8 @@ final class BiinUITests: XCTestCase {
         project.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "分镜讨论"))
             .firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.tabBars.buttons["总览"].waitForExistence(timeout: 5))
         app.tabBars.buttons["总览"].tap()
         let create = app.buttons["native-quick-lead"]
         XCTAssertTrue(create.waitForExistence(timeout: 5))
@@ -89,6 +91,55 @@ final class BiinUITests: XCTestCase {
         XCTAssertFalse(app.buttons["native-quick-lead"].exists)
         XCTAssertFalse(app.buttons["native-ask-today"].exists)
         XCTAssertFalse(app.staticTexts["经营情况"].exists)
+    }
+
+    @MainActor
+    func testCollaborationInboxAndEntryButton() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["流水"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["流水"].tap()
+        let add = app.buttons["native-entry-create"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.isHittable)
+        app.tabBars.buttons["我的"].tap()
+        app.buttons["workspace-shortcut-opc-network"].tap()
+        XCTAssertTrue(app.buttons["处理协作单"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["找伙伴"].tap()
+        XCTAssertTrue(app.staticTexts["山海创意"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        app.terminate()
+        app.launchArguments.append("--sales-only")
+        app.launch()
+        app.tabBars.buttons["流水"].tap()
+        let business = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "外景交通费")).firstMatch
+        XCTAssertTrue(business.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["native-entry-create"].exists)
+    }
+
+    @MainActor
+    func testNetworkRequiresInvitationAndContactReportOnlyPreparesDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "--unjoined", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["我的"].tap()
+        app.buttons["workspace-shortcut-opc-network"].tap()
+        let next = app.buttons["network-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertFalse(next.isEnabled)
+        XCTAssertFalse(app.buttons["network-confirm"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["workspace-shortcut-contacts"].tap()
+        let contact = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "云岚文化")).firstMatch
+        XCTAssertTrue(contact.waitForExistence(timeout: 5))
+        contact.tap()
+        let report = app.buttons["native-contact-report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        report.tap()
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts["report-draft"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
     }
 
     @MainActor

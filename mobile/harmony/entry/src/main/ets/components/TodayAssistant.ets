@@ -392,21 +392,21 @@ export struct TodayAssistant {
   }
 
   build() {
-    Column({ space: 8 }) {
-      Row({ space: 10 }) {
-        Column({ space: 4 }) {
+    Column({ space: 16 }) {
+      Row({ space: 18 }) {
+        Column({ space: 5 }) {
           Text(scheduleDayLabel(this.today)).fontSize(13).fontColor($r('app.color.text_secondary'))
-          Text(this.brief?.greeting || localGreeting()).fontSize(28).fontWeight(FontWeight.Medium)
+          Text(this.brief?.greeting || localGreeting()).maxLines(1).minFontSize('17vp').maxFontSize(23).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         Button({ type: ButtonType.Normal }) {
           Row({ space: 4 }) {
             WeatherGlyph({ active: this.active, condition: this.weather?.condition || '' })
             Column({ space: 3 }) {
-              Text(this.weatherTitle()).fontSize(this.weather ? 16 : 14).fontWeight(FontWeight.Medium)
+              Text(this.weatherTitle()).fontSize(this.weather ? 15 : 13).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.accent'))
               if (this.city) {
-                Text(this.city).fontSize(12).fontColor($r('app.color.text_secondary'))
+                Text(this.city).fontSize(12).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.text_secondary'))
               }
             }.constraintSize({ maxWidth: 90 }).alignItems(HorizontalAlign.End)
           }
@@ -414,12 +414,12 @@ export struct TodayAssistant {
           .accessibilityText(this.city + this.weatherTitle() + '，选择天气城市').onClick(() => { this.editCity(); })
           .bindSheet($$this.pickerOpen, this.cityPicker, { height: SheetSize.LARGE, backgroundColor: $r('app.color.canvas') })
       }.width('100%')
-      Row({ space: 7 }) {
+      Row({ space: 8 }) {
         if (!this.brief?.canAsk) {
-          Image($r('app.media.today_spark')).width(21).height(21).fillColor($r('app.color.home_star')).accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.star_fill')).fontSize(15).margin({ top: 3 }).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
         }
         Text(homeText(this.brief?.summary || this.briefError || '正在整理今天的安排…', this.masked))
-          .fontSize(15).lineHeight(24).layoutWeight(1).fontColor($r('app.color.text_primary'))
+          .fontSize(13).lineHeight(21).layoutWeight(1).fontColor($r('app.color.text_secondary'))
       }.width('100%').alignItems(VerticalAlign.Top)
       if (this.brief?.canAsk || this.brief?.ai) {
         Row({ space: 8 }) {
@@ -431,7 +431,7 @@ export struct TodayAssistant {
           if (this.brief?.canAsk) {
             Button() {
               Row({ space: 5 }) {
-                Image($r('app.media.today_spark')).width(20).height(20).fillColor($r('app.color.home_star')).accessibilityLevel('no')
+                SymbolGlyph($r('sys.symbol.star_fill')).fontSize(20).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
                 Text(this.asking ? '正在整理…' : this.brief?.ai ? 'AI 更新' : 'AI 简报')
                   .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
               }
@@ -447,6 +447,6 @@ export struct TodayAssistant {
         Button('重新读取').constraintSize({ minHeight: 44 }).fontSize(14).fontColor($r('app.color.accent'))
           .backgroundColor(Color.Transparent).onClick(() => { this.loadBrief(false); })
       }
-    }.alignItems(HorizontalAlign.Start).width('100%').margin({ top: 8, bottom: 16 })
+    }.alignItems(HorizontalAlign.Start).width('100%').margin({ top: 6, bottom: 26 })
   }
 }

@@ -13,6 +13,8 @@ import {createDrive} from '../cloud/drive.mjs';
 import {createWebsite} from '../cloud/website.mjs';
 import {personalCalendar,rememberCalendarOrders} from '../cloud/calendar.mjs';
 import {backfillAnalysisTags} from '../cloud/analysis-tags.mjs';
+import {companyReports} from '../cloud/company-reports.mjs';
+import {cloudSecretStorage} from '../cloud/secrets.mjs';
 import {createAssistantTasks} from '../cloud/assistant-tasks.mjs';
 import {onlineBackup} from '../lib/online-backup.mjs';
 import {backup} from '../lib/safecopy.mjs';
@@ -296,4 +298,32 @@ test('密码正确但缺附件、含未知 SQL 或不受信任程序的备份拒
  fs.unlinkSync(program);
  x.db.exec("UPDATE agency_accounts SET password_hash='invalid'");
  await reject();
+});
+
+test('企业报告随加密整站备份恢复，新站与重置后的空账套不会继承旧资料',async t=>{
+ const x=await fixture(t,'合成档案'),y=await fixture(t);
+ const contactId='contact-1',name='合成北山服务有限公司';
+ x.insert({kind:'contact',id:contactId,name,role:'客户'});
+ const library=(store,root)=>companyReports({store,safe:cloudSecretStorage(workspaceBridge(root)),source:()=>'local',
+  authorize:async()=>{},connection:()=>'mock',ask:async()=>({overview:'资料有缺口',focus:['待补证据'],steps:['核实原件']})});
+ const source=library(x.store,x.root);
+ library(y.store,y.root);
+ const {reportId}=source.offer({scene:'risk',asOf:now,companies:[{name}],sections:[]},x.owner);
+ const {report}=await source.handle({action:'generate',contactId,reportId,confirmed:true},x.owner);
+ await onlineBackup(x);
+ await verifyPortableBackup(x);
+ const job=y.stage('restore',x);
+ await prepareReplacement(job);
+ const copy=new LocalStore(path.join(job.ready,'data'));
+ try{
+  const {report:restored}=await library(copy,job.ready).handle({action:'read',contactId,id:report.id},x.owner);
+  assert.deepEqual(restored,report);
+ }finally{copy.close()}
+ const reset=x.stage('reset',x);
+ await prepareReplacement(reset);
+ const empty=new LocalStore(path.join(reset.ready,'data'));
+ try{
+  library(empty,reset.ready);
+  assert.equal(empty.sqlite.prepare('SELECT count(*) AS n FROM workspace_company_reports').get().n,0);
+ }finally{empty.close()}
 });

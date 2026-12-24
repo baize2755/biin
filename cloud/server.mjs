@@ -178,7 +178,10 @@ async function workspaceAPI(req,res,p,u,actor){
      return send(res,await driveNaming.handle(actor,{id:task.id,action:task.action}));
     return send(res,assistantTasks.handle(actor,task))
    }
-   if(req.method==='GET'&&p==='/api/assistant/status')return send(res,workspaceAIStatus());
+   if(req.method==='GET'&&p==='/api/assistant/status'){
+    if(standalone&&actor.isWorkspaceOwner)await services.defaults(actor.id);
+    return send(res,workspaceAIStatus());
+   }
    if(req.method!=='POST'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请通过工作台提交。',405);
    if(p==='/api/assistant/chat')return send(res,await dialogue(await bodyJSON(req,64*1024)));
    if(p==='/api/assistant/config'){
@@ -248,7 +251,10 @@ function writeFirstOwnerSettings({brand,month}){
 }
 const agencyPortal=createAgencySupplierPortal({store,operations});
 const safeStorage=cloudSecretStorage(bridgeToken);
-const services=workspaceServices({store,root,safe:safeStorage,opc});
+const services=workspaceServices({store,root,safe:safeStorage,opc,canReport:id=>{
+ const current=id&&accounts.currentActor(id);
+ return !!(current?.isWorkspaceOwner&&studioAdmin(current)&&!scopedStaff(current));
+}});
 if(standalone)initWorkspaceAI(root,safeStorage,id=>{
  const row=store.sqlite.prepare("SELECT roles FROM agency_accounts WHERE id=? AND status='active'").get(id);
  return !!row&&accounts.isWorkspaceOwner(id)&&JSON.parse(row.roles).includes('admin');
@@ -814,11 +820,17 @@ async function route(req,res){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);
       if(p==='/api/opc/providers'){
         if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号管理服务连接。',403);
-        return send(res,await services.manage(body));
+        return send(res,await services.manage(body,actor.id));
       }
       if(p==='/api/opc/company'){
         if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号使用企业查询。',403);
-        return send(res,await services.company(body));
+        if(body?.action==='generate'&&!standalone)throw fail('请在独立工作台连接豆包助手后生成报告。',403);
+        const verify=async()=>{
+         const current=await requestActor(req);
+         if(current.id!==actor.id||!current.isWorkspaceOwner||!studioAdmin(current)||scopedStaff(current))
+          throw fail('账号已变化，请重新登录。',403);
+        };
+        return send(res,await services.company(body,actor.id,verify));
       }
       if(!has(actor,'project.read')||!has(actor,'sales.read'))throw fail('查看和修改项目预算需要项目及商务读取权限。',403);
       if(!['read','save'].includes(body?.action)&&(!standalone||!accounts.isWorkspaceOwner(actor.id)))throw fail('请使用独立工作台主账号分析预算。',403);

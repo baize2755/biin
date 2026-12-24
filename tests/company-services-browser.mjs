@@ -17,10 +17,14 @@ const studio='虚构工作室甲';
 const company={name:'示例映像有限公司',creditCode:'913100000000000000',status:'存续',legalPerson:'演示人'};
 const wait=(scope,text)=>scope.getByText(text,{exact:true}).first().waitFor();
 
-test('Chromium · 工作台查询和中台服务授权、限额及撤权', {timeout:70000},async t=>{
+test('Chromium · 工作台查询和中台服务授权、限额及撤权', {timeout:100000},async t=>{
  const app=await firstOwnerFixture(t);
  if(!app)return;
  const directory=mkdtempSync(join(tmpdir(),'biin-company-browser-'));
+ const generated=[];
+ const analysis={overview:'企业登记状态为存续。返回资料中有一条欠税公告，签约前建议核实对应期间和处理情况。',
+  focus:['税务公告的发生时间与当前处理状态。','参保人数有记录，但未提供对应年度。'],
+  steps:['向对方索取相关公告的处理凭据，核实是否已经结清。','签署合同前，再核对企业登记状态和收款主体。']};
  const queries=[],subjects=[],pages=[],errors=[],credentials=Array.from({length:5},secret);
  let hub;
  const server=hubServer(new Proxy({}, {get:(_,key)=>hub[key]}));
@@ -50,18 +54,21 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
     return Response.json({Status:'200',Paging:{PageSize:5,PageIndex:page,...(standard?{TotalRecords:6}:{})},Result:rows});
    }
    if(route==='/ECIV4/GetBasicDetailsByName')return Response.json({Status:'200',Result:info});
-   let data={...info};
+   let data={...info,EconKind:'有限责任公司',Scale:'S'};
    if(route==='/RiskControl/Scan'){
     const counters=['TaxIllegal','TaxAbnormal','TaxHurry','TaxReminder','ShiXin','ZhiXing','Exception','ChattelMortgage',
      'Liquidation','EquityPledge','SeriousIllegal','EquityFreeze','JudicialSale','Bankruptcy','Sumptuary','EnvPunishment','PublicSecurityNotice','AdminPenalty'];
-    data={...data,InsuredCount:'23',TaxCreditList:[{Year:'2025',Level:'B'}],TaxOweNotice:{TotalCount:'1'},
+    data={...data,InsuredCount:'23',TaxCreditList:[{Year:'2025',Level:'B'}],TaxOweNotice:{TotalCount:'1',DataList:[{DataType:1,PublishOffice:'演示公告机关',Title:'增值税',PublishDate:'2026-02-01'}]},
      ...Object.fromEntries(counters.map(key=>[key,{TotalCount:'0'}]))};
    }else if(route==='/EnterpriseInfo/Verify'||route==='/CustomerDueDiligence/KYC'){
     data={...data,InsuredCount:route==='/EnterpriseInfo/Verify'?'21':'22'};
    }else throw Error('不可使用未授权接口');
    return Response.json({Status:'200',Result:{VerifyResult:1,Data:data}});
   });
- },chat:async()=>{throw Error('此测试不允许主动调用豆包')}});
+ },chat:async request=>{
+  generated.push(JSON.stringify(request.messages));
+  return {text:JSON.stringify(analysis)};
+ }});
  const executablePath=process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined);
  const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
  t.after(()=>browser.close());
@@ -114,6 +121,28 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(opc,'公司与设置');
  const settings=opc.locator('#company-services');
  await settings.locator('summary').click();
+ // No origin change is needed on first use. Explicit local choices must survive a fresh status read.
+ await settings.getByRole('button',{name:'管理企查查'}).waitFor();
+ assert.deepEqual(await settings.locator('.qcc-source').allTextContents(),['中台授权','中台授权']);
+ assert.equal(await settings.locator('.qcc-service select').count(),0);
+ await wait(settings,'剩余 3 次');
+ if(process.env.BIIN_COMPANY_SHOTS){
+  await opc.setViewportSize({width:390,height:844});
+  await settings.screenshot({path:join(process.env.BIIN_COMPANY_SHOTS,'services-narrow.png')});
+  await opc.setViewportSize({width:1280,height:950});
+ }
+ for(const service of ['豆包','企查查']){
+  await click(settings,'管理'+service);
+  assert.equal(await settings.getByLabel(service+'使用来源').inputValue(),'hub');
+  assert.equal(await settings.locator('.qcc-service select').count(),1);
+ }
+ await settings.getByLabel('企查查使用来源').selectOption('local');
+ await settings.locator('.qcc-consent input').check();
+ await click(settings,'确认切换企查查');
+ await wait(settings,'企查查已切换到工作台自有。');
+ const sources=await opc.evaluate(()=>window.filmledger.opc('/providers',{action:'status'}));
+ assert.equal(sources.qcc.source,'local');
+ assert.equal(sources.doubao.source,'hub');
  await click(settings,'配置自有企查查');
  await settings.getByLabel('企查查 API Key').fill(credentials[3]);
  await settings.getByLabel('企查查 Secret').fill(credentials[4]);
@@ -136,15 +165,14 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(opc,'关闭企业查询');
  await click(settings,'查看中台授权');
  await wait(settings,'已读取当前工作室的中台授权。');
- for(const name of ['企查查','豆包']){
-  await settings.getByLabel(name+'使用来源').selectOption('hub');
-  const button=settings.getByRole('button',{name:'确认切换'+name});
-  assert.equal(await button.isDisabled(),true);
-  await settings.locator('.qcc-consent input').check();
-  await button.click();
-  await wait(settings,name+'已切换到柏应中台。');
- }
+ await settings.getByLabel('企查查使用来源').selectOption('hub');
+ const switchQuery=settings.getByRole('button',{name:'确认切换企查查'});
+ assert.equal(await switchQuery.isDisabled(),true);
+ await settings.locator('.qcc-consent input').check();
+ await switchQuery.click();
+ await wait(settings,'企查查已切换到柏应中台。');
  await wait(opc,'柏应中台 · 按授权使用');
+ await noApiNumbers(settings);
  assert.deepEqual(queries,[]);
  await opc.setViewportSize({width:390,height:844});
  await click(settings,'查询企业');
@@ -185,6 +213,13 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await wait(dialog,'参考价 ¥2.50 / 次 · 以实际套餐为准');
  await ask();
  await wait(dialog,'合作风险排查结果');
+ await dialog.getByText(/没有匹配的往来方/).waitFor();
+ assert.equal(await dialog.getByRole('button',{name:'生成并保存报告'}).count(),0);
+ const write=await opc.evaluate(async record=>{
+  const data=body=>window.filmledger.request({route:'/api/data',method:body?'POST':'GET',body});
+  return data({revision:(await data()).body.revision,ops:[{action:'save',record}]});
+ },{kind:'contact',id:'report-contact',name:company.name,taxId:company.creditCode,role:'客户'});
+ assert.equal(write.status,200,write.body.error);
  await dialog.getByLabel('查询用途').selectOption('report');
  await wait(dialog,'参考价 ¥2.50 / 次 · 以实际套餐为准');
  await ask();
@@ -196,6 +231,39 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await ask();
  await dialog.getByText(/复用已有结果/).waitFor();
  assert.deepEqual(queries,['search','identity','risk']);
+ await click(dialog,'法律风险');
+ await wait(dialog,'被执行人');
+ await click(dialog,'经营风险');
+ await wait(dialog,'清算信息');
+ await click(dialog,'税务信用');
+ await wait(dialog,'演示公告机关');
+ await click(dialog,'企业资料');
+ await wait(dialog,'有限责任公司');
+ const sheet=opc.locator('dialog.qcc-sheet');
+ await dialog.getByText(/脱敏企业资料.*可能收费/).waitFor();
+ assert.equal(generated.length,0);
+ await click(dialog,'生成并保存报告');
+ await wait(sheet,analysis.overview);
+ assert.equal(generated.length,1);
+ for(const privateField of [company.name,company.creditCode,company.legalPerson,'演示公告机关'])assert.ok(!generated[0].includes(privateField));
+ const shot=async name=>{
+  if(process.env.BIIN_COMPANY_SHOTS)await opc.screenshot({path:join(process.env.BIIN_COMPANY_SHOTS,name+'.png')});
+ };
+ assert.ok(await sheet.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ await shot('report-narrow');
+ await opc.setViewportSize({width:1360,height:1024});
+ await shot('report-wide');
+ await click(sheet,'法律风险');
+ await sheet.locator('.qcc-sections').scrollIntoViewIfNeeded();
+ await shot('report-sections');
+ await click(sheet,'关闭信息报告');
+ await click(dialog,'查看历史报告');
+ await sheet.getByText(/合作前建议重新核查/).waitFor();
+ await wait(sheet,analysis.overview);
+ await click(sheet,'历史报告');
+ await sheet.locator('.qcc-list button').waitFor();
+ await click(sheet,'关闭信息报告');
+ await opc.setViewportSize({width:390,height:844});
  await dialog.getByLabel('企业全称',{exact:true}).fill('另一家示例有限公司');
  await ask();
  await dialog.getByText(/额度已用完/).waitFor();
@@ -266,7 +334,9 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await form.waitFor({state:'hidden'});
  await opc.evaluate(()=>window.filmledger.opc('/providers',{action:'source',provider:'qcc',source:'hub',confirmed:true}));
  await click(settings,'查看中台授权');
- await wait(settings,'中台今日已用 4 / 7 次 · 企业模糊搜索');
+ await wait(settings,'中台今日已用 4 次');
+ await wait(settings,'剩余 3 次');
+ await wait(settings,'中台授权用途 · 企业模糊搜索');
  await click(opc,'商务与客户');
  await click(opc,'记线索');
  await lead.getByLabel('客户或品牌').fill('示例映像');
@@ -346,6 +416,24 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(dialog,'关闭企业查询');
  await click(lead,'取消');
  assert.deepEqual(pages,[['示例映像',1],['示例映像',2],['另一家',1]]);
+ assert.deepEqual(queries,['search','identity','risk','verify','fuzzy','fuzzy','fuzzy']);
+ // The original contact survives a refresh and revocation of the provider grant.
+ await opc.setViewportSize({width:1220,height:880});
+ await opc.reload();
+ await click(opc.locator('.sidebar'),'合作方');
+ await click(opc,company.name+'的信息报告');
+ await wait(sheet,analysis.overview);
+ await click(sheet,'历史报告');
+ await sheet.locator('.qcc-list button').waitFor();
+ await shot('report-history');
+ await sheet.locator('.qcc-list button').click();
+ await wait(sheet,analysis.overview);
+ await click(sheet,'重新核查');
+ assert.equal(await dialog.getByLabel('查询用途').inputValue(),'report');
+ assert.equal(await dialog.getByLabel('企业全称',{exact:true}).inputValue(),company.name);
+ assert.equal(await dialog.locator('form button.qcc-query[type="submit"]').isDisabled(),true);
+ await click(dialog,'关闭企业查询');
+ assert.equal(generated.length,1);
  assert.deepEqual(queries,['search','identity','risk','verify','fuzzy','fuzzy','fuzzy']);
  for(const key of credentials)assert.ok(!(await opc.content()).includes(key)&&!app.logs().includes(key));
  assert.deepEqual(errors,[]);

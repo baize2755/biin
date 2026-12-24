@@ -12,19 +12,19 @@ struct TodayHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                                               : AnyLayout(HStackLayout(spacing: 10))
+        VStack(alignment: .leading, spacing: 16) {
+            let layout = typeSize >= .xLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+                                               : AnyLayout(HStackLayout(spacing: 18))
             layout {
                 greeting
-                if typeSize < .xxLarge { Spacer(minLength: 0) }
+                if typeSize < .xLarge { Spacer(minLength: 0) }
                 WeatherButton(client: client, page: reply)
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(OverviewPrivacy.text(brief?.summary ?? reply.summary ?? "今天的工作安排可以在日历中查看。", hidden: hideAmounts))
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineSpacing(4)
+                    .lineSpacing(5)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if reply.canAsk == true {
@@ -76,16 +76,16 @@ struct TodayHeader: View {
         VStack(alignment: .leading, spacing: 7) {
             let day = Date()
             Text(day, format: .dateTime.month().day().weekday(.wide).locale(Locale(identifier: "zh_CN")))
-                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
             HStack(spacing: 9) {
-                Image(systemName: "sparkles")
+                Image(systemName: "sparkles").font(.body)
                     .foregroundStyle(LinearGradient(colors: [.cyan, .indigo, .purple],
                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
                     .accessibilityHidden(true)
                 Text(brief?.greeting ?? reply.greeting ?? "你好")
                     .accessibilityAddTraits(.isHeader)
             }
-            .font(.title.bold())
+            .font(.title2.weight(.semibold))
         }
     }
 

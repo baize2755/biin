@@ -1,9 +1,11 @@
+import { glassButtonMaterial } from './HarmonyChrome';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError } from '../core/LedgerCore';
 import { GUIDE_API, GuideTopic, GuideReply, pageTopic, readGuide, SIGN_IN_GUIDE } from '../core/PageGuide';
 
 @Component
 export struct PageGuide {
+  @Prop glass: boolean = false;
   @Prop @Watch('dismiss') topic: string = 'general';
   @Prop @Watch('dismiss') signIn: boolean = false;
   @StorageLink('locked') @Watch('dismiss') private locked: boolean = true;
@@ -111,8 +113,7 @@ export struct PageGuide {
   panel() {
     Column() {
       Row({ space: 10 }) {
-        Image($r('app.media.today_spark')).width(22).height(22).fillColor($r('app.color.home_star'))
-          .accessibilityLevel('no')
+        SymbolGlyph($r('sys.symbol.star_fill')).fontSize(22).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
         Text(this.tips().title).fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
           .fontColor($r('app.color.text_primary'))
         Button('关闭').constraintSize({ minHeight: 44, minWidth: 56 }).backgroundColor(Color.Transparent)
@@ -162,8 +163,9 @@ export struct PageGuide {
 
   build() {
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      Image($r('app.media.today_spark')).fillColor($r('app.color.home_star')).width(21).height(21)
-    }.width(44).height(44).backgroundColor(Color.Transparent)
+      SymbolGlyph($r('sys.symbol.star_fill')).fontSize(21).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
+    }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
+      .systemMaterial(this.glass ? glassButtonMaterial() : undefined)
       .accessibilityText(this.tips().title + '，查看本页指引')
       .enabled(this.visible && (this.signIn || !this.locked))
       .onClick(() => { this.showTips(); })

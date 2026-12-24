@@ -7,7 +7,7 @@ struct QuickEntryCard {
         Image($r('app.media.app_icon')).width(30).height(30).borderRadius(9)
         Text($r('app.string.app_name')).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).margin({ left: 10 })
         Blank()
-        Text('＋').fontSize(26).fontColor($r('app.color.accent'))
+        SymbolGlyph($r('sys.symbol.plus')).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
       }.width('100%')
       Text('刚发生的一笔，现在记下来。').fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
       Row() {

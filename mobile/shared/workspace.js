@@ -10,6 +10,10 @@
     entries: { hash: 'entries', label: '收支与报销' },
     reimbursements: { hash: 'entries', label: '收支与报销' },
     'quick-entry': { hash: 'overview', label: '工作台' },
+    'network-jobs': { hash: 'network', label: '协作网络', selector: '.op-net' },
+    'network-find': { hash: 'network', label: '协作网络', selector: '.op-net' },
+    'network-profile': { hash: 'network', label: '协作网络', selector: '.op-net' },
+    'network-settings': { hash: 'network', label: '协作网络', selector: '.op-net' },
     'opc-network': { hash: 'network', label: '协作网络', selector: '.op-net' },
     finance: { hash: 'network', label: '协作网络', selector: '.op-net' },
     partnerships: { hash: 'network', label: '协作网络', selector: '.op-net' },
@@ -156,6 +160,18 @@
     const section = route.selector ? shell.querySelector(route.selector) : shell;
     if (!section || shell.querySelector('.content > .loading')) return 0;
 
+    if (Object.hasOwn(networkRoutes, id)) {
+      const label = networkRoutes[id];
+      const control = id === 'network-settings' ? section.querySelector('button.op-settings[aria-label="连接管理"]') :
+        Array.from(section.querySelectorAll('.op-tabs button[aria-pressed]')).find(button =>
+          button.textContent.trim().replace(/[0-9]+$/, '') === label);
+      if (!control || !visible(control)) return 0;
+      if (control.getAttribute('aria-pressed') === 'true' && !(requested && !pending.done &&
+          ((id === 'network-jobs' && !section.querySelector('.op-job-tools')) ||
+           (id === 'network-find' && !section.querySelector('input[placeholder="搜六位号、名称、城市或服务"]'))))) return finish(requested);
+      if (requested) activate(id, control);
+      return 0;
+    }
     // Only navigate. Never invoke a paid lookup, save a key or submit a partnership.
     if (id === 'finance') {
       const panel = document.querySelector('[data-biin-panel="finance"]');
@@ -263,8 +279,8 @@
   const writes = new Set(['createLead', 'createEvent', 'markTax']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
-    contacts: '往来', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
+  const titles = { network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+    contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
   let documentActor, projectOpening = false;
 
@@ -466,6 +482,144 @@
       canAsk: value?.canAsk === true };
   }
 
+  // Keep the app's network snapshot narrow. Never expose invite tokens, raw notes,
+  // private files, profiles, or counterparties' orders through the native bridge.
+  const codePattern = /^[1-9]\d{5}$/;
+  const networkRoutes = { 'network-jobs':'协作单', 'network-find':'找伙伴',
+    'network-profile':'我的主页', 'network-settings':'连接管理' };
+  let joinAllowed = false, joining = false;
+
+  function networkOrder(order, code) {
+    if (!order || !order.id || order.from === order.to ||
+        (order.from !== code && order.to !== code)) return null;
+    const received = order.to === code;
+    const other = received ? order.from : order.to;
+    if (!codePattern.test(other)) return null;
+    const state = order.status;
+    const done = ['cancelled', 'declined', 'settled'].includes(state);
+    const working = ['accepted', 'revision', 'delivered'].includes(state);
+    let phase = '状态待核对', next = '请打开工作台核对', pending = false;
+    if (done) {
+      phase = { cancelled:'已撤回', declined:'已谢绝', settled:'已结清' }[state];
+      next = '查看协作记录';
+    } else if (state === 'invited') {
+      phase = order.quote ? '待确认报价' : '待接单';
+      pending = order.quote ? !received : received;
+      next = order.quote ? (received ? '等对方确认报价' : '核对伙伴的新报价') :
+        (received ? '查看邀请，决定是否接单' : '等伙伴回复邀请');
+    } else if (working && order.change) {
+      phase = '待确认变更';
+      pending = order.change.by === other;
+      next = pending ? '核对变更内容' : '等对方确认变更';
+    } else if (working && !received && order.pendingCost && order.projectView?.allowCost === true) {
+      phase = '待核对成本'; next = '核对制作成本'; pending = true;
+    } else if (state === 'delivered') {
+      phase = '待验收'; pending = !received;
+      next = received ? '等对方验收成果' : '查看成果，核对后验收';
+    } else if (working) {
+      phase = state === 'revision' ? '待修改' : '待交付'; pending = received;
+      next = received ? (state === 'revision' ? '修改后重新交付' : '准备交付成果') : '等伙伴提交成果';
+    } else if (state === 'approved') {
+      phase = order.paidCents > 0 ? '部分已付' : '待付款'; pending = !received;
+      next = received ? '等对方付款' : '核对实际付款后再登记';
+    } else if (state === 'paid') {
+      phase = '待确认到账'; pending = received;
+      next = received ? '核对银行到账后再确认' : '等伙伴确认到账';
+    }
+    return row({ id:order.id, kind:received ? 'received' : 'sent', ref:other, title:order.title,
+      subtitle:(received ? order.fromName : order.toName) || other, status:phase, detail:next,
+      amount:fen(order.amountCents), note:pending ? 'pending' : '', done,
+      date:done ? '' : ['approved','paid'].includes(state) ? order.payDue : order.due });
+  }
+
+  function networkReply(data, canFinance) {
+    const linked = data?.connected, person = data?.me, caps = data?.capabilities;
+    const code = person?.code;
+    if (typeof linked !== 'boolean' || !Array.isArray(data.members) || !Array.isArray(data.orders) ||
+        (linked && (!codePattern.test(code) || !data.origin || data.revoked))) {
+      throw failure(409, '协作资料不完整，请刷新核对。');
+    }
+    const label = text => typeof text === 'string' ? text : '';
+    return { connected:linked, revoked:data.revoked === true, canJoin:!linked, canFinance,
+      canInvite:linked && data.canInvite === true, canOrder:linked && caps?.order !== false,
+      canPublish:linked && caps?.publish !== false, canReceive:linked && caps?.receive !== false,
+      myCode:linked ? code : '', myName:linked ? label(person.name) : '',
+      myCity:linked ? label(person.city) : '', myHeadline:linked ? label(person.headline) : '',
+      items:linked ? data.orders.map(order => networkOrder(order, code)).filter(Boolean) : [],
+      members:linked ? data.members.filter(m => m && codePattern.test(m.code) && m.code !== code)
+        .map(m => row({ id:m.code, title:m.name, subtitle:m.city, detail:m.headline,
+          status:m.available === true ? '可接洽' : '暂停接单' })) : [] };
+  }
+
+  function joinFields(input) {
+    const value = key => typeof input[key] === 'string' ? input[key].trim() : '';
+    const invitation = value('invitation'), name = value('name'), city = value('city');
+    const match = invitation.match(/^(https:\/\/[^\s/?#@]+)\/#join=[A-Za-z0-9_-]{43}$/);
+    let origin;
+    try { origin = match && new URL(match[1]); } catch {}
+    if (!origin || origin.origin !== match[1] || invitation.length > 600 || !name || name.length > 50 ||
+        city.length > 40 || /[\r\n]/.test(name + city) || !origin.hostname.includes('.') ||
+        /(^|\.)localhost$|\.local$|^[\d.]+$|:/.test(origin.hostname) ||
+        Object.keys(input).some(k => !['invitation', 'name', 'city', 'confirmed'].includes(k))) {
+      throw failure(400, '请核对完整的公网 HTTPS 邀请和公开资料。');
+    }
+    return { invitation, name, city };
+  }
+
+  // A slow or unsupported optional list must not take down the overview.
+  async function recentEntries(signal, month) {
+    const local = new AbortController();
+    const stop = () => local.abort();
+    signal.addEventListener('abort', stop);
+    const timeout = setTimeout(stop, 4000);
+    try {
+      const { items } = await ledger(local.signal, 'entries', month);
+      return items.slice(0, 4).map(item => row({ id:item.id, title:item.title, kind:'entry',
+        subtitle:item.subtitle, amount:item.amount, date:item.date, status:item.status }));
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', stop);
+    }
+  }
+
+
+  // Navigate to a fresh, unconfirmed draft only. The query, consent and price review
+  // stay entirely in the original workspace dialog, including the final submit.
+  async function reportDraft(signal, id) {
+    const { items } = await ledger(signal, 'contacts');
+    const name = items.find(item => item.id === id)?.title?.trim();
+    if (!name || name.length < 2 || name.length > 160) throw failure(400, '请先核对往来方全称。');
+    const key = 'company-query';
+    const selector = 'dialog[open][data-biin-panel="company-query"]';
+    const invalid = () => failure(409, '请检查工作台版本或关闭当前表单后重试。');
+    if (signal.aborted || document.querySelector(selector) || !open(key)) throw invalid();
+    const request = pending;
+    for (let i = 0; i < 50; i++) {
+      if (signal.aborted || pending !== request) throw invalid();
+      if (ready(key)) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const dialog = document.querySelector(selector);
+    const choice = dialog?.querySelector('.qcc-purpose select');
+    const unconfirmed = () => dialog?.querySelector('form button.qcc-query[type="submit"]')?.disabled === true &&
+      !dialog.querySelector('form input[type="checkbox"]:checked');
+    if (signal.aborted || pending !== request || !request.done || !request.step?.attempts ||
+        !visible(dialog) || !choice || choice.disabled || choice.value !== 'search' ||
+        !unconfirmed() || choice.querySelector('option[value="report"]')?.textContent !== '综合调查报告' ||
+        Array.from(dialog.querySelectorAll('input:not([type="checkbox"])')).some(input => input.value)) throw invalid();
+    choice.value = 'report';
+    choice.dispatchEvent(new Event('change', { bubbles:true }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const field = dialog.querySelector('form fieldset input[placeholder="按营业执照填写，请勿输入品牌或简称"]');
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (!setValue || !visible(field) || field.matches(':disabled') || field.value || !unconfirmed() ||
+        signal.aborted || choice.value !== 'report' || document.querySelector(selector) !== dialog) throw invalid();
+    setValue.call(field, name);
+    field.dispatchEvent(new Event('input', { bubbles:true }));
+    if (field.value !== name || !unconfirmed()) throw invalid();
+    return {};
+  }
+
   async function loadNative(signal, action, input) {
     const { month, revision } = input;
     if (['overview', 'entries', 'tax', 'markTax'].includes(action) && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
@@ -481,6 +635,10 @@
     }
     documentActor = actor.id;
     const has = permission => actor.permissions.includes(permission);
+    const admin = Array.isArray(actor.roles) && actor.roles.includes('admin') &&
+      ['settings.manage', 'accounts.manage', 'finance.read', 'procurement.approve'].every(has);
+    const canFinance = admin && has('finance.write') && has('project.read');
+    const canReport = admin && actor.isWorkspaceOwner === true;
     const projectsEnabled = workspace()?.dataset.biinProjects === '1';
     const finance = has('finance.read');
     const record = projectsEnabled && finance && has('finance.write');
@@ -490,9 +648,40 @@
       const allowed = has('finance.read') || (action === 'projects' && has('project.read'));
       if (!allowed) throw failure(403, '当前账号没有此项权限。');
       const page = await ledger(signal, action, month);
-      return action === 'projects' ? { ...page, canCreate: edit } : page;
+      if (action === 'projects') return { ...page, canCreate: edit, canFinance };
+      if (action === 'entries') return { ...page, canWrite: has('finance.write') };
+      if (action === 'contacts') return { ...page, canReport };
+      return page;
     }
     switch (action) {
+      case 'contactReport': {
+        if (!canReport) throw failure(403, '仅工作室主账号可打开综合调查报告。');
+        if (projectOpening || !canLeave() || typeof input.id !== 'string' || !input.id ||
+            input.id.length > 256 || Object.keys(input).length !== 1) throw failure(409, '请从往来方详情重新打开。');
+        projectOpening = true;
+        try { return await reportDraft(signal, input.id); }
+        finally { projectOpening = false; }
+      }
+      case 'network': {
+        if (!admin) throw failure(403, '请由工作室管理员查看协作网络。');
+        joinAllowed = false;
+        const result = networkReply(await call(signal, 'opc/state'), canFinance);
+        if (!signal.aborted) joinAllowed = result.canJoin;
+        return result;
+      }
+      case 'joinNetwork': {
+        if (!admin) throw failure(403, '请由工作室管理员加入协作网络。');
+        if (!joinAllowed || joining || input.confirmed !== true || !canLeave() || signal.aborted)
+          throw failure(409, '请先刷新协作状态并核对邀请。');
+        const fields = joinFields(input);
+        joining = true;
+        joinAllowed = false;
+        try {
+          const result = networkReply(await call(signal, 'opc/join', fields), canFinance);
+          if (!result.connected || signal.aborted) throw failure(409, '请刷新核对加入结果。');
+          return result;
+        } finally { joining = false; }
+      }
       case 'overview': {
         if (!has('finance.read') && !has('sales.read') && !has('project.read')) {
           throw failure(403, '当前账号没有查看经营概况的权限。');
@@ -502,13 +691,14 @@
           if (error.status === 401 || signal.aborted) throw error;
           return null;
         };
-        const [brief, crm, data] = await Promise.all([
+        const [brief, crm, data, recent] = await Promise.all([
           call(signal, 'mobile/brief').catch(optional),
           has('sales.read') && (has('sales.write') || !has('finance.read'))
             ? call(signal, 'crm').catch(optional) : null,
-          has('finance.read') ? call(signal, 'mobile/overview?month=' + month) : null
+          finance ? call(signal, 'mobile/overview?month=' + month) : null,
+          finance ? recentEntries(signal, month).catch(optional) : null
         ]);
-        const home = { ...briefFields(brief),
+        const home = { ...briefFields(brief), canRecord:record,
           accountKey: await cityScope(actor.id),
           ...(Array.isArray(brief?.agenda) ? { agenda: calendar({ events: brief.agenda }, false).items } : {}),
           projects: brief?.projects?.map(p => row({id:p.id, kind:'project',
@@ -522,7 +712,7 @@
           throw failure(503, '商务信息暂时不可用，请刷新。');
         }
         const m = data.metrics;
-        return { ...home, subtitle: data.month,
+        return { ...home, subtitle: data.month, ...(recent && {recentEntries:recent}),
           metrics: [['本月客户实收',m.customerReceived], ['本月供应商实付',m.supplierPaid],
             ['期末应收',m.receivable], ['本月确认收入',m.revenue],
             ['本月项目毛利',m.grossProfit], ['期末银行账面',m.bank]]
@@ -550,7 +740,7 @@
         return {summary: guide.summary, canAsk: guide.canAsk === true, ai: guide.ai === true};
       }
       case 'project': return { ...await projectDetail(signal, input.id), canEdit: edit,
-        canRecord: record, canContracts: projectsEnabled && finance, canLifecycle: lifecycle };
+        canFinance, canRecord: record, canContracts: projectsEnabled && finance, canLifecycle: lifecycle };
       case 'projectAction': {
         const {operation, id} = input;
         const allowed = {create: edit, edit, entry: record, contracts: projectsEnabled && finance, lifecycle};
@@ -626,6 +816,16 @@
       if (writes.has(action)) window.dispatchEvent(new CustomEvent('biin-mobile-saved', { detail: action }));
       job.result = JSON.stringify(reply({ title: titles[action] || '', ...result }));
     } catch (error) {
+      if (action === 'joinNetwork' || action === 'network') {
+        const status = error.status || 503;
+        const message = status === 401 ? '登录已过期，请重新登录。' :
+          status === 403 ? '请核对管理员权限或联系运营方。' :
+          action === 'network' ? '暂时无法读取协作状态，请刷新。' :
+          status === 400 ? '请核对公开名称与完整的公网 HTTPS 邀请。' :
+          '暂未确认是否加入，请刷新核对后再操作。';
+        job.result = JSON.stringify(reply({ ok:false, status, error:message }));
+        return;
+      }
       const message = writes.has(action) ? '未取得保存确认，请先刷新核对。' : '读取失败，请检查网络后刷新。';
       job.result = JSON.stringify(reply({ ok: false, status: error.status || 503,
         error: error.status ? error.message : message }));

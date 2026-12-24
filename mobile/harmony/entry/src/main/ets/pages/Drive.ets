@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -349,7 +351,7 @@ struct Drive {
             .fontColor($r('app.color.text_secondary'))
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (this.uploadInternal === internal) {
-          Image($r('app.media.contract_check')).width(20).height(20)
+          SymbolGlyph($r('sys.symbol.checkmark')).fontSize(20).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
         }
       }.width('100%')
     }.type(ButtonType.Normal).width('100%').constraintSize({minHeight:64}).padding(14).borderRadius(14)
@@ -399,14 +401,14 @@ struct Drive {
   fileRow(file: DriveItem) {
     Button() {
       Row({space:12}) {
-        Image($r('app.media.contract_document')).width(20).height(22)
+        SymbolGlyph($r('sys.symbol.doc_text')).fontSize(20).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
         Column({space:3}) {
           Text(file.name).width('100%').fontSize(16).lineHeight(25).maxLines(2).textAlign(TextAlign.Start)
             .textOverflow({overflow:TextOverflow.Ellipsis}).fontColor($r('app.color.text_primary'))
           Text(driveFileLabel(file)).width('100%').fontSize(13).lineHeight(20).textAlign(TextAlign.Start)
             .fontColor($r('app.color.text_secondary'))
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Image($r('app.media.contract_forward')).width(16).height(16)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
       }.width('100%')
     }.type(ButtonType.Normal).width('100%').constraintSize({minHeight:62}).padding(12).borderRadius(14)
       .backgroundColor($r('app.color.surface')).enabled(!this.progress)
@@ -496,58 +498,73 @@ struct Drive {
       }
     }
   }
+  private chromeScroll: Scroller = new Scroller();
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ tapEnabled: !this.progress, onBack: () => { this.back(); } })
+      Text(this.activeId ? '文件详情' : this.naming ? '智能整理' : '工作云盘').maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).layoutWeight(1)
+        .fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'drive' })
+      if (this.current() && this.visible && !this.naming) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+        }.height(44).width(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial()).enabled(!this.progress)
+          .bindMenu(this.cloudMenu).accessibilityText('更多云盘操作')
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({space:10}) {
-        LedgerBackButton({ tapEnabled: !this.progress, onBack: () => { this.back(); } })
-        Text(this.activeId ? '文件详情' : this.naming ? '智能整理' : '工作云盘').fontSize(24).fontWeight(FontWeight.Medium).layoutWeight(1)
-          .fontColor($r('app.color.text_primary'))
-        PageGuide({ topic: 'drive' })
-        if (this.current() && this.visible && !this.naming) {
-          Button() {
-            Image($r('app.media.contract_more')).width(22).height(22)
-          }.height(44).width(44).backgroundColor(Color.Transparent).enabled(!this.progress)
-            .bindMenu(this.cloudMenu).accessibilityText('更多云盘操作')
-        }
-      }.width('100%').padding({left:12,right:16,top:8,bottom:8})
-      if (!this.current() || !this.visible) {
-        LedgerEmpty({title:'工作云盘暂不可用',subtitle:'请使用本工作室的管理员账号在线登录。'})
-      } else {
-        Scroll() {
-          Column({space:10}) {
-            if (this.progress) {
-              Row({space:8}) {
-                LoadingProgress().width(20).height(20).color($r('app.color.accent'))
-                Text(this.progress).fontSize(14).fontColor($r('app.color.text_secondary'))
-              }.width('100%')
+      HdsNavigation() {
+        Column() {
+          if (!this.current() || !this.visible) {
+            LedgerEmpty({title:'工作云盘暂不可用',subtitle:'请使用本工作室的管理员账号在线登录。'}).margin({ top: this.safeTop + TITLE_BAR_HEIGHT + 16 })
+          } else {
+            Scroll(this.chromeScroll) {
+              Column({space:10}) {
+                if (this.progress) {
+                  Row({space:8}) {
+                    LoadingProgress().width(20).height(20).color($r('app.color.accent'))
+                    Text(this.progress).fontSize(14).fontColor($r('app.color.text_secondary'))
+                  }.width('100%')
+                }
+                if (this.message) {
+                  Text(this.message).fontSize(14).lineHeight(22).width('100%').fontColor($r('app.color.accent'))
+                }
+                if (this.error) {
+                  Text(this.error).fontSize(14).lineHeight(22).width('100%').padding(12).borderRadius(12)
+                    .backgroundColor($r('app.color.contract_danger_surface')).fontColor($r('app.color.contract_danger'))
+                }
+                if (this.naming) {
+                  DriveNaming({folders:this.state.folders,projects:this.state.projects,initialJobId:this.namingId,
+                    onOpenFile:(id: string): void => { this.openNamingFile(id); }})
+                } else if (this.ready) {
+                  if (this.activeId) {
+                    ForEach(this.state.files.filter((file: DriveItem): boolean => file.id === this.activeId),
+                      (file: DriveItem): void => { this.detail(file); },(file: DriveItem): string => file.id + file.name + file.internal)
+                  } else { this.list() }
+                } else if (!this.progress) { this.action('重新读取云盘',() => { this.refresh(); }) }
+              }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 24})
+                .alignItems(HorizontalAlign.Start)
+            }.layoutWeight(1).width('100%')
+            if (this.ready && !this.naming && !this.activeId && this.filter !== 'trash') {
+              Column() {
+                this.primary('上传资料',() => { this.openUpload(); })
+              }.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:12})
             }
-            if (this.message) {
-              Text(this.message).fontSize(14).lineHeight(22).width('100%').fontColor($r('app.color.accent'))
-            }
-            if (this.error) {
-              Text(this.error).fontSize(14).lineHeight(22).width('100%').padding(12).borderRadius(12)
-                .backgroundColor($r('app.color.contract_danger_surface')).fontColor($r('app.color.contract_danger'))
-            }
-            if (this.naming) {
-              DriveNaming({folders:this.state.folders,projects:this.state.projects,initialJobId:this.namingId,
-                onOpenFile:(id: string): void => { this.openNamingFile(id); }})
-            } else if (this.ready) {
-              if (this.activeId) {
-                ForEach(this.state.files.filter((file: DriveItem): boolean => file.id === this.activeId),
-                  (file: DriveItem): void => { this.detail(file); },(file: DriveItem): string => file.id + file.name + file.internal)
-              } else { this.list() }
-            } else if (!this.progress) { this.action('重新读取云盘',() => { this.refresh(); }) }
-          }.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:24})
-            .alignItems(HorizontalAlign.Start)
-        }.layoutWeight(1).width('100%')
-        if (this.ready && !this.naming && !this.activeId && this.filter !== 'trash') {
-          Column() {
-            this.primary('上传资料',() => { this.openUpload(); })
-          }.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:12})
-        }
-      }
-    }.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight})
-      .backgroundColor($r('app.color.canvas'))
+          }
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.chromeScroll])
+    }.width('100%').height('100%')
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.sheetOpen,this.sheetContent,{height:SheetSize.MEDIUM,showClose:true,dragBar:true,
         backgroundColor:$r('app.color.canvas'),onWillDismiss:(action: DismissSheetAction) => {
           if (!this.progress) { this.closeSheet(); action.dismiss(); }

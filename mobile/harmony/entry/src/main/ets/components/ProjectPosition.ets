@@ -111,7 +111,7 @@ export struct ProjectPosition {
         Text(label).fontSize(14).fontColor($r('app.color.text_secondary')).layoutWeight(1).textAlign(TextAlign.Start)
         Text(amount).fontSize(16).fontWeight(FontWeight.Medium)
           .fontColor(tone?statusInk(tone):$r('app.color.text_primary'))
-        Image($r('app.media.contract_forward')).width(14).height(14)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
       }.width('100%')
     }.type(ButtonType.Normal).width('100%').constraintSize({minHeight:44}).padding(0).backgroundColor(Color.Transparent)
       .onClick(()=>{this.showSources(key);}).accessibilityText(label+' '+amount+'，查看来源')
@@ -143,7 +143,7 @@ export struct ProjectPosition {
         Row({space:8}){
           Text('客户预付款').fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1).textAlign(TextAlign.Start)
           LedgerStatus({label:text(this.data,'status'),tone:this.late('depositDue')?'danger':''})
-          Image($r('app.media.contract_forward')).width(14).height(14)
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }.width('100%')
         Text('净到账 '+this.cash(Number(this.data['advance'])||0)+(this.depositTarget()>0?'  ·  目标 '+this.cash(this.depositTarget()):''))
           .fontSize(14).lineHeight(21).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)
@@ -236,10 +236,10 @@ export struct ProjectPosition {
 
   build(){
     Column({space:12}){
-      Row(){
+      Row({ space: 10 }){
         Text('项目经营概况').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
         if(this.data['asOf']){Text('截至 '+text(this.data,'asOf')).fontSize(12).fontColor($r('app.color.text_secondary'))}
-      }.width('100%').margin({bottom:2})
+      }.width('100%').margin({bottom:6})
       if(this.data['asOf']){
         this.finances()
         this.deposits()

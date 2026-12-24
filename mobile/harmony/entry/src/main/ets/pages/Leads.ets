@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
@@ -120,6 +122,7 @@ struct Leads {
   private datePickerOpen: boolean = false;
   private active: boolean = false;
   private listScroller: Scroller = new Scroller();
+  private commerceScroller: Scroller = new Scroller();
   private formScroller: Scroller = new Scroller();
   private materialsReturnToFields: boolean = false;
   private directDraft: boolean = false;
@@ -951,8 +954,7 @@ struct Leads {
       this.RecognitionPreview()
       Column({ space: 12 }) {
         if (!this.hasMaterialInput() && !this.pasteVisible) {
-          Image($r('app.media.contract_document')).width(48).height(48).padding(12)
-            .accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.doc_text')).fontSize(24).fontColor([$r('app.color.accent')]).padding(12).accessibilityLevel('no')
             .backgroundColor($r('app.color.accent_container')).borderRadius(12)
         }
         Text(this.hasMaterialInput() ? '客户材料' : this.recognitionReady ? 'AI 识别客户材料' : '从客户材料开始')
@@ -967,7 +969,7 @@ struct Leads {
             Row({ space: 4 }) {
               LedgerMenuRow({ title: file.name, subtitle: '原件', onChoose: () => { this.previewMaterial(file); } })
                 .layoutWeight(1)
-              Button() { Image($r('app.media.contract_more')).width(21).height(21) }
+              Button() { SymbolGlyph($r('sys.symbol.more')).fontSize(21).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no') }
                 .width(44).height(44).backgroundColor(Color.Transparent)
                 .enabled(!this.pickingMaterials && !this.runningRecognition)
                 .bindMenu(this.MaterialFileMenu(file)).accessibilityText('更多材料操作，' + file.name)
@@ -1027,7 +1029,7 @@ struct Leads {
             .fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
             .textAlign(TextAlign.Start)
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Image($r('app.media.contract_forward')).width(16).height(16)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
           .rotate({ angle: (group === 'contact' ? this.contactGroupOpen : this.detailGroupOpen) ? 270 : 90 })
       }.width('100%')
     }.width('100%').constraintSize({ minHeight: 48 }).padding({ bottom: 8 })
@@ -1188,66 +1190,87 @@ struct Leads {
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%').constraintSize({ maxWidth: 760 })
   }
 
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ tapEnabled: this.canUsePrimaryMaterialAction(), onBack: () => { this.onBackPress(); } })
+      Text(this.pageTitle()).minFontSize(14).maxFontSize(20).maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ glass: true, topic: this.section === 'leads' ?
+        (this.mode === 'list' || this.mode === 'detail' ? 'leads' : 'leadForm') :
+        this.section === 'clients' ? (this.commerceMode === 'form' ? 'contactsForm' : 'contacts') : 'network' })
+      if (this.mode === 'list' && this.section === 'leads') {
+        Button({ type: ButtonType.Circle }) {
+          if (this.loading) {
+            LoadingProgress().width(20).height(20).color($r('app.color.accent')).accessibilityLevel('no')
+          } else {
+            SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(22)
+              .fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')
+          }
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .accessibilityText(this.loading ? '读取中' : '刷新线索')
+          .enabled(!this.loading && !this.saving).onClick(() => { this.refresh(); })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     if (this.locked || !this.visible) {
       Column().width('100%').height('100%').backgroundColor($r('app.color.canvas'))
     } else {
       Column() {
-        Row({ space: 8 }) {
-          LedgerBackButton({ tapEnabled: this.canUsePrimaryMaterialAction(),
-            onBack: () => { this.onBackPress(); } })
-          Text(this.pageTitle()).fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-            .layoutWeight(1)
-          PageGuide({ topic: this.section === 'leads' ? (this.mode === 'list' || this.mode === 'detail' ? 'leads' : 'leadForm') :
-            this.section === 'clients' ? (this.commerceMode === 'form' ? 'contactsForm' : 'contacts') : 'network' })
-          if (this.mode === 'list' && this.section === 'leads') {
-            Button(this.loading ? '读取中' : '刷新', { buttonStyle: ButtonStyleMode.TEXTUAL })
-              .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-              .enabled(!this.loading && !this.saving).onClick(() => { this.refresh(); })
-          }
-        }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 12, right: 12, top: 6, bottom: 6 })
-        if (this.mode === 'list' && this.commerceMode === 'list') {
-          this.CommerceTabs()
-        }
-        if (this.section !== 'leads') {
-          CommerceWorkspace({ section: this.section, mode: $commerceMode, recordId: $commerceId, backRequest: this.commerceBack,
-            onRelated: (section: string, id: string) => { this.changeSection(section, id); } })
-            .width('100%').layoutWeight(1)
-        } else {
-        Stack({ alignContent: Alignment.Top }) {
-          Scroll(this.listScroller) {
-            Column({ space: 12 }) {
-              if (this.mode === 'list') {
-                this.Feedback()
-              }
-              this.ListContent()
-            }.width('100%').constraintSize({ maxWidth: 760 })
-              .padding({ left: 20, right: 20, top: 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
-          }.width('100%').height('100%').align(Alignment.Top)
-            .visibility(this.mode === 'list' ? Visibility.Visible : Visibility.Hidden)
-          if (this.mode !== 'list') {
-            Scroll(this.formScroller) {
-              Column({ space: 12 }) {
-                this.Feedback()
-                if (this.mode === 'detail' && this.selected) {
-                  this.DetailContent(this.selected)
-                } else if ((this.mode === 'new' || this.mode === 'edit') && this.leadStep === 'materials') {
-                  this.MaterialContent()
-                } else {
-                  this.FormContent()
+        HdsNavigation() {
+          Column() {
+            if (this.mode === 'list' && this.commerceMode === 'list') {
+              this.CommerceTabs()
+            }
+            if (this.section !== 'leads') {
+              CommerceWorkspace({ contentScroller: this.commerceScroller, section: this.section, mode: $commerceMode, recordId: $commerceId, backRequest: this.commerceBack,
+                onRelated: (section: string, id: string) => { this.changeSection(section, id); } })
+                .width('100%').layoutWeight(1)
+            } else {
+              Stack({ alignContent: Alignment.Top }) {
+                Scroll(this.listScroller) {
+                  Column({ space: 12 }) {
+                    if (this.mode === 'list') {
+                      this.Feedback()
+                    }
+                    this.ListContent()
+                  }.width('100%').constraintSize({ maxWidth: 760 })
+                    .padding({ left: 20, right: 20, top: 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
+                }.width('100%').height('100%').align(Alignment.Top)
+                  .visibility(this.mode === 'list' ? Visibility.Visible : Visibility.Hidden)
+                if (this.mode !== 'list') {
+                  Scroll(this.formScroller) {
+                    Column({ space: 12 }) {
+                      this.Feedback()
+                      if (this.mode === 'detail' && this.selected) {
+                        this.DetailContent(this.selected)
+                      } else if ((this.mode === 'new' || this.mode === 'edit') && this.leadStep === 'materials') {
+                        this.MaterialContent()
+                      } else {
+                        this.FormContent()
+                      }
+                    }.width('100%').constraintSize({ maxWidth: 760 })
+                      .padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
+                  }.width('100%').height('100%').align(Alignment.Top)
                 }
-              }.width('100%').constraintSize({ maxWidth: 760 })
-                .padding({ left: 20, right: 20, top: 10, bottom: 20 }).alignItems(HorizontalAlign.Start)
-            }.width('100%').height('100%').align(Alignment.Top)
-          }
-        }.width('100%').layoutWeight(1)
-        Column() {
-          this.PrimaryAction()
-        }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, bottom: 12 })
-        }
+              }.width('100%').layoutWeight(1)
+              Column() {
+                this.PrimaryAction()
+              }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, bottom: 12 })
+            }
+          }.width('100%').height('100%').padding({ bottom: this.safeBottom })
+        }.width('100%').height('100%').mode(NavigationMode.Stack)
+          .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+          .titleBar(harmonyTitleBar((): void => this.harmonyHeader(), this.mode === 'list' || this.section !== 'leads'))
+          .bindToScrollable([this.section === 'leads' ?
+            (this.mode === 'list' ? this.listScroller : this.formScroller) : this.commerceScroller])
       }.width('100%').height('100%')
-        .padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
-        .backgroundColor($r('app.color.canvas'))
+        .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+        .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
     }
   }
 }

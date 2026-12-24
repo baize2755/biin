@@ -172,7 +172,8 @@ final class Screen {
         if (fullPage) {
             // Capture one native layout at its full content height. No stitched frames or synthetic overlay.
             var scroll = first(android.widget.ScrollView.class);
-            height += Math.max(0, scroll.getChildAt(0).getHeight() - scroll.getHeight());
+            height += Math.max(0, scroll.getChildAt(0).getHeight() + scroll.getPaddingTop()
+                    + scroll.getPaddingBottom() - scroll.getHeight());
             root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
             root.layout(0, 0, width, height);

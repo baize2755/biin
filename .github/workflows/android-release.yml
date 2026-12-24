@@ -85,13 +85,21 @@ jobs:
           curl -fsSL --retry 2 --max-time 180 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$RUNNER_TEMP/$jar" ||
             curl -fsSL --retry 2 --max-time 180 "https://repo.maven.apache.org/maven2/$path" -o "$RUNNER_TEMP/$jar"
           echo "87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7  $RUNNER_TEMP/$jar" | sha512sum -c -
+          jar=nativeruntime-dist-compat-1.0.16.jar
+          path=org/robolectric/nativeruntime-dist-compat/1.0.16/$jar
+          curl -fsSL --retry 2 --max-time 180 "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$RUNNER_TEMP/$jar" ||
+            curl -fsSL --retry 2 --max-time 180 "https://repo.maven.apache.org/maven2/$path" -o "$RUNNER_TEMP/$jar"
+          echo "7c255b9ad5424e65fc976009489f048dcf4f1ad2a62cf9e95fa5e248359982fcb228103034ba0029b52e6fd597dbedbff574ab4fed550144cc15398419cbd05f  $RUNNER_TEMP/$jar" | sha512sum -c -
           cat > "$RUNNER_TEMP/robolectric.gradle" <<'GRADLE'
           gradle.settingsEvaluated { settings ->
               def repos = settings.dependencyResolutionManagement.repositories
               def sdk = repos.flatDir { dirs System.getenv('RUNNER_TEMP') }
               repos.exclusiveContent {
                   forRepositories(sdk)
-                  filter { includeModule 'org.robolectric', 'android-all-instrumented' }
+                  filter {
+                      includeModule 'org.robolectric', 'android-all-instrumented'
+                      includeModule 'org.robolectric', 'nativeruntime-dist-compat'
+                  }
               }
           }
           GRADLE

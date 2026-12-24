@@ -14,7 +14,7 @@ struct OverviewScreen: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 28) {
                 TodayHeader(client: client, reply: reply, hideAmounts: amountsHidden)
                 if !reply.metrics.isEmpty || reply.canWrite {
                     VStack(spacing: 14) {
@@ -54,6 +54,9 @@ struct OverviewScreen: View {
                 inbox
                 if let projects = reply.projects {
                     group("进行中的项目", items: projects, section: .projects, link: "查看全部", empty: "暂无进行中的项目")
+                }
+                if let entries = reply.recentEntries {
+                    group("最近的业务", items: entries, section: .entries, link: "查看流水", empty: "本月暂无业务")
                 }
                 shortcuts
             }
@@ -127,6 +130,16 @@ struct OverviewScreen: View {
             }
             if items.isEmpty {
                 Text(empty).font(.subheadline).foregroundStyle(.secondary)
+            } else if section == .projects || section == .entries {
+                VStack(spacing: 0) {
+                    ForEach(items.prefix(section == .projects ? 3 : 4)) { item in
+                        if item.id != items.first?.id { Divider().padding(.leading, 48) }
+                        detailLink(item, section: section).padding(.vertical, 15)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             } else {
                 ForEach(items.prefix(3)) { item in
                     detailLink(item, section: section)
@@ -153,7 +166,11 @@ struct OverviewScreen: View {
                 if section == .calendar {
                     Capsule().fill(Color.accentColor).frame(width: 3, height: 38)
                 }
-                WorkspaceRow(item: item, hideAmounts: amountsHidden)
+                if section == .projects || section == .entries {
+                    ActivityRow(item: item, project: section == .projects, hidden: amountsHidden)
+                } else {
+                    WorkspaceRow(item: item, hideAmounts: amountsHidden)
+                }
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }
             .frame(minHeight: 48)
@@ -180,6 +197,40 @@ struct OverviewScreen: View {
                 .accessibilityIdentifier("native-\(target.id)")
             }
         }
+    }
+}
+
+private struct ActivityRow: View {
+    let item: WorkspaceItem
+    let project: Bool
+    let hidden: Bool
+
+    var body: some View {
+        let tint = project ? Color.indigo : Color.teal
+        let caption = [item.date, item.subtitle, item.status].filter { !$0.isEmpty }.joined(separator: " · ")
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: project ? "folder" : "doc.text")
+                .font(.body.weight(.medium)).foregroundStyle(tint)
+                .frame(width: 36, height: 36)
+                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(OverviewPrivacy.text(item.title, hidden: hidden))
+                    .font(.body.weight(.semibold)).lineLimit(2)
+                if !caption.isEmpty {
+                    Text(OverviewPrivacy.text(caption, hidden: hidden))
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if !item.amount.isEmpty {
+                    let value = Text(hidden ? OverviewPrivacy.mask : item.amount)
+                        .font(.headline).monospacedDigit().fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        value
+                        ScrollView(.horizontal) { value }
+                    }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        }.accessibilityElement(children: .combine)
     }
 }
 

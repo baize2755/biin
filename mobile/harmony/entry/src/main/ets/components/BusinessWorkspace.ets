@@ -129,7 +129,7 @@ export struct BusinessWorkspace {
               Text(businessTitle(text(r,'title'))).layoutWeight(1).fontSize(16).lineHeight(23).fontWeight(FontWeight.Medium)
                 .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Start).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis})
               Text(text(r,'amountText')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-              Image($r('app.media.contract_forward')).width(14).height(14)
+              SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
             }.width('100%')
             Text(this.caseMetadata(r)).fontSize(13).lineHeight(19).fontColor($r('app.color.text_secondary'))
               .width('100%').textAlign(TextAlign.Start).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis})

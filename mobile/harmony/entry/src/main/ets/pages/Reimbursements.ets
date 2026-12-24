@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
@@ -527,7 +529,7 @@ struct Reimbursements {
     ForEach(recordArray(this.draftLine(this.expanded),'attachments'),(file:DataRecord)=>{
       Row(){
         LedgerMenuRow({title:text(file,'name'),subtitle:text(file,'use')==='invoice'?'发票':'其他凭证',onChoose:()=>{this.preview(file);}}).layoutWeight(1)
-        Button(){Image($r('app.media.contract_more')).width(22).height(22)}.height(44).width(44).backgroundColor(Color.Transparent).bindMenu(this.proofMenu(file)).accessibilityText('重新识别或调整附件')
+        Button(){SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')}.height(44).width(44).backgroundColor(Color.Transparent).bindMenu(this.proofMenu(file)).accessibilityText('重新识别或调整附件')
       }.width('100%')
     },(file:DataRecord)=>text(file,'id')+text(file,'use'))
     Button('添加票据或凭证').height(44).backgroundColor($r('app.color.input_surface')).fontColor($r('app.color.accent')).bindMenu(this.sourceMenu(false))
@@ -648,7 +650,7 @@ struct Reimbursements {
             Text(this.expenseTitle(row)).layoutWeight(1).fontSize(16).lineHeight(23).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Start).maxLines(2).textOverflow({overflow:TextOverflow.Ellipsis})
             Text(text(row,'amount')?'¥ '+text(row,'amount'):'待填金额').fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-            Image($r('app.media.contract_forward')).width(14).height(14).rotate({angle:this.detailLineId===text(row,'id')?90:0})
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no').rotate({angle:this.detailLineId===text(row,'id')?90:0})
           }.width('100%')
           Row({space:6}){
             Text([text(row,'date'),text(row,'merchant')].filter((item:string)=>!!item).join(' · '))
@@ -834,37 +836,50 @@ struct Reimbursements {
       onChoose:(files: Attachment[]): void => { this.useCloudVouchers(files); },
       onClose:(): void => { this.closeCloudPicker(); }})
   }
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.back(); } })
+      Text(this.title()).maxLines(1).minFontSize(14).maxFontSize(20).textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+      PageGuide({ glass: true, topic: 'reimbursements' })
+      if (this.mode==='detail' && !this.locked) {Button({ type: ButtonType.Circle }) { SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')}.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial()).bindMenu(this.detailMenu).accessibilityText('更多报销操作').enabled(!this.progress)}
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({space:9}) {
-        LedgerBackButton({ onBack: () => { this.back(); } })
-        Text(this.title()).fontSize(24).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: 'reimbursements' })
-        if (this.mode==='detail' && !this.locked) {Button(){Image($r('app.media.contract_more')).width(22).height(22)}.width(44).height(44).backgroundColor(Color.Transparent).bindMenu(this.detailMenu).accessibilityText('更多报销操作').enabled(!this.progress)}
-      }.width('100%').padding({left:12,right:16,top:8,bottom:8})
-      if (this.locked || !this.visible) { Text('请解锁账本').fontSize(16).padding(24) }
-      else {
-        Scroll(this.scroll) {
-          Column() {
-            if (this.progress) {Row({space:8}){LoadingProgress().width(18).height(18);Text(this.progress).fontSize(14).layoutWeight(1)}.width('100%').padding(12)}
-            if (this.error) {Text(this.error).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(12).backgroundColor($r('app.color.surface')).borderRadius(12)}
-            if (this.message) {Text(this.message).fontSize(14).lineHeight(23).fontColor($r('app.color.accent')).width('100%').padding(12)}
-            Column() {
-              if (!this.ready && !this.progress) {this.secondary('重新读取报销单',()=>{this.initialize();})}
-              else if (this.ready) {
-                if (this.mode==='list') {this.listPage()}
-                else if (this.mode==='draft') {this.draftPage()}
-                else if (this.mode==='detail') {this.detailPage()}
-                else if (this.mode==='advance') {this.advancePage()}
-                else {this.actionPage()}
-              }
-            }.width('100%').enabled(!this.progress)
-          }.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:8,bottom:20}).alignItems(HorizontalAlign.Start)
-        }.width('100%').layoutWeight(1)
-        if (this.ready) {Column(){this.primary()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:6,bottom:12})}
-      }
-    }.width('100%').height('100%').padding({top:this.safeTop,bottom:this.safeBottom,left:this.safeLeft,right:this.safeRight})
-      .backgroundColor($r('app.color.canvas'))
+      HdsNavigation() {
+        Column() {
+          if (this.locked || !this.visible) { Text('请解锁账本').fontSize(16).padding(24).margin({ top: this.safeTop + TITLE_BAR_HEIGHT }) }
+          else {
+            Scroll(this.scroll) {
+              Column() {
+                if (this.progress) {Row({space:8}){LoadingProgress().width(18).height(18);Text(this.progress).fontSize(14).layoutWeight(1)}.width('100%').padding(12)}
+                if (this.error) {Text(this.error).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(12).backgroundColor($r('app.color.surface')).borderRadius(12)}
+                if (this.message) {Text(this.message).fontSize(14).lineHeight(23).fontColor($r('app.color.accent')).width('100%').padding(12)}
+                Column() {
+                  if (!this.ready && !this.progress) {this.secondary('重新读取报销单',()=>{this.initialize();})}
+                  else if (this.ready) {
+                    if (this.mode==='list') {this.listPage()}
+                    else if (this.mode==='draft') {this.draftPage()}
+                    else if (this.mode==='detail') {this.detailPage()}
+                    else if (this.mode==='advance') {this.advancePage()}
+                    else {this.actionPage()}
+                  }
+                }.width('100%').enabled(!this.progress)
+              }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 20}).alignItems(HorizontalAlign.Start)
+            }.width('100%').layoutWeight(1)
+            if (this.ready) {Column(){this.primary()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:6,bottom:12})}
+          }
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.scroll])
+    }.width('100%').height('100%')
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+      .linearGradient({ angle: 158, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.32]] })
       .bindSheet($$this.cloudPickerOpen,this.cloudAttachmentSheet,{height:SheetSize.LARGE,showClose:false,
         backgroundColor:$r('app.color.canvas'),onWillDismiss:(action: DismissSheetAction): void => { this.closeCloudPicker(); action.dismiss(); }})
   }

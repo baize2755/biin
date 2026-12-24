@@ -23,8 +23,19 @@ const records = [
     lines: [{ amount: '860', purpose: '外景交通', category: '交通费', date }] }
 ];
 const samples = {
-  info: { localAccount: true, identity: { id: 'sim-user',
-    permissions: ['finance.read', 'finance.write', 'project.read', 'project.write', 'sales.read', 'sales.write'] } },
+  info: { localAccount: true, identity: { id: 'sim-user', roles: ['admin'], isWorkspaceOwner:true,
+    permissions: ['finance.read', 'finance.write', 'project.read', 'project.write', 'sales.read', 'sales.write',
+      'settings.manage','accounts.manage','procurement.approve'] } },
+  'opc/state': {
+    connected:true, origin:'https://hub.example.org', me:{code:'100001',name:'溪谷工作室',city:'广州'},
+    members:[{code:'100002',name:'松影影业',available:true,city:'宁波',headline:'商业摄影'}],
+    orders:[
+      {id:'mock-n1',from:'100002',to:'100001',fromName:'松影影业',title:'潮汐 · 航拍',status:'invited',
+        amountCents:500000,due:offset(4)},
+      {id:'mock-n2',from:'100001',to:'100002',toName:'松影影业',title:'日出剪辑',status:'accepted',
+        amountCents:320000,due:offset(8)}
+    ]
+  },
   data: { revision: 41, records },
   'projects/overview': {
     project, clientName: client.name,
@@ -140,11 +151,18 @@ async function request(action, payload = {}, status = 200) {
 }
 
 const responses = {};
-for (const action of ['overview', 'projects', 'project', 'calendar', 'entries', 'contacts', 'leads',
+for (const action of ['overview', 'network', 'projects', 'project', 'calendar', 'entries', 'contacts', 'leads',
   'tax', 'contracts', 'drive', 'reimbursements']) {
   responses[action] = await request(action, { month, id: project.id });
 }
 assert.equal(responses.projects.canCreate, true);
+assert.equal(responses.network.items[0].note, 'pending');
+assert.equal(responses.network.items[1].note, '');
+assert.equal(responses.entries.canWrite, true);
+assert.equal(responses.project.canFinance, true);
+assert.equal(responses.contacts.canReport, true);
+assert.equal(responses.overview.recentEntries[0].amount, '¥28.00');
+assert.equal(responses.overview.recentEntries[0].note, '');
 for (const operation of ['create', 'lifecycle', 'contracts', 'entry', 'edit']) {
   const input = operation === 'create' ? { operation } : { operation, id: project.id };
   await request('projectAction', input);
@@ -166,6 +184,8 @@ const event = { title: '剧本围读', start: date, end: date, revision: respons
 await request('createEvent', event, 412);
 responses.createEvent = await request('createEvent', { ...event, confirmOverlap: true });
 samples.info.identity.permissions = ['project.read'];
+await request('network', {}, 403);
+await request('contactReport', { id:client.id }, 403);
 assert.equal((await request('projects')).canCreate, false);
 await request('projectAction', { operation: 'entry', id: project.id }, 403);
 await request('projectAction', { operation: 'create' }, 403);

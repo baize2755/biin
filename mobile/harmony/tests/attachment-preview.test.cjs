@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js'));
 function harness(parse,infoFails=false){
  const src=fs.readFileSync(path.join(__dirname,'../entry/src/main/ets/pages/AttachmentPreview.ets'),'utf8');
- let text=src.slice(0,src.indexOf('  build()'))+'\n}';
+ let text=src.slice(0,src.indexOf('  @Builder'))+'\n}';
  text=text.replace(/^\s*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'').replace('struct AttachmentPreview','export class AttachmentPreview');
  const result=ts.transpileModule(text,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS},reportDiagnostics:true});
  assert.equal(result.diagnostics.length,0);

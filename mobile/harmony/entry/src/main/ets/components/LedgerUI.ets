@@ -1,3 +1,4 @@
+import { glassButtonMaterial } from './HarmonyChrome';
 import { statusTone } from '../core/LedgerStatus';
 
 @Component
@@ -7,10 +8,10 @@ export struct LedgerBackButton {
   onBack: () => void = (): void => {};
 
   build() {
-    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-      Image($r('app.media.contract_back')).width(22).height(22)
-        .fillColor($r('app.color.text_primary')).accessibilityLevel('no')
-    }.width(44).height(44).padding(0).borderRadius(14).backgroundColor(Color.Transparent)
+    Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      SymbolGlyph($r('sys.symbol.arrow_left')).fontSize(22).fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+    }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
+      .systemMaterial(glassButtonMaterial())
       .enabled(this.tapEnabled).accessibilityText(this.label).onClick(() => { this.onBack(); })
   }
 }
@@ -39,7 +40,7 @@ export struct LedgerMenuRow {
     Button() {
       Row({ space: 12 }) {
         if (this.leadingIcon) {
-          Image(this.leadingIcon).width(22).height(22).accessibilityLevel('no')
+          SymbolGlyph(this.leadingIcon).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
         }
         Column({ space: 5 }) {
           Text(this.title).fontSize(16).lineHeight(25).fontColor($r('app.color.text_primary'))
@@ -52,7 +53,7 @@ export struct LedgerMenuRow {
         if (this.value) {
           Text(this.value).fontSize(13).fontColor($r('app.color.text_secondary')).maxLines(1)
         }
-        Image($r('app.media.contract_forward')).width(16).height(16)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
       }.width('100%')
     }
     .type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 72 }).padding(16)
@@ -63,7 +64,7 @@ export struct LedgerMenuRow {
 export struct LedgerEmpty {
   @Prop title: string = '';
   @Prop subtitle: string = '';
-  build(){Column({space:10}){Image($r('app.media.contract_document')).width(36).height(36).margin({bottom:6});Text(this.title).fontSize(19).fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center);if(this.subtitle){Text(this.subtitle).fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)}}.width('100%').padding({top:44,bottom:44,left:20,right:20})}
+  build(){Column({space:10}){SymbolGlyph($r('sys.symbol.doc_text')).fontSize(36).fontColor([$r('app.color.accent')]).accessibilityLevel('no').margin({bottom:6});Text(this.title).fontSize(19).fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center);if(this.subtitle){Text(this.subtitle).fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).textAlign(TextAlign.Center)}}.width('100%').padding({top:44,bottom:44,left:20,right:20})}
 }
 
 @Component
