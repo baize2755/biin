@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {cloudSecretStorage} from '../cloud/secrets.mjs';
 import {arkChat} from '../desktop/ark-chat.mjs';
 import {companyInput,companyQueries,providerCredentials,scenes} from '../lib/company-queries.mjs';
+import {queryQcc} from '../lib/qcc.mjs';
 import {obj,fail,memberCode,number,digest} from './protocol.mjs';
 
 const day=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
@@ -32,9 +33,34 @@ function validateChat(input){
   return {messages:clean,maxTokens:number(maxTokens,'回复长度',1,16384),responseFormat};
 }
 
-export function createProviders({db,directory,commit,audit,member,allowed,query,chat=arkChat}){
+const names={qcc:'企查查',doubao:'豆包'};
+function checkedCredentials(body,provider){
+  const value=providerCredentials(body,provider);
+  if(provider==='doubao'&&value.key.length<10)fail('请核对豆包 Agent Plan 专属 API Key。');
+  return value;
+}
+
+// Keep local authorization/validation errors outside this boundary. An upstream
+// 401 is about the hub's provider account, not the studio's membership.
+async function upstream(provider,invoke,input){
+  try{return await invoke(input)}
+  catch(error){
+    const safeArk=invoke===arkChat&&error?.arkSafe===true;
+    const status=safeArk&&error.upstreamStatus||error?.status,name=names[provider];
+    if(status===401||status===403)
+      fail('中台连接'+name+'时鉴权未通过，请运营方核对服务商凭据和开通权限。',422);
+    if(status===408||status===504||['ETIMEDOUT','ABORT_ERR'].includes(error?.code)||error?.name==='TimeoutError')
+      fail('中台等待'+name+'响应超时，请运营方先核对服务商调用记录，避免重复调用。',422);
+    if(status===429)fail('中台的'+name+'调用受限，请运营方核对服务商额度。',429);
+    // Only the built-in adapters generate fixed, locally defined client errors.
+    if((invoke===queryQcc||safeArk)&&error?.status>=400&&error.status<500)throw error;
+    fail('中台未能完成'+name+'请求，请运营方检查中台出网和服务商调用记录。',422);
+  }
+}
+
+export function createProviders({db,directory,commit,audit,member,allowed,query=queryQcc,chat=arkChat}){
   db.exec(schema);
-  const lookup=companyQueries(query),active=new Map();
+  const lookup=companyQueries(input=>upstream('qcc',query,input)),active=new Map();
   const get=(sql,...args)=>db.prepare(sql).get(...args);
   const run=(sql,...args)=>db.prepare(sql).run(...args);
   const row=provider=>get('SELECT sealed FROM by_providers WHERE name=?',provider);
@@ -45,6 +71,22 @@ export function createProviders({db,directory,commit,audit,member,allowed,query,
       fs.writeFileSync(file,randomBytes(32).toString('hex'),{mode:0o600,flag:'wx',flush:true});
     if(!fs.existsSync(file)||!fs.lstatSync(file).isFile()||(process.platform!=='win32'&&(fs.statSync(file).mode&0o077)))fail('中台凭据保护文件不可用，请由管理员核对备份和权限。',409);
     return cloudSecretStorage(fs.readFileSync(file,'utf8'));
+  }
+  function credentialsFor(provider,record){
+    if(!record)fail('请先保存中台'+names[provider]+'凭据。',409);
+    try{return checkedCredentials(JSON.parse(vault().decryptString(Buffer.from(record.sealed))),provider)}
+    catch{fail('中台'+names[provider]+'凭据无法读取，请运营方核对保护文件、权限和备份。',409)}
+  }
+  // Local integrity only. Never contact the provider, reserve quota or expose
+  // configuration for a service outside this studio's grants.
+  function readiness(grants){
+    function state(provider){
+      if(grants&&!grants[provider])return 'missing';
+      const record=row(provider);
+      if(!record)return 'missing';
+      try{credentialsFor(provider,record);return 'ready'}catch{return 'unreadable'}
+    }
+    return {qcc:state('qcc'),doubao:state('doubao')};
   }
   function grant(code){
     const g=get('SELECT * FROM by_grants WHERE code=?',code);
@@ -59,15 +101,17 @@ export function createProviders({db,directory,commit,audit,member,allowed,query,
       if(body.revision!==grant(code).revision)fail('授权已更新，请刷新后再操作。',409);
       const qcc=number(body.qcc,'企查查每日上限',0,1000),doubao=number(body.doubao,'豆包每日上限',0,1000);
       if(!Array.isArray(body.scenes)||body.scenes.some(s=>!scenes.includes(s))||(qcc&&!body.scenes.length))fail('请核对获准的查询类型。');
-      if((qcc&&!row('qcc'))||(doubao&&!row('doubao')))fail('请先保存相应的中台凭据。',409);
       if((qcc||doubao)&&member(code).revoked)fail('该成员已解除接入。',409);
+      if(qcc)credentialsFor('qcc',row('qcc'));
+      if(doubao)credentialsFor('doubao',row('doubao'));
       run('INSERT INTO by_grants VALUES(?,?,?,?,1) ON CONFLICT(code) DO UPDATE SET qcc=excluded.qcc,doubao=excluded.doubao,scenes=excluded.scenes,revision=revision+1',
         code,qcc,doubao,JSON.stringify(qcc?[...new Set(body.scenes)]:[]));
       audit('ops:'+username,'provider-grant',{code,qcc,doubao});
     }else if(action==='save'||action==='clear'){
       if(!['qcc','doubao'].includes(provider))fail('请选择服务。');
       if(action==='save'){
-        const sealed=vault(true).encryptString(JSON.stringify(providerCredentials(body,provider)));
+        const input=checkedCredentials(body,provider);
+        const sealed=vault(true).encryptString(JSON.stringify(input));
         run('INSERT OR REPLACE INTO by_providers VALUES(?,?)',provider,sealed);
       }else{
         run('DELETE FROM by_providers WHERE name=?',provider);
@@ -75,12 +119,12 @@ export function createProviders({db,directory,commit,audit,member,allowed,query,
       }
       audit('ops:'+username,'provider-'+provider+'-'+action,{});
     }else if(action!=='status')fail('无此服务设置。');
-    return {qcc:!!row('qcc'),doubao:!!row('doubao'),grants:db.prepare('SELECT code FROM by_grants').all().map(({code})=>grant(code))};
+    return {qcc:!!row('qcc'),doubao:!!row('doubao'),readiness:readiness(),grants:db.prepare('SELECT code FROM by_grants').all().map(({code})=>grant(code))};
   }
   async function serve(code,body){
     const {provider}=obj(body);
     const g=grant(code);
-    if(body.action==='grants')return {grants:g};
+    if(body.action==='grants')return {grants:{...g,readiness:readiness(g)}};
     if(!['qcc','doubao'].includes(provider)||body.action!=='use')fail('未知服务。');
     const record=row(provider);
     const check=()=>{
@@ -99,7 +143,7 @@ export function createProviders({db,directory,commit,audit,member,allowed,query,
         audit(code,'provider-use-'+provider,{scene:provider==='qcc'?body.input.scene:'chat'});
       });
     }
-    const credentials=JSON.parse(vault().decryptString(Buffer.from(record.sealed)));
+    const credentials=credentialsFor(provider,record);
     let result;
     if(provider==='qcc'){
       const input=companyInput(body.input);
@@ -110,7 +154,7 @@ export function createProviders({db,directory,commit,audit,member,allowed,query,
       reserve();
       active.set(code,(active.get(code)||0)+1);
       try{
-        const {text,usage}=await chat({...request,key:credentials.key,timeout:110000,retries:0});
+        const {text,usage}=await upstream('doubao',chat,{...request,key:credentials.key,timeout:110000,retries:0});
         result={text,usage};
       }finally{active.set(code,active.get(code)-1)}
     }

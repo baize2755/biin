@@ -91,7 +91,7 @@ export async function arkChat({mode='agent_plan',key,messages,maxTokens,fetcher=
    if(!timeoutHit&&attempt<retries&&(http===429||[500,502,503,504].includes(http))&&wait<=5000&&Date.now()+wait<cutOff){
     await delay(wait);continue;
    }
-   throw describe(http,e?.code||e?.error?.code,images,timeoutHit);
+   throw Object.assign(describe(http,e?.code||e?.error?.code,images,timeoutHit),{upstreamStatus:http});
   }
  }
 }

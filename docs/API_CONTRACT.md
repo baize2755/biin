@@ -2,6 +2,12 @@
 
 本文以 3.5.2 交付包为起点，按工单维护接口索引。改动公共接口时同步更新本文、消费端和契约测试。
 
+## BIIN-050 · 服务来源与双入口自检
+
+- 现有成员通道 POST /v1/providers 的 grants 在已授权服务上可附 readiness，值为 ready、missing 或 unreadable。仅反映中台存储可读性，不代表外部服务商可用。旧中台省略此字段时保持兼容。管理端 status 的同名字段仅供主管理员。供应商鉴权失败及出网异常返回固定提示与 422，限流返回 429。
+- 工作台主账号 POST /ledger/api/opc/providers 的 status、grants 可附 notice、各项 problem 和 recovery。后者包含当前 origin、code、revision、providers。主账号核对后发送 action 为 reconnect、confirmed 为 true，并带回 revision 和 providers。服务器重新核对当前成员、原有选择、实时授权及凭据可读性。仅修复旧绑定，不改变自有服务或授权范围，不调用付费接口。
+- 原号恢复限原签名入口、原编号和可证明的原选择。换号或缺少证明不自动迁移。升级包和协作附件允许较长等待，所有连接继续使用保存的签名入口，不跟随重定向，不改端口重发。
+
 ## BIIN-045 · 税务日历与协作入口
 
 - 工作台 /ledger/api/mobile/tax-reminders 在原财务读权限下返回 calendar，包含 enabled 与 kinds。各 events 项附 calendarSelected。设置以 settings.taxCalendar 按工作台保存。未设置沿用全部适用事项，非法旧值按关闭处理。kinds 仅接受无重复的 vat、cit、pit、stamp、ad、input、yearend、annual、evidence，开启至少一项。不会扩展实际税费种或改变日期与登记。

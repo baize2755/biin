@@ -189,20 +189,23 @@ test('续期保留旧入口，自检用临时身份核对两种签名，错配�
   assert.notEqual(renew().status,0);
   write('common',common);
  }
- let wrong=false,redirect=false;
+ let wrong=false,redirect=false,blocked=false;
  t.mock.method(http,'request',(url,options,callback)=>request(address+url.pathname,options,callback));
  t.mock.method(https,'request',(url,options,callback)=>{
   const target=wrong?primary:url.origin;
   assert.equal(options.rejectUnauthorized,true);
   return request(address+url.pathname,{method:options.method,headers:{...options.headers,...proxy(target)},agent:false},res=>{
    if(redirect&&url.origin===previous)res.statusCode=308;
+   if(blocked&&url.origin===previous&&url.pathname==='/v1/providers')res.statusCode=404;
    callback(res);
   });
  });
  assert.match(await checkHubInvites({dir,file}),/验签隔离通过/);
  assert.equal(hub.db.prepare('SELECT COUNT(*) AS n FROM nonces').get().n,0);
  assert.equal(hub.list().length,0);
- wrong=true;
+ blocked=true;
+ await assert.rejects(checkHubInvites({dir,file}),/旧协作入口的企业服务/);
+ blocked=false;wrong=true;
  await assert.rejects(checkHubInvites({dir,file}),/验签检查未通过/);
  wrong=false;redirect=true;
  await assert.rejects(checkHubInvites({dir,file}),/重定向/);

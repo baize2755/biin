@@ -3651,6 +3651,12 @@ button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
 .qcc-allowance strong{color:#183554;font-weight:600}
 .qcc-options{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);padding-top:14px;margin-top:6px;border-top:1px solid #dce7ef}
 
+.company-services .qcc-recovery{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:17px 18px;border:1px solid #d5e5e7;border-radius:16px;background:linear-gradient(115deg,#edf4ff,#e6f7f1);overflow-wrap:anywhere}
+.company-services .qcc-recovery :is(h3,p){margin:0}
+.company-services .qcc-recovery h3{font-size:16px;color:#203c63}
+.company-services .qcc-recovery button{min-height:44px;justify-self:start}
+@media (max-width:480px){.company-services .qcc-recovery button{width:100%}}
+
 /* Shared workspace and desktop renderer. The star never floats over a field. */
 .app-shell,.biin-star-panel{--biin-indigo:#354da4;--biin-mint:#08786d;--biin-wash:linear-gradient(112deg,#eeeefe 0%,#edf6fc 49%,#e1f6f0 100%)}
 .app-shell .main-shell{background:linear-gradient(105deg,#ebeffb 0%,#eaf6f6 100%) top / 100% 185px no-repeat,var(--bg)}

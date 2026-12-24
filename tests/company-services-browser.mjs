@@ -2,7 +2,8 @@
 import {queryQcc} from '../lib/qcc.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,existsSync} from 'node:fs';
+import {cloudSecretStorage} from '../cloud/secrets.mjs';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
@@ -126,6 +127,26 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  assert.deepEqual(await settings.locator('.qcc-source').allTextContents(),['中台授权','中台授权']);
  assert.equal(await settings.locator('.qcc-service select').count(),0);
  await wait(settings,'剩余 3 次');
+ // Reproduce a pre-upgrade workspace with both pins left on a previous key.
+ const file=join(app.dataRoot,'workspace-providers.bin');
+ const safe=cloudSecretStorage(app.bearer.Authorization.slice('Bearer '.length));
+ const prior=JSON.parse(safe.decryptString(readFileSync(file)));
+ assert.ok(prior.qccHub&&prior.doubaoHub);
+ prior.qccHub=prior.doubaoHub=secret();
+ writeFileSync(file,safe.encryptString(JSON.stringify(prior)));
+ await click(settings,'查看中台授权');
+ const confirm=settings.getByRole('button',{name:'确认并恢复授权'});
+ await confirm.waitFor();
+ assert.deepEqual(await settings.locator('.qcc-source').allTextContents(),['待恢复','待恢复']);
+ if(process.env.BIIN_COMPANY_SHOTS){
+  await opc.setViewportSize({width:360,height:820});
+  await settings.screenshot({path:join(process.env.BIIN_COMPANY_SHOTS,'recovery-narrow.png')});
+ }
+ await confirm.click();
+ await wait(settings,'已恢复当前柏应号的中台授权。');
+ assert.equal(await confirm.count(),0);
+ assert.deepEqual(await settings.locator('.qcc-source').allTextContents(),['中台授权','中台授权']);
+ assert.equal(queries.length+generated.length,0);
  if(process.env.BIIN_COMPANY_SHOTS){
   await opc.setViewportSize({width:390,height:844});
   await settings.screenshot({path:join(process.env.BIIN_COMPANY_SHOTS,'services-narrow.png')});
