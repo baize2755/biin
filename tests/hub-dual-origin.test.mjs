@@ -278,3 +278,49 @@ test('工作台区分 308、上游异常和签名错误，拒绝重发并隐藏�
  assert.match(opcProblem({code:'ERR_TLS_CERT_ALTNAME_INVALID'}),/OPC-TLS/);
  assert.doesNotMatch(opcProblem(Error('secret')),/secret/);
 });
+
+test('工作台按实收偏移分片，旧签名与跨端口接续有效，其他包维持 2 MiB',async t=>{
+ const {open,dir,packet}=setup(t);
+ process.env.BIIN_PUBLIC_ORIGIN_ALIASES=previous;
+ const hub=open(),{send}=await serve(t,hub);
+ const ticket=readInvite(hub.invite({})).ticket;
+ const actor=hub.process('join',packet(primary,'join',{ticket,name:'示例工作室'}));
+ const key=generateKeyPairSync('ed25519').privateKey;
+ const folder=path.join(dir,'releases'),catalog=path.join(folder,'catalog.json');
+ fs.mkdirSync(folder);
+ fs.writeFileSync(path.join(folder,'release-signing.pem'),key.export({format:'pem',type:'pkcs8'}));
+ const limit=512*1024,bytes=randomBytes(4*limit+29);
+ function release(platform,name,last){
+  const id='01234567-0000-4000-8000-0123456789a'+last;
+  fs.writeFileSync(path.join(folder,id),bytes);
+  return signRecord({id,origin:primary,platform,version:'3.6.3',notes:'测试分片',at:new Date().toISOString(),
+   name,size:bytes.length,sha256:digest(bytes),url:''},key);
+ }
+ const workspace=release('workspace','test.bup',1),mobile=release('harmony','test.hap',2);
+ const rows=JSON.stringify([workspace,mobile]);
+ fs.writeFileSync(catalog,rows);
+ const request=(origin,id,offset)=>send('/v1/releases/file',proxy(origin),packet(origin,'releases/file',{id,offset}));
+ const pieces=[];
+ for(let offset=0;offset<bytes.length;){
+  const origin=pieces.length%2?previous:primary;
+  const {status,body}=await request(origin,workspace.id,offset);
+  assert.equal(status,200);
+  assert.equal(body.id,workspace.id);
+  assert.equal(body.offset,offset);
+  const part=Buffer.from(body.base64,'base64');
+  assert.equal(part.length,Math.min(limit,bytes.length-offset));
+  pieces.push(part);offset+=part.length;
+ }
+ assert.equal(pieces.length,5);
+ assert.deepEqual(Buffer.concat(pieces),bytes);
+ const unaligned=await request(primary,workspace.id,19);
+ assert.deepEqual(Buffer.from(unaligned.body.base64,'base64'),bytes.subarray(19,19+limit));
+ for(const offset of [-1,bytes.length,1.5])assert.equal((await request(primary,workspace.id,offset)).status,400);
+ const other=await request(previous,mobile.id,0);
+ assert.deepEqual(Buffer.from(other.body.base64,'base64'),bytes.subarray(0,2*1024*1024));
+ assert.equal(fs.readFileSync(catalog,'utf8'),rows);
+ fs.writeFileSync(catalog,JSON.stringify([{...workspace,withdrawn:true},mobile]));
+ assert.equal((await request(primary,workspace.id,limit)).status,404);
+ hub.revoke(actor.me.code);
+ assert.equal((await request(previous,mobile.id,0)).status,401);
+});

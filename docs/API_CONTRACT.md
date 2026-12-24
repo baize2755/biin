@@ -220,7 +220,7 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 - GET `/admin/session` 返回登录身份与 CSRF，或匿名状态 `needsSetup`、`managementOrigin` 和仅限有效开通会话的 `setup`。POST `/admin/setup` 提交账号及密码，只有首次主管理员可以改名。旧私有入口兼容原票据提交。已开通实例及密码恢复期间均禁止再次初始化。
 - 日常使用 POST `/admin/login`、`/admin/logout`，GET `/admin/state`、POST `/admin/command`。会话最长 8 小时，权限、停用和重置操作沿用原规则。
 - `/admin/releases/list`、`/admin/releases/download`（GET），`/admin/releases/publish`、`/admin/releases/withdraw`（写动作）；供授权管理员。
-- `POST /v1/releases/list` 与 `POST /v1/releases/file` 为签名成员接口，目录版本、文件下载、摘要及签名的校验由 `network/releases.mjs` 与 `cloud/updates.mjs` 完成。发布不是自动升级所有实例；OTA 工作台包和多平台桌面安装器是不同发行渠道。发布管理必须同时校验签名、版本兼容、文件摘要。
+- `POST /v1/releases/list` 与 `POST /v1/releases/file` 为签名成员接口，目录版本、文件下载、摘要及签名的校验由 `network/releases.mjs` 与 `cloud/updates.mjs` 完成。发布不是自动升级所有实例；OTA 工作台包和多平台桌面安装器是不同发行渠道。发布管理必须同时校验签名、版本兼容、文件摘要。 中台 3.6.3 起，工作台程序包每片最多 512 KiB，其他平台仍为 2 MiB。offset 表示文件原始字节位置，客户端按每次解码后的实际字节数推进，直到签名记录中的完整长度并核对摘要。
 
 ## AI 组队契约
 

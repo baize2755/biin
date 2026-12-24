@@ -118,7 +118,7 @@ fi
 check_live(){
  local i
  for i in {1..25}; do
-  if curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8790/health 2>/dev/null | grep -Fq '"hubVersion":"3.6.2"'; then
+  if curl -q --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8790/health 2>/dev/null | grep -Fq '"hubVersion":"3.6.3"'; then
    probe && return 0
   fi
   sleep 1
