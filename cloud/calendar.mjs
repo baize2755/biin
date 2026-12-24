@@ -207,7 +207,7 @@ export function createCalendar({store,saveOps,opc,crm,askAI,serial=fn=>fn()}){
   // Only private authenticated calendars. Never add tax events to calendarRows,
   // which is also used for the public screen and partner availability.
   if(actor?.permissions?.includes('finance.read')){
-   for(const item of taxTimeline(records))events.push({
+   for(const item of taxTimeline(records))if(item.calendarSelected)events.push({
     id:'tax:'+item.id,kind:'tax',ref:item.id,title:item.title,start:item.dueDate,end:item.dueDate,
     detail:item.period+' · '+item.source,note:item.detail,done:item.done,busy:false,editable:false
    });

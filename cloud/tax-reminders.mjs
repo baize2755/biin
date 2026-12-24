@@ -1,5 +1,5 @@
 import {taxTimeline,taxDashboard,taxToday,taxProfile} from '../lib/tax-reminders.mjs';
-import {configureTaxProfile,profileKeys,validTaxProfile,validTaxDate} from '../lib/tax-profile.mjs';
+import {configureTaxProfile,profileKeys,validTaxProfile,validTaxDate,validTaxCalendar} from '../lib/tax-profile.mjs';
 import {analyzeTax} from './tax-advice.mjs';
 
 function fail(message,status=400){throw Object.assign(Error(message),{status})}
@@ -42,8 +42,14 @@ export function createTaxService({store,saveOps,ask,status,now=taxToday}){
   const settings=records.find(r=>r.kind==='settings');
   if(!settings)fail('请先完善公司资料。',409);
   let profile=taxProfile(records,today);
-  if(body.action==='configure'){
-   fields(body,['action','profile','month','revision']);
+  const updatesCalendar=Object.hasOwn(body,'calendar');
+  if(updatesCalendar&&!validTaxCalendar(body.calendar))fail('请核对日历范围，开启时至少选择一项税务提醒。');
+  if(body.action==='calendar'){
+   fields(body,['action','calendar','month','revision']);
+   if(!updatesCalendar)fail('请选择加入全局日历的税务事项。');
+   if(profile.vatType==='unknown')fail('请先完成税务提醒设置。',409);
+  }else if(body.action==='configure'){
+   fields(body,['action','profile','month','revision','calendar']);
    fields(body.profile,profileKeys);
    if(!profileKeys.every(k=>Object.hasOwn(body.profile,k)))fail('请补全税务提醒设置。');
    profile=configureTaxProfile(profile,body.profile,today);
@@ -62,7 +68,7 @@ export function createTaxService({store,saveOps,ask,status,now=taxToday}){
    }
   }else fail('无法识别的税务提醒操作。');
   if(!validTaxProfile(profile))fail('请检查纳税人身份、周期和提醒日期。');
-  await saveOps([{action:'save',record:{...settings,taxReminders:profile}}],revision,'维护税务提醒，不代表实际申报');
+  await saveOps([{action:'save',record:{...settings,taxReminders:profile,...(updatesCalendar?{taxCalendar:body.calendar}:{})}}],revision,'维护税务提醒，不代表实际申报');
   return dashboard(store.snapshot());
  };
 }

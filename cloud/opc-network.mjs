@@ -17,17 +17,35 @@ import {calendarBusy} from '../lib/calendar.mjs';
 import {rememberCalendarOrders,personalCalendar} from './calendar.mjs';
 import {adoptOrders,projectGroup,recognizeCosts,costOriginal} from './partner-projects.mjs';
 import {budgetSnapshot,canSubmitSheet} from '../lib/partner-budget.mjs';
-import {validOpcSnapshot} from '../lib/opc-snapshot.mjs';
+import {validOpcSnapshot,sameHubHost} from '../lib/opc-snapshot.mjs';
 import {canSync,publicTimeline} from '../lib/project-share.mjs';
 
 const reserved=new net.BlockList();
 for(const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169.254.0.0/16','172.16.0.0/12','192.0.0.0/24','192.0.2.0/24','192.168.0.0/16','198.18.0.0/15','198.51.100.0/24','203.0.113.0/24','224.0.0.0/3']){
  const [ip,bits]=subnet.split('/');reserved.addSubnet(ip,+bits,'ipv4');
 }
+class HubUnavailable extends Error {
+ constructor(message,status=503){super(message);this.status=status}
+}
+
+// Only fixed local descriptions are safe to surface for upstream errors.
+export function opcProblem(error){
+ if(error instanceof HubUnavailable)return error.message;
+ if(error?.status>=400&&error.status<500)return error.message;
+ if(['ENOTFOUND','EAI_AGAIN'].includes(error?.code))return '无法解析协作域名，请核对网络和域名设置。 [OPC-DNS]';
+ if(['CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID','UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT'].includes(error?.code))
+  return '协作入口的证书未通过校验，请运营方检查域名和证书。 [OPC-TLS]';
+ if(['ABORT_ERR','ETIMEDOUT'].includes(error?.code))return '协作入口响应超时，请稍后重新连接。 [OPC-TIMEOUT]';
+ return '暂时无法连接协作网络，工作台其他功能可以正常使用。';
+}
 export async function remote(origin,op,envelope){
- const url=new URL('/v1/'+op,validateOrigin(origin));
+ return hubRequest(origin,'/v1/'+op,op,envelope);
+}
+async function hubRequest(origin,route,op,envelope){
+ const url=new URL(route,validateOrigin(origin));
  const local=url.protocol==='http:';
- const options={agent:false,method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(op==='providers'?(envelope?.data?.action==='grants'?4500:120000):12500)};
+ const probe=route==='/health';
+ const options={agent:false,method:probe?'GET':'POST',headers:probe?{}:{'content-type':'application/json'},signal:AbortSignal.timeout(op==='providers'?(envelope?.data?.action==='grants'?4500:120000):12500)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
  if(!local){
   const host=url.hostname.replace(/^\[|\]$/g,'');
@@ -39,20 +57,40 @@ export async function remote(origin,op,envelope){
  }
  const response=await new Promise((resolve,reject)=>{
   const request=(local?http:https).request(url,options,res=>{
+   const status=res.statusCode;
+   if(status>=300&&status<400||status>=500){
+    res.destroy();
+    const reason=status<400?'协作接口被重定向。请运营方保留原端口的 API 反向代理，无需重新加入。':'协作服务暂不可用，请运营方检查中台和反向代理。';
+    reject(new HubUnavailable(reason+' [OPC-HTTP-'+status+']'));
+    return;
+   }
    const buffers=[];let n=0;
-   res.on('data',d=>{n+=d.length;if(n>48*1024*1024){res.destroy(new Error('网络数据过大'));return}buffers.push(d)});
+   res.on('data',d=>{n+=d.length;if(n>(probe?4096:48*1024*1024)){res.destroy(new Error('网络数据过大'));return}buffers.push(d)});
    res.on('error',reject);
-   res.on('end',()=>{try{resolve({status:res.statusCode,payload:JSON.parse(Buffer.concat(buffers).toString('utf8'))})}catch{reject(Error('无效响应'))}});
+   res.on('end',()=>{try{resolve({status:res.statusCode,payload:JSON.parse(Buffer.concat(buffers).toString('utf8'))})}catch{reject(new HubUnavailable('协作接口没有返回有效数据，请检查协作域名和端口。 [OPC-RESPONSE]'))}});
   });
   request.on('error',reject);
-  request.end(JSON.stringify(envelope));
+  request.end(probe?undefined:JSON.stringify(envelope));
  });
  if(response.status!==200){
+  if(response.status===401&&response.payload?.error==='工作台签名校验未通过。')
+   throw new HubUnavailable('协作签名与入口不匹配，请运营方核对原域名、端口和兼容入口。 [OPC-SIGNATURE]',403);
   if(response.status>=400&&response.status<500)fail(String(response.payload.error||'请核对协作请求。').slice(0,300),response.status===401?403:response.status);
   fail('协作网络不可用。',503);
  }
  return response.payload;
 }
+// The invitation itself is never sent to a redirected or unverified destination.
+// Preserve the original identity used by local project, file and finance references.
+export async function recoveryOrigin(previous,invitation,check=origin=>hubRequest(origin,'/health')){
+ if(previous===invitation)return previous;
+ if(sameHubHost(previous,invitation)){
+  const response=await check(previous);
+  if(response?.ok===true&&response.origin===previous&&response.canonicalOrigin===invitation)return previous;
+ }
+ fail('恢复原号需要原协作网络的邀请，请核对地址。',409);
+}
+
 const empty=()=>({connected:false,origin:'',me:null,members:[],orders:[],canInvite:false});
 export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,exclusive}){
  const file=path.join(root,'opc-connection.bin');
@@ -180,8 +218,8 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
    const previous=c?.code?c:c?.old||oldBudget();
    if(routeName!=='join')confirmIdentity(body,previous);
    else if(active)fail('工作台已接入，请刷新。',409);
-   const {ticket,origin}=readInvite(body.invitation);
-   if(restoring&&origin!==previous.origin)fail('恢复原号需要原协作网络的邀请，请核对地址。',409);
+   const {ticket,origin:invited}=readInvite(body.invitation);
+   const origin=restoring?await recoveryOrigin(previous.origin,invited):invited;
    data=clean('join',restoring?{ticket,restore:previous.code}:{ticket,name:body.name,city:body.city});
    c=prepareJoin(c,previous?.code?archive(previous):null,origin,ticket);
   }else{

@@ -1,7 +1,7 @@
 import {FinanceHighlight,useOpenFunds} from './JointFinance';
 import { useEffect, useState, useRef, type ReactNode, type CSSProperties } from 'react';
 import { Unplug, ShieldCheck, ArrowRightLeft, Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
-import {httpsValid,validOpcSnapshot} from '../lib/opc-snapshot.mjs';
+import {httpsValid,validOpcSnapshot,sameHubHost} from '../lib/opc-snapshot.mjs';
 import {availableActions,pending,pendingOrders,uniqueOrders} from '../lib/order-inbox.mjs';
 import {CostCard,type Sheet as CostSheet} from './ProjectPartners';
 import Partnerships,{OfflineBudget} from './Partnerships';
@@ -594,7 +594,8 @@ function RecoverySheet({mode,info,invite,workspaceName,busy,request,close}:{
  const [ticket,fill]=useState(invite),[name,rename]=useState(workspaceName.slice(0,50)),[checked,check]=useState(false),[error,fail]=useState('');
  const restore=mode==='restore',forget=mode==='forget';
  let origin='';try{origin=new URL(ticket.trim()).origin}catch{}
- const mismatch=restore&&!!origin&&origin!==info.origin;
+ const changedPort=restore&&sameHubHost(info.origin,origin);
+ const mismatch=restore&&!!origin&&origin!==info.origin&&!changedPort;
  const canSubmit=forget?checked:ticket.trim()&&!mismatch&&(restore||(checked&&name.trim()));
  const submit=async()=>{
   if(!canSubmit||busy)return;
@@ -615,6 +616,7 @@ function RecoverySheet({mode,info,invite,workspaceName,busy,request,close}:{
      <label className="op-field"><span>{restore?'恢复邀请':'新邀请链接'}</span>
       <input type="password" required autoComplete="off" maxLength={600} placeholder={restore?'粘贴原号的完整恢复邀请':'粘贴新连接的完整邀请'} value={ticket} disabled={busy} onChange={e=>{fill(e.currentTarget.value);fail('');check(false)}}/>
      </label>
+     {changedPort&&<small>邀请端口已变更。确认时将先向原入口核对，核对成功后再接回原号。</small>}
      {mismatch?<span role="alert" className="op-warn">邀请地址和原中台不同。请核对恢复邀请。</span>:origin&&<small>请核对邀请来源　{origin}</small>}
      {restore?<small>原来的加入链接不能重复使用。恢复后，请核对排期共享、豆包与企查查授权。</small>:
       <label className="op-field"><span>我的公开名称</span><input required maxLength={50} value={name} disabled={busy} onChange={e=>rename(e.currentTarget.value)}/></label>}
@@ -636,6 +638,8 @@ function RecoveryPanel({info,reason,detail,busy,retry,open}:{
  info:Connection;reason:'offline'|'revoked'|'detached';detail:string;busy:boolean;retry:()=>void;open:(mode:RecoveryMode)=>void;
 }){
  const offline=reason==='offline';
+ const problem=detail.match(/\[OPC-(HTTP-\d{3}|SIGNATURE|TLS|DNS|TIMEOUT|RESPONSE)\]/)?.[1]||'OFFLINE';
+ const [observed]=useState(()=>new Date().toISOString());
  return <section className="op-recovery" aria-label="连接管理">
   <div className="op-recovery-copy">
    <div className="op-with-icon">{offline?<Unplug/>:<ShieldCheck/>}{offline?'连接中断':reason==='revoked'?'中台已解除接入':'本地已断开'}</div>
@@ -650,6 +654,7 @@ function RecoveryPanel({info,reason,detail,busy,retry,open}:{
   </div>
   <div className="op-recovery-id">
    <small>原柏应号</small><strong>{info.code}</strong><small>{info.origin}</small>
+   {offline&&<Clip label="复制连接诊断" text={['柏应工作台 · 协作网络',observed,info.origin+'/v1/state','OPC-'+problem].join('\n')}/>}
    {offline&&<button className="op-btn op-plain" type="button" disabled={busy} onClick={()=>open('forget')}>仅断开本地连接</button>}
   </div>
  </section>

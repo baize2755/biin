@@ -168,7 +168,20 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   const desk=page.getByRole('region',{name:'智能税务提醒'});
   await btn('提醒设置',desk).click();
   await desk.getByLabel('增值税纳税人身份').selectOption('general');
-  await near('taxAlerts',desk.getByLabel('增值税纳税人身份'),'增值税纳税人身份','按核定信息选择身份和周期，确认适用税费后保存。',370);
+  const toggle=desk.getByRole('switch',{name:'加入全局日历和待办'});
+  await desk.getByRole('button',{name:/选择事项/}).click();
+  await center(desk.locator('.tr29-calendar'));
+  await capture('taxAlerts',toggle,'加入全局日历和待办','选择要显示的税务事项，保存提醒设置。关闭后保留选择。',async()=>{
+    const box=await desk.locator('.tr29-calendar').boundingBox();
+    return clip(2*Math.floor((box.y-6)/2),2*Math.ceil((box.height+12)/2));
+  });
+  if(process.env.BIIN_GUIDE_CAPTURE_TAX){
+    const manifest=new URL('core.json',out);
+    const {bytes,...pointer}=info.taxAlerts;
+    fs.writeFileSync(new URL('taxAlerts.png',out),bytes);
+    fs.writeFileSync(manifest,JSON.stringify({...JSON.parse(fs.readFileSync(manifest,'utf8')),taxAlerts:pointer},null,2)+'\n');
+    return;
+  }
   await btn('保存提醒设置',desk).click();
   await near('taxEvidence',btn('催票清单',desk),'催票清单','查看待补凭证与待确认进项。按需切到 AI 分析。',320);
   await near('close',page.getByRole('button',{name:/查漏补缺/}).first(),'查漏补缺','查看缺项，核对账实，准备月结。');

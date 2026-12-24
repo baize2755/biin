@@ -1705,6 +1705,17 @@ body:has(.baice-focus) .fl-refresh{display:none}
  .baice-shell .topbar:has(.tr29-alert){padding-inline:12px;gap:8px}
 }
 
+.tr29 .tr29-calendar{min-width:0;background:var(--tr-paper,#fff);border:1px solid var(--tr-line);border-radius:13px;padding:12px 16px}
+.tr29 .tr29-calendar .tr29-between label{font-weight:650;font-size:15px}
+.tr29 .tr29-calendar .tr29-grid{border-top:1px solid var(--tr-line);margin-top:12px;padding:10px 0;gap:4px 16px}
+.tr29 .tr29-calendar button{padding-inline:6px}
+.tr29 .tr29-calendar input[role=switch]{appearance:none;width:38px;height:23px;border:0;border-radius:16px;background:#728096;cursor:pointer;padding:3px}
+.tr29 .tr29-calendar input[role=switch]::before{display:block;content:'';width:17px;height:17px;background:white;border-radius:50%}
+.tr29 .tr29-calendar input[role=switch]:checked{background:var(--tr-accent)}
+.tr29 .tr29-calendar input[role=switch]:checked::before{transform:translateX(15px)}
+@media(forced-colors:active){.tr29 .tr29-calendar input[role=switch]{appearance:auto}.tr29 .tr29-calendar input[role=switch]::before{display:none}}
+@media(min-width:1000px){.tr29 .tr29-calendar .tr29-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
 /* Shared library and picker. Scoped so the same component fits the full workspace and stacked native dialogs. */
 dialog.drv-dialog {width:min(1090px,96vw);max-width:96vw;max-height:94dvh;margin:auto;inset:0;border:0;border-radius:18px;padding:0;color:inherit;box-shadow:0 22px 85px #0d252849;background:white;overflow:auto}
 dialog.drv-dialog::backdrop {background:#14222c70;backdrop-filter:blur(3px)}

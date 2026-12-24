@@ -1,5 +1,5 @@
 import {HomeAmountsHidden,useHomePrivacy,useHomeText} from './HomeAmounts';
-import {taxDashboard,taxToday} from '../lib/tax-reminders.mjs';
+import {taxDashboard,taxToday,taxTodoItems} from '../lib/tax-reminders.mjs';
 import {useOpenFunds} from './JointFinance';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowRight,CalendarDays,UserRoundPlus,Plus,FolderOpen,ArrowDownLeft,ArrowUpRight,Check,Wallet,Handshake,ChevronRight,Settings2,RefreshCw} from 'lucide-react';
@@ -8,7 +8,7 @@ import {TodayAssistant} from './TodayAssistant';
 import {cents,money,monthlyFlow} from '../lib/ledger.mjs';
 import {projectBucket,projectStage} from './ProjectDisplay';
 type Row=Record<string,any>;
-export default function WorkspaceHome({account,agenda,month,setMonth,records,calc,rights,network,partnerData,onOrder,onPartnership,go,open,detail,collaborate,sales,bill}:any){
+export default function WorkspaceHome({account,agenda,month,setMonth,records,calc,rights,network,partnerData,onOrder,onPartnership,go,openTax,open,detail,collaborate,sales,bill}:any){
  const {hidden,button}=useHomePrivacy(account);
  const [crm,setCrm]=useState<Row|null>(null),[loading,setLoading]=useState(true),[cycle,reload]=useState(0);
  const [filter,setFilter]=useState('全部');
@@ -78,9 +78,8 @@ export default function WorkspaceHome({account,agenda,month,setMonth,records,cal
   if(missingCount)push('财务',missingCount+' 笔成本待补凭证 · ¥'+money(missingFen),'截至 '+tax.evidence.asOf+' · 查看催票清单','',()=>go('tax'));
   if(pendingCount)push('财务',pendingCount+' 笔进项待确认',month+' · 核对抵扣资格和税差','',()=>go('tax'));
  }
- for(const item of tax?.events||[]){
-  if(item.done||item.status==='later')continue;
-  inbox.push({id:'tax-'+item.id,type:'财务',text:item.title,desc:item.period+' · '+item.source+(item.days<0?' · 待核实':''),day:item.dueDate,run:()=>go('tax')});
+ for(const item of taxTodoItems(tax?.events||[])){
+  inbox.push({id:item.id,type:'税务',text:item.title,desc:item.detail,day:item.day,run:()=>openTax(item.target)});
  }
  inbox.sort(compareInbox);
  const todos=inbox.filter(i=>filter==='全部'||filter===i.type);
@@ -110,10 +109,10 @@ export default function WorkspaceHome({account,agenda,month,setMonth,records,cal
  {incomplete&&calc.projects.length===0?<section className="bw-box bw-steps"><div className="bw-label"><h2>开始使用</h2><span>资料可分次完善</span></div><div>{helpItems.map((i,k)=><button key={i.title} onClick={i.fn}><i>{i.ok?<Check/>:k+1}</i><b>{i.title}</b><span>{i.text}</span></button>)}</div></section>:null}
  {agenda}<div className="bw-columns">
  <section className="bw-box" id="bw-todo-panel" ref={todoPanel}><div className="bw-label"><h2>待处理 <small>{inbox.length}</small></h2><button aria-label="刷新待办" title="刷新待办" onClick={()=>{reload(id=>id+1);net?.reload?.()}}><RefreshCw className={loading||net?.pending?'spin':''}/></button></div>
- <div className="bw-filter">{['全部','协作','商务','项目','财务'].filter(x=>x!=='商务'||rights).filter(x=>x!=='协作'||network).map(x=><button aria-pressed={x===filter} key={x} onClick={()=>setFilter(x)}>{x}{x==='协作'&&pendingCount>0&&<span className="bw-count-number">{pendingCount}</span>}</button>)}</div>
+ <div className="bw-filter">{['全部','协作','商务','项目','财务','税务'].filter(x=>x!=='商务'||rights).filter(x=>x!=='协作'||network).map(x=><button aria-pressed={x===filter} key={x} onClick={()=>setFilter(x)}>{x}{x==='协作'&&pendingCount>0&&<span className="bw-count-number">{pendingCount}</span>}</button>)}</div>
  {crm?.error&&<p className="bw-msg">商务数据暂时无法刷新。</p>}
  {(net?.error||net?.stale)&&<p className="bw-msg" role="status">协作待办暂未同步，请检查网络后刷新。</p>}
- <div className="bw-list" key={filter}>{todos.map((t,i)=><button className={t.type==='协作'?'bw-order-task':undefined} key={t.id||i} type="button" onClick={t.run}><i>{t.type}</i><div><b><HomeText value={t.text}/></b><small>{hidden&&t.type==='财务'?'金额已隐藏':<HomeText value={t.desc}/>}</small></div><span className={t.day&&t.day<today?'bw-late':''}>{t.day===today?'今天':t.day?.slice(5)||''}</span><ChevronRight/></button>)}{!todos.length&&<p className="bw-empty">{loading||net?.pending?'正在同步待办…':(net?.error||net?.stale)&&(filter==='协作'||filter==='全部')?'等待协作数据更新':'当前没有待处理事项'}</p>}</div>
+ <div className="bw-list" key={filter}>{todos.map((t,i)=><button className={t.type==='协作'?'bw-order-task':undefined} key={t.id||i} type="button" onClick={t.run}><i>{t.type}</i><div><b><HomeText value={t.text}/></b><small>{hidden&&t.type==='财务'?'金额已隐藏':<HomeText value={t.desc}/>}</small></div><span className={t.day&&t.day<today?'bw-late':''}>{t.day===today?'今天':t.day?.slice(5)||''}</span><ChevronRight/></button>)}{!todos.length&&<p className="bw-empty">{filter==='税务'?tax?.calendar.enabled===false?'已关闭日历和待办中的税务提醒':'当前没有税务待办':loading||net?.pending?'正在同步待办…':(net?.error||net?.stale)&&(filter==='协作'||filter==='全部')?'等待协作数据更新':'当前没有待处理事项'}</p>}</div>
  </section>
  <section className="bw-box"><div className="bw-label"><h2>进行中的项目 <small>{projects.length}</small></h2><button onClick={()=>go('projects')}>全部项目 <ArrowRight/></button></div>
  <div className="bw-list">{projects.map(p=><div key={p.id} className="bw-project"><button onClick={()=>detail(p)}><div><b><HomeText value={p.name}/></b><small>{p.code} · {projectStage(p.id,records)} · 预算 {hidden?'••••':cents(p.budget)?Math.round(p.cost/cents(p.budget)*100)+'% 已用':'待定'}</small></div></button>{network&&<button className="bw-send" onClick={()=>collaborate(p.id)}>委托伙伴</button>}</div>)}

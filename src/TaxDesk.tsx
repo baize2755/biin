@@ -9,6 +9,7 @@ import InvoiceRecon from './InvoiceRecon';
 import PartnershipTax from './PartnershipTax';
 type Row=Record<string,any>;
 type Props={
+ targetId?:string;
  records:Row[];calc:Row;month:string;settings:Row;notify:(message:string)=>void;
  onOpen?:(kind:string,seed?:Row)=>void;onEdit?:(row:Row)=>void;
  onBill?:(id:string)=>void;onNavigate?:(page:string)=>void;
@@ -27,7 +28,7 @@ function AdFee(){
   <p>此处仅供试算，切换标签时清空。请查 <a href="https://fgk.chinatax.gov.cn/zcfgk/c102416/c5194625/content.html" target="_blank" rel="noreferrer">计费范围</a> 与 <a href="https://fgk.chinatax.gov.cn/zcfgk/c102416/c5238338/content.html" target="_blank" rel="noreferrer">2025–2027 年减征政策</a>。不写入账本。</p>
  </div>
 }
-export default function TaxDesk({records,calc,month,settings,canConfigure,canLink,canAnalyze,notify,onOpen,onEdit,onBill,onNavigate,canWrite=false,mutate}:Props){
+export default function TaxDesk({targetId,records,calc,month,settings,canConfigure,canLink,canAnalyze,notify,onOpen,onEdit,onBill,onNavigate,canWrite=false,mutate}:Props){
  const data=useMemo(()=>taxReview(records,calc,month),[records,calc,month]);
  const saved=JSON.stringify(data.review);
  const [fields,setFields]=useState<Row>(()=>({...data.review}));
@@ -80,7 +81,7 @@ export default function TaxDesk({records,calc,month,settings,canConfigure,canLin
  const smallVat=vatProfile.vatType==='small';
  const quarterlyVat=vatProfile.vatType==='general'&&vatProfile.vatCycle==='quarter';
  return <>
-  <TaxReminderDesk records={records} calc={calc} month={month} canAnalyze={canAnalyze} canConfigure={canConfigure} canWrite={canWrite}
+  <TaxReminderDesk targetId={targetId} records={records} calc={calc} month={month} canAnalyze={canAnalyze} canConfigure={canConfigure} canWrite={canWrite}
    onEdit={onEdit} onBill={onBill} mutate={mutate} notify={notify}/>
   <section className="txd" aria-label="申报准备">
    <div className="txd-top"><div>

@@ -61,6 +61,14 @@ test('管理员在协作工作台遇到断网和远端解除后可以恢复原�
  await panel.waitFor();
  assert.match(await panel.innerText(),/123456/);
  await shot('offline');
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value}}}));
+ await btn('复制连接诊断').click();
+ const lines=(await page.evaluate(()=>window.copied)).split('\n');
+ assert.equal(lines.length,4);
+ assert.equal(lines[0],'柏应工作台 · 协作网络');
+ assert.equal(new Date(lines[1]).toISOString(),lines[1]);
+ assert.equal(lines[2],hub.origin+'/v1/state');
+ assert.equal(lines[3],'OPC-OFFLINE');
  for(const width of [320,390,768,1230]){
   await page.setViewportSize({width,height:850});
   await page.evaluate(()=>document.fonts.ready);

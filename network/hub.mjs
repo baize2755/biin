@@ -3,7 +3,7 @@ import {checkOrderBankRef, cleanFinance, finance, financeSchema, financeTasks} f
 import {partnership,cleanPartnership} from './partnerships.mjs';
 import {createProviders} from './providers.mjs';
 import {randomBytes, randomInt, createPublicKey, verify} from 'node:crypto';
-import {HUB_VERSION} from './hub-update.mjs';
+import {HUB_VERSION,hubOriginAliases} from './hub-update.mjs';
 import {createControl} from './control.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
@@ -181,6 +181,16 @@ export function openHub(directory,config={}) {
   }
   // Only an explicit, one-time deployment can add a public identity to a local hub.
   // A browser Host or proxy header must never choose the origin used in invitations.
+  const aliases=new Map();
+  function pinAliases(primary){
+    for(const alias of hubOriginAliases(primary,globalThis.process.env.BIIN_PUBLIC_ORIGIN_ALIASES)){
+      const url=new URL(alias);
+      aliases.set(url.host,alias);
+      if(!url.port)aliases.set(url.host+':443',alias);
+    }
+    return primary;
+  }
+  const isPublicAlias=value=>[...aliases.values()].includes(value);
   let legacyOrigin,bind;
   const origin=commit(()=>{
     const previous=get("SELECT value FROM config WHERE key='origin'")?.value;
@@ -193,13 +203,13 @@ export function openHub(directory,config={}) {
         fail('公网协作地址与原绑定不符，请核对中台数据目录与 HTTPS 协作域名。');
       legacyOrigin=previous;
       bind=!pinned;
-      return target.origin;
+      return pinAliases(target.origin);
     }
     if(previous&&config.origin&&config.origin!==previous)fail('当前网络已绑定另一个站点，请核对数据目录及站点根地址。');
     if(!previous&&!config.origin)fail('请先初始化网络，设置站点根地址。');
     const entry=validateOrigin(previous||config.origin);
     run("INSERT OR IGNORE INTO config VALUES ('origin',?)",entry);
-    return entry;
+    return pinAliases(entry);
   });
   const audit=(member,key,details)=>run('INSERT INTO events(member,name,at,details) VALUES (?,?,?,?)',member,key,stamp(),JSON.stringify(details));
   const member=code=>get('SELECT * FROM members WHERE code=?',code);
@@ -342,9 +352,20 @@ export function openHub(directory,config={}) {
     audit(code,'project-progress',{id});
   }
   function requestOrigin(req){
-    // Direct calls by existing local studios keep their original signed identity.
-    if(legacyOrigin&&req?.socket.remoteAddress==='127.0.0.1'&&req.headers.host===new URL(legacyOrigin).host&&
-       !req.headers['x-forwarded-proto']&&!req.headers['x-real-ip']&&!req.headers.forwarded)return legacyOrigin;
+    if(!req)return origin;
+    const h=req.headers,local=req.socket.remoteAddress==='127.0.0.1';
+    // No URL coercion or fallback verification. Only the configured Host selects a legacy port.
+    const target=aliases.get(h.host?.toLowerCase());
+    if(target){
+      if(!local||h['x-forwarded-proto']!=='https'||h.forwarded!==undefined||
+         (h['x-forwarded-host']!==undefined&&aliases.get(h['x-forwarded-host'].toLowerCase())!==target)||
+         (h['x-real-ip']!==undefined&&!isIP(h['x-real-ip']))||
+         (req.headersDistinct?.host?.length??1)!==1)
+        fail('旧协作入口的 HTTPS 代理信息异常，请联系运营方。',401);
+      return target;
+    }
+    if(legacyOrigin&&local&&h.host===new URL(legacyOrigin).host&&
+       !Object.keys(h).some(k=>k.startsWith('x-forwarded-')||k==='x-real-ip'||k==='forwarded'))return legacyOrigin;
     return origin;
   }
   function process(op,envelope,req) {
@@ -410,6 +431,7 @@ export function openHub(directory,config={}) {
       }
       const data=snapshot(code,op==='state'&&!!x.compact);
       data.origin=target;
+      if(op==='state'&&isPublicAlias(target))data.canonicalOrigin=origin;
       if(invitationCode)data.invitation=invitationCode;
       return data;
     });
@@ -429,6 +451,7 @@ export function openHub(directory,config={}) {
   }
   const hub={
     origin,legacyOrigin,requestOrigin,db,process,directory,authenticate,
+    isPublicAlias,
     providers:createProviders({db,directory,commit,audit,member,allowed,query:config.query,chat:config.chat}),
     invite:options=>commit(()=>invitation(options)),
     revoke:code=>commit(()=>disable(code)),
@@ -460,7 +483,14 @@ export function hubServer(hub) {
     try{
       // Ephemeral routing diagnostic. No persistent identifier or invitation is exposed.
       if(['/health','/v1/join','/admin/session'].includes(req.url))res.setHeader('x-biin-instance',instance);
-      if(req.method==='GET'&&req.url==='/health')return reply(res,200,{ok:true,hubVersion:HUB_VERSION});
+      const health=req.method==='GET'&&req.url==='/health';
+      if(health||req.url==='/v1/join'&&req.method==='POST'){
+        const target=hub.requestOrigin?.(req);
+        const alias=hub.isPublicAlias?.(target);
+        if(health)return reply(res,200,{ok:true,hubVersion:HUB_VERSION,
+          ...(alias?{origin:target,canonicalOrigin:hub.origin}:{})});
+        if(alias)res.setHeader('x-biin-signing-origin',target);
+      }
       if(req.url==='/admin'||req.url.startsWith('/admin/')||req.url.startsWith('/v1/releases/'))return await hub.handleControl(req,res,(status,data)=>reply(res,status,data));
       if(req.method!=='POST'||!/^\/v1\/(join|state|profile|order|action|cost|costFile|disconnect|invite|partnerships|finance|providers)$/.test(req.url))fail('请在自己的工作台使用协作功能。',404);
       if(req.headers.origin||!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']||''))fail('需要服务器端 JSON 请求。',415);
