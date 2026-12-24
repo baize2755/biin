@@ -4,7 +4,7 @@ import {AccountPassword,Paused} from './WorkspaceWizard';
 
 const progress={
  identifying:'正在查找新域名并读取服务器指纹',
- checking:'正在检查登录权限、系统、端口和可用空间',
+ checking:'正在核对工作台版本、登录权限和新机环境',
  installing:'正在安装工作台并申请 HTTPS 证书',
  backup:'正在备份旧站并试恢复',
  sending:'正在传输工作台资料',
@@ -14,7 +14,7 @@ const progress={
 export type ServerMoveState={
  enabled:boolean;stage:keyof typeof progress|'idle'|'identity'|'ready'|'completed'|'failed'|'uncertain'|'busy';
  id?:string;domain?:string;ip?:string;port?:number;username?:string;fingerprint?:string;
- message?:string;done?:number;total?:number;paused?:boolean;expiresAt?:number;
+ message?:string;version?:string;done?:number;total?:number;paused?:boolean;expiresAt?:number;
 };
 export type ServerMoveAction=
  | {action:'identify';domain:string;port:number;username:string;currentPassword:string}
@@ -110,7 +110,7 @@ function MoveForm({move,busy,error,submit,close}:Pick<Props,'busy'|'error'|'subm
     <p>服务器密码仅用于本次连接，工作台不会保存。请勿通过聊天发送密码。</p>
    </>:<>
     <strong><ShieldCheck size={18}/>新服务器检查通过</strong>
-    <p>确认后，柏应会在新机安装工作台和运行环境，为新域名申请 HTTPS 证书。随后暂停旧站写入，自动备份、试恢复、传输、校验并启用新站。</p>
+    <p>新机将安装与旧站相同的工作台{move.version?' '+move.version:''}，并为新域名申请 HTTPS 证书。完成后才会暂停旧站写入，备份、试恢复并传输资料。启用后会再次核对版本。</p>
     <div className="ws-notice"><p>开始后无法在此取消。请先通知所有同事保存并退出。启用后旧站保持暂停，大家只在新站工作。</p></div>
     <div className="bkp-fields"><AccountPassword/></div>
     <label className="fl-confirm"><input name="agreeTls" type="checkbox" required checked={agreeTls} onChange={e=>agree(e.target.checked)}/>
