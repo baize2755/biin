@@ -25,6 +25,7 @@ export struct WorkspaceCalendar {
   @Prop @Watch('receiveDay') requestedDay: string = '';
   @Prop @Watch('receiveDay') requestedEpoch: number = 0;
   @StorageLink('dataEpoch') @Watch('accountChanged') dataEpoch: number = 0;
+  @StorageLink('taxCalendarEpoch') @Watch('taxCalendarChanged') private taxCalendarEpoch: number = 0;
   @StorageLink('locked') @Watch('accountChanged') locked: boolean = true;
   @State private selectedDate: string = chinaToday();
   @State private viewMode: string = 'month';
@@ -99,6 +100,21 @@ export struct WorkspaceCalendar {
       this.receiveDay();
     }
     if (this.active && this.live) this.loadCalendar();
+  }
+
+  private async taxCalendarChanged(): Promise<void> {
+    if (this.locked || !this.live || !app.scope || this.sourceScope !== app.scope) {
+      return;
+    }
+    this.requestId++;
+    this.loading = false;
+    this.rows = this.rows.filter((row: DataRecord): boolean => text(row, 'kind') !== 'tax');
+    if (text(this.detail, 'kind') === 'tax') {
+      this.hideSheet();
+    }
+    if (this.active) {
+      await this.loadCalendar();
+    }
   }
 
   private activeChanged(): void {

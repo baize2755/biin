@@ -121,7 +121,7 @@ final class Screen {
                 view = view.getParent() instanceof View parent ? parent : null;
             }
             if (view != null && view.isEnabled()) {
-                assertTrue(view.performClick());
+                performClick(view);
                 idle();
                 return;
             }
@@ -136,11 +136,22 @@ final class Screen {
         return dialog;
     }
 
+    private static void performClick(View view) {
+        // CompoundButton reports only listener handling, even when the checked state changes.
+        if (view instanceof android.widget.CompoundButton toggle) {
+            boolean before = toggle.isChecked();
+            toggle.performClick();
+            assertTrue(before != toggle.isChecked());
+        } else {
+            assertTrue(view.performClick());
+        }
+    }
+
     static void clickInDialog(AlertDialog dialog, String caption) {
         for (View view : visible(dialog.getWindow().getDecorView())) {
             if (view instanceof TextView text && caption.contentEquals(text.getText())
                     || caption.equals(view.getContentDescription())) {
-                assertTrue(view.performClick());
+                performClick(view);
                 idle();
                 return;
             }

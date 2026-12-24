@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {taxDashboard,taxProfile,taxTimeline,taxToday} from '../lib/tax-reminders.mjs';
-import {configureTaxProfile,validTaxProfile} from '../lib/tax-profile.mjs';
+import {taxDashboard,taxProfile,taxTimeline,taxToday,taxTodoItems} from '../lib/tax-reminders.mjs';
+import {configureTaxProfile,validTaxProfile,validTaxCalendar,taxCalendarLabels} from '../lib/tax-profile.mjs';
 import {calendarRows} from '../lib/calendar.mjs';
 import {DEFAULTS,calculate,validateRecord} from '../lib/ledger.mjs';
 import {analyzeTax} from '../cloud/tax-advice.mjs';
@@ -139,8 +139,38 @@ test('真实隔离 HTTPS 工作台保存配置、共享日历和办理状态，�
  assert.equal(item.done,true);
  const restored=await post(route,{...mark,done:false,revision:live.data.revision},headers);
  assert.equal(restored.data.events.find(e=>e.id===first.id).done,false);
- const updated=await post(route,{...config,revision:restored.data.revision,profile:{...fields,vatType:'small',vatCycle:'quarter'}},headers);
+ const overview='/ledger/api/mobile/overview?month='+taxToday().slice(0,7);
+ const agenda='/ledger/api/calendar/state';
+ const onlyTax=rows=>rows.filter(e=>e.kind==='tax');
+ const todos=async()=>onlyTax((await get(overview)).data.items);
+ const events=async()=>onlyTax((await get(agenda)).data.events);
+ assert.equal(live.data.calendar.enabled,true);
+ assert.equal((await todos()).filter(e=>e.target===first.id).length,1);
+ const setCalendar=(calendar,revision)=>post(route,{action:'calendar',calendar,revision},headers);
+ const prefs={enabled:true,kinds:['vat']};
+ assert.equal((await setCalendar(prefs,live.data.revision)).status,409);
+ assert.equal((await setCalendar({...prefs,kinds:[]},restored.data.revision)).status,400);
+ const limited=await setCalendar(prefs,restored.data.revision);
+ assert.equal(limited.status,200);
+ assert.deepEqual(limited.data.calendar,prefs);
+ assert.deepEqual(limited.data.profile,restored.data.profile);
+ assert.ok(limited.data.events.some(e=>!e.calendarSelected));
+ assert.ok((await events()).every(e=>e.ref.startsWith('vat-')));
+ const work=await todos();
+ assert.ok(work.length>0&&work.every(e=>e.target.startsWith('vat-')));
+ assert.equal(work.find(e=>e.target===first.id).day,taxToday());
+ const disabled=await setCalendar({...prefs,enabled:false},limited.data.revision);
+ assert.equal(disabled.status,200);
+ assert.deepEqual(await events(),[]);
+ assert.deepEqual(await todos(),[]);
+ assert.deepEqual((await get(route)).data.calendar,{enabled:false,kinds:['vat']});
+ assert.equal(disabled.data.events.length,limited.data.events.length);
+ const again=await setCalendar(prefs,disabled.data.revision);
+ assert.deepEqual(await todos(),work);
+ assert.equal((await events()).filter(e=>e.ref===first.id).length,1);
+ const updated=await post(route,{...config,revision:again.data.revision,profile:{...fields,vatType:'small',vatCycle:'quarter'}},headers);
  assert.equal(updated.data.profile.vatType,'small');
+ assert.deepEqual(updated.data.calendar,prefs);
  assert.equal(updated.data.profile.dates[first.id],taxToday());
  assert.ok(!updated.data.events.some(e=>e.id.startsWith('input-')&&e.id.slice(-7)>=taxToday().slice(0,7)));
 });
@@ -167,4 +197,42 @@ test('手动提前的内部催票日不替代真实申报节点',async()=>{
  const {analysis}=await analyzeTax(d,async()=>answer);
  assert.match(analysis,/2026-12-15/);
  assert.doesNotMatch(analysis,/2026-12-14/);
+});
+
+test('九种税务事项按稳定类别选择，全局待办只含已选且进入提醒期的事项',()=>{
+ const records=books({stamp:true,ad:true});
+ const original=taxTimeline(records,today);
+ const keys=Object.keys(taxCalendarLabels);
+ assert.equal(keys.length,9);
+ assert.ok(original.every(e=>e.calendarSelected));
+ for(const kind of keys){
+  records[0].taxCalendar={enabled:true,kinds:[kind]};
+  const list=taxTimeline(records,today);
+  assert.equal(list.length,original.length);
+  assert.ok(list.some(e=>e.calendarSelected),kind);
+  for(const e of list)assert.equal(e.calendarSelected,e.id.startsWith(kind+'-'));
+  assert.deepEqual(taxTodoItems(list).map(x=>x.target),list.filter(e=>e.calendarSelected&&!e.done&&e.days<=7).map(e=>e.id));
+ }
+ records[0].taxReminders.done[vat]=today;
+ records[0].taxCalendar={enabled:true,kinds:['vat']};
+ assert.ok(!taxTodoItems(taxTimeline(records,today)).some(x=>x.target===vat));
+ assert.ok(!calendarRows(records).some(x=>x.kind==='tax'));
+});
+test('拒绝无权修改、未知类别、重复选择、非法开关，期限与历史不受影响',async()=>{
+ for(const calendar of [null,{},false,{enabled:1,kinds:['vat']},{enabled:true,kinds:[]},
+  {enabled:true,kinds:['vat','vat']},{enabled:true,kinds:['constructor']},{enabled:false,kinds:[],extra:1}]){
+  assert.equal(validTaxCalendar(calendar),false);
+  const records=books();records[0].taxCalendar=calendar;
+  assert.ok(validateRecord(records[0],records).length);
+  assert.equal(taxTimeline(records,today).some(x=>x.calendarSelected),false);
+ }
+ const records=books(),calendar={enabled:true,kinds:['annual']};
+ const service=createTaxService({store:{snapshot:()=>({records}),revision:()=>17},now:()=>today,status:()=>({}),saveOps:ops=>{records[0]=ops[0].record}});
+ const actor={source:'local',permissions:['finance.read','finance.write','settings.manage']};
+ const body={action:'calendar',calendar,revision:17};
+ for(const key of actor.permissions)await assert.rejects(service({actor:{...actor,permissions:actor.permissions.filter(k=>k!==key)},body}),{status:403});
+ await assert.rejects(service({actor,body:{...body,id:vat}}),{status:400});
+ const saved=await service({actor,body:{...body,action:'configure',profile:fields}});
+ assert.deepEqual(saved.calendar,calendar);
+ assert.equal(saved.events.filter(e=>e.calendarSelected).every(e=>e.id.startsWith('annual-')),true);
 });

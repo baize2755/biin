@@ -121,3 +121,24 @@ test('editing from stale details retains the original revision and preserves the
   assert.equal(view.sheetOpen, true);
   assert.match(view.editorError, /云端日程已更新/);
 });
+
+test('关闭税务显示立即移除旧日历条目和详情，保留个人日程，延迟刷新不可重新显示', async () => {
+  const { view, app } = calendarController();
+  const tax = { kind:'tax', id:'tax:vat', title:'核对税费', ref:'vat', start:'2026-12-15', editable:false, busy:false };
+  const personal = { kind:'personal', id:'personal', title:'拍摄', ref:'personal', start:'2026-12-15', editable:true };
+  const data = { events:[tax, { ...tax, id:'different' }, { ...tax, ref:'' }, personal], personalVersion:4 };
+  app.client.workspaceGet = async () => data;
+  await view.loadCalendar();
+  assert.deepEqual(view.rows, [tax, personal]);
+  view.openEvent(tax);
+  let finish;
+  app.client.workspaceGet = () => new Promise(resolve => { finish = resolve; });
+  const old = view.loadCalendar();
+  app.client.workspaceGet = async () => { throw Object.assign(new Error('网络中断'), { status: 0 }); };
+  await view.taxCalendarChanged();
+  finish(data);
+  await old;
+  assert.deepEqual(view.rows, [personal]);
+  assert.equal(view.sheetOpen, false);
+  assert.equal(view.personalVersion, 4);
+});

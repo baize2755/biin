@@ -45,19 +45,18 @@ struct ProjectControls: View {
     let compact: Bool
     let perform: (ProjectOperation) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder
     var body: some View {
         if (page.canContracts == true || page.canRecord == true || page.canEdit == true) {
-            let condensed = compact && typeSize < .xLarge
+            let condensed = compact && !reduceMotion && typeSize < .xLarge
             let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 4))
-                                               : AnyLayout(HStackLayout(spacing: 12))
+                                               : AnyLayout(HStackLayout(spacing: 6))
             layout {
                 if page.canContracts == true {
                     Button { perform(.contracts) } label: {
-                        Text("合同").font(.headline)
-                            .frame(minWidth: 44, minHeight: 48)
-                            .contentShape(Rectangle())
+                        sideLabel("合同", icon: "doc.text", condensed: condensed)
                     }
                     .accessibilityIdentifier("native-project-contracts")
                 }
@@ -78,18 +77,29 @@ struct ProjectControls: View {
                         Button { perform(.edit) } label: { Label("编辑", systemImage: "pencil") }
                             .accessibilityIdentifier("native-project-edit")
                     } label: {
-                        Image(systemName: "ellipsis").font(.title3.weight(.semibold))
-                            .frame(width: 44, height: 48).contentShape(Rectangle())
+                        sideLabel("更多", icon: "ellipsis", condensed: condensed)
                     }
                     .accessibilityLabel("更多项目操作")
                     .accessibilityIdentifier("native-project-more")
                 }
             }
-            .frame(maxWidth: condensed ? 248 : 500)
-            .padding(.horizontal, 16).padding(.vertical, condensed ? 4 : 8)
+            .frame(maxWidth: condensed ? 220 : 408)
+            .padding(.horizontal, 8).padding(.vertical, condensed ? 5 : 8)
             .modifier(FloatingGlass())
             .padding(.horizontal, 16).padding(.bottom, 10)
         }
+    }
+
+    private func sideLabel(_ title: String, icon: String, condensed: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            if !condensed { Text(title) }
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(minWidth: condensed ? 44 : 64, minHeight: 48)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
     }
 }
 
@@ -101,14 +111,13 @@ struct ProjectScrollObserver: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *), enabled {
+        if #available(iOS 18.0, *), enabled && !reduceMotion {
             content.onScrollGeometryChange(for: Int.self) { geometry in
-                let distance = geometry.contentOffset.y + geometry.contentInsets.top
-                return distance > 112 ? 1 : (distance < 48 ? -1 : 0)
-            } action: { _, band in
-                guard band != 0, compact != (band > 0) else { return }
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                    compact = band > 0
+                Int(max(0, geometry.contentOffset.y + geometry.contentInsets.top) / 16)
+            } action: { old, new in
+                guard compact ? (new < old || new < 2) : (new > old && new > 5) else { return }
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    compact.toggle()
                 }
             }
         } else {

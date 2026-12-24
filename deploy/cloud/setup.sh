@@ -19,7 +19,8 @@ usage(){
   hub-install https://network.example.org:9443 --cert /path/fullchain.pem --key /path/privkey.pem --icp-confirmed
   hub-status | hub-entry | hub-renew https://network.example.org:9443 --cert ... --key ... --icp-confirmed
   域名安装或续期可加 --admin-origin https://admin.example.org:9443，需同一证书匹配两个域名。
-  续期省略 --admin-origin 时保留已配置的运营管理地址。
+  协作域换过端口时，可加 --public-origin-aliases https://network.example.org 保留受控代理上的旧端口。
+  续期省略 --admin-origin 或 --public-origin-aliases 时保留已配置的管理地址和旧入口。
 域名服务器位于中国大陆以外并已核对适用要求时使用 --outside-mainland 替代 --icp-confirmed。
 可在命令后附加 --node /opt/node/bin/node。绝不将密码、激活凭证、私钥正文作为参数。
 HELP
@@ -41,13 +42,17 @@ data=/var/lib/$name
 cfg=/etc/$name
 units=/etc/systemd/system
 raw=''; cert=''; key=''; legal=''; nodebin=''; public=0
-admin_input=''; admin_origin=''; admin_hostname=''
+admin_input=''; admin_origin=''; admin_hostname=''; alias_input=''; aliases=''
 if [[ $# -gt 0 && $1 != --* ]]; then raw=$1; shift; fi
 while [[ $# -gt 0 ]]; do
  case "$1" in
   --node|--cert|--key)
    [[ $# -gt 1 && $2 == /* ]] || die '需要绝对文件路径。'
    case "$1" in --node) nodebin=$2;; --cert) cert=$2;; --key) key=$2;; esac; shift 2;;
+  --public-origin-aliases)
+   [[ ($cmd == hub-install || $cmd == hub-renew) && -z $alias_input && $# -gt 1 && -n $2 && $2 != --* ]] ||
+    die '仅中台域名安装或续期支持 --public-origin-aliases。'
+   alias_input=$2; shift 2;;
   --admin-origin)
    [[ ($cmd == hub-install || $cmd == hub-renew) && -z $admin_input && $# -gt 1 && -n $2 && $2 != --* ]] ||
     die '仅柏应域名安装或续期支持一项 --admin-origin。'
@@ -119,8 +124,24 @@ parse_admin(){
  fields=$("$nodebin" "$here/preflight.mjs" admin "$origin" "$1") || die '请检查运营管理 HTTPS 地址。'
  read -r admin_origin _ admin_hostname _ <<<"$fields"
 }
+# Only allow canonical same-domain HTTPS roots. Never source a revision as shell input.
+check_aliases(){
+ local value parsed kind_alias name_alias port_alias fields seen=','
+ local -a values
+ [[ $aliases =~ ^https://[a-z0-9.:-]+(,https://[a-z0-9.:-]+){0,7}$ ]] || die '请核对旧协作入口格式。'
+ IFS=, read -r -a values <<<"$aliases"
+ for value in "${values[@]}"; do
+  fields=$("$nodebin" "$here/preflight.mjs" "$value") || die '请核对旧协作入口地址。'
+  read -r parsed kind_alias name_alias port_alias <<<"$fields"
+  [[ $parsed == "$value" && $kind_alias == domain && $name_alias == "$hostname" &&
+     $value != "$origin" && $seen != *",$value,"* ]] || die '旧协作入口须为同域的其他端口，且不可重复。'
+  seen+="$value,"
+ done
+}
 validate_input(){
  parse "$raw"
+ if [[ -n $alias_input ]]; then aliases=$alias_input; fi
+ if [[ -n $aliases ]]; then check_aliases; fi
  if [[ -n $admin_input ]]; then parse_admin "$admin_input"; fi
  if [[ $kind == ip ]]; then
   [[ $role == workspace ]] || die '跨工作室协作需要稳定的公信域名。'
@@ -145,6 +166,9 @@ new_config(){
   printf 'BAICE_PUBLIC_ORIGIN=%s\nLEDGER_PORT=%s\nLEDGER_DATA_DIR=%s/data\n' "$origin" "$port" "$data" >"$next/common"
  else
   printf 'BAOYING_ORIGIN=%s\nBAOYING_PORT=%s\nBAOYING_DATA_DIR=%s/data\nBAOYING_PRIVATE_ADMIN=1\n' "$origin" "$port" "$data" >"$next/common"
+  if [[ -n $aliases ]]; then
+   printf 'BIIN_PUBLIC_ORIGIN_ALIASES=%s\n' "$aliases" >>"$next/common"
+  fi
   if [[ -n $admin_origin ]]; then
    printf '%s\n' "$admin_origin" >"$next/admin-origin"
    printf 'BAOYING_ADMIN_ORIGIN=%s\n' "$admin_origin" >>"$next/common"
@@ -284,10 +308,19 @@ WRAP
  if [[ $public == 1 ]]; then systemctl enable --now "$edge.service"; fi
 }
 load(){
- local url stored_admin
+ local url stored_admin stored_aliases
  admin_origin=''; admin_hostname=''
  url=$(cat "$1/origin")
  if [[ $url == 'http://127.0.0.1:8790' && $role == hub ]]; then public=0; origin=$url; tlsport=0; else parse "$url"; fi
+ aliases=''
+ if [[ $role == hub ]]; then
+  stored_aliases=$(awk '/^[[:space:]]*BIIN_PUBLIC_ORIGIN_ALIASES[[:space:]]*=/ {print}' "$1/common") || die '无法读取协作入口配置。'
+  if [[ -n $stored_aliases ]]; then
+   [[ $public == 1 && $stored_aliases == BIIN_PUBLIC_ORIGIN_ALIASES=* ]] || die '旧协作入口配置无效。'
+   aliases=${stored_aliases#*=}
+   check_aliases
+  fi
+ fi
  stored_admin=$(grep '^BAOYING_ADMIN_ORIGIN=' "$1/common" || true)
  if [[ -e $1/admin-origin || -L $1/admin-origin ]]; then
   [[ $role == hub && $public == 1 && -f $1/admin-origin && ! -L $1/admin-origin ]] || die '运营管理地址配置无效。'
@@ -445,7 +478,7 @@ case "$cmd" in
   fi
   fresh
   free "$port"
-  if [[ $cmd == hub-install && -z $raw && -z $cert && -z $key && -z $legal && -z $admin_input ]]; then
+  if [[ $cmd == hub-install && -z $raw && -z $cert && -z $key && -z $legal && -z $admin_input && -z $alias_input ]]; then
    origin='http://127.0.0.1:8790'
    echo '仅初始化私有柏应。网络根地址会被绑定，不用于跨机器部署。'
   else

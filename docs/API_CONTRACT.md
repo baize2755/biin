@@ -2,6 +2,30 @@
 
 本文以 3.5.2 交付包为起点，按工单维护接口索引。改动公共接口时同步更新本文、消费端和契约测试。
 
+## BIIN-045 · 税务日历与协作入口
+
+- 工作台 /ledger/api/mobile/tax-reminders 在原财务读权限下返回 calendar，包含 enabled 与 kinds。各 events 项附 calendarSelected。设置以 settings.taxCalendar 按工作台保存。未设置沿用全部适用事项，非法旧值按关闭处理。kinds 仅接受无重复的 vat、cit、pit、stamp、ad、input、yearend、annual、evidence，开启至少一项。不会扩展实际税费种或改变日期与登记。
+- POST 使用原 revision 和可选 month。action 为 calendar 时只提交 calendar，须先核定纳税身份。configure 可连同原 profile 一起提交 calendar，省略时保留原选择。需财务读写和设置管理，版本冲突返回 409。税务详情仍返回完整事项，独立提醒、内部催票与外部日历相互独立。
+- 工作台 /ledger/api/mobile/overview 的 items 增加 kind 为 tax 的临近、当日与过期未登记事项。id 加 tax: 前缀，target 是原事项 ID。内部日历按原财务读权限列出选中类别，不用于伙伴忙闲、冲突或公开大屏。
+- 中台 3.6.2 使用 BIIN_PUBLIC_ORIGIN_ALIASES 明示同一主机旧 HTTPS 入口。[部署约束](BIIN-045-HUB.md)。旧入口 GET /health 及 POST /v1/state 带原 origin 与 canonicalOrigin。工作台不跟随签名 API 跳转。恢复邀请与原地址端口不同时只向已保存的原地址探测，严格核对一对地址后仍在原入口完成原号恢复，不改写历史关联。
+
+## BIIN-043 · 原号恢复和本地连接管理
+
+工作台沿用 `/ledger/api/opc/` 下的本工作室管理员及既有管理、财务读取和采购审批权限。POST 只收同源 JSON。下表仅列新增或扩展行为。
+
+| 请求 | 行为 |
+| --- | --- |
+| GET connection | 直接读工作台本地凭据，返回 `{origin,code,revision}` 或 null，无法证明中台是否在线。仅返回本地尚未确认撤销的连接。 |
+| GET state | 在线的完整状态增加 revision。无连接但仍有上次成员资料时提供 previous 摘要。已确认撤销时还返回 revoked。普通网络异常继续返回错误，不误报成新工作台。 |
+| POST restore | 必须有 `confirm: true`、revision 及 invitation。由本地记录确定原号，要求同一 origin。中台须核对绑定该号的恢复邀请。 |
+| POST replace | 同样要求显式确认、revision 与邀请，另需公开名称 name。允许换中台或号码。收到并校验完整快照后才切换。 |
+| POST forget | 只收确认与 revision，本地归档关联并移除凭据。不需要中台应答，不调用远端解除。已签发的分享及远端授权独立管理。 |
+| POST disconnect | 继续要求确认并请求中台真正解除。新版网页附带 revision，传入则校验。只有明确的授权已失效或断开成功才能清除连接。 |
+
+revision 只用于检测陈旧确认，按代更新，不代替登录与权限检查。连接写操作进入原有串行队列。临时接入私钥仅在原加密连接文件中暂存，用于领取成功而应答丢失后的重试。原中台同号可取回加密归档内的委托和资金关联。普通断网不改变档期共享。明确断开并重新接入后，须复核共享与中台服务授权。
+
+中台 `POST /v1/join` 保留普通加入的签名格式。新增原号专用载荷 `{ticket,restore}`，restore 为六位号码。中台在已有领取事务内先核验邀请对应的原号，再处理首次领取或同一签名者重试。纯恢复请求无新建成员所需的 name，老中台会在领取之前拒绝。先升级中台，后升级工作台。旧工作台和手机的普通 join 保持兼容，不会自动获得新网页的原号核对流程。号码的唯一范围是单个中台，不能用服务器 IP、域名或号码直接恢复已撤销的访问权限。
+
 ## BIIN-036 · 页面提示和项目入口
 
 工作台同源路径前缀为 `/ledger/api/mobile/`。请求使用现有工作台本地账号会话，拒绝跨站请求。登录、激活、纯离线端和运营中台只显示本机提示。

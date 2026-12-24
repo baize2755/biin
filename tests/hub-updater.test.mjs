@@ -57,7 +57,7 @@ async function fixture(t) {
     }
   }
   make(app, HUB_VERSION);
-  const upload = (version = '3.6.2', key = rootKey.privateKey) => {
+  const upload = (version = '3.6.3', key = rootKey.privateKey) => {
     make(home + '/source', version);
     const bytes = buildHubPackage(home + '/source', key, '模拟更新');
     write(ready, bytes);
@@ -85,15 +85,15 @@ test('one-shot worker checks the signed version, snapshots stopped state and ato
   const bytes = f.upload();
   f.run();
   assert.deepEqual(f.calls, ['validate', 'healthy ' + HUB_VERSION, 'stop ' + edge, 'stop ' + hub,
-    'start ' + hub, 'start ' + edge, 'ready 3.6.2']);
+    'start ' + hub, 'start ' + edge, 'ready 3.6.3']);
   assert.equal(f.status().status, 'success');
   assert.equal(f.status().sha256, digest(bytes));
-  assert.equal(f.status().version, '3.6.2');
+  assert.equal(f.status().version, '3.6.3');
   assert.ok(Number.isFinite(Date.parse(f.status().updatedAt)));
   assert.equal(mode(f.queue + '/status.json'), 0o644);
   assert.equal(fs.existsSync(f.ready), false);
   assert.equal(fs.existsSync(f.queue + '/private/transaction.json'), false);
-  assert.equal(read(f.app + '/network/control.html'), 'fixture 3.6.2');
+  assert.equal(read(f.app + '/network/control.html'), 'fixture 3.6.3');
   assert.equal(read(f.app + '/outside.txt'), 'preserved');
   assert.equal(mode(f.app + '/network/control.html'), 0o644);
   assert.equal(digest(read(f.base + '/updater/hub-update.mjs')), before);
@@ -112,10 +112,10 @@ test('one-shot worker checks the signed version, snapshots stopped state and ato
   f.run();
   assert.equal(f.status().status, 'failed');
   assert.deepEqual(f.calls, []);
-  f.upload('3.6.3');
+  f.upload('3.6.4');
   f.run();
   assert.equal(f.status().status, 'success');
-  assert.equal(f.calls[1], 'healthy 3.6.2');
+  assert.equal(f.calls[1], 'healthy 3.6.3');
 });
 
 test('reject alternate key, tampering, linked, special and oversized inbox files before stopping anything', linux, async t => {
@@ -126,7 +126,7 @@ test('reject alternate key, tampering, linked, special and oversized inbox files
     assert.equal(fs.existsSync(f.ready), false);
     assert.deepEqual(f.calls, []);
   };
-  f.upload('3.6.2', keys().privateKey);
+  f.upload('3.6.3', keys().privateKey);
   attempt();
   const bytes = f.upload();
   bytes[bytes.length - 1] ^= 1;
@@ -189,7 +189,7 @@ test('failed post-switch probe restores old program, keeps both copies and live 
   assert.deepEqual(f.calls.slice(-5), ['stop ' + edge, 'stop ' + hub, 'start ' + hub, 'start ' + edge, 'ready ' + HUB_VERSION]);
   assert.equal(read(f.app + '/network/control.html'), 'fixture ' + HUB_VERSION);
   assert.equal(read(f.db), 'state after switch');
-  assert.equal(read(f.base + '/.ota/' + fs.readdirSync(f.backup)[0] + '/app/network/control.html'), 'fixture 3.6.2');
+  assert.equal(read(f.base + '/.ota/' + fs.readdirSync(f.backup)[0] + '/app/network/control.html'), 'fixture 3.6.3');
   assert.equal(json(f.queue + '/private/current.json'), HUB_VERSION);
 });
 
@@ -227,7 +227,7 @@ test('unhealthy rollback preserves journal, disables heartbeat and blocks subseq
   assert.ok(fs.existsSync(f.queue + '/private/transaction.json'));
   assert.ok(!fs.existsSync(f.queue + '/heartbeat'));
   f.calls.length = 0;
-  f.upload('3.6.3');
+  f.upload('3.6.4');
   f.run();
   assert.deepEqual(f.calls, []);
   assert.ok(!fs.existsSync(f.queue + '/heartbeat'));
@@ -280,6 +280,10 @@ test('first install verifies both domains, rejects keys and existing installs, e
     case "$*" in
       *127.0.0.1:8790/health) echo '{"ok":true,"hubVersion":"${HUB_VERSION}"}' ;;
       *hub.example.org:9443/admin/) echo 404 ;;
+      *hub.example.org/admin/) echo 404 ;;
+      *hub.example.org/v1/join)
+        test ! -e "${home}/old-redirect" || { echo 308; exit 0; }
+        printf 'x-biin-signing-origin: https://hub.example.org\r\n\r\n401' ;;
       *hub.example.org:9443/v1/releases/list) echo 401 ;;
       *admin.example.org:9443/admin/state) echo 401 ;;
       *admin.example.org:9443/admin/) test ! -e "${home}/bad-cert" && echo 200 ;;
@@ -313,6 +317,11 @@ test('first install verifies both domains, rejects keys and existing installs, e
   assert.ok(!fs.existsSync(base + '/updater'));
   assert.ok(!fs.existsSync(queue));
   fs.unlinkSync(home + '/bad-cert');
+  fs.appendFileSync(rev + '/common', '\nBIIN_PUBLIC_ORIGIN_ALIASES=https://hub.example.org\n');
+  write(home + '/old-redirect', 'reject');
+  assert.notEqual(execute().status, 0);
+  assert.ok(!fs.existsSync(base + '/updater'));
+  fs.unlinkSync(home + '/old-redirect');
   const result = execute();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(mode(queue), 0o750);
@@ -327,6 +336,7 @@ test('first install verifies both domains, rejects keys and existing installs, e
   assert.match(read(log), /systemctl enable --now biin-net-updater.timer/);
   assert.doesNotMatch(read(log), /systemctl (?:stop|restart|start) /);
   assert.match(read(log), /--resolve hub.example.org:9443:127.0.0.1/);
+  assert.match(read(log), /--resolve hub.example.org:443:127.0.0.1/);
   assert.match(read(log), /--resolve admin.example.org:9443:127.0.0.1/);
   write(pub, keys().publicKey);
   assert.notEqual(execute().status, 0);

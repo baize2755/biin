@@ -276,7 +276,7 @@
   // cookies nor complete ledger records cross the WebKit / WebView boundary.
   const requests = new Map();
   const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-  const writes = new Set(['createLead', 'createEvent', 'markTax']);
+  const writes = new Set(['createLead', 'createEvent', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
   const titles = { network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
@@ -449,14 +449,26 @@
         fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner]]) })) };
   }
 
+  const taxKinds = { vat: '增值税及附加', cit: '企业所得税预缴', pit: '个税扣缴', stamp: '印花税',
+    ad: '文化事业建设费', input: '进项票催收', yearend: '年末凭证盘点', annual: '年度汇算', evidence: '汇算前复核凭证' };
+  const taxStatus = { done: '已登记', overdue: '已过参考日', today: '今天', soon: '临近', later: '待办' };
+
+  function validSelection(kinds) {
+    return Array.isArray(kinds) && kinds.length <= Object.keys(taxKinds).length &&
+      new Set(kinds).size === kinds.length && kinds.every(key => typeof key === 'string' && Object.hasOwn(taxKinds, key));
+  }
+
   function tax(data) {
-    const statuses = { done: '已登记', overdue: '已逾期', today: '今天到期', soon: '临近', later: '待办' };
+    const calendar = data.calendar;
+    const available = data.canConfigure === true && typeof calendar?.enabled === 'boolean' && validSelection(calendar.kinds);
+    const taxCalendar = available ? { enabled: calendar.enabled, configured: !!data.profile?.vatType && data.profile.vatType !== 'unknown',
+      kinds: calendar.kinds, options: Object.entries(taxKinds).map(([value, label]) => ({ value, label })) } : undefined;
     const evidence = data.evidence;
-    return { revision: data.revision, canWrite: data.canConfigure, subtitle: data.month + ' · 凭证核对',
+    return { revision: data.revision, canWrite: data.canConfigure, taxCalendar, subtitle: data.month + ' · 凭证核对',
       metrics: fields([['年内待补凭证', fen(evidence.missingFen)],
         ['待确认进项税额', data.periodProfile?.vatType === 'general' ? fen(evidence.pendingFen) : '']]),
       items: data.events.map(event => row({ id: event.id, ref: event.id, kind: 'tax', title: event.title,
-        subtitle: joined(event.period, event.source), detail: event.detail, status: statuses[event.status],
+        subtitle: joined(event.period, event.source), detail: event.detail, status: taxStatus[event.status],
         date: event.dueDate, done: event.done, fields: fields([['所属期', event.period], ['日期来源', event.source]]) })) };
   }
 
@@ -540,7 +552,10 @@
       throw failure(409, '协作资料不完整，请刷新核对。');
     }
     const label = text => typeof text === 'string' ? text : '';
-    return { connected:linked, revoked:data.revoked === true, canJoin:!linked, canFinance,
+    // The full workspace verifies the original number before restoring it.
+    // Expose only a flag to native apps, never the previous origin or credentials.
+    const needsRecovery = !linked && (data.revoked === true || !!data.previous);
+    return { connected:linked, revoked:data.revoked === true, needsRecovery, canJoin:!linked && !needsRecovery, canFinance,
       canInvite:linked && data.canInvite === true, canOrder:linked && caps?.order !== false,
       canPublish:linked && caps?.publish !== false, canReceive:linked && caps?.receive !== false,
       myCode:linked ? code : '', myName:linked ? label(person.name) : '',
@@ -622,7 +637,7 @@
 
   async function loadNative(signal, action, input) {
     const { month, revision } = input;
-    if (['overview', 'entries', 'tax', 'markTax'].includes(action) && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
+    if (['overview', 'entries', 'tax', 'markTax', 'taxCalendar'].includes(action) && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
       throw failure(400, '请选择有效月份。');
     }
     if (writes.has(action) && (!Number.isSafeInteger(revision) || !canLeave())) {
@@ -718,7 +733,8 @@
             ['本月项目毛利',m.grossProfit], ['期末银行账面',m.bank]]
             .map(([label, amount]) => ({ label, value: fen(amount) || '待核对' })),
           items: data.items.map(item => row({ id: item.id, title: item.title, subtitle: item.detail,
-            ref: item.target, kind: item.kind, status: item.kind === 'receivable' ? '待收款' : '待核对' })) };
+            ref: item.target, kind: item.kind, date: item.kind === 'tax' ? item.day || item.date : '',
+            status: item.kind === 'tax' ? joined('税务', taxStatus[item.status]) : item.kind === 'receivable' ? '待收款' : '待核对' })) };
       }
       case 'brief': return briefFields(await call(signal, 'mobile/brief', {}));
       case 'weather': {
@@ -788,6 +804,20 @@
           start: input.start, end: input.end, fromTime: input.fromTime, toTime: input.toTime,
           note: input.note, busy: input.busy === true, done: false });
         if (saved.ok) return {};
+        break;
+      }
+      case 'taxCalendar': {
+        if (!finance || !has('finance.write') || !has('settings.manage')) throw failure(403, '需要设置和财务写入权限。');
+        const { enabled, kinds } = input;
+        if (Object.keys(input).some(k => !['month', 'revision', 'enabled', 'kinds'].includes(k)) ||
+            typeof enabled !== 'boolean' || !validSelection(kinds) || (enabled && !kinds.length)) {
+          throw failure(400, '请核对要加入日历的税务事项。');
+        }
+        const saved = await call(signal, 'mobile/tax-reminders', { action: 'calendar', revision, month,
+          calendar: { enabled, kinds } });
+        if (saved.calendar?.enabled === enabled && validSelection(saved.calendar.kinds) &&
+            saved.calendar.kinds.length === kinds.length && kinds.every(k => saved.calendar.kinds.includes(k)) &&
+            Number.isSafeInteger(saved.revision) && saved.revision >= revision) return {};
         break;
       }
       case 'markTax': {

@@ -1,5 +1,8 @@
 // Read-only diagnostic for a standard biin-net installation. Never evaluate the EnvironmentFile.
 import fs from 'node:fs';
+import {generateKeyPairSync,randomBytes,sign} from 'node:crypto';
+import {hubOriginAliases} from '../../network/hub-update.mjs';
+import {signedBytes} from '../../network/protocol.mjs';
 import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
@@ -43,7 +46,10 @@ function config(dir){
  try{
   for(const site of admin?[signed,admin]:[signed])checkTLS(site,dir+'/tls.crt',dir+'/tls.key');
  }catch{throw new Diagnosis('证书预检未通过。请核实域名、证书有效期和配套私钥。')}
- return {signed,admin};
+ let aliases;
+ try{aliases=hubOriginAliases(signed.origin,common.get('BIIN_PUBLIC_ORIGIN_ALIASES'))}
+ catch{throw new Diagnosis('旧协作入口配置有误。请核对 BIIN_PUBLIC_ORIGIN_ALIASES，仅保留同域其他端口的 HTTPS 根地址。')}
+ return {signed,admin,aliases};
 }
 function database(file,signed){
  const db=new DatabaseSync(file,{readOnly:true});
@@ -71,6 +77,34 @@ function publicLookup(host,options,done){
   if(options.all)done(null,[result]);else done(null,result.address,result.family);
  });
 }
+// A throwaway, unregistered key reaches the member check without consuming an invitation.
+// An incorrect origin must fail earlier. No signed body or response details are logged.
+async function checkSignature(origin,identity,expected,label){
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+ const body={publicKey:publicKey.export({format:'der',type:'spki'}).toString('base64url'),
+  nonce:randomBytes(20).toString('hex'),time:Date.now(),data:{}};
+ body.signature=sign(null,signedBytes(identity,'state',body),privateKey).toString('base64url');
+ try{
+  await new Promise((resolve,reject)=>{
+   const request=https.request(new URL('/v1/state',origin),{
+    method:'POST',agent:false,rejectUnauthorized:true,lookup:publicLookup,minVersion:'TLSv1.2',
+    signal:AbortSignal.timeout(10000),headers:{'content-type':'application/json','cache-control':'no-store'}
+   },res=>{
+    if(res.statusCode!==401){res.destroy();return reject()}
+    let text='';
+    res.setEncoding('utf8');
+    res.on('error',reject);
+    res.on('data',s=>{text+=s;if(text.length>2048){res.destroy();reject()}});
+    res.on('end',()=>{
+     try{if(JSON.parse(text)?.error===expected)return resolve()}catch{}
+     reject();
+    });
+   });
+   request.on('error',reject);
+   request.end(JSON.stringify(body));
+  });
+ }catch{throw new Diagnosis(label+'验签检查未通过，请核对旧入口白名单、本机代理、Host、HTTPS 转发头和时钟。')}
+}
 async function probe(origin,route,status,label){
  const post=route==='/v1/join',secure=origin!==local;
  const options={agent:false,signal:AbortSignal.timeout(10000),method:post?'POST':'GET',headers:{'cache-control':'no-store'}};
@@ -92,7 +126,7 @@ async function probe(origin,route,status,label){
  return result.instance;
 }
 export async function checkHubInvites({dir='/etc/biin-net/current',file=data+'/baoying.sqlite3',configOnly=false}={}){
- const {signed,admin}=config(dir);
+ const {signed,admin,aliases}=config(dir);
  // SQLite can create WAL sidecars even in read-only mode. A root diagnostic
  // must leave them accessible to the service, including after a clean stop.
  const drop=file===data+'/baoying.sqlite3'&&process.geteuid?.()===0;
@@ -107,7 +141,19 @@ export async function checkHubInvites({dir='/etc/biin-net/current',file=data+'/b
  const join=await probe(signed.origin,'/v1/join',401,'工作室接入地址');
  const control=admin&&await probe(admin.origin,'/admin/session',200,'管理地址');
  check(instance===join&&(!admin||control===instance),'访问到了不同中台实例，请核对域名解析和反向代理，暂勿发送邀请。');
- return (admin?'工作室接入地址、管理地址及本机服务':'工作室接入地址及本机服务')+'检查通过，已确认指向同一中台。';
+ if(aliases.length){
+  const member='工作台授权已失效，请联系网络运营方恢复号码。',mismatch='工作台签名校验未通过。';
+  await checkSignature(signed.origin,signed.origin,member,'主协作入口');
+  for(const alias of aliases){
+   const old=await probe(alias,'/v1/join',401,'旧协作入口');
+   const health=await probe(alias,'/health',200,'旧协作入口健康地址');
+   check(old===instance&&health===instance,'旧协作入口指向不同中台，请核对代理链路。');
+   await checkSignature(alias,alias,member,'旧协作入口');
+   await checkSignature(alias,signed.origin,mismatch,'旧协作入口跨端口');
+   await checkSignature(signed.origin,alias,mismatch,'主协作入口跨端口');
+  }
+ }
+ return (aliases.length?'新旧协作入口验签隔离通过。':'')+(admin?'工作室接入地址、管理地址及本机服务':'工作室接入地址及本机服务')+'检查通过，已确认指向同一中台。';
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{

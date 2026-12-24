@@ -168,6 +168,9 @@ export function clean(action,raw) {
     case 'join': {
       const ticket=str(x.ticket,'邀请',43);
       if(!/^[A-Za-z0-9_-]{43}$/.test(ticket))fail('邀请不完整。');
+      // Recovery never supplies a new member name. Older hubs reject this
+      // request before claiming a ticket instead of allocating a fresh number.
+      if(Object.hasOwn(x,'restore'))return {ticket,restore:memberCode(x.restore)};
       return {ticket,name:str(x.name,'展示名',50),city:str(x.city??'','城市',40,false)};
     }
     case 'profile': {

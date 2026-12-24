@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isIP } from 'node:net';
-import { HUB_VERSION, HUB_FILES, MAX_HUB_PACKAGE, verifyHubPackage, compareHubVersions } from './hub-update.mjs';
+import { HUB_VERSION, HUB_FILES, MAX_HUB_PACKAGE, verifyHubPackage, compareHubVersions, hubOriginAliases } from './hub-update.mjs';
 
 const base = '/opt/biin-net', queue = '/var/lib/biin-net-updates', data = '/var/lib/biin-net';
 const backups = '/var/backups/biin-net-updates', config = '/etc/biin-net';
@@ -139,7 +139,10 @@ function origins() {
   const port = Number(signed.port || 443);
   check(signed.hostname !== admin.hostname && signed.port === admin.port &&
     (port === 443 || port >= 1024) && ![8787, 8790].includes(port));
-  return { signed, admin };
+  const names = common.filter(line => /^\s*BIIN_PUBLIC_ORIGIN_ALIASES\s*=/.test(line));
+  check(names.length <= 1 && (!names.length || names[0].startsWith('BIIN_PUBLIC_ORIGIN_ALIASES=')));
+  const aliases = hubOriginAliases(signed.origin, names[0]?.slice('BIIN_PUBLIC_ORIGIN_ALIASES='.length));
+  return { signed, admin, aliases };
 }
 function standardServices(beforeInstall = false) {
   trusted(base + '/.biin-350', 0);
@@ -160,7 +163,7 @@ function standardServices(beforeInstall = false) {
   origins();
 }
 function healthy(version) {
-  const { signed, admin } = origins();
+  const { signed, admin, aliases } = origins();
   systemctl('is-active', '--quiet', hub);
   systemctl('is-active', '--quiet', edge);
   const curl = (...args) => exec('curl', '-q', '--noproxy', '*', '-s', '--connect-timeout', '2', '--max-time', '4', ...args);
@@ -171,6 +174,15 @@ function healthy(version) {
     return curl('--resolve', url.hostname + ':' + port + ':127.0.0.1', '-o', '/dev/null', '-w', '%{http_code}',
       ...args, url.origin + route);
   };
+  // Scope probes to this host, including the separately managed legacy TLS proxy.
+  for (const alias of aliases) {
+    const url = new URL(alias);
+    const headers = curl('--resolve', url.hostname + ':' + (url.port || '443') + ':127.0.0.1',
+      '-D', '-', '-o', '/dev/null', '-w', '%{http_code}', '-H', 'Content-Type: application/json',
+      '--data', '{}', alias + '/v1/join').toLowerCase().split(/\r?\n/);
+    check(headers.at(-1) === '401' && headers.includes('x-biin-signing-origin: ' + alias));
+    check(probe(url, '/admin/') === '404');
+  }
   check(probe(admin, '/admin/') === '200' && probe(admin, '/admin/state') === '401' &&
     probe(signed, '/admin/') === '404' && ['400', '401', '403'].includes(
       probe(signed, '/v1/releases/list', '-H', 'Content-Type: application/json', '--data', '{}')));

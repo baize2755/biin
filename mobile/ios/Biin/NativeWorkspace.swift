@@ -7,6 +7,18 @@ struct WorkspaceField: Decodable {
     let value: String
 }
 
+struct TaxCalendarSelection: Decodable {
+    let enabled, configured: Bool
+    let kinds: [String]
+    let options: [WorkspaceField]
+
+    func payload(enabled: Bool, selected: Set<String>, month: String, revision: Int) -> [String: Any]? {
+        let ordered = options.map(\.value).filter { selected.contains($0) }
+        guard configured, !enabled || !ordered.isEmpty, ordered.count == selected.count else { return nil }
+        return ["month": month, "revision": revision, "enabled": enabled, "kinds": ordered]
+    }
+}
+
 struct WorkspaceItem: Decodable, Identifiable {
     let id, title, subtitle, detail, status, amount: String
     let date, end, kind, ref, fromTime, toTime, note: String
@@ -65,10 +77,11 @@ struct WorkspaceReply: Decodable {
     let items: [WorkspaceItem]
 
     // Optional additions keep older servers and all non-overview replies readable.
+    var taxCalendar: TaxCalendarSelection?
     var accountKey, date, greeting, summary: String?
     var canAsk, ai: Bool?
     var agenda, projects, recentEntries: [WorkspaceItem]?
-    var connected, revoked, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
+    var connected, revoked, needsRecovery, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
     var myCode, myName, myCity, myHeadline: String?
     var members: [WorkspaceItem]?
 
@@ -81,7 +94,8 @@ struct WorkspaceReply: Decodable {
         collaborationOrders.filter { !$0.done && $0.note == "pending" }
     }
 
-    var mayJoinNetwork: Bool { ok && canJoin == true && connected == false }
+    var recoveryRequired: Bool { revoked == true || needsRecovery == true }
+    var mayJoinNetwork: Bool { ok && canJoin == true && connected == false && !recoveryRequired }
     var cities: [String]?
     var places: [WeatherPlace]?
     var city, condition, label, asOf: String?
@@ -264,7 +278,7 @@ enum GuideTopic: String, CaseIterable {
         case .drive:
             ("工作云盘", "分享前先核对文件版本、授权范围及接收人。", "按名称查找资料，查看文件夹和类型。需要上传或下载时打开完整工作台。")
         case .tax:
-            ("税务提醒", "登记完成只更新提醒状态。申报和缴款请在正式渠道办理。", "核对所属期、提醒日期和凭证，实际办妥后再登记。")
+            ("税务提醒", "登记完成只更新提醒状态。申报和缴款请在正式渠道办理。", "提醒设置可选择要加入全局日历和待办的事项。核对所属期和凭证后再登记。")
         case .network:
             ("协作网络", "先和邀请人核对域名，邀请链接只能交给受邀工作室。发单前检查交付范围和金额。", "尚未接入时先核对邀请，再确认工作室公开资料。接入后在「协作单」查看待我处理，或到「找伙伴」选择工作室。")
         case .profile:

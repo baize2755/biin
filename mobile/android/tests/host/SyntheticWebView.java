@@ -70,7 +70,7 @@ final class SyntheticWebView extends WebView {
         firstPoll = true;
         String encoded = args.substring(start + PAYLOAD.length(), args.length() - 2);
         payload = new JSONObject(new JSONArray("[" + encoded + "]").getString(0));
-        if (List.of("createLead", "createEvent", "markTax", "joinNetwork").contains(action)) {
+        if (List.of("createLead", "createEvent", "markTax", "taxCalendar", "joinNetwork").contains(action)) {
             mutations.add(action);
             writes.add(payload);
         }

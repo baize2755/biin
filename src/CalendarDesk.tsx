@@ -5,7 +5,7 @@ import {Sparkles,Tags,CalendarDays,CalendarPlus,Monitor,ChevronLeft,ChevronRight
 import {calendarToday,gridDays,shiftDay,betweenDays,covers,shiftProposal,timeOverlap,CAL_PHASES,CAL_KINDS} from '../lib/calendar.mjs';
 
 type Row=Record<string,any>;
-type Props={notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
+type Props={onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
 type State={aliases?:AliasData;events:Row[],projects:Row[],screen:Row|null,warning:string,orderSync:string,personalVersion:number,revision:number,crmVersion:number};
 const api=(op:string,body?:Row)=>(window as any).filmledger.calendar(op,body);
 const kinds:Row=CAL_KINDS,phases:Row=CAL_PHASES;
@@ -164,7 +164,7 @@ function Screen({data,finish}:{data:State,finish:()=>void}){
    {link?<a className="ac-btn ac-primary" href={link.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>打开大屏</a>:<button disabled={busy||['title','short'].includes(detail)&&!confirmed} onClick={()=>save()} className="ac-btn ac-primary">{data.screen?'重建大屏链接':'生成大屏链接'}</button>}</footer>
  </CalendarModal>
 }
-function EditEvent({initial,data,close,commit,onOrders,onProject}:{initial:Row,data:State,close:()=>void,commit:(message:string,date:string)=>void,onOrders?:()=>void,onProject?:(id:string)=>void}){
+function EditEvent({initial,data,close,commit,onOrders,onProject,onTax}:{onTax?:(id:string)=>void,initial:Row,data:State,close:()=>void,commit:(message:string,date:string)=>void,onOrders?:()=>void,onProject?:(id:string)=>void}){
  const isNew=!initial.id;
  const [form,setForm]=useState<Row>({...initial}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const patch=(data:Row)=>{setForm(old=>({...old,...data}));setError('')};
@@ -227,6 +227,7 @@ function EditEvent({initial,data,close,commit,onOrders,onProject}:{initial:Row,d
  <footer>
  {personal&&!isNew&&<button type="button" className="ac-btn ac-danger" disabled={busy} onClick={()=>save(true)}><Trash2 size={15}/>移除</button>}
  {!isNew&&initial.projectId&&onProject&&<button className="ac-btn" type="button" onClick={()=>{close();onProject(initial.projectId)}}>项目全周期<ArrowUpRight size={14}/></button>}
+ {kind==='tax'&&onTax&&<button type="button" className="ac-btn ac-primary" onClick={()=>{close();onTax(initial.ref)}}>查看税务提醒<ArrowUpRight size={14}/></button> }
  {form.orderId&&onOrders&&<button className="ac-btn" type="button" onClick={()=>{close();onOrders()}}>协作单<ArrowUpRight size={14}/></button>}
  {canEdit?<button className="ac-btn ac-primary" disabled={busy||!valid||conflicts.length>0&&!ack}>{busy?'保存中…':order?'发送改期提议':task?'保存到项目':follow?'更新跟进日期':'保存日程'}</button>:<button type="button" className="ac-btn" onClick={close}>关闭</button>}
  </footer></form></CalendarModal>
@@ -330,7 +331,7 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
     </>}
   </aside>
  </div>
- {edit&&<EditEvent data={data} initial={edit} close={()=>setEdit(null)} commit={done} onProject={props.onProject} onOrders={props.onOrders}/>}
+ {edit&&<EditEvent onTax={props.onTax} data={data} initial={edit} close={()=>setEdit(null)} commit={done} onProject={props.onProject} onOrders={props.onOrders}/>}
  {showNames&&data.aliases&&<AliasEditor initial={data.aliases} active={['short','title'].includes(data.screen?.detail)} finish={()=>setShowNames(false)}/>}
  {showScreen&&<Screen data={data} finish={()=>setShowScreen(false)}/>}
  </section>

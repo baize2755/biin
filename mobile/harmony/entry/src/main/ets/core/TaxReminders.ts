@@ -1,5 +1,5 @@
 import { DataRecord, LedgerError, text, validDate } from './LedgerCore';
-import { objectRecord, recordList } from './Collaboration';
+import { objectRecord, recordList, stringList } from './Collaboration';
 
 export const TAX_API: string = '/ledger/api/mobile/tax-reminders';
 const MONTH = /^20\d{2}-(0[1-9]|1[0-2])$/;
@@ -73,13 +73,76 @@ export function taxTeaser(data: DataRecord): string {
   return text(first, 'dueDate') + '  ' + text(first, 'title') + ' · ' + taxStatus(first);
 }
 
-export function taxDraft(data: DataRecord): DataRecord {
+export interface TaxCalendarChoice {
+  key: string;
+  label: string;
+}
+
+export const TAX_CALENDAR_CHOICES: TaxCalendarChoice[] = [
+  { key: 'vat', label: '增值税及附加' },
+  { key: 'cit', label: '企业所得税预缴' },
+  { key: 'pit', label: '个税扣缴' },
+  { key: 'stamp', label: '印花税' },
+  { key: 'ad', label: '文化事业建设费' },
+  { key: 'input', label: '进项票催收' },
+  { key: 'yearend', label: '年末凭证盘点' },
+  { key: 'annual', label: '年度汇算' },
+  { key: 'evidence', label: '汇算前复核凭证' }
+];
+
+// Only expose the editor when the server declares a calendar policy we understand.
+// Preserve disabled selections and use a stable order for draft comparisons.
+export function taxCalendarChoice(value: DataRecord): DataRecord {
+  const calendar = objectRecord(value['calendar']);
+  const kinds = calendar['kinds'];
+  if (typeof calendar['enabled'] !== 'boolean' || !Array.isArray(kinds)) {
+    return {};
+  }
+  const keys = TAX_CALENDAR_CHOICES.map((choice: TaxCalendarChoice): string => choice.key);
+  const selected = stringList(kinds);
+  if (selected.length !== kinds.length || selected.some((key: string): boolean => !keys.includes(key))) {
+    return {};
+  }
+  const result: DataRecord = {
+    'enabled': calendar['enabled'], 'kinds': keys.filter((key: string): boolean => selected.includes(key))
+  };
+  return result;
+}
+
+function profileDraft(data: DataRecord): DataRecord {
   const p = objectRecord(data['profile']);
   const draft: DataRecord = {
     'vatType': text(p, 'vatType'), 'vatCycle': text(p, 'vatCycle'), 'citCycle': text(p, 'citCycle'),
     'pit': p['pit'] === true, 'stamp': p['stamp'] === true, 'ad': p['ad'] === true, 'leadDays': text(p, 'leadDays')
   };
   return draft;
+}
+
+export function taxDraft(data: DataRecord): DataRecord {
+  const draft = profileDraft(data);
+  const calendar = taxCalendarChoice(data);
+  if (data['canConfigure'] === true && typeof calendar['enabled'] === 'boolean') {
+    draft['calendar'] = calendar;
+  }
+  return draft;
+}
+
+export function taxSettingsAction(data: DataRecord, draft: DataRecord): string {
+  const input: DataRecord = { 'profile': draft };
+  const changed = JSON.stringify(taxCalendarChoice(data)) !== JSON.stringify(taxCalendarChoice(draft));
+  return changed && text(objectRecord(data['profile']), 'vatType') !== 'unknown' &&
+    JSON.stringify(profileDraft(data)) === JSON.stringify(profileDraft(input)) ? 'calendar' : 'configure';
+}
+
+function calendarRequest(data: DataRecord, draft: DataRecord): DataRecord {
+  if (typeof taxCalendarChoice(data)['enabled'] !== 'boolean') {
+    throw new LedgerError('请更新工作台后再设置日历提醒。', 409);
+  }
+  const calendar = taxCalendarChoice(draft);
+  if (typeof calendar['enabled'] !== 'boolean' || (calendar['enabled'] && !stringList(calendar['kinds']).length)) {
+    throw new LedgerError('请至少选一项提醒，或关闭「加入全局日历和待办」。', 400);
+  }
+  return calendar;
 }
 
 // The server owns all calculations and filing history. Send only explicit choices.
@@ -98,9 +161,18 @@ export function taxRequest(data: DataRecord, action: string, eventId: string = '
     return analysis;
   }
   const revision = data['revision'];
+  if (action === 'calendar') {
+    if (text(objectRecord(data['profile']), 'vatType') === 'unknown') {
+      throw new LedgerError('请先确认纳税人身份。', 400);
+    }
+    const update: DataRecord = {
+      'action': action, 'month': month, 'revision': revision, 'calendar': calendarRequest(data, draft)
+    };
+    return update;
+  }
   if (action === 'configure') {
     const input: DataRecord = { 'profile': draft };
-    const profile = taxDraft(input);
+    const profile = profileDraft(input);
     const days = text(profile, 'leadDays');
     if (!['general', 'small'].includes(text(profile, 'vatType')) ||
         !['month', 'quarter'].includes(text(profile, 'vatCycle')) ||
@@ -110,6 +182,9 @@ export function taxRequest(data: DataRecord, action: string, eventId: string = '
     }
     profile['leadDays'] = Number(days);
     const settings: DataRecord = { 'action': action, 'month': month, 'revision': revision, 'profile': profile };
+    if (draft['calendar'] && JSON.stringify(taxCalendarChoice(data)) !== JSON.stringify(taxCalendarChoice(draft))) {
+      settings['calendar'] = calendarRequest(data, draft);
+    }
     return settings;
   }
   const item = recordList(data['events']).find((entry: DataRecord): boolean => text(entry, 'id') === eventId);

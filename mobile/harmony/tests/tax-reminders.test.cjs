@@ -233,3 +233,98 @@ test('税务页三栏等分、短线选中态与透底设置入口，事项整�
   assert.match(view, /'今天 ' \+ text\(this\.data, 'today'\)/);
   assert.match(view, /内部催票节点不代表法定期限/);
 });
+
+test('鸿蒙日历选择与服务端九种类别一致，旧服务和只读账号不显示写入选项', async () => {
+  const { taxCalendarLabels } = await import('../../../lib/tax-profile.mjs');
+  assert.deepEqual(Object.fromEntries(tax.TAX_CALENDAR_CHOICES.map(c => [c.key, c.label])), taxCalendarLabels);
+  const data = dashboard();
+  const calendar = { enabled: true, kinds: ['vat', 'input'] };
+  const old = tax.taxDraft(data);
+  assert.equal(old.calendar, undefined);
+  assert.equal(tax.taxRequest(data, 'configure', '', '', old).calendar, undefined);
+  assert.throws(() => tax.taxRequest(data, 'calendar', '', '', { calendar }), { status: 409 });
+  data.calendar = calendar;
+  data.canConfigure = false;
+  assert.equal(tax.taxDraft(data).calendar, undefined);
+  assert.throws(() => tax.taxRequest(data, 'calendar', '', '', { calendar }), { status: 403 });
+  data.canConfigure = true;
+  for (const kinds of [[], ['unsupported'], [2]]) {
+    assert.throws(() => tax.taxRequest(data, 'calendar', '', '', { calendar: { enabled: true, kinds } }), { status: 400 });
+  }
+  data.profile.vatType = 'unknown';
+  const draft = { ...tax.taxDraft(data), vatType: 'general', calendar: { enabled: true, kinds: ['input'] } };
+  assert.throws(() => tax.taxRequest(data, 'calendar', '', '', draft), { status: 400 });
+  assert.equal(tax.taxSettingsAction(data, draft), 'configure');
+  const request = tax.taxRequest(data, 'configure', '', '', draft);
+  assert.equal(Object.keys(request.profile).length, 7);
+  assert.equal(request.profile.calendar, undefined);
+  assert.deepEqual(request.calendar, draft.calendar);
+});
+
+test('日历开关只保存显示范围，关闭保留勾选，失败不丢草稿，锁屏丢弃迟到响应', async () => {
+  const data = { ...dashboard(), calendar: { enabled: true, kinds: ['vat', 'input'] } };
+  const app = { scope: 'first', client: { workspaceGet: async () => data } };
+  const page = controller(app);
+  await page.refresh();
+  page.edit(true);
+  page.updateCalendar(true, 'vat', false);
+  page.updateCalendar(true, 'stamp', true);
+  page.updateCalendar(true, 'stamp', true);
+  page.updateCalendar(false);
+  page.updateCalendar(true, 'pit', true);
+  assert.deepEqual(page.calendarKinds(), ['stamp', 'input']);
+  assert.deepEqual(data.calendar.kinds, ['vat', 'input']);
+  const action = tax.taxSettingsAction(page.data, page.draft);
+  assert.equal(action, 'calendar');
+  app.client.workspacePost = async () => { throw Object.assign(new Error('冲突'), { status: 409 }); };
+  await page.submit(action);
+  assert.equal(page.editing, true);
+  assert.equal(page.taxCalendarEpoch, 0);
+  assert.deepEqual(page.draft.calendar, { enabled: false, kinds: ['stamp', 'input'] });
+  const calls = [];
+  app.client.workspacePost = async (path, body) => {
+    calls.push([path, body]);
+    return { ...data, revision: 16, calendar: body.calendar };
+  };
+  await page.submit(action);
+  assert.deepEqual(calls, [[tax.TAX_API, { action: 'calendar', month: data.month, revision: 15,
+    calendar: { enabled: false, kinds: ['stamp', 'input'] } }]]);
+  assert.equal(page.editing, false);
+  assert.equal(page.taxCalendarEpoch, 1);
+  page.edit(true);
+  page.updateCalendar(true);
+  assert.deepEqual(page.calendarKinds(), ['stamp', 'input']);
+  let finish;
+  app.client.workspacePost = async () => new Promise(resolve => { finish = resolve; });
+  const running = page.submit('calendar');
+  page.locked = true;
+  page.visibilityChanged();
+  finish(data);
+  await running;
+  assert.deepEqual(page.data, {});
+  assert.deepEqual(page.draft, {});
+  assert.equal(page.taxCalendarEpoch, 1);
+});
+
+test('类别可全选或清空，空白启用时预选全部，关闭时保留已选范围且保存前不修改服务器', async () => {
+  const data = { ...dashboard(), calendar: { enabled: false, kinds: [] } };
+  const page = controller({ scope: 'new', client: { workspaceGet: async () => data } });
+  await page.refresh();
+  page.edit(true);
+  page.updateCalendar(true);
+  assert.equal(page.calendarExpanded, true);
+  assert.equal(page.calendarKinds().length, 9);
+  page.selectCalendarGroup();
+  assert.deepEqual(page.calendarKinds(), []);
+  assert.throws(() => tax.taxRequest(page.data, 'calendar', '', '', page.draft), { status: 400 });
+  page.selectCalendarGroup();
+  page.updateCalendar(true, 'pit', false);
+  page.updateCalendar(false);
+  page.selectCalendarGroup();
+  assert.equal(page.calendarKinds().length, 8);
+  assert.deepEqual(page.data.calendar, { enabled: false, kinds: [] });
+  page.updateCalendar(true);
+  assert.equal(page.calendarKinds().includes('pit'), false);
+  page.edit(false);
+  assert.deepEqual(page.draft, {});
+});

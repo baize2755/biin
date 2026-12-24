@@ -202,8 +202,14 @@ final class NetworkDesk {
     private void disconnected(LinearLayout panel) {
         LinearLayout focus = card();
         boolean revoked = data.optBoolean("revoked");
-        add(focus, host.text(revoked ? "原连接已失效" : "尚未加入协作网络", 21, host.text, true), 0);
-        add(focus, hint(revoked ? "请联系运营方领取原柏应号的恢复邀请。" : "向运营方或合作伙伴索取一次性邀请链接。"), 8);
+        if (revoked || data.optBoolean("needsRecovery")) {
+            add(focus, host.text(revoked ? "原连接已失效" : "本地已断开", 21, host.text, true), 0);
+            add(focus, hint("请向运营方领取原号恢复邀请，再到「管理连接」选择「恢复原号」。普通新邀请无法保留原号的协作记录。"), 10);
+            add(panel, focus, 14);
+            return;
+        }
+        add(focus, host.text("尚未加入协作网络", 21, host.text, true), 0);
+        add(focus, hint("向运营方或合作伙伴索取一次性邀请链接。"), 8);
         add(focus, host.text("1  核对邀请来源", 16, host.text, true), 22);
         add(focus, hint("在本机检查链接中的服务地址。"), 4);
         add(focus, host.text("2  确认公开资料", 16, host.text, true), 16);

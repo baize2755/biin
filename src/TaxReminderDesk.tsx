@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {CalendarClock,ChevronDown,ChevronRight,Check,RefreshCw,Settings2,Sparkles} from 'lucide-react';
 import {DEFAULTS} from '../lib/ledger.mjs';
-import {configureTaxProfile} from '../lib/tax-profile.mjs';
+import {configureTaxProfile,taxCalendar,taxCalendarLabels} from '../lib/tax-profile.mjs';
 import {taxDashboard,taxProfile,taxTimeline,taxToday} from '../lib/tax-reminders.mjs';
 import './tax-reminders.css';
 
@@ -23,13 +23,14 @@ type Evidence={
  missingCount:number;missingFen:number;pendingCount:number;pendingFen:number;note:string;
  dueFen:number|null;possibleSavingFen:number|null;rows:EvidenceRow[];
 };
-type Dashboard={today:string;month:string;profile:Profile;periodProfile:Profile;events:Item[];evidence:Evidence;tips:string[]};
+type Dashboard={calendar:CalendarChoice;today:string;month:string;profile:Profile;periodProfile:Profile;events:Item[];evidence:Evidence;tips:string[]};
 type Access={records:Row[];mutate?:(ops:Row[],reason?:string)=>Promise<boolean>;notify:(message:string)=>void};
 type Props=Access&{
- month:string;calc:Row;canAnalyze?:boolean;canConfigure?:boolean;canWrite?:boolean;
+ targetId?:string;month:string;calc:Row;canAnalyze?:boolean;canConfigure?:boolean;canWrite?:boolean;
  onEdit?:(row:Row)=>void;onBill?:(id:string)=>void;
 };
-type Save=(profile:Profile,reason:string)=>Promise<boolean>;
+type CalendarChoice={enabled:boolean;kinds:string[]};
+type Save=(profile:Profile,reason:string,calendar?:CalendarChoice)=>Promise<boolean>;
 const identities={general:'一般纳税人',small:'小规模纳税人',unknown:'纳税人身份待设置'};
 const cycle={month:'按月',quarter:'按季',off:'不提醒'};
 const profileLabel=(p:Profile)=>identities[p.vatType]+(p.vatType==='unknown'?'':' · 增值税'+cycle[p.vatCycle]);
@@ -47,12 +48,12 @@ function useToday(){
 function useSave({records,mutate,notify}:Access){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const locked=useRef(false);
- async function save(profile:Profile,reason:string){
+ async function save(profile:Profile,reason:string,calendar?:CalendarChoice){
   if(!mutate||locked.current)return false;
   locked.current=true;setBusy(true);setError('');
   try{
    const settings=records.find(r=>r.kind==='settings')||{...DEFAULTS,kind:'settings',id:'settings'};
-   const ok=await mutate([{action:'save',record:{...settings,taxReminders:profile}}],reason);
+   const ok=await mutate([{action:'save',record:{...settings,taxReminders:profile,...(calendar?{taxCalendar:calendar}:{})}}],reason);
    if(ok)notify(reason+'，未修改分录或提交申报。');
    else setError('未能保存。请核对权限、账套版本及页面提示后重试。');
    return ok;
@@ -88,18 +89,51 @@ export function TaxReminderBadge({records,onOpen}:{records:Row[];onOpen:()=>void
  </button>;
 }
 
-function ProfileForm({profile,busy,save,onClose}:{profile:Profile;busy:boolean;save:Save;onClose:()=>void}){
+function CalendarOptions({value,change,busy}:{value:CalendarChoice;change:(v:CalendarChoice)=>void;busy:boolean}){
+ const [open,expand]=useState(false);
+ const {enabled,kinds}=value;
+ const all=Object.keys(taxCalendarLabels);
+ return <fieldset className="tr29-calendar" disabled={busy} aria-label="税务提醒显示范围">
+  <div className="tr29-between">
+   <label className="tr29-check"><input type="checkbox" role="switch" checked={enabled} onChange={e=>{
+    const active=e.target.checked;
+    change({enabled:active,kinds:active&&!kinds.length?all:kinds});
+    expand(active);
+   }}/>加入全局日历和待办</label>
+   {enabled&&<button type="button" aria-expanded={open} onClick={()=>expand(!open)}>
+    {open?'收起范围':'选择事项'} · 已选 {kinds.length} 类{open?<ChevronDown size={16}/>:<ChevronRight size={16}/>}
+   </button>}
+  </div>
+  <p>{enabled?'有权限的成员可在日历查看所选事项。临近或逾期未登记的事项进入首页待办。':'仅在税务提醒中查看日程。重新开启会保留选择。'}</p>
+  {enabled&&open&&<>
+   <div className="tr29-grid">
+    {Object.entries(taxCalendarLabels).map(([key,label])=><label key={key} className="tr29-check">
+     <input type="checkbox" checked={kinds.includes(key)} onChange={e=>change({enabled,kinds:e.target.checked?[...kinds,key]:kinds.filter(k=>k!==key)})}/>{label}
+    </label>)}
+   </div>
+   <div className="tr29-between">
+    <small>只显示适用的事项，不会公开到大屏或占用档期。</small>
+    <button type="button" onClick={()=>change({enabled,kinds:kinds.length===all.length?[]:all})}>{kinds.length===all.length?'清空选择':'全部选择'}</button>
+   </div>
+  </>}
+  {enabled&&!kinds.length&&<p role="alert">请至少选择一类事项，或关闭开关。</p>}
+ </fieldset>;
+}
+
+function ProfileForm({profile,initial,busy,save,onClose}:{initial:CalendarChoice;profile:Profile;busy:boolean;save:Save;onClose:()=>void}){
  const [values,set]=useState(profile);
+ const [calendar,setCalendar]=useState(initial);
  const [days,lead]=useState(String(profile.leadDays));
- const valid=/^([1-9]|[12]\d|30)$/.test(days)&&values.vatType!=='unknown';
+ const valid=/^([1-9]|[12]\d|30)$/.test(days)&&values.vatType!=='unknown'&&(!calendar.enabled||calendar.kinds.length>0);
  const edit=(patch:Partial<Profile>)=>set(current=>({...current,...patch}));
  async function submit(e:FormEvent){
   e.preventDefault();
   if(!valid||busy)return;
   const next=configureTaxProfile(profile,{...values,leadDays:Number(days)});
-  if(await save(next,'已保存税务提醒设置'))onClose();
+  if(await save(next,'已保存税务提醒设置',calendar))onClose();
  }
  return <form className="tr29-form" onSubmit={submit}>
+  <CalendarOptions value={calendar} change={setCalendar} busy={busy}/>
   <div><h3>按税务机关核定信息设置</h3>
    <p>增值税身份与所得税的「小型微利企业」资格分开设置。后续变更从本月起生效，不改历史账务和税率。</p>
   </div>
@@ -149,14 +183,20 @@ export function TaxReminderSettings(props:Access){
    <div><h2>税务提醒</h2><p>{profileLabel(profile)} · 到「税务与月结」查看日程和催票清单</p></div>
    {!editing&&props.mutate&&<button type="button" className={profile.vatType==='unknown'?'tr29-primary':'tr29-light'} onClick={()=>edit(true)}><Settings2 size={16}/>提醒设置</button>}
   </div>
-  {editing&&<ProfileForm key={JSON.stringify(profile)} profile={profile} busy={busy} save={save} onClose={()=>{edit(false);clear()}}/>}
+  {editing&&<ProfileForm initial={taxCalendar(props.records)} key={JSON.stringify([profile,taxCalendar(props.records)])} profile={profile} busy={busy} save={save} onClose={()=>{edit(false);clear()}}/>}
   {error&&<p role="alert">{error}</p>}
  </section>;
 }
 
-function EventRow({item,profile,busy,save}:{item:Item;profile:Profile;busy:boolean;save?:Save}){
- const [expanded,toggle]=useState(false);
- const [date,change]=useState('');
+function EventRow({item,profile,busy,save,focused}:{item:Item;profile:Profile;busy:boolean;save?:Save;focused:boolean}){
+ const [expanded,toggle]=useState(focused);
+ const [date,change]=useState(focused?(profile.dates[item.id]||item.dueDate):'');
+ const row=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  if(!focused)return;
+  const frame=requestAnimationFrame(()=>row.current?.scrollIntoView({block:'center'}));
+  return()=>cancelAnimationFrame(frame);
+ },[focused]);
  const manual=profile.dates[item.id];
  async function update(action:'date'|'reset'|'done'){
   if(busy||!save)return;
@@ -174,7 +214,7 @@ function EventRow({item,profile,busy,save}:{item:Item;profile:Profile;busy:boole
   }
   if(await save({...profile,dates,done},reason+' · '+item.title+' '+item.period))toggle(false);
  }
- return <article className="tr29-row">
+ return <article className="tr29-row" ref={row}>
   <div>
    <div className="tr29-inline"><strong>{item.title}</strong><span className="tr29-flag" data-tone={tone(item)}>{relative(item)}</span></div>
    <small className="tr29-deadline">
@@ -203,9 +243,10 @@ function EventRow({item,profile,busy,save}:{item:Item;profile:Profile;busy:boole
   </div>}
  </article>;
 }
-function Schedule({today,events,profile,busy,save}:{today:string;events:Item[];profile:Profile;busy:boolean;save?:Save}){
- const [completed,history]=useState(false),[limit,setLimit]=useState(4);
+function Schedule({today,events,profile,busy,save,targetId}:{targetId?:string;today:string;events:Item[];profile:Profile;busy:boolean;save?:Save}){
+ const [completed,history]=useState(()=>!!events.find(e=>e.id===targetId)?.done);
  const rows=events.filter(item=>item.done===completed);
+ const [limit,setLimit]=useState(()=>Math.max(4,rows.findIndex(e=>e.id===targetId)+1));
  const count=events.length-rows.length;
  const upcoming=rows.findIndex(item=>item.days>=0);
  if(profile.vatType==='unknown')return null;
@@ -218,7 +259,7 @@ function Schedule({today,events,profile,busy,save}:{today:string;events:Item[];p
   </div>
   <div className="tr29-note">
    {!completed&&upcoming>=limit&&<p className="tr29-empty">下个节点 {rows[upcoming].dueDate} · {rows[upcoming].title}</p>}
-   {rows.slice(0,limit).map(item=><EventRow key={item.id} item={item} profile={profile} busy={busy} save={save}/>)}
+   {rows.slice(0,limit).map(item=><EventRow focused={item.id===targetId} key={item.id} item={item} profile={profile} busy={busy} save={save}/>)}
    {!rows.length&&<p className="tr29-empty">{completed?'暂无已登记事项。':'当前未列出待办，请核对纳税身份和税费种认定。'}</p>}
    {rows.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+8)}>更多日程 · 还有 {rows.length-limit} 项<ChevronDown size={15}/></button>}
   </div>
@@ -344,7 +385,7 @@ export default function TaxReminderDesk(props:Props){
    </div>
    {configure&&!editing&&<button type="button" className={profile.vatType==='unknown'?'tr29-primary':'tr29-light'} onClick={()=>{clear();edit(true)}}><Settings2 size={16}/>提醒设置</button>}
   </div>
-  {editing&&configure?<ProfileForm key={JSON.stringify(profile)} profile={profile} busy={busy} save={save} onClose={()=>{edit(false);clear()}}/>:<>
+  {editing&&configure?<ProfileForm initial={taxCalendar(records)} key={JSON.stringify([profile,taxCalendar(records)])} profile={profile} busy={busy} save={save} onClose={()=>{edit(false);clear()}}/>:<>
    {profile.vatType==='unknown'&&<p className="tr29-note" data-tone="warm">{configure?'请先在「提醒设置」选择纳税人身份和申报周期，工作台会列出申报日期和核对事项。':'请管理员按核定信息设置纳税人身份和申报周期。'}</p>}
    <div className="tr29-tabs" role="group" aria-label="税务提醒内容">
     {([['schedule','申报日程',urgent],['evidence','催票清单',count],['analysis','AI 分析',0]] as const).map(([id,title,total])=>
@@ -352,7 +393,7 @@ export default function TaxReminderDesk(props:Props){
       {title}{!!total&&<span>{total}</span>}
      </button>)}
    </div>
-   {tab==='schedule'&&<Schedule today={today} events={events} profile={profile} busy={busy} save={configure?save:undefined}/>}
+   {tab==='schedule'&&<Schedule targetId={props.targetId} today={today} events={events} profile={profile} busy={busy} save={configure?save:undefined}/>}
    {tab!=='schedule'&&<>
     {previous!==month&&<div className="tr29-range">
      <label>核对范围<select aria-label="核对范围" value={period} onChange={e=>reviewYear(e.target.value===previous)}>

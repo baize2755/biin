@@ -6,6 +6,7 @@ const WORKING = ['accepted', 'revision', 'delivered'];
 export interface OpcState {
   connected: boolean;
   revoked: boolean;
+  previousCode: string;
   origin: string;
   me: DataRecord;
   members: DataRecord[];
@@ -45,11 +46,13 @@ export function readOpcState(value: DataRecord): OpcState {
   }
   const me = objectRecord(value['me']);
   const origin = text(value, 'origin');
+  const previousCode = text(objectRecord(value['previous']), 'code');
   if (value['connected'] && (!/^[1-9]\d{5}$/.test(text(me, 'code')) || !origin)) {
     throw new LedgerError('协作网络身份未核实，请刷新。');
   }
   return {
     connected: value['connected'] === true, revoked: value['revoked'] === true, origin: origin, me: me,
+    previousCode: !value['connected'] && /^[1-9]\d{5}$/.test(previousCode) ? previousCode : '',
     members: recordList(value['members']), orders: recordList(value['orders']), capabilities: objectRecord(value['capabilities']),
     canInvite: value['canInvite'] === true, cardError: text(value, 'cardError'), availabilityPending: value['availabilityPending'] === true
   };

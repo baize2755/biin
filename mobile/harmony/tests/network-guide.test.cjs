@@ -23,18 +23,18 @@ const result = ts.transpileModule(source.split('  @Builder')[0]
   });
 assert.equal(result.diagnostics.length, 0);
 function controller(response = state()) {
-  const posts = [], exports = {};
+  const posts = [], exports = {}, routes = [];
   const app = { scope: 'ws', snapshot: { records: [{ kind: 'project', id: 'p', code: 'P', name: '内部项目' }] },
     client: { workspaceGet: async () => response,
       workspacePost: async (route, body) => { posts.push({ route, body }); return state(); } },
     async refresh() {} };
-  const deps = { '../services/AppController': { appController: app }, '@kit.ArkTS': { util: { generateRandomUUID: () => 'uuid' } } };
+  const deps = { '@kit.ArkUI': { router: { pushUrl: async route => routes.push(route) } }, '../services/AppController': { appController: app }, '@kit.ArkTS': { util: { generateRandomUUID: () => 'uuid' } } };
   const dep = id => id.startsWith('../core/') ? core(path.basename(id)) : deps[id] || {};
   new Function('exports', 'require', 'Scroller', 'Edge', result.outputText)(
     exports, dep, class { scrollEdge() {} }, { Top: 0 });
   const page = Object.assign(new exports.OpcNetwork(), { network: guide.readNetworkDesk(response), locked: false,
     scope: app.scope, records: app.snapshot.records });
-  return { page, app, posts };
+  return { page, app, posts, routes };
 }
 
 test('仅预览协作站点，确认公开资料前不传输邀请，重复点击只发一次', async () => {
@@ -192,4 +192,47 @@ test('只有明确核对过的本单才允许发送，连点不重复提交，�
   assert.equal(page.screen, 'order');
   assert.equal(page.recipient, false);
   assert.equal(page.message, '委托已发出');
+});
+
+test('原号断开或失效时引导管理连接，禁止提交普通邀请，回到协作页重读状态', async () => {
+  for (const previous of [{ previous: { code: me, origin: 'https://opaque.example', revision: 'opaque' } }, { revoked: true }]) {
+    const { page, app, posts, routes } = controller({ connected: false, ...previous, orders: [], members: [] });
+    assert.equal(page.network.previousCode, previous.previous?.code || '');
+    assert.equal(page.needsRecovery(), true);
+    page.invitation = 'https://desk.example/#join=' + 'x'.repeat(43);
+    page.joinName = '工作室';
+    page.issued = 'secret';
+    page.previewInvitation();
+    assert.equal(page.screen, 'dashboard');
+    page.screen = 'join';
+    page.join();
+    page.screen = 'dashboard';
+    await Promise.all([page.manageConnection(), page.manageConnection()]);
+    assert.equal(page.invitation + page.issued, '');
+    assert.deepEqual(routes, [{ url: 'pages/Workbench', params: { section: 'opc-network' } }]);
+    app.client.workspaceGet = async path => { assert.equal(path, '/ledger/api/opc/state'); return state(); };
+    page.onPageShow();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(page.network.connected, true);
+    assert.equal(page.needsRecovery(), false);
+    assert.deepEqual(posts, []);
+  }
+});
+
+test('网络失联时停止展示旧协作单，允许查看同工作台管理页，锁定和切换账套均拦截', async () => {
+  const { page, app, posts, routes } = controller();
+  app.client.workspaceGet = async () => { throw new Error('网络中断'); };
+  await page.load();
+  assert.equal(page.network, undefined);
+  assert.match(source, /管理连接/);
+  page.locked = true;
+  await page.manageConnection();
+  page.locked = false;
+  app.scope = 'other';
+  await page.manageConnection();
+  assert.deepEqual(routes, []);
+  app.scope = 'ws';
+  await page.manageConnection();
+  assert.deepEqual(routes, [{ url: 'pages/Workbench', params: { section: 'opc-network' } }]);
+  assert.deepEqual(posts, []);
 });
