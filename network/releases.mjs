@@ -176,7 +176,10 @@ export function createReleases({hub,directory}){
    if(!row)reject('版本不存在或已被撤回。',404);
    verified(row);
    if(!Number.isSafeInteger(offset)||offset<0||offset>=row.size)reject('下载位置无效。');
-   const b=Buffer.alloc(Math.min(2*MB,row.size-offset)),fd=fs.openSync(path.join(dir,row.id),'r');
+   // Legacy workspaces allow 12.5 s per base64 response and advance by the
+   // actual bytes received. Keep other download clients on their existing size.
+   const chunkSize=row.platform==='workspace'?512*1024:2*MB;
+   const b=Buffer.alloc(Math.min(chunkSize,row.size-offset)),fd=fs.openSync(path.join(dir,row.id),'r');
    let n;try{n=fs.readSync(fd,b,0,b.length,offset)}finally{fs.closeSync(fd)}
    if(n!==b.length)reject('版本文件不完整。',409);
    return reply(200,{id,offset,base64:b.toString('base64')})

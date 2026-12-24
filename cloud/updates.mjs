@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {parentPort,workerData} from 'node:worker_threads';
 
-import {remote} from './opc-network.mjs';
+import {remote,opcProblem} from './opc-network.mjs';
 import {signedBytes} from '../network/protocol.mjs';
 import {cloudSecretStorage} from './secrets.mjs';
 import {validateRecord,hubOnly,harmonyStoreUrl,fingerprint,compare,reject,readBundle,maxPackage} from '../lib/update-format.mjs';
@@ -25,7 +25,12 @@ export function createUpdates({root,bridgeToken,send,bodyJSON,version,maintenanc
   const envelope={publicKey:crypto.createPublicKey(key).export({type:'spki',format:'der'}).toString('base64url'),time:Date.now(),nonce:crypto.randomBytes(20).toString('base64url'),data};
   envelope.signature=crypto.sign(null,signedBytes(c.origin,op,envelope),key).toString('base64url');
   try{return await remote(c.origin,op,envelope)}
-  catch(e){if(e.status&&e.status<500)throw e;reject('无法连接发布中心，请确认网络和柏应版本。',409)}
+  catch(e){
+   if(e.status&&e.status<500)throw e;
+   const detail=opcProblem(e);
+   const operation=op==='releases/file'?'下载更新文件失败。':'读取发布目录失败。';
+   reject(operation+(detail.includes('[OPC-')?detail:'请检查工作台到中台的网络连接。'),409);
+  }
  }
  async function catalog(c){
   const list=await call(c,'releases/list',{catalog:2}),saved=trust();

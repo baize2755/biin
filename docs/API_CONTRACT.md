@@ -2,6 +2,12 @@
 
 本文以 3.5.2 交付包为起点，按工单维护接口索引。改动公共接口时同步更新本文、消费端和契约测试。
 
+## BIIN-050 · 服务来源与双入口自检
+
+- 现有成员通道 POST /v1/providers 的 grants 在已授权服务上可附 readiness，值为 ready、missing 或 unreadable。仅反映中台存储可读性，不代表外部服务商可用。旧中台省略此字段时保持兼容。管理端 status 的同名字段仅供主管理员。供应商鉴权失败及出网异常返回固定提示与 422，限流返回 429。
+- 工作台主账号 POST /ledger/api/opc/providers 的 status、grants 可附 notice、各项 problem 和 recovery。后者包含当前 origin、code、revision、providers。主账号核对后发送 action 为 reconnect、confirmed 为 true，并带回 revision 和 providers。服务器重新核对当前成员、原有选择、实时授权及凭据可读性。仅修复旧绑定，不改变自有服务或授权范围，不调用付费接口。
+- 原号恢复限原签名入口、原编号和可证明的原选择。换号或缺少证明不自动迁移。升级包和协作附件允许较长等待，所有连接继续使用保存的签名入口，不跟随重定向，不改端口重发。
+
 ## BIIN-045 · 税务日历与协作入口
 
 - 工作台 /ledger/api/mobile/tax-reminders 在原财务读权限下返回 calendar，包含 enabled 与 kinds。各 events 项附 calendarSelected。设置以 settings.taxCalendar 按工作台保存。未设置沿用全部适用事项，非法旧值按关闭处理。kinds 仅接受无重复的 vat、cit、pit、stamp、ad、input、yearend、annual、evidence，开启至少一项。不会扩展实际税费种或改变日期与登记。
@@ -68,9 +74,9 @@ iOS 与 Android 的受控桥新增 `guide` 和 `projectAction`。前者仅接受
 | start | 同会话的 `id`、`agreeTls=true`、`confirm=true`、旧站 `currentPassword`。再次验证后才允许安装并申请证书 |
 | cancel | 同会话的 `id`。只允许 identifying、identity、checking、ready 阶段 |
 
-`serverMove.stage` 从 idle 经 identifying、identity、checking、ready、installing、backup、sending、verifying、activating 到 completed，出错为 failed 或 uncertain。核对阶段另一个登录会话只见 busy。两次等待用户确认均限 10 分钟。按阶段返回 id、domain、ip、username、port、fingerprint、expiresAt、done、total、message、paused。拒绝用户指定地址覆盖、远程命令、文件路径、脚本或信任绕过。没有通用 SSH 代理接口。
+`serverMove.stage` 从 idle 经 identifying、identity、checking、ready、installing、backup、sending、verifying、activating 到 completed，出错为 failed 或 uncertain。核对阶段另一个登录会话只见 busy。两次等待用户确认均限 10 分钟。按阶段返回 id、domain、ip、username、port、fingerprint、expiresAt、done、total、message、paused。工作台 3.6.3 起 ready 阶段额外提供 version，供主账号确认新站即将安装的版本。旧服务无此字段时，界面仍可继续。拒绝用户指定地址覆盖、远程命令、文件路径、脚本或信任绕过。没有通用 SSH 代理接口。
 
-新机安装完毕且仍禁止启动后，旧站才暂停。临时程序包与试恢复备份放在旧站数据目录外。启用前持久化阶段记录，只有收端确认启用且公开 HTTPS 健康检查通过才标记完成。中断后区分启用前、可能已启用和已完成。后两者禁止普通 resume、重置、导入、升级或再次切换。重启不会解锁旧站。无业务数据库结构变更。既有 `.baice`、`.flbackup`、重置、预配对接口仍可独立使用。
+新机安装完毕且仍禁止启动后，旧站才暂停。临时程序包与试恢复备份放在旧站数据目录外。启用前持久化阶段记录，只有收端确认启用且公开 HTTPS 健康检查成功、返回版本与当前工作台一致才标记完成。中断后区分启用前、可能已启用和已完成。后两者禁止普通 resume、重置、导入、升级或再次切换。重启不会解锁旧站。无业务数据库结构变更。既有 `.baice`、`.flbackup`、重置、预配对接口仍可独立使用。
 
 ## BIIN-032 · 整站搬家与工作台重置
 
@@ -220,7 +226,7 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 - GET `/admin/session` 返回登录身份与 CSRF，或匿名状态 `needsSetup`、`managementOrigin` 和仅限有效开通会话的 `setup`。POST `/admin/setup` 提交账号及密码，只有首次主管理员可以改名。旧私有入口兼容原票据提交。已开通实例及密码恢复期间均禁止再次初始化。
 - 日常使用 POST `/admin/login`、`/admin/logout`，GET `/admin/state`、POST `/admin/command`。会话最长 8 小时，权限、停用和重置操作沿用原规则。
 - `/admin/releases/list`、`/admin/releases/download`（GET），`/admin/releases/publish`、`/admin/releases/withdraw`（写动作）；供授权管理员。
-- `POST /v1/releases/list` 与 `POST /v1/releases/file` 为签名成员接口，目录版本、文件下载、摘要及签名的校验由 `network/releases.mjs` 与 `cloud/updates.mjs` 完成。发布不是自动升级所有实例；OTA 工作台包和多平台桌面安装器是不同发行渠道。发布管理必须同时校验签名、版本兼容、文件摘要。
+- `POST /v1/releases/list` 与 `POST /v1/releases/file` 为签名成员接口，目录版本、文件下载、摘要及签名的校验由 `network/releases.mjs` 与 `cloud/updates.mjs` 完成。发布不是自动升级所有实例；OTA 工作台包和多平台桌面安装器是不同发行渠道。发布管理必须同时校验签名、版本兼容、文件摘要。 中台 3.6.3 起，工作台程序包每片最多 512 KiB，其他平台仍为 2 MiB。offset 表示文件原始字节位置，客户端按每次解码后的实际字节数推进，直到签名记录中的完整长度并核对摘要。
 
 ## AI 组队契约
 

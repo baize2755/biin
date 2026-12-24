@@ -350,9 +350,9 @@ async function serviceSettings(el){
   if(!active())return;
   const query=byId('by-service-find')?.value||'';
   panel.innerHTML='<div class="by-sub"><h2>中台服务凭据</h2>'+badge('仅主管理员')+'</div>'+
-   '<p>请先确认服务商允许跨工作室代理调用。成员需在工作台手动选择中台来源。请求经中台发送给服务商，成员看不到密钥。</p>'+
+   '<p>请先确认服务商允许跨工作室代理调用。新版工作台默认使用已授权服务，保留已选的自有来源。请求经中台发送给服务商，成员看不到密钥。</p>'+
    '<div class="by-service-pair">'+Object.entries(providerNames).map(([id,name])=>'<section><div class="by-sub"><h2>'+name+'</h2>'+
-    (state[id]?badge('已保存'):badge('未配置','quiet'))+'</div><p>'+(id==='qcc'?'本地查找免费。日常建档可开通工商基础查询，按需授权模糊搜索、签约核验和客户尽调。风险排查与报告共用有效结果。单价以中台套餐为准。':'仅使用方舟 Agent Plan。图片、合同和票据等识别材料也会经过中台。')+'</p>'+
+    (state.readiness?.[id]==='unreadable'?badge('凭据无法读取，请核对权限或备份','danger'):state[id]?badge('已保存'):badge('未配置','quiet'))+'</div><p>'+(id==='qcc'?'本地查找免费。日常建档可开通工商基础查询，按需授权模糊搜索、签约核验和客户尽调。风险排查与报告共用有效结果。单价以中台套餐为准。':'仅使用方舟 Agent Plan。图片、合同和票据等识别材料也会经过中台。')+'</p>'+
     '<div class="by-actions"><button class="by-btn" type="button" data-key="'+id+'">'+(state[id]?'更换':'配置')+name+'</button>'+
     (state[id]?'<button class="by-btn danger" type="button" data-clear="'+id+'">停用并清除</button>':'')+'</div></section>').join('')+'</div>'+
    '<div class="by-sub"><h2>工作室用量与权限</h2><input type="search" id="by-service-find" aria-label="筛选工作室" placeholder="工作室名称或柏应号" value="'+html(query)+'"></div>'+

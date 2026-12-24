@@ -42,6 +42,13 @@ function mockRequests(t){
   const req=new EventEmitter();
   req.end=body=>{
    calls.push({url,options,body,transport});
+   if(url.pathname==='/v1/providers'){
+    const res=Object.assign(new EventEmitter(),{statusCode:401,setEncoding(){},destroy(){}});
+    callback(res);
+    res.emit('data',JSON.stringify({error:'请先接入柏应工作台。'}));
+    res.emit('end');
+    return;
+   }
    const [statusCode,instance]=replies[url.pathname];
    callback({statusCode,headers:{'x-biin-instance':instance,location:'https://invalid.test/'},destroy(){}});
   };
@@ -73,11 +80,15 @@ test('只读预检核对配置、证书与数据库，区分本机待绑定和�
  assert.equal(calls.length,0);
 });
 
-test('在线检查不带凭据，仅发送空 JSON，校验三个状态码与实例标识，禁止重定向',async t=>{
+test('在线检查仅用临时身份核对免费授权路由，校验实例标识，禁止重定向',async t=>{
  const {check,dir,write,base}=fixture(t);
  const {calls,replies}=mockRequests(t);
  assert.match(await check(),/同一中台/);
- assert.deepEqual(calls.map(({url,options,body})=>[url.href,options.method,body]),[
+ assert.equal(calls.length,4);
+ assert.equal(calls[3].url.href,signed+'/v1/providers');
+ assert.equal(calls[3].options.method,'POST');
+ assert.deepEqual(JSON.parse(calls[3].body).data,{action:'grants'});
+ assert.deepEqual(calls.slice(0,3).map(({url,options,body})=>[url.href,options.method,body]),[
   [local+'/health','GET',undefined],[signed+'/v1/join','POST','{}'],[admin+'/admin/session','GET',undefined]
  ]);
  for(const {options,transport,url} of calls){

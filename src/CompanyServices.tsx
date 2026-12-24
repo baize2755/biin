@@ -38,10 +38,11 @@ type Report=ReportExtras&{
 };
 type Source='hub'|'local';
 type Provider='qcc'|'doubao';
-type Service={configured:boolean;source:Source;prices?:Prices};
+type Service={configured:boolean;source:Source;prices?:Prices;problem?:string};
 type Status={
- qcc:Service;doubao:Service;
- grants?:{qcc:number;doubao:number;usedQcc:number;usedDoubao:number;scenes:Scene[]};
+ qcc:Service;doubao:Service;notice?:string;
+ recovery?:{origin:string;code:string;revision:string;providers:Provider[]};
+ grants?:{qcc:number;doubao:number;usedQcc:number;usedDoubao:number;scenes:Scene[];readiness?:Partial<Record<Provider,string>>};
 };
 const services:Record<Provider,string>={qcc:'企查查',doubao:'豆包'};
 const sourceNames={hub:'柏应中台',local:'工作台自有'};
@@ -162,7 +163,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
   ...localNames.filter(n=>n?.toLowerCase().includes(match)),
   ...localBrands.filter(b=>b.brand.toLowerCase().includes(match)).map(b=>b.company)
  ])).filter(Boolean).slice(0,5):[];
- const configured=status?.source==='hub'||status?.configured;
+ const configured=status?.source==='hub'?!status.problem:status?.configured;
  const page=result?.pageIndex??1;
  const via=status?.source==='hub'?'通过柏应中台':'使用工作台自有凭据';
  return <dialog ref={dialog} className="qcc-dialog" data-biin-panel="company-query" aria-label="企业查询" onCancel={e=>{e.stopPropagation();e.preventDefault();if(!lock.current)close()}}>
@@ -197,7 +198,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
       <span>{fuzzy?'同意'+via+'向企查查提交搜索词，查询第 1 页':'已核对企业全称，同意'+via+'调用企查查'}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，本次查询可能收费。</span>
      </label>
      <small>优先复用 24 小时内的有效结果，最多调用一次。</small>
-    </div>:status?<p>请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。</p>:!error&&<p>正在读取服务来源…</p>}
+    </div>:status?<p>{status.problem||'请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。'}</p>:!error&&<p>正在读取服务来源…</p>}
     <button type="submit" className="qcc-query" disabled={!confirmed||!configured||query.length<2||query.length>160}><Search size={16}/>{pending?'正在查询…':'确认查询'}</button>
    </fieldset>
   </form>
@@ -318,9 +319,9 @@ function ServiceEditor({localNames}:{localNames:string[]}){
   try{
    const state=await providers(body);
    setStatus(previous=>({...state,grants:state.grants??(body.action==='grants'?undefined:previous?.grants)}));setEdit(false);say(message);
-   if(body.action==='source'){
+   if(body.action==='source'||body.action==='reconnect'||body.action==='grants'){
     setPendingSource(undefined);setConsent(false);
-    if(body.provider==='doubao')window.dispatchEvent(new Event('biin-doubao-source'));
+    if(body.action!=='source'||body.provider==='doubao')window.dispatchEvent(new Event('biin-doubao-source'));
    }
   }catch(e){fail(body.action==='save'?'保存失败，请核对凭据、工作台版本和权限。':errorText(e))}
   finally{lock.current=false;setBusy(false)}
@@ -337,23 +338,34 @@ function ServiceEditor({localNames}:{localNames:string[]}){
   if(!key||!secret){fail('请输入企查查的 Key 和 Secret。');return}
   void change({action:'save',key,secret},'企查查凭据已保存，尚未发起付费查询。');
  }
- const grants=status?.grants;
+ const grants=status?.grants,recovery=status?.recovery;
  return <div className="wa33-body" aria-busy={busy}>
   <div className="wa33-header"><CompanyLookup scene="search" label="查询企业" localNames={localNames}/>
    <button type="button" className="button" disabled={busy||edit} onClick={()=>change({action:'grants'},'已读取当前工作室的中台授权。')}>查看中台授权</button></div>
+  {status?.notice&&<p role="status">{status.notice}</p>}
+  {recovery&&<section className="wa33-panel qcc-recovery" aria-label="恢复中台授权">
+   <h3>核对柏应号 {recovery.code}</h3>
+   <small>{recovery.origin}</small>
+   <p>连接身份已更新。确认后，{recovery.providers.map(p=>services[p]).join('和')}将继续通过这个中台处理资料。恢复授权不扣额度。</p>
+   <button type="button" className="button primary" disabled={busy||edit||!!pendingSource}
+    onClick={()=>change({action:'reconnect',confirmed:true,revision:recovery.revision,providers:recovery.providers},'已恢复当前柏应号的中台授权。')}>确认并恢复授权</button>
+  </section>}
   {status&&(Object.keys(services) as Provider[]).map(id=>{
    const s=status[id],limit=grants?.[id],used=id==='qcc'?grants?.usedQcc:grants?.usedDoubao;
    const active=managing===id,hub=s.source==='hub';
    const granted=!!limit&&(id!=='qcc'||!!grants?.scenes.length);
-   const current=hub?(grants&&!granted?'中台未授权':'中台授权'):s.configured?'工作台自有':'未连接';
+   const invalid=granted&&grants?.readiness&&grants.readiness[id]!=='ready';
+   const current=hub?(!grants?'待核对':!granted?'中台未授权':invalid?'凭据异常':s.problem?'待恢复':'中台授权'):s.configured?'工作台自有':'未连接';
    return <section key={id} className="wa33-panel qcc-service">
     <div className="qcc-provider-heading">
      <h3>{id==='qcc'?'企业查询':'豆包助手'}</h3>
-     <span className="qcc-source" data-enabled={hub?granted:s.configured}>{current}</span>
+     <span className="qcc-source" data-enabled={hub?granted&&!s.problem:s.configured}>{current}</span>
      <button className="qcc-manage" type="button" aria-label={(active?'收起':'管理')+services[id]} aria-expanded={active}
        disabled={busy||edit} onClick={()=>{manage(active?undefined:id);setPendingSource(undefined);setConsent(false);fail('');say('')}}>
        {active?'收起':'管理'}</button>
     </div>
+    {s.problem&&!recovery?.providers.includes(id)&&<small role="status">{s.problem}</small>}
+    {invalid&&!hub&&<small>中台凭据不可用，请运营方检查服务配置。</small>}
     {granted&&limit!==undefined&&used!==undefined?<div className="qcc-allowance">
      <span>中台今日已用 {used} 次</span><strong>剩余 {Math.max(0,limit-used)} 次</strong>
     </div>:hub&&!grants&&<small>中台用量暂不可用，请刷新授权。</small>}
