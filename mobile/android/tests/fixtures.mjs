@@ -65,7 +65,8 @@ const samples = {
     ]
   },
   'mobile/tax-reminders': {
-    month, revision: 41, canConfigure: true, periodProfile: { vatType: 'general' },
+    month, revision: 41, canConfigure: true, profile: { vatType: 'general' },
+    calendar: { enabled: true, kinds: ['vat', 'yearend'] }, periodProfile: { vatType: 'general' },
     evidence: { missingFen: 186000, pendingFen: 11200 },
     events: [{ id: 'tax1', title: '年度成本凭证盘点', period: month, source: '内部提醒', status: 'today', dueDate: date, done: false }]
   },
@@ -109,7 +110,12 @@ const window = {
       if (route === 'mobile/brief') return Response.json({ ...samples[route], ai: true,
         summary: '上午先去勘景，下午留好提案和报价沟通的时间。' });
       if (route === 'mobile/tax-reminders') {
-        return Response.json({ events: [{ id: 'tax1', done: JSON.parse(options.body).done }] });
+        const data = JSON.parse(options.body);
+        if (data.action === 'calendar') {
+          assert.deepEqual(Object.keys(data).sort(), ['action', 'calendar', 'month', 'revision']);
+          return Response.json({ revision: data.revision + 1, calendar: data.calendar });
+        }
+        return Response.json({ events: [{ id: 'tax1', done: data.done }] });
       }
       assert.ok(['crm', 'calendar/personal'].includes(route));
       return Response.json({ ok: true, id: 'sample' });
@@ -158,6 +164,16 @@ for (const action of ['overview', 'network', 'projects', 'project', 'calendar', 
 assert.equal(responses.projects.canCreate, true);
 assert.equal(responses.network.items[0].note, 'pending');
 assert.equal(responses.network.items[1].note, '');
+const linked = samples['opc/state'];
+for (const old of [{ previous: { origin: 'https://former.example.org' } }, { revoked: true }]) {
+  samples['opc/state'] = { connected: false, members: [], orders: [], ...old };
+  const state = await request('network');
+  assert.equal(state.needsRecovery, true);
+  assert.equal(state.canJoin, false);
+  assert.ok(!JSON.stringify(state).includes('former.example.org'));
+  await request('joinNetwork', { confirmed: true }, 409);
+}
+samples['opc/state'] = linked;
 assert.equal(responses.entries.canWrite, true);
 assert.equal(responses.project.canFinance, true);
 assert.equal(responses.contacts.canReport, true);
@@ -180,10 +196,32 @@ responses.createLead = await request('createLead', {
 });
 responses.markTax = await request('markTax', { id: 'tax1', done: true, month, revision: responses.tax.revision });
 
+const settings = { month, revision: responses.tax.revision, enabled: true, kinds: ['vat'] };
+assert.equal(responses.tax.taxCalendar.options.length, 9);
+assert.equal(responses.tax.taxCalendar.configured, true);
+responses.taxCalendar = await request('taxCalendar', settings);
+for (const kinds of [[], ['other'], ['pit', 'pit'], ['constructor']]) {
+  await request('taxCalendar', { ...settings, kinds }, 400);
+}
+await request('taxCalendar', { ...settings, profile: {} }, 400);
+const original = samples['mobile/tax-reminders'];
+samples['mobile/tax-reminders'] = { ...original, calendar: undefined };
+assert.equal((await request('tax', { month })).taxCalendar, undefined);
+samples['mobile/tax-reminders'] = { ...original, canConfigure: false };
+assert.equal((await request('tax', { month })).taxCalendar, undefined);
+samples['mobile/tax-reminders'] = original;
+samples['mobile/overview'].items.push({ id:'tax:tax1', kind:'tax', target:'tax1', day:date, title:'年度成本凭证盘点', status:'today' });
+const taxItem = (await request('overview', { month })).items.at(-1);
+assert.equal(taxItem.ref, 'tax1');
+assert.equal(taxItem.date, date);
+assert.equal(taxItem.status, '税务 · 今天');
+samples['mobile/overview'].items.pop();
+
 const event = { title: '剧本围读', start: date, end: date, revision: responses.calendar.revision, busy: true };
 await request('createEvent', event, 412);
 responses.createEvent = await request('createEvent', { ...event, confirmOverlap: true });
 samples.info.identity.permissions = ['project.read'];
+await request('taxCalendar', settings, 403);
 await request('network', {}, 403);
 await request('contactReport', { id:client.id }, 403);
 assert.equal((await request('projects')).canCreate, false);

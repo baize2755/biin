@@ -1,4 +1,4 @@
-import { DataRecord, LedgerError, text } from './LedgerCore';
+import { DataRecord, LedgerError, text, validDate } from './LedgerCore';
 import { recordArray } from './ContractForms';
 import { projectBucket } from './ProjectDisplay';
 import { orderActions } from './Collaboration';
@@ -154,7 +154,17 @@ export function workspaceTodos(records: DataRecord[], crm: DataRecord, collabora
         text(task, 'endDate') || text(task, 'startDate'), 'project', projectId));
     }
   }
+  const seenTax = new Set<string>();
   for (const item of recordArray(finance, 'items')) {
+    if (text(item, 'kind') === 'tax') {
+      const eventId = text(item, 'target');
+      const day = text(item, 'day');
+      if (eventId && !seenTax.has(eventId) && validDate(day) && text(item, 'title') && item['done'] !== true) {
+        seenTax.add(eventId);
+        rows.push(new HomeTodo('tax:' + eventId, '税务', text(item, 'title'), text(item, 'detail'), day, 'tax', eventId));
+      }
+      continue;
+    }
     rows.push(new HomeTodo(text(item, 'id'), '财务', text(item, 'title'), text(item, 'detail'), '',
       text(item, 'kind'), text(item, 'target')));
   }

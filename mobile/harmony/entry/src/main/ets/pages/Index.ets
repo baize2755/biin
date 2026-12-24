@@ -7,7 +7,7 @@ import { HIDDEN_AMOUNT, homeText, homeMoneyWidth, homeCashSize, stackHomeMetrics
 import { TaxSummary } from '../components/TaxSummary';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { ASSESSMENT_API } from '../core/Partnership';
-import { objectRecord } from '../core/Collaboration';
+import { objectRecord, updateRecord } from '../core/Collaboration';
 import { ProjectAddons } from '../components/ProjectAddons';
 import { DrivePicker } from '../components/DrivePicker';
 import { WorkspaceCalendar } from '../components/WorkspaceCalendar';
@@ -51,6 +51,7 @@ struct Index {
   @StorageLink('locked') @Watch('onLockChanged') locked: boolean = true;
   @StorageLink('appVisible') @Watch('onVisibilityChanged') visible: boolean = true;
   @StorageLink('dataEpoch') @Watch('reloadView') epoch: number = 0;
+  @StorageLink('taxCalendarEpoch') @Watch('taxCalendarChanged') private taxCalendarEpoch: number = 0;
   @StorageLink('quickEntryPending') @Watch('consumeQuickAction') quickPending: boolean = false;
   @StorageLink('reducedMotion') reducedMotion: boolean = false;
   @StorageLink('safeTop') safeTop: number = 0;
@@ -1118,6 +1119,22 @@ struct Index {
     }
   }
 
+  private async taxCalendarChanged(): Promise<void> {
+    // A completed or hidden reminder must not reappear from a pre-save overview request.
+    this.loadedHomeAt = 0;
+    if (this.locked || !this.homeScope || this.homeScope !== app.scope || !this.canReadFinance()) {
+      return;
+    }
+    this.nativeRequests++;
+    this.homeLoading = false;
+    const otherItems = recordArray(this.homeFinance, 'items')
+      .filter((item: DataRecord): boolean => text(item, 'kind') !== 'tax');
+    this.homeFinance = updateRecord(this.homeFinance, 'items', otherItems);
+    if (this.visible && this.tab === 0) {
+      await this.refreshHome(true);
+    }
+  }
+
   private resetHome(): void {
     this.resetMoneyChoice();
     this.homeScope = '';
@@ -1224,7 +1241,7 @@ struct Index {
   private homeTodoIncomplete(filter: string = '全部'): boolean {
     return ((filter === '全部' || filter === '商务') && this.permissions.includes('sales.read') && this.homeSourceUnknown('crm')) ||
       ((filter === '全部' || filter === '协作') && this.canUseCollaboration() && this.homeSourceUnknown('network')) ||
-      ((filter === '全部' || filter === '财务') && this.canReadFinance() && this.homeSourceUnknown('finance'));
+      ((filter === '全部' || filter === '财务' || filter === '税务') && this.canReadFinance() && this.homeSourceUnknown('finance'));
   }
   private homeTodoTitle(): string {
     const count = this.homeTodos().length;
@@ -1233,8 +1250,10 @@ struct Index {
   }
   private emptyTodoLabel(): string {
     if (this.homeFilter === '协作' && this.homeNetworkState === 'disconnected') return '';
-    if (!this.homeTodoIncomplete(this.homeFilter)) return '当前没有待处理事项';
-    if (this.homeFilter === '财务') return '请在经营情况查看本月读取状态。';
+    if (!this.homeTodoIncomplete(this.homeFilter)) {
+      return this.homeFilter === '税务' ? '当前没有待处理的税务提醒' : '当前没有待处理事项';
+    }
+    if (this.homeFilter === '财务' || this.homeFilter === '税务') return '请在经营情况查看本月读取状态。';
     if (this.homeFilter === '全部') return this.homeLoading ? '正在读取待处理事项…' : '已加载范围内暂无待处理事项';
     return '';
   }
@@ -1246,10 +1265,22 @@ struct Index {
     if (this.canUseCollaboration()) filters.push('协作');
     if (this.permissions.includes('sales.read')) filters.push('商务');
     if (this.permissions.includes('project.read')) filters.push('项目');
-    if (this.canReadFinance()) filters.push('财务');
+    if (this.canReadFinance()) {
+      filters.push('财务');
+      if (this.homeFilter === '税务' || this.homeTodos().some((row: HomeTodo): boolean => row.destination === 'tax')) {
+        filters.push('税务');
+      }
+    }
     return filters;
   }
   private openTodo(row: HomeTodo): void {
+    if (row.destination === 'tax') {
+      if (this.homeScope === app.scope && this.homeTodos().some((item: HomeTodo): boolean =>
+        item.destination === 'tax' && item.target === row.target)) {
+        this.openTax(row.target);
+      }
+      return;
+    }
     if (row.destination === 'order') this.openNetwork(row.target);
     else if (row.destination === 'jointFinance' && this.canUseCollaboration() && this.canWriteFinance()) {
       const params: DataRecord = { bookId: row.target };
@@ -1994,7 +2025,8 @@ struct Index {
           }.width('100%')
         }.type(ButtonType.Normal).width('100%').constraintSize({ minHeight: 56 }).padding({ top: 8, bottom: 8, left: 6, right: 6 })
           .backgroundColor(Color.Transparent).onClick(() => { this.openTodo(row); })
-      }, (row: HomeTodo) => row.category + ':' + row.id + ':' + String(this.maskHome()))
+      }, (row: HomeTodo) => row.category + ':' + row.id + ':' + String(this.maskHome()) +
+        (row.destination === 'tax' ? ':' + row.day + ':' + row.detail : ''))
       if (!this.showAllTodos && this.filteredTodos().length > 5) {
         Button('查看剩余 ' + (this.filteredTodos().length - 5) + ' 项').width('100%').height(44)
           .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.showAllTodos = true; })

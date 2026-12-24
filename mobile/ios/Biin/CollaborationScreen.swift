@@ -39,20 +39,28 @@ struct CollaborationScreen: View {
                 } else if let page, client.available {
                     if page.connected == true && page.revoked != true {
                         connected(page)
+                    } else if page.recoveryRequired {
+                        Text(page.revoked == true ? "原连接已失效" : "本地已断开")
+                            .font(.title2.weight(.semibold))
+                        Text("请向运营方领取原号恢复邀请，再到「管理连接」选择「恢复原号」。普通新邀请无法保留原号的协作记录。")
+                            .font(.subheadline).foregroundStyle(.secondary)
                     } else if page.mayJoinNetwork {
                         onboarding(page)
                     } else {
-                        Text(page.revoked == true ? "连接已停用" : "尚未接入协作网络")
+                        Text("尚未接入协作网络")
                             .font(.title2.weight(.semibold))
                         Text("请联系有权限的工作室管理员核对连接状态。")
                             .foregroundStyle(.secondary)
                     }
                 } else if !loading {
                     Button("重新读取") { Task { await refresh() } }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.bordered).disabled(!client.available)
+                    Text("中台已解除接入？请在「管理连接」选择「恢复原号」，使用运营方提供的恢复邀请。")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Button { client.open(.network) } label: {
-                    Label("打开完整协作工作台", systemImage: "rectangle.on.rectangle")
+                    Label(page == nil || page?.recoveryRequired == true ? "管理连接" : "打开完整协作工作台",
+                          systemImage: "rectangle.on.rectangle")
                         .font(.subheadline).frame(minHeight: 44)
                 }
                 .disabled(!client.available || loading)
@@ -153,7 +161,7 @@ struct CollaborationScreen: View {
     @ViewBuilder
     private func onboarding(_ page: WorkspaceReply) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(page.revoked == true ? "重新连接工作室" : "接入协作网络")
+            Text("接入协作网络")
                 .font(.title2.weight(.semibold))
             Text(reviewing ? "第 2 步，共 2 步 · 确认公开资料" : "第 1 步，共 2 步 · 核对邀请")
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)

@@ -868,7 +868,8 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     const current = await get('2026-12');
     assert.equal(current.canConfigure, true);
     assert.equal(current.canAnalyze, false);
-    const draft = { ...tax.taxDraft(current), vatType: 'general', vatCycle: 'month', leadDays: '10' };
+    const draft = { ...tax.taxDraft(current), vatType: 'general', vatCycle: 'month', leadDays: '10',
+      calendar: { enabled: true, kinds: ['vat'] } };
     const updated = await post(current, 'configure', '', '', draft);
     assert.equal(updated.profile.leadDays, 10);
     assert.equal(updated.month, '2026-12');
@@ -879,8 +880,22 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     const calendar = await api.workspaceGet('/ledger/api/calendar/state');
     const row = calendar.events.find(e => e.kind === 'tax' && e.ref === event.id);
     assert.deepEqual([row.start, row.editable, row.busy], [updated.today, false, false]);
-    const marked = await post(chosen, 'mark', event.id);
+    const taxTodos = async () => workspaceHome.workspaceTodos([], {}, {},
+      await api.workspaceGet('/ledger/api/mobile/overview?month=2026-12')).filter(item => item.destination === 'tax');
+    assert.ok(calendar.events.filter(e => e.kind === 'tax').every(e => e.ref.startsWith('vat-')));
+    assert.equal(chosen.events.find(e => e.id === event.id).calendarSelected, true);
+    assert.equal((await taxTodos()).filter(item => item.day === chosen.today && item.target === event.id).length, 1);
+    const hidden = await post(chosen, 'calendar', '', '', { calendar: { enabled: false, kinds: ['vat'] } });
+    assert.deepEqual(hidden.profile, chosen.profile);
+    assert.deepEqual(await taxTodos(), []);
+    assert.equal((await api.workspaceGet('/ledger/api/calendar/state')).events.some(e => e.kind === 'tax'), false);
+    assert.equal(hidden.events.find(e => e.id === event.id).calendarSelected, false);
+    await assert.rejects(post(chosen, 'calendar', '', '', draft), { status: 409 });
+    const restored = await post(hidden, 'calendar', '', '', draft);
+    assert.ok((await taxTodos()).some(item => item.target === event.id));
+    const marked = await post(restored, 'mark', event.id);
     assert.ok(tax.taxEvents(marked, true).some(e => e.id === event.id));
+    assert.equal((await taxTodos()).some(item => item.target === event.id), false);
     const cleared = await post(marked, 'date', event.id, '');
     assert.equal(cleared.profile.dates[event.id], undefined);
     const reopened = await post(cleared, 'mark', event.id);

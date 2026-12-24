@@ -8,7 +8,7 @@ enum NativeReplyTests {
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
         let expected: Set<String> = [
             "overview", "network", "projects", "project", "calendar", "entries", "contacts", "leads",
-            "tax", "contracts", "drive", "reimbursements", "createLead", "markTax",
+            "tax", "contracts", "drive", "reimbursements", "createLead", "markTax", "taxCalendar",
             "createEvent", "readOnlyCalendar", "weather", "brief", "cities"
         ]
         precondition(Set(pages.keys) == expected)
@@ -19,6 +19,13 @@ enum NativeReplyTests {
         }
 
         precondition(WorkspaceTab.allCases.map(\.title) == ["总览", "项目", "日历", "流水", "我的"])
+        guard let selection = pages["tax"]?.taxCalendar else { preconditionFailure("missing calendar choices") }
+        precondition(selection.enabled && selection.configured && selection.options.count == 9)
+        precondition(selection.payload(enabled: true, selected: [], month: "2026-12", revision: 41) == nil)
+        precondition(selection.payload(enabled: true, selected: ["wrong"], month: "2026-12", revision: 41) == nil)
+        let disabled = selection.payload(enabled: false, selected: Set(selection.kinds), month: "2026-12", revision: 41)
+        precondition(disabled?["kinds"] as? [String] == selection.kinds && disabled?["enabled"] as? Bool == false)
+        precondition(disabled?["revision"] as? Int == 41)
         guard let home = pages["overview"] else { preconditionFailure("missing overview") }
         precondition(home.dashboardAmounts.map(\.label) == [
             "本月客户实收", "本月供应商实付", "期末应收", "本月确认收入", "本月项目毛利", "期末银行账面"
@@ -128,6 +135,11 @@ enum NativeReplyTests {
         precondition(!network.mayJoinNetwork)
         network.connected = false
         network.canJoin = true
+        precondition(network.recoveryRequired && !network.mayJoinNetwork)
+        network.revoked = false
+        network.needsRecovery = true
+        precondition(network.recoveryRequired && !network.mayJoinNetwork)
+        network.needsRecovery = false
         precondition(network.mayJoinNetwork && network.collaborationOrders.isEmpty)
 
         let instant = ISO8601DateFormatter().date(from: "2026-12-31T16:10:00Z")!

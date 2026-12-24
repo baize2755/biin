@@ -973,6 +973,30 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.ok((await native(page, 'calendar')).items.some(row => row.ref === mark.id && row.done));
     await native(page, 'markTax', { ...mark, revision: marked.revision, done: false });
     assert.equal((await api('mobile/tax-reminders')).events.find(row => row.id === mark.id).done, false);
+    const original = await native(page, 'tax', { month });
+    assert.equal(original.taxCalendar.enabled, true);
+    assert.equal(original.taxCalendar.configured, true);
+    assert.equal(original.taxCalendar.options.length, 9);
+    const select = { month, revision: original.revision, enabled: true, kinds: ['vat'] };
+    await native(page, 'taxCalendar', { ...select, kinds: [] }, 400);
+    await native(page, 'taxCalendar', { ...select, kinds: ['vat', 'vat'] }, 400);
+    await native(page, 'taxCalendar', select);
+    await native(page, 'taxCalendar', select, 409);
+    const filtered = await native(page, 'tax', { month });
+    assert.deepEqual(filtered.taxCalendar.kinds, ['vat']);
+    const shown = (await native(page, 'calendar')).items.filter(row => row.kind === 'tax');
+    assert.ok(shown.length > 0 && shown.every(row => row.ref.startsWith('vat-')));
+    const inbox = (await native(page, 'overview', { month })).items.filter(row => row.kind === 'tax');
+    assert.ok(inbox.every(item => item.ref.startsWith('vat-') && item.status.includes('税务') && item.date));
+    await native(page, 'taxCalendar', { ...select, enabled: false, revision: filtered.revision });
+    const disabled = await native(page, 'tax', { month });
+    assert.equal(disabled.taxCalendar.enabled, false);
+    assert.deepEqual(disabled.taxCalendar.kinds, ['vat']);
+    assert.ok(disabled.items.some(row => row.id === mark.id));
+    assert.ok(!(await native(page, 'calendar')).items.some(row => row.kind === 'tax'));
+    assert.ok(!(await native(page, 'overview', { month })).items.some(row => row.kind === 'tax'));
+    await native(page, 'taxCalendar', { ...select, revision: disabled.revision });
+    assert.ok((await native(page, 'calendar')).items.some(row => row.kind === 'tax'));
     assert.ok(reads.every(route => ['/ledger/api/calendar/personal', '/ledger/api/crm',
       '/ledger/api/mobile/tax-reminders'].includes(route)));
   });
@@ -1007,6 +1031,7 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     for (const action of ['entries', 'tax', 'contracts', 'reimbursements', 'drive', 'calendar']) {
       await native(other.page, action, { month }, 403);
     }
+    await native(other.page, 'taxCalendar', { month, revision: 0, enabled: false, kinds: [] }, 403);
     await native(other.page, 'markTax', { month, revision: 0, id: 'unknown', done: true }, 403);
     assert.equal(await page.evaluate(() => {
       const id = crypto.randomUUID();

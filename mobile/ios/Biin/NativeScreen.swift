@@ -6,6 +6,7 @@ struct NativeScreen: View {
     let client: NativeClient
     var projectID = ""
     var reminderID = ""
+    var reminderDate = ""
     @State private var reply: WorkspaceReply?
     @State private var operation: ProjectOperation?
     @State private var operationIssue: String?
@@ -22,6 +23,8 @@ struct NativeScreen: View {
     @State private var needsRefresh = false
     @State private var compactProjectBar = false
     @State private var showAllReminders = false
+    @State private var editingTaxCalendar = false
+    @State private var taxOnly = false
     @State private var taxFilter = TaxFilter.all
     @State private var selectedMonth = Date()
 
@@ -29,7 +32,13 @@ struct NativeScreen: View {
         case all = "全部", pending = "待办", done = "已登记"
     }
 
-    private var month: String { WorkspaceDates.month(selectedMonth) }
+    private var month: String {
+        if section == .tax && !showAllReminders && !reminderID.isEmpty &&
+            reminderDate.range(of: #"^20[0-9]{2}-(0[1-9]|1[0-2])-"#, options: .regularExpression) != nil {
+            return String(reminderDate.prefix(7))
+        }
+        return WorkspaceDates.month(selectedMonth)
+    }
     private var requestKey: String { "\(projectID)-\(client.session)-\(client.available)-\(month)-\(needsRefresh)" }
     private var keyword: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -121,6 +130,17 @@ struct NativeScreen: View {
                 .disabled(operation != nil)
             }
         }
+        .sheet(isPresented: $editingTaxCalendar) {
+            if let reply, let calendar = reply.taxCalendar, reply.canWrite, calendar.configured,
+               client.available, loadedSession == client.session {
+                TaxCalendarEditor(client: client, calendar: calendar, month: month, revision: reply.revision) {
+                    editingTaxCalendar = false
+                    needsRefresh.toggle()
+                }
+            }
+        }
+        .onChange(of: client.session) { _, _ in editingTaxCalendar = false }
+        .onChange(of: client.available) { _, active in if !active { editingTaxCalendar = false } }
         .navigationDestination(isPresented: $editorOpen) {
             if let reply {
                 NativeEditor(section: section == .overview ? .leads : section,
@@ -138,7 +158,7 @@ struct NativeScreen: View {
         }
         #endif
         .task(id: requestKey) {
-            guard client.available, !editorOpen else { return }
+            guard client.available, !editorOpen, !editingTaxCalendar else { return }
             await refresh()
         }
     }
@@ -151,7 +171,7 @@ struct NativeScreen: View {
 
     private var content: some View {
         List {
-            if section.hasMonth && section != .overview {
+            if section.hasMonth && section != .overview && (reminderID.isEmpty || showAllReminders) {
                 MonthSelector(selected: $selectedMonth)
             }
             if section == .calendar {
@@ -246,6 +266,7 @@ struct NativeScreen: View {
         let selected = WorkspaceDates.day(day)
         return rows.filter { item in
             if section == .calendar {
+                if taxOnly && item.kind != "tax" { return false }
                 return item.date <= selected && selected <= (item.end.isEmpty ? item.date : item.end)
             }
             if section == .tax && !showAllReminders && !reminderID.isEmpty && item.id != reminderID { return false }
@@ -257,8 +278,26 @@ struct NativeScreen: View {
     @ViewBuilder
     private func rows(_ reply: WorkspaceReply) -> some View {
         let records = matchingRows(reply.items)
+        if section == .calendar && (taxOnly || reply.items.contains(where: { $0.kind == "tax" })) {
+            Toggle("只看税务", isOn: $taxOnly)
+        }
         if section == .tax {
             Section {
+                if reply.canWrite, let calendar = reply.taxCalendar {
+                    Button {
+                        if calendar.configured { editingTaxCalendar = true }
+                        else { client.open(.tax) }
+                    } label: {
+                        HStack {
+                            Label("提醒设置", systemImage: "calendar.badge.clock")
+                            Spacer()
+                            Text(calendar.configured ? (calendar.enabled ? "已加入日历和待办" : "未加入日历和待办") : "先核定税务身份")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }.frame(minHeight: 44)
+                    }
+                    .disabled(!client.available || loadedSession != client.session || busy)
+                    .accessibilityIdentifier("native-tax-calendar")
+                }
                 if !reminderID.isEmpty && !showAllReminders {
                     Button("显示全部提醒") { showAllReminders = true }
                 }
@@ -283,6 +322,8 @@ struct NativeScreen: View {
                 NavigationLink {
                     if section == .projects || item.kind == "project" {
                         NativeScreen(section: .project, client: client, projectID: item.id)
+                    } else if section == .calendar && item.kind == "tax" {
+                        NativeScreen(section: .tax, client: client, reminderID: item.ref, reminderDate: item.date)
                     } else {
                         NativeDetail(section: section, item: item, client: client,
                                      month: month, revision: reply.revision, canWrite: reply.canWrite,
@@ -465,5 +506,94 @@ struct WorkspaceRow: View {
         }
         .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
+    }
+}
+
+
+@MainActor
+private struct TaxCalendarEditor: View {
+    let client: NativeClient
+    let calendar: TaxCalendarSelection
+    let month: String
+    let revision: Int
+    let refresh: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var enabled: Bool
+    @State private var selected: Set<String>
+    @State private var sending = false
+    @State private var failed: String?
+    @State private var discard = false
+
+    init(client: NativeClient, calendar: TaxCalendarSelection, month: String, revision: Int, refresh: @escaping () -> Void) {
+        self.client = client
+        self.calendar = calendar
+        self.month = month
+        self.revision = revision
+        self.refresh = refresh
+        _enabled = State(initialValue: calendar.enabled)
+        _selected = State(initialValue: Set(calendar.kinds))
+    }
+
+    private var changed: Bool { enabled != calendar.enabled || selected != Set(calendar.kinds) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("加入全局日历和待办", isOn: $enabled)
+                } footer: {
+                    Text("仅有财务查看权限的成员可见。关闭后保留选择，税务提醒和办理记录不变。")
+                }
+                if enabled {
+                    Section("提醒事项") {
+                        ForEach(calendar.options, id: \.value) { item in
+                            Toggle(item.label, isOn: Binding(get: { selected.contains(item.value) }, set: { active in
+                                if active { selected.insert(item.value) }
+                                else { selected.remove(item.value) }
+                            }))
+                        }
+                        if selected.isEmpty { Text("请至少选择一种提醒，或关闭上方开关。").foregroundStyle(.secondary) }
+                    }
+                }
+                if let failed { Section { Text(failed).foregroundStyle(.secondary) } }
+            }
+            .disabled(sending || failed != nil)
+            .navigationTitle("提醒设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { if changed { discard = true } else { dismiss() } }.disabled(sending)
+                        .confirmationDialog("放弃这次修改？", isPresented: $discard) {
+                            Button("放弃", role: .destructive) { dismiss() }
+                            Button("继续编辑", role: .cancel) {}
+                        }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    WorkspaceGuide(topic: .tax, client: client, ready: true).disabled(sending)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if failed != nil { Button("刷新核对", action: refresh) }
+                    else {
+                        Button(sending ? "保存中…" : "保存") { Task { await save() } }
+                            .disabled(!changed || sending || (enabled && selected.isEmpty))
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(sending || changed)
+    }
+
+    private func save() async {
+        guard !sending, client.available, changed,
+              let payload = calendar.payload(enabled: enabled, selected: selected, month: month, revision: revision) else { return }
+        sending = true
+        defer { sending = false }
+        do {
+            let reply = try await client.request("taxCalendar", payload)
+            guard !Task.isCancelled else { return }
+            if reply.ok { refresh() }
+            else { failed = reply.error.isEmpty ? "请刷新后核对设置。" : reply.error }
+        } catch { failed = "未确认保存结果，请先刷新核对。" }
     }
 }

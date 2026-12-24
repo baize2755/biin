@@ -5,7 +5,10 @@ import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { amountText, objectRecord, recordList, stringList, updateRecord } from '../core/Collaboration';
 import { pickedValue, pickerDate } from '../core/DateFields';
-import { checkedDashboard, taxDraft, taxEvents, taxIdentity, taxPath, taxPeriodProfile, taxRequest, taxStatus, TAX_API } from '../core/TaxReminders';
+import {
+  checkedDashboard, taxCalendarChoice, TaxCalendarChoice, TAX_CALENDAR_CHOICES, taxDraft, taxEvents,
+  taxIdentity, taxPath, taxPeriodProfile, taxRequest, taxSettingsAction, taxStatus, TAX_API
+} from '../core/TaxReminders';
 import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, statusInk } from '../components/LedgerUI';
 import { FormField } from '../components/FormFields';
 
@@ -20,6 +23,8 @@ struct TaxReminders {
   @StorageLink('safeRight') private rightInset: number = 0;
   @StorageLink('safeTop') private topInset: number = 0;
   @StorageLink('safeBottom') private bottomInset: number = 0;
+  @StorageLink('taxCalendarEpoch') private taxCalendarEpoch: number = 0;
+  @State private calendarExpanded: boolean = false;
   @State private data: DataRecord = {};
   @State private draft: DataRecord = {};
   @State private section: number = 0;
@@ -54,6 +59,7 @@ struct TaxReminders {
     this.generation++;
     this.data = {};
     this.draft = {};
+    this.calendarExpanded = false;
     this.editing = false;
     this.analysis = '';
     this.busy = '';
@@ -248,7 +254,12 @@ struct TaxReminders {
         this.analysis = text(result, 'analysis');
         return;
       }
-      this.data = checkedDashboard(result);
+      const saved = checkedDashboard(result);
+      if (request['calendar'] && JSON.stringify(taxCalendarChoice(saved)) !== JSON.stringify(request['calendar'])) {
+        throw new LedgerError('工作台未确认日历设置。请更新工作台后刷新核对。', 422);
+      }
+      this.data = saved;
+      this.taxCalendarEpoch++;
       if (action === 'configure') {
         this.completed = false;
         this.filter = '';
@@ -258,7 +269,9 @@ struct TaxReminders {
       this.editing = false;
       this.expanded = '';
       this.limit = 6;
-      this.notice = '提醒已更新。实际申报及缴款请以税务机关回执为准。';
+      this.notice = action === 'calendar' ? (taxCalendarChoice(saved)['enabled'] === true ?
+        '已更新全局日历和待办。' : '已从全局日历和待办隐藏，原提醒和所选类别已保留。') :
+        '提醒已更新。实际申报及缴款请以税务机关回执为准。';
     } catch (failure) {
       if (this.valid(token) && client === app.client) {
         this.showError(failure as LedgerError);
@@ -325,6 +338,51 @@ struct TaxReminders {
     }
   }
 
+  private calendarKinds(): string[] {
+    return stringList(objectRecord(this.draft['calendar'])['kinds']);
+  }
+
+  private updateCalendar(enabled: boolean, key: string = '', selected: boolean = false): void {
+    if (!this.valid(this.generation) || this.busy || !this.editing || this.data['canConfigure'] !== true ||
+        !this.draft['calendar']) {
+      return;
+    }
+    let kinds = this.calendarKinds();
+    if (key) {
+      if (!enabled || objectRecord(this.draft['calendar'])['enabled'] !== true ||
+          !TAX_CALENDAR_CHOICES.some((choice: TaxCalendarChoice): boolean => choice.key === key)) {
+        return;
+      }
+      if (selected === kinds.includes(key)) {
+        return;
+      }
+      if (selected) {
+        kinds.push(key);
+      } else {
+        kinds.splice(kinds.indexOf(key), 1);
+      }
+    } else {
+      this.calendarExpanded = enabled;
+      if (enabled && !kinds.length) {
+        kinds = TAX_CALENDAR_CHOICES.map((choice: TaxCalendarChoice): string => choice.key);
+      }
+    }
+    const calendar: DataRecord = { 'enabled': enabled, 'kinds': kinds };
+    const input: DataRecord = { 'calendar': calendar };
+    this.update('calendar', taxCalendarChoice(input));
+  }
+
+  private selectCalendarGroup(): void {
+    if (!this.valid(this.generation) || this.busy || !this.editing || this.data['canConfigure'] !== true ||
+        objectRecord(this.draft['calendar'])['enabled'] !== true) {
+      return;
+    }
+    const kinds: string[] = this.calendarKinds().length === TAX_CALENDAR_CHOICES.length ? [] :
+      TAX_CALENDAR_CHOICES.map((choice: TaxCalendarChoice): string => choice.key);
+    const calendar: DataRecord = { 'enabled': true, 'kinds': kinds };
+    this.update('calendar', calendar);
+  }
+
   private change(tab: number): void {
     this.section = tab;
     this.pinned = '';
@@ -336,6 +394,7 @@ struct TaxReminders {
   }
 
   private edit(enabled: boolean): void {
+    this.calendarExpanded = false;
     this.editing = enabled;
     this.draft = enabled ? taxDraft(this.data) : {};
     this.notice = '';
@@ -404,7 +463,63 @@ struct TaxReminders {
   }
 
   @Builder
+  calendarSettings() {
+    Column({ space: 8 }) {
+      Row({ space: 12 }) {
+        Text('加入全局日历和待办').fontSize(16).lineHeight(24).fontWeight(FontWeight.Medium)
+          .layoutWeight(1).fontColor($r('app.color.text_primary'))
+        Toggle({ type: ToggleType.Switch, isOn: objectRecord(this.draft['calendar'])['enabled'] === true })
+          .selectedColor($r('app.color.contract_action')).accessibilityText('加入全局日历和待办')
+          .onChange((enabled: boolean) => { this.updateCalendar(enabled); })
+      }.width('100%').constraintSize({ minHeight: 44 })
+      if (objectRecord(this.draft['calendar'])['enabled'] === true) {
+        this.hint('有权限的成员可在日历查看适用事项。临近或已过参考日的未登记事项进入首页待办。')
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 8 }) {
+            Text(this.calendarExpanded ? '收起范围' : '选择事项').fontSize(15).layoutWeight(1).textAlign(TextAlign.Start)
+              .fontColor($r('app.color.text_primary'))
+            Text('已选 ' + this.calendarKinds().length + ' 类').fontSize(14).fontColor($r('app.color.accent'))
+            SymbolGlyph(this.calendarExpanded ? $r('sys.symbol.chevron_down') : $r('sys.symbol.chevron_right'))
+              .fontSize(14).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+          }.width('100%')
+        }.width('100%').constraintSize({ minHeight: 48 }).padding(0).backgroundColor(Color.Transparent)
+          .accessibilityText((this.calendarExpanded ? '收起' : '展开') + '提醒类别，已选 ' + this.calendarKinds().length + ' 项')
+          .onClick(() => { this.calendarExpanded = !this.calendarExpanded; })
+        if (this.calendarExpanded) {
+          Divider().color($r('app.color.contract_line'))
+          ForEach(TAX_CALENDAR_CHOICES, (choice: TaxCalendarChoice) => {
+            Row({ space: 12 }) {
+              Text(choice.label).fontSize(15).lineHeight(22).layoutWeight(1).fontColor($r('app.color.text_primary'))
+                .accessibilityLevel('no').onClick(() => {
+                  this.updateCalendar(true, choice.key, !this.calendarKinds().includes(choice.key));
+                })
+              Checkbox({ name: choice.key }).select(this.calendarKinds().includes(choice.key))
+                .selectedColor($r('app.color.contract_action')).accessibilityText(choice.label)
+                .onChange((checked: boolean) => { this.updateCalendar(true, choice.key, checked); })
+            }.width('100%').constraintSize({ minHeight: 44 })
+          }, (choice: TaxCalendarChoice) => choice.key)
+          Row({ space: 8 }) {
+            Text('不公开到大屏，不占用档期。').fontSize(13).lineHeight(20)
+              .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+            Button(this.calendarKinds().length === TAX_CALENDAR_CHOICES.length ? '清空选择' : '全部选择')
+              .constraintSize({ minHeight: 44 }).fontSize(14).fontColor($r('app.color.accent'))
+              .backgroundColor(Color.Transparent).onClick(() => { this.selectCalendarGroup(); })
+          }.width('100%')
+        }
+        if (this.calendarKinds().length === 0) {
+          this.hint('请至少选择一类事项，或关闭上方开关。')
+        }
+      } else {
+        this.hint('关闭后，税务提醒仍可在这里查看。再次开启会保留上次选择。')
+      }
+    }.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)
+  }
+
+  @Builder
   settings() {
+    if (this.data['canConfigure'] === true && this.draft['calendar']) {
+      this.calendarSettings()
+    }
     this.hint('请按电子税务局的税费种认定填写。后续修改身份和申报周期从本月起生效，保留此前账月的规则。')
     this.hint('修改提醒不改变税率、账务或所得税优惠资格。')
     Column({ space: 12 }) {
@@ -501,6 +616,9 @@ struct TaxReminders {
         .accessibilityGroup(true).accessibilityText(this.eventLabel(event)).onClick(() => { this.toggleEvent(event); })
       if (this.expanded === text(event, 'id')) {
         Column({ space: 12 }) {
+          if (event['calendarSelected'] === true) {
+            this.hint('已加入全局日历')
+          }
           this.hint(text(event, 'detail'))
           if (this.data['canConfigure'] === true) {
             this.primary(event['done'] === true ? '恢复待办' : '登记已核对', () => { this.confirmEvent(event, 'mark'); })
@@ -684,7 +802,7 @@ struct TaxReminders {
                 .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
             }
             if (this.editing) {
-              this.primary('保存提醒设置', () => { this.submit('configure'); })
+              this.primary('保存提醒设置', () => { this.submit(taxSettingsAction(this.data, this.draft)); })
             }
           }
         }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: this.bottomInset + 16 })

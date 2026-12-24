@@ -72,7 +72,7 @@ struct NativeDetail: View {
             Section {
                 if section == .calendar && item.kind == "tax" {
                     NavigationLink {
-                        NativeScreen(section: .tax, client: client, reminderID: item.ref)
+                        NativeScreen(section: .tax, client: client, reminderID: item.ref, reminderDate: item.date)
                     } label: {
                         Label("查看税务提醒", systemImage: "percent")
                     }

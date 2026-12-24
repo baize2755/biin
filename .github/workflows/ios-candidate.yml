@@ -1,7 +1,7 @@
 name: Verify iOS workspace candidate
 on:
   push:
-    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview, feat/BIIN-036-design-assistant]
+    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview, feat/BIIN-036-design-assistant, feat/BIIN-045-calendar]
     paths:
       - 'mobile/ios/**'
       - 'mobile/shared/**'
