@@ -11,6 +11,10 @@ import {createAgencyAccounts} from '../cloud/agency-accounts.mjs';
 import {createDrive} from '../cloud/drive.mjs';
 import {onlineBackup} from '../lib/online-backup.mjs';
 import {DB} from '../lib/safecopy.mjs';
+import {stageRelease} from '../cloud/move-bundle.mjs';
+import {programFile} from '../lib/update-format.mjs';
+import {VERSION} from '../lib/ledger.mjs';
+import {installOta} from './move-ota-fixture.mjs';
 
 const linux={skip:process.platform!=='linux'};
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -148,6 +152,59 @@ function sandbox(t){
  }
  return {file,write,run,renew,header,install};
 }
+
+test('OTA 搬家沿用受管安装器，新机严格检查并安装当前签名版，拒绝退回老版',linux,t=>{
+ const {file,write,run}=sandbox(t);
+ const base=file('managed'),root=file('home/data'),folder=file('outgoing');
+ fs.mkdirSync(folder,{mode:0o700});
+ // Keep the actual installer checks intact. Only systemd, package installation
+ // and certificate issuance are simulated by the existing isolated target.
+ const source=text(new URL('../deploy/cloud/setup.sh',import.meta.url));
+ const verify=source.match(/^parts=\([^\n]+\)\nverify_source\(\)\{[\s\S]*?^\}$/m)[0]
+  .replaceAll(VERSION.replaceAll('.','\\.'),'3\\.6\\.0').replaceAll(VERSION,'3.6.0');
+ const installer=text(file('release/deploy/cloud/setup.sh')).replace('   check) ;;',`   check)
+    source_root="\${0%/*}/../.."
+    die(){ exit 1; }
+    ${verify}
+    verify_source
+    ;;`);
+ write('managed/move-setup.sh',installer);
+ for(const name of ['front.mjs','preflight.mjs'])write('managed/'+name,text(file('release/deploy/cloud/'+name)));
+ const required=verify.match(/for f in (.*?); do/)[1].split(' ');
+ for(const name of required){
+  if(name.startsWith('deploy/'))continue;
+  write('managed/app/'+name,'base\n');
+  if(programFile(name))write('new/'+name,'current\n');
+ }
+ for(const name of ['move-renew.sh','move-receive.mjs']){
+  write('managed/app/tools/'+name,text(file('release/tools/'+name)));
+ }
+ write('managed/app/lib/ledger.mjs',"export const VERSION = '3.6.0';\n");
+ write('new/lib/ledger.mjs',`export const VERSION = '${VERSION}';\n`);
+ for(const name of ['cloud/updates.mjs','network/protocol.mjs','desktop/store.mjs','desktop/data-route.mjs']){
+  write('new/'+name,'current\n');
+ }
+ const {program}=installOta({root,source:file('new')});
+ const packed=stageRelease({base,folder,root,program,runtime:file('release/runtime/node'),uid:process.getuid(),trustRoot:file('')});
+ const bytes=fs.readFileSync(packed);
+ const input=join('new.example.org outside x64 524288 '+sha(bytes)+'\n','INSTALL '+bytes.length+'\n',bytes);
+ // Stop after installation to inspect the new, still-held server.
+ assert.equal(run(input),'READY\nINSTALLED\nERROR BACKUP\n');
+ assert.equal(text(file('etc/biin-opc/transfer.hold')),'recipient\n');
+ assert.equal(text(file('opt/biin-opc/app/cloud/server.mjs')),'current\n');
+ assert.equal(text(file('opt/biin-opc/app/network/control.html')),'base\n');
+ const ledger=file('opt/biin-opc/app/lib/ledger.mjs');
+ assert.equal(text(ledger),text(file('new/lib/ledger.mjs')));
+ assert.equal(text(file('managed/move-setup.sh')),installer);
+ // Reuse the staged installer with its expected deployment tree.
+ const staged=file('outgoing/program');
+ const preflight=()=>spawnSync('/bin/bash',[path.join(staged,'deploy/cloud/setup.sh'),'check'],{
+  env:{PATH:file('bin')},timeout:5000
+ }).status;
+ assert.equal(preflight(),0);
+ write('outgoing/program/lib/ledger.mjs',text(file('managed/app/lib/ledger.mjs')));
+ assert.equal(preflight(),1);
+});
 
 test('新机先只读核对系统、身份参数、空间、端口及已有安装，确认前不写文件',linux,t=>{
  const {file,write,run,header}=sandbox(t);

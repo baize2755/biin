@@ -45,7 +45,10 @@ async function hubRequest(origin,route,op,envelope){
  const url=new URL(route,validateOrigin(origin));
  const local=url.protocol==='http:';
  const probe=route==='/health';
- const options={agent:false,method:probe?'GET':'POST',headers:probe?{}:{'content-type':'application/json'},signal:AbortSignal.timeout(op==='providers'?(envelope?.data?.action==='grants'?4500:120000):12500)};
+ // Timeouts bound a single attempt. Never replay a chargeable or mutating operation.
+ const large=['cost','costFile','finance'].includes(op)||op==='providers'&&envelope?.data?.action==='use';
+ const timeout=large?240000:op==='releases/file'?60000:12500;
+ const options={agent:false,method:probe?'GET':'POST',headers:probe?{}:{'content-type':'application/json'},signal:AbortSignal.timeout(timeout)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
  if(!local){
   const host=url.hostname.replace(/^\[|\]$/g,'');
@@ -222,6 +225,9 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
    const origin=restoring?await recoveryOrigin(previous.origin,invited):invited;
    data=clean('join',restoring?{ticket,restore:previous.code}:{ticket,name:body.name,city:body.city});
    c=prepareJoin(c,previous?.code?archive(previous):null,origin,ticket);
+   // Only an explicit restore can carry the previous membership's opt-in.
+   // No private key or grant is copied. The restored member is checked below.
+   if(restoring&&previous?.key&&previous.origin===origin)c.restoredProvider=providerKey(previous);
   }else{
    if(!active){
     if(op==='state')return inactive(c?.code?c:c?.old||oldBudget(),compact,!!c?.revoked);
@@ -426,10 +432,12 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
     orders};
  }
  // Bind a studio's opt-in to this exact membership. Never follow a newly joined hub silently.
- function providerIdentity(){
+ function providerKey(c){return digest(JSON.stringify([c.origin,c.code,c.inviteHash||'',c.key]))}
+ function providerSession(){
    const c=read();
-   return c?.code&&!c.revoked?digest(JSON.stringify([c.origin,c.code,c.inviteHash||'',c.key])):'';
+   return c?.code&&!c.revoked?{...summary(c),id:providerKey(c),restoredFrom:c.restoredProvider}:null;
  }
+ function providerIdentity(){return providerSession()?.id||''}
  function memberPacket(c,verb,data){
    const key=crypto.createPrivateKey(c.key);
    const envelope={publicKey:crypto.createPublicKey(key).export({type:'spki',format:'der'}).toString('base64url'),
@@ -456,22 +464,24 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
  }
  async function callProvider(data,identity){
    const c=read();
-   if(!identity||identity!==providerIdentity())fail('请在协作网络确认接入并重新选择中台服务。',403);
+   if(!identity||identity!==providerIdentity())fail('请使用主账号打开「公司与设置 → 企业核验与服务来源」，核对柏应号并恢复授权。',403);
    const envelope=memberPacket(c,'providers',data);
    if(Buffer.byteLength(JSON.stringify(envelope))>12*1024*1024)fail('中台单次传输上限为 12 MB，请分批选择。',413);
    try{
      const result=await remote(c.origin,'providers',envelope);
-     if(identity!==providerIdentity())fail('连接身份已更改。',403);
+     if(identity!==providerIdentity()||(data.action==='grants'&&result?.grants?.code!==c.code))
+       fail('柏应号与当前授权不一致，请重新核对接入身份。',403);
      return result;
    }catch(error){
      if(error.status>=400&&error.status<500)throw error;
-     fail('中台服务暂不可用，请核对授权或稍后再试。',422);
+     const detail=opcProblem(error);
+     fail(detail.includes('[OPC-')?detail:'工作台未能连接中台，请检查协作入口和网络。 [OPC-NETWORK]',422);
    }
  }
  let serial=Promise.resolve();
  const enqueue=(opts,background=false)=>{const task=serial.then(()=>handle(opts,background));serial=task.catch(()=>{});return task};
  return {
-   cachedBudget,worksReferences,providerIdentity,callProvider,planningState,
+   cachedBudget,worksReferences,providerIdentity,providerSession,callProvider,planningState,
    handle:opts=>['/opc/costPreview','/opc/connection'].includes(opts.path)?handle(opts):enqueue(opts),
    syncProjects:()=>enqueue({method:'GET',path:'/opc/state',actor:{source:'local',roles:['admin']}},true)
  };

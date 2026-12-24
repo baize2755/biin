@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import https from 'node:https';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {Worker} from 'node:worker_threads';
+import {Worker,workerData} from 'node:worker_threads';
 import {setTimeout as delay} from 'node:timers/promises';
-import {fileURLToPath} from 'node:url';
+import {VERSION} from '../lib/ledger.mjs';
+import {moveRelease} from './move-release.mjs';
 import {digestFile} from './move-bundle.mjs';
 
 const fail=(message,status=409)=>{throw Object.assign(Error(message),{status})};
@@ -22,7 +23,7 @@ const messages={
  TARGET:'新机上已有工作台、相关服务或不匹配的安装记录。请换用专用空白服务器。',
  PORT:'新机的 80、443 或 8787 端口已被使用。请检查新机是否空白。',
  DISK:'服务器空间不足。请增加可用空间后重试。',
- PROGRAM:'无法准备匹配的工作台程序。请核对标准安装、可用空间和版本。',
+ PROGRAM:'未能核对当前工作台程序。请检查安装文件、OTA 升级包和磁盘空间。',
  PACKAGES:'新服务器未能安装运行组件，请检查系统软件源和外网连接。',
  TLS:'申请 HTTPS 证书未通过。请核对新域名解析和新机公网 80 端口。',
  INSTALL:'新机安装未完成。请检查系统环境，勿覆盖已有工作台。',
@@ -37,19 +38,27 @@ const completed='新站已通过检查。请用原账号登录新站，核对账
 const beforeStart=new Set(['identifying','identity','checking','ready']);
 const terminal=new Set(['failed','uncertain','completed']);
 const hash=value=>createHash('sha256').update(value).digest('hex').slice(0,24);
-const directory=path.dirname(fileURLToPath(import.meta.url));
+const base='/opt/biin-opc';
+const program=path.dirname(import.meta.dirname);
+// SSH and askpass are part of the immutable host installation, not the OTA.
+const transportPath='/opt/biin-opc/app/tools/move-ssh.mjs';
 const validDomain=s=>typeof s==='string'&&s.length<=253&&/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/.test(s);
 export function installedSource(root,origin,managed){
  if(!managed||!origin||!origin.startsWith('https://')||process.platform!=='linux'||!['x64','arm64'].includes(process.arch)||
-    root!=='/var/lib/biin-opc/data'||directory!=='/opt/biin-opc/app/cloud')return false;
+    root!=='/var/lib/biin-opc/data'||workerData?.baiceSupervisor!==1||workerData.program!==program)return false;
  try{
-  for(const name of ['/usr/bin/ssh','/usr/bin/tar','/opt/biin-opc/move-setup.sh','/opt/biin-opc/app/tools/move-ssh.mjs',
+  for(const dir of ['/opt',base,base+'/app',base+'/app/tools']){
+   const info=fs.lstatSync(dir);
+   if(!info.isDirectory()||info.uid!==0||(info.mode&0o022))return false;
+  }
+  for(const name of ['/usr/bin/ssh','/usr/bin/tar',base+'/move-setup.sh',transportPath,
    '/opt/biin-opc/app/tools/move-askpass.mjs','/opt/biin-opc/app/tools/move-target.sh','/opt/biin-opc/app/tools/move-receive.mjs']){
    const info=fs.lstatSync(name);
    if(!info.isFile()||info.uid!==0||(info.mode&0o022))return false;
    fs.accessSync(name,fs.constants.R_OK);
   }
-  return !fs.readdirSync(path.dirname(root)).some(n=>n.startsWith('.BaiceVersions-')&&fs.existsSync(path.join(path.dirname(root),n,'active.json')));
+  moveRelease({base,root,program});
+  return true;
  }catch{return false}
 }
 
@@ -105,7 +114,7 @@ function runWorker(job,name,workerData,code){
   });
  });
 }
-async function program(job,root){
+async function prepareProgram(job,root){
  return runWorker(job,'./move-bundle.mjs',{task:'move-bundle',folder:job.folder,root},'PROGRAM');
 }
 async function backup(job,root,archive,password){
@@ -120,7 +129,8 @@ function publicHealth({domain,ip}){
    res.on('data',bytes=>{body+=bytes;if(body.length>8192)res.destroy()});
    res.on('error',reject);
    res.on('end',()=>{try{
-    if(res.statusCode===200&&JSON.parse(body).ok===true)return resolve();
+    const health=JSON.parse(body);
+    if(res.statusCode===200&&health.ok===true&&health.version===VERSION)return resolve();
    }catch{}
    reject(issue('NETWORK'))});
   });
@@ -154,8 +164,8 @@ function recordFile(root){
 // Production adapters are selected solely from the installed distribution.
 // Tests inject local stream peers, never network addresses or shell fragments.
 export function createServerMove({root,origin,managed,hold,available,pause,
- enabled=installedSource(root,origin,managed),loadTransport=()=>import('../tools/move-ssh.mjs'),
- bundle=program,makeBackup=backup,verifyHealth=publicHealth}){
+ enabled=installedSource(root,origin,managed),loadTransport=()=>import(transportPath),
+ bundle=prepareProgram,makeBackup=backup,verifyHealth=publicHealth}){
  const journal=recordFile(root),prefix='.biin-outgoing-'+hash(root)+'-',parent=path.dirname(root);
  let job=null,closing=false,authorizing=false;
  if(enabled)try{
@@ -176,7 +186,7 @@ export function createServerMove({root,origin,managed,hold,available,pause,
  const busy=()=>!!(authorizing||job&&!terminal.has(job.view.stage));
  const locked=()=>busy()||['completed','uncertain'].includes(job?.view.stage);
  function view(identity){
-  if(!job)return {enabled,stage:'idle',...(!enabled?{message:'当前安装缺少自动搬家组件。请在标准 Linux 云端工作台更新完整程序和启动服务。'}:{})};
+  if(!job)return {enabled,stage:'idle',...(!enabled?{message:'请使用标准 Linux 云端工作台。若已安装，请检查搬家组件及当前版本的发布记录。'}:{})};
   if(job.identity&&identity!==job.identity&&beforeStart.has(job.view.stage))return {enabled,stage:'busy',message:'另一个登录窗口正在准备搬家，请回到原窗口操作。'};
   return {enabled,...job.view,paused:hold.active()};
  }
@@ -250,7 +260,7 @@ export function createServerMove({root,origin,managed,hold,available,pause,
   await wire.line([dest.domain,current.region,process.arch,build.requiredBytes,build.digest].join(' '));
   await wire.expect('READY');
   authorize(current);
-  current.view={...current.view,stage:'ready',expiresAt:Date.now()+timeout};
+  current.view={...current.view,stage:'ready',version:VERSION,expiresAt:Date.now()+timeout};
   limit(current,timeout,'EXPIRED');
  }
  async function deploy(current){

@@ -13,9 +13,9 @@ test('中台自身升级 · 主管理员上传、确认、恢复和窄屏', {tim
  const page=await browser.newPage({viewport:{width:1280,height:900}});
  page.setDefaultTimeout(4000);
  const base='https://console.biin.test/admin/',csrf='synthetic-session',errors=[],calls=[];
- const idle={enabled:true,currentVersion:'3.6.1',status:'idle',message:''};
- const staged={...idle,status:'staged',version:'3.6.2',sha256:'a'.repeat(64),size:1024*650,
-  notes:'改进工作室邀请与服务状态提示。',updatedAt:'2026-06-15T04:00:00Z'};
+ const idle={enabled:true,currentVersion:'3.6.2',status:'idle',message:''};
+ const staged={...idle,status:'staged',version:'3.6.3',sha256:'a'.repeat(64),size:1024*650,
+  notes:'改善慢速网络下的工作台更新下载。',updatedAt:'2026-06-15T04:00:00Z'};
  const file={name:'hub.biinhub',mimeType:'application/octet-stream',buffer:Buffer.from([0,255,42])};
  let role='owner',state={...idle,enabled:false,message:'更新程序尚未就绪。'},rejectUpload=true,disconnect=false,expired=false,reads=0;
  const item={name:'BIIN 示例',group:'ota',types:['bup']};

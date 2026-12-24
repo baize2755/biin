@@ -1,6 +1,7 @@
 // Run with a temporary old site, synthetic receiver and no remote network.
 // The upload and restore of the generated .baice run against real SQLite.
 import test from 'node:test';
+import {VERSION} from '../lib/ledger.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {chromium} from 'playwright';
@@ -64,6 +65,7 @@ test('从旧站向导自动搬家，无需预装新工作台，保留两类文�
  await input('password').fill(password);
  await button(wizard,'检查新服务器').click();
  await input('agreeTls').waitFor();
+ assert.ok((await wizard.innerText()).includes('与旧站相同的工作台 '+VERSION));
  await shot('05-check');
  assert.equal(await button(wizard,'确认搬家').isDisabled(),true);
  await input('agreeTls').check();

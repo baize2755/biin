@@ -45,7 +45,10 @@ export function localAIConfigured(){
 function hubSource(){return authorized()&&storage?.services?.sourceId()||''}
 export function workspaceAIStatus(){
  try{
-  if(hubSource())return {configured:true,origin:'hub',model:PLAN_MODEL,mode:'agent_plan',available:true};
+  if(hubSource()){
+   const error=storage.services.aiProblem?.();
+   return {configured:!error,origin:'hub',model:PLAN_MODEL,mode:'agent_plan',available:true,...(error?{error}:{})};
+  }
   const c=read();
   return {configured:!!c.key,origin:c.origin,model:PLAN_MODEL,mode:'agent_plan',available:authorized()};
  }catch{return {configured:false,origin:'unavailable',model:PLAN_MODEL,mode:'agent_plan',available:authorized(),error:'原连接无法读取，请重新连接。'}}
@@ -75,11 +78,13 @@ export async function manageWorkspaceAI(body,fetcher=fetch){
   if(body.confirmed!==true)fail('请确认停用。');
   write(null);return workspaceAIStatus();
  }
- const key=action==='save'?(typeof body.key==='string'?body.key.trim():''):requireKey();
- if(!/^[\x21-\x7e]{10,512}$/.test(key))fail('请填入 Agent Plan 专属 API Key，不要带 Bearer 或空格。');
+ // Test the selected route once. Saving a private key always tests that key directly.
+ const {key,ask}=action==='test'?modelConnection():{key:typeof body.key==='string'?body.key.trim():'',ask:arkChat};
+ if(key!==null&&!/^[\x21-\x7e]{10,512}$/.test(key))fail('请填入 Agent Plan 专属 API Key，不要带 Bearer 或空格。');
  changing=true;
  try{
-  const {text}=await arkChat({key,messages:[{role:'user',content:'请仅回复英文大写 OK，不要解释。'}],fetcher,timeout:45000});
+  const messages=[{role:'user',content:'请仅回复英文大写 OK，不要解释。'}];
+  const {text}=await ask(key===null?{messages}:{key,messages,fetcher,timeout:45000});
   if(!/^OK[.。!！]?$/i.test(text.trim()))fail('模型已响应，回复不符合测试要求。请在方舟控制台核对所选模型。',422);
   if(action==='save')write(key);
   return {...workspaceAIStatus(),tested:true};

@@ -6,7 +6,8 @@
 
 [面向主账号的说明](../../docs/备份恢复.md) · [变更范围和验收](../../tasks/BIIN-033.md)
 
-- 旧站须为标准 Linux 独立工作台，系统托管的 `/opt/biin-opc/app/start.mjs`，数据根 `/var/lib/biin-opc/data`，配置 HTTPS 来源。保留同一构建的完整 app（含 tools、cloud、desktop、network、lib）、front.mjs、preflight.mjs 与启动管理。仅更新网页或启用 OTA 的运行目录不支持自动安装。标准首装会从发行包 setup.sh 同步只读安装源 `/opt/biin-opc/move-setup.sh`（root 所有，0644）。已有实例须在获准升级时同时更新该副本，核对与本次安装脚本逐字节一致。原有管理脚本仍为 0700。禁止向已用实例重跑首装。
+- 旧站须为标准 Linux 独立工作台，系统托管的 `/opt/biin-opc/app/start.mjs`，数据根 `/var/lib/biin-opc/data`，配置 HTTPS 来源。保留同一构建的完整 app（含 tools、cloud、desktop、network、lib）、front.mjs、preflight.mjs 与启动管理。仅更新网页不能补齐系统组件。标准首装会从发行包 setup.sh 同步只读安装源 `/opt/biin-opc/move-setup.sh`（root 所有，0644）。原有管理脚本仍为 0700。禁止向已用实例重跑首装。
+- 3.6.3 起，标准安装支持升级后搬家。系统侧的只读安装源须与基础安装的版本匹配，日常工作台 OTA 无需替换它。保留受管启动器、工具及当前版本的发布记录、信任记录和原包。打包时重新校验当前版本，只在搬家临时副本内更新安装器的精确版本检查。新站首次启动运行该版本，旧机的发布缓存不随迁移复制。核对失败先检查组件、权限和发布记录，禁止删除缓存或关闭验签来启用向导。
 - 旧站需要可读且受 root 管理的 Node 24.20+ 同系列运行文件、OpenSSH 客户端、GNU tar、gzip 和允许执行临时验证助手的服务私有 /tmp。工作台以原来的低权限账户运行。检查旧站临时空间、外连权限、服务日志和代理设置。不得记录请求体、密码、令牌、私钥或备份。不要开启调试跟踪。
 - 新机须为同架构 x64 或 ARM64 的专用 Ubuntu / Debian systemd 主机。旧站能连其 SSH 密码登录入口（22 或 1024–65535），root 或具备非交互 sudo 的专用登录账户。新域名仅一个可直接访问的公网 IPv4。空闲端口 80、443、8443、8787、8790、9443，公网验证使用 80，访问使用 443。仅在用户独立核对 ED25519 主机指纹后验证密码。不要放宽登录或防火墙策略来绕过检查。
 - 用户确认后安装匹配程序及运行时，通过发行版软件源安装依赖，以专属 Certbot 目录和 [HTTP-01](https://letsencrypt.org/docs/challenge-types/) 申请新证书。服务名为 biin-opc、biin-opc-edge，另设 biin-opc-renew.timer。后续续期仍需要原新域名和公网 80。切换域名或证书管理方式时同步检查此定时器。不会复制旧 TLS 私钥或修改 DNS。

@@ -1,4 +1,5 @@
 import {createPageAssistant} from './page-assistant.mjs';
+import {isGuideTopic} from '../lib/page-guides.mjs';
 import {createHomeBrief} from './home-brief.mjs';
 import {createWeather} from './home-weather.mjs';
 import {taxTimeline,taxTodoItems} from '../lib/tax-reminders.mjs';
@@ -133,12 +134,34 @@ async function statementUpload(req,res,actor){
  if(!id&&(!f?.name||!f.size||f.size>limit))throw fail('请上传非空报表，大小不超过 8 MB。');
  const source=id?drive.readPrivate(id):{name:f.name,mime:f.type,bytes:Buffer.from(await f.arrayBuffer())};
  if(!source.bytes.length||source.bytes.length>limit)throw fail('请上传非空报表，大小不超过 8 MB。');
+ if(allowAI)await discoverServices(actor);
  const result=await recognizeStatement({...source,allowAI});
  const driveId=id||drive.put({...source,private:true}).id;
  tagAnalysis(analyzed,actor,driveId,'statement',result);
  return send(res,{...result,driveId});
 }
 const studioAdmin=actor=>!(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'accounts.manage')||!has(actor,'settings.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'));
+// Native clients can call a tool before opening web settings. Only check grants
+// after route authorization, and never as part of general login or ledger reads.
+async function discoverServices(actor){
+ if(standalone&&actor.isWorkspaceOwner&&studioAdmin(actor)&&!scopedStaff(actor))await services.defaults(actor.id);
+}
+async function mobileAIConnection(actor,generate){
+ try{
+  await discoverServices(actor);
+  return workspaceConnectionId();
+ }catch(error){
+  // A damaged service config must not hide the local agenda or static guide.
+  if(generate||error.status===403)throw error;
+  return '';
+ }
+}
+const recognitionRequests=new Set([
+ 'GET /api/projects/status','GET /api/receipts/status','POST /api/contacts/recognize',
+ 'POST /api/projects/recognize','POST /api/projects/jobs','POST /api/projects/retry',
+ 'POST /api/receipts/recognize','POST /api/contracts/signature-check',
+ 'POST /api/contracts/ai-status','POST /api/contracts/ai-test','POST /api/contracts/analyze'
+]);
 const pageAssistant=createPageAssistant({ask:askWorkspaceAI});
 const homeWeather=createWeather(),homeBrief=createHomeBrief({ask:askWorkspaceAI});
 let calendar,updates;
@@ -153,9 +176,14 @@ async function workspaceAPI(req,res,p,u,actor){
   }else if(!['GET','HEAD'].includes(req.method))throw fail('不支持此请求',405);
   if(p==='/api/drive/naming'){
    if(!standalone||!workspaceAIStatus().available||!has(actor,'project.read')||!has(actor,'finance.write'))throw fail('仅本工作室主账号可以整理云盘。',403);
-   if(req.method==='GET')return send(res,await driveNaming.handle(actor,{action:'status'}));
+   if(req.method==='GET'){
+    await discoverServices(actor);
+    return send(res,await driveNaming.handle(actor,{action:'status'}));
+   }
    if(req.method!=='POST'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请通过工作台提交。',405);
-   return send(res,await driveNaming.handle(actor,await bodyJSON(req,64*1024)));
+   const body=await bodyJSON(req,64*1024);
+   if(body.action==='start'||body.action==='status'||(body.action==='settings'&&body.enabled===true))await discoverServices(actor);
+   return send(res,await driveNaming.handle(actor,body));
   }
   if(p==='/api/project-planner'||p.startsWith('/api/assistant/')){
    if(!localActor(actor)||!has(actor,'settings.manage')||!has(actor,'accounts.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'))throw fail('需要本工作台管理员权限。',403);
@@ -174,34 +202,46 @@ async function workspaceAPI(req,res,p,u,actor){
     if(req.method!=='POST'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请通过工作台提交。',405);
     const task=await bodyJSON(req,1024*1024);
     if(!['start','draft','remove','seen','cancel','saved'].includes(task.action))throw fail('此操作不可用。');
-    if(task.action==='start'&&!workspaceAIStatus().configured)throw fail('此工作室的豆包连接已停用或不可用，请在公司与设置核对。',409);
+    if(task.action==='start'){
+     await discoverServices(actor);
+     if(!workspaceAIStatus().configured)throw fail('此工作室的豆包连接已停用或不可用，请在公司与设置核对。',409);
+    }
     if(['seen','cancel','remove'].includes(task.action)&&driveNaming.list(actor).some(x=>x.id===task.id))
      return send(res,await driveNaming.handle(actor,{id:task.id,action:task.action}));
     return send(res,assistantTasks.handle(actor,task))
    }
    if(req.method==='GET'&&p==='/api/assistant/status'){
-    if(standalone&&actor.isWorkspaceOwner)await services.defaults(actor.id);
+    await discoverServices(actor);
     return send(res,workspaceAIStatus());
    }
    if(req.method!=='POST'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请通过工作台提交。',405);
-   if(p==='/api/assistant/chat')return send(res,await dialogue(await bodyJSON(req,64*1024)));
+   if(p==='/api/assistant/chat'){
+    const body=await bodyJSON(req,64*1024);
+    await discoverServices(actor);
+    return send(res,await dialogue(body));
+   }
    if(p==='/api/assistant/config'){
     const origin=requireLocalOrigin(req);
     if(process.env.BAICE_PUBLIC_ORIGIN?origin.origin!==process.env.BAICE_PUBLIC_ORIGIN:origin.hostname!=='127.0.0.1')throw fail('请在工作台的安全地址连接。',403);
-    const change=await bodyJSON(req,4096),result=await manageWorkspaceAI(change);
+    const change=await bodyJSON(req,4096);
+    if(change.action==='test')await discoverServices(actor);
+    const result=await manageWorkspaceAI(change);
     if(change.action==='clear'){assistantTasks.stopAll();driveNaming?.stopAll()}
     return send(res,result);
    }
    if(p==='/api/project-planner'){
     if(!has(actor,'project.read'))throw fail('没有查看项目的权限。',403);
     const {planProject}=await import('./project-planner.mjs');
-    return send(res,await planProject({body:await bodyJSON(req,128*1024),actor,drive,store,opc,analyzed}));
+    const body=await bodyJSON(req,128*1024);
+    if(body.allowAI===true&&!['export','import'].includes(body.mode))await discoverServices(actor);
+    return send(res,await planProject({body,actor,drive,store,opc,analyzed}));
    }
    throw fail('没有此操作。',404)
   }
   if(p.startsWith('/api/leads/')){
    if(!has(actor,'sales.read')||!has(actor,'sales.write'))throw fail('没有线索录入权限。',403);
    const {handleLeadIntake}=await import('./lead-intake.mjs');
+   if(p==='/api/leads/status'&&req.method==='GET')await discoverServices(actor);
    return await handleLeadIntake({req,res,path:p,actor,drive,analyzed,multipart,send});
   }
   if(p.startsWith('/api/calendar/')||p.startsWith('/share/c/')){
@@ -217,7 +257,10 @@ async function workspaceAPI(req,res,p,u,actor){
    return await updates.handle({req,res,path:p,actor,query:u.searchParams});
   }
   if(p.startsWith('/api/opening/')){
-   if(p==='/api/opening/status'&&req.method==='GET')return send(res,{aiReady:statementAIReady()});
+   if(p==='/api/opening/status'&&req.method==='GET'){
+    await discoverServices(actor);
+    return send(res,{aiReady:statementAIReady()});
+   }
    if(!has(actor,'finance.write'))throw fail('需要财务写入权限',403);
    if(p==='/api/opening/recognize'&&req.method==='POST')return await statementUpload(req,res,actor);
    throw fail('没有此操作',404);
@@ -709,6 +752,7 @@ async function route(req,res){
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
    }
    const body=req.method==='POST'?await bodyJSON(req,8192):null;
+   if(body?.action==='analyze'&&has(actor,'finance.write'))await discoverServices(actor);
    return send(res,await taxService({actor,body,month:u.searchParams.get('month'),authenticate:()=>requestActor(req)}));
   }
   if(p==='/api/mobile/guide'){
@@ -716,7 +760,6 @@ async function route(req,res){
    if(!['GET','POST'].includes(req.method))throw fail('仅支持读取和生成。',405);
    const generate=req.method==='POST';
    const eligible=a=>standalone&&a.isWorkspaceOwner&&studioAdmin(a)&&!scopedStaff(a)&&has(a,'project.read')&&workspaceAIStatus().available;
-   const connection=eligible(actor)?workspaceConnectionId():'';
    let topic;
    if(generate){
     requireLocalOrigin(req);
@@ -729,6 +772,7 @@ async function route(req,res){
     if([...u.searchParams.keys()].length!==1)throw fail('请只选择一个页面主题。',400);
     topic=u.searchParams.get('topic');
    }
+   const connection=eligible(actor)&&isGuideTopic(topic)?await mobileAIConnection(actor,generate):'';
    const verify=async()=>{
     const current=await requestActor(req);
     if(current.id!==actor.id||!eligible(current)||workspaceConnectionId()!==connection)throw fail('账号或服务已变化。',403);
@@ -745,13 +789,15 @@ async function route(req,res){
    if(!['GET','POST'].includes(req.method))throw fail('仅支持读取和生成。',405);
    const generate=req.method==='POST';
    const full=studioAdmin(actor)&&!scopedStaff(actor)&&has(actor,'project.read');
-   const connection=standalone&&full&&actor.isWorkspaceOwner&&workspaceAIStatus().available?workspaceConnectionId():'';
+   const eligible=standalone&&full&&actor.isWorkspaceOwner&&workspaceAIStatus().available;
    if(generate){
     requireLocalOrigin(req);
-    if(!connection)throw fail('请由主账号连接豆包后生成简报。',403);
+    if(!eligible)throw fail('请由主账号连接豆包后生成简报。',403);
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
     if(u.search||Object.keys(await bodyJSON(req,64)).length)throw fail('请通过工作台生成今日简报。');
    }
+   const connection=eligible?await mobileAIConnection(actor,generate):'';
+   if(generate&&!connection)throw fail('请由主账号连接豆包后生成简报。',403);
    // Only the same admins as /calendar/state can read the private calendar.
    // Use its last local snapshot without syncing the hub or writing order metadata.
    let events=[],records=[];
@@ -815,6 +861,7 @@ async function route(req,res){
     if(p==='/api/opc/assessment'){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);
       if(!assessments)throw fail('请在独立工作台使用项目评估。',403);
+      if(['read','start'].includes(body?.action)&&canAssess(actor))await discoverServices(actor);
       return send(res,assessments.handle(actor,body));
     }
     if(['/api/opc/providers','/api/opc/company','/api/opc/budget'].includes(p)){
@@ -826,6 +873,7 @@ async function route(req,res){
       if(p==='/api/opc/company'){
         if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号使用企业查询。',403);
         if(body?.action==='generate'&&!standalone)throw fail('请在独立工作台连接豆包助手后生成报告。',403);
+        if(body?.action==='generate'||(body?.action===undefined&&body?.confirmed===true))await discoverServices(actor);
         const verify=async()=>{
          const current=await requestActor(req);
          if(current.id!==actor.id||!current.isWorkspaceOwner||!studioAdmin(current)||scopedStaff(current))
@@ -835,6 +883,7 @@ async function route(req,res){
       }
       if(!has(actor,'project.read')||!has(actor,'sales.read'))throw fail('查看和修改项目预算需要项目及商务读取权限。',403);
       if(!['read','save'].includes(body?.action)&&(!standalone||!accounts.isWorkspaceOwner(actor.id)))throw fail('请使用独立工作台主账号分析预算。',403);
+      if([undefined,'analyze'].includes(body?.action)&&body?.confirmed===true)await discoverServices(actor);
       return send(res,await services.budget(body));
     }
     return send(res,await opc.handle({method:req.method,path:p.slice(4),body,actor}));
@@ -918,6 +967,8 @@ async function route(req,res){
    const input=await bodyJSON(req);
    return exclusive(async()=>send(res,await reimbursements.command(input,actor)));
   }
+  const legacyMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})\/recognize$/);
+  if(recognitionRequests.has(req.method+' '+p)||(legacyMatch&&req.method==='POST'))await discoverServices(actor);
   if(p==='/api/contacts/recognize'&&req.method==='POST')return send(res,standalone?await workspaceContacts(await bodyJSON(req)):await recognizeContact(await bodyJSON(req),req.headers,actor.id));
   const pageMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})\/pages\/(\d{1,8})$/);
   if(pageMatch && req.method==='GET') return send(res,await previewPdfPage(store,pageMatch[1],Number(pageMatch[2])));
@@ -959,7 +1010,6 @@ async function route(req,res){
   if(p==='/api/projects/recognize'&&req.method==='POST')return send(res,await projects.recognize(await bodyJSON(req),{headers:req.headers,actor:actor.id}));
   if(p==='/api/receipts/status'&&req.method==='GET')return send(res,await receipts.status(req.headers));
   if(p==='/api/receipts/recognize'&&req.method==='POST')return send(res,await receipts.recognize(await bodyJSON(req),{headers:req.headers,actor:actor.id}));
-  const legacyMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})\/recognize$/);
   if(legacyMatch&&req.method==='POST'){const input=await bodyJSON(req);return send(res,legacyReceipt(await receipts.recognize({fileId:legacyMatch[1],kind:'entry',entryType:input.entryType,recordId:input.recordId},{headers:req.headers,actor:actor.id})));}
   return exclusive(async()=>{
    if(p==='/api/projects/overview'&&req.method==='GET'){

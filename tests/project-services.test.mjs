@@ -270,3 +270,81 @@ test('中台返回慢时以最新的手动选择为准，授权读取失败时�
  assert.equal(offlineState.grants,undefined);
  await assert.rejects(api.manage({action:'grants'}),{status:422});
 });
+
+test('原号恢复后凭新授权继续两项服务，旧版遗留的不同身份必须由主账号核对',async t=>{
+ const calls=[];
+ const {studio,admin,hub,origin}=await fixture(t,{
+  chat:async()=>{calls.push('doubao');return {text:'OK'}},
+  query:async input=>{calls.push('qcc');return {scene:input.scene,companies:[]}}
+ });
+ const a=await studio('合成恢复工作室');
+ const services=workspaceServices({...a.settings,canReport:id=>id==='owner'});
+ initWorkspaceAI(a.root,a.safe,id=>id==='owner',services);
+ const {code,opc}=a;
+ const handle=(name,body)=>opc.handle({actor:{source:'local',roles:['admin']},method:body?'POST':'GET',path:'/opc/'+name,body});
+ admin({action:'save',provider:'doubao',key:key()});
+ admin({action:'save',provider:'qcc',key:key(),secret:key()});
+ const grant=(qcc=8,doubao=8)=>admin({action:'grant',code,qcc,doubao,scenes:['search'],
+  revision:admin({action:'status'}).grants.find(g=>g.code===code)?.revision??0});
+ grant();
+ await services.defaults('owner');
+ const old=opc.providerIdentity();
+ assert.equal(services.sourceId(),old);
+ hub.revoke(code);
+ const prior=await handle('connection');
+ await handle('restore',{revision:prior.revision,confirm:true,invitation:hub.invite({restore:code})});
+ assert.notEqual(opc.providerIdentity(),old);
+ const state=()=>services.manage({action:'status'},'owner');
+ assert.match((await state()).qcc.problem,/尚未授权/);
+ assert.equal(services.sourceId(),old);
+ grant();
+ const result=await state();
+ assert.equal(result.qcc.problem,undefined);
+ assert.equal(result.recovery,undefined);
+ assert.equal(services.sourceId(),opc.providerIdentity());
+ assert.deepEqual(calls,[]);
+ const chat=()=>services.chat({messages:[{role:'user',content:'合成'}]});
+ await services.company(subject);
+ assert.equal((await chat()).text,'OK');
+ assert.deepEqual(calls,['qcc','doubao']);
+ const file=path.join(a.root,'workspace-providers.bin');
+ const data=JSON.parse(a.safe.decryptString(fs.readFileSync(file)));
+ data.qccHub=data.doubaoHub=key();
+ fs.writeFileSync(file,a.safe.encryptString(JSON.stringify(data)));
+ const {recovery}=await state();
+ assert.equal(recovery.origin,origin);
+ assert.equal(recovery.code,code);
+ assert.deepEqual(recovery.providers,['qcc','doubao']);
+ assert.match(services.aiProblem(),/恢复授权/);
+ await assert.rejects(chat(),{status:403});
+ const body={action:'reconnect',confirmed:true,providers:recovery.providers,revision:recovery.revision};
+ await assert.rejects(services.manage(body,'other'),{status:403});
+ await assert.rejects(services.manage({...body,confirmed:false},'owner'),{status:403});
+ await assert.rejects(services.manage({...body,revision:key()},'owner'),{status:403});
+ grant(0,8);
+ await assert.rejects(services.manage(body,'owner'),{status:409});
+ assert.equal(services.sourceId(),data.doubaoHub);
+ grant();
+ const updated=await services.manage(body,'owner');
+ assert.equal(updated.recovery,undefined);
+ assert.equal(services.sourceId(),opc.providerIdentity());
+ await assert.rejects(services.manage(body,'owner'),{status:409});
+ assert.deepEqual(calls,['qcc','doubao']);
+ await services.company({...subject,keyword:'恢复后核验'});
+ await chat();
+ assert.deepEqual(calls,['qcc','doubao','qcc','doubao']);
+});
+
+test('断网时相同工作室短时间不重复自动探测，主动检查仍可立即发起',async t=>{
+ const {studio}=await fixture(t);
+ const a=await studio('合成断网');
+ let n=0;
+ const api=workspaceServices({...a.settings,canReport:()=>true,opc:{
+  providerIdentity:()=>a.code,callProvider:async()=>{n++;throw Error('offline')}
+ }});
+ await api.defaults('owner');
+ await api.defaults('owner');
+ assert.equal(n,1);
+ await assert.rejects(api.manage({action:'grants'},'owner'));
+ assert.equal(n,2);
+});

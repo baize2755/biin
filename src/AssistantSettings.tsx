@@ -44,11 +44,12 @@ export default function AssistantSettings(){
  }
  const ready=status?.configured,hub=status?.origin==='hub';
  return <details className="w31-entry wa33" id="assistant-settings" onToggle={e=>{if(!e.currentTarget.open){if(input.current)input.current.value='';edit(false)}}}>
-   <summary><span><Sparkles size={17}/>豆包助手</span><small>{hub?'柏应中台 · 按授权使用':ready?'已连接 · 自动识别':status?'连接 Agent Plan':error?'请检查连接':'读取中…'}</small><ChevronRight size={16}/></summary>
+   <summary><span><Sparkles size={17}/>豆包助手</span><small>{hub?(ready?'柏应中台 · 按授权使用':'柏应中台 · 待核对'):ready?'已连接 · 自动识别':status?'连接 Agent Plan':error?'请检查连接':'读取中…'}</small><ChevronRight size={16}/></summary>
    <div className="wa33-body">
     <section className="wa33-panel wa34-plan">
      <div className="wa33-header"><h3>{ready?<CheckCircle2 size={18}/>:<KeyRound size={18}/>}火山方舟 Agent Plan</h3>
-     <span className="wa33-label">{ready?'已启用':'仅用订阅接口'}</span></div>
+     <span className="wa33-label">{ready?'已启用':hub?'待核对':'仅用订阅接口'}</span></div>
+     {hub&&status?.error&&<p role="status">{status.error} 请在「企业核验与服务来源」查看。</p>}
      {hub?<p>工作台经柏应中台使用豆包，自动识别与预算中的文字、图片等会经过中台。可在「企业核验与服务来源」查看授权和额度，或切回工作台自有来源后管理自有密钥。</p>:<>
      <p>连接一次，整理线索、做项目方案、上传合同或票据时，豆包会自动处理相关文字和图片。草稿由你核对，委托和入账仍需确认。</p>
      {status&&(!ready||editing)&&<form className="wa34-connect" onSubmit={e=>{e.preventDefault();void act('save')}} autoComplete="off">
