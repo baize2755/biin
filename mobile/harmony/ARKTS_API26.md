@@ -18,6 +18,8 @@ OpenHarmony 7.0 Beta1 的发行说明列出的公开 SDK 为 `26.0.0.25`。其 A
 
 页面指引沿用 ArkUI 半模态面板。注册页使用 HdsNavigation，项目、往来、流水和合同栈内详情使用 HdsNavDestination。原生标题栏、返回、滚动联动与小星星共用 [HDS 配置](entry/src/main/ets/components/HarmonyChrome.ets)，核对 [真机清单](UI_REVIEW.md)。项目列表的悬浮按钮使用 [ShadowStyle](https://github.com/openharmony/interface_sdk-js/blob/master/api/%40internal/component/ets/common.d.ts)，在滚动区末尾为操作与底栏留出空间。上述声明用于源码核对，实际支持情况以本工程 API 26 编译结果为准。
 
+项目详情沿用总览的 [HdsTabs 悬浮样式](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/ui-design-hds-tabs-bar-floating/)。只放一个真实内容页，通过 CustomBuilder 放置三个操作。按钮直接打开原有操作，保持总览页签与详情分段的选择。按商业 SDK 的 [HdsBarWidthRangeOptions](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/ui-design-hdstabs/) 设置 smallWidth、mediumWidth 和 largeWidth。使用 HDS 自适应沉浸光感，背景、边界、模糊和系统降级由 HDS 管理。
+
 ## 原生构建验收
 
 1. 在 DevEco 的 SDK Manager 选择 HarmonyOS API 26。打开 `mobile/harmony`，按 [工程说明](README.md#本机准备与构建) 导入原版德佟 HAR 并同步 `entry / default` 依赖。
