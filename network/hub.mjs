@@ -238,6 +238,7 @@ export function openHub(directory,config={}) {
     const hash=digest(x.ticket);
     const invite=get('SELECT * FROM invites WHERE hash=? AND expiry>?',hash,Date.now());
     if(!invite)fail('邀请无效或已过期，请联系邀请人重新生成。',410);
+    if(x.restore&&invite.restore!==x.restore)fail('邀请与原柏应号不符。请在中台为原号生成恢复邀请。',409);
     if(invite.claimed){
       const prior=member(invite.claimed);
       if(invite.signer===pub&&prior?.pub===pub&&!prior.revoked)return prior;

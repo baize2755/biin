@@ -1,6 +1,7 @@
 import {FinanceHighlight,useOpenFunds} from './JointFinance';
 import { useEffect, useState, useRef, type ReactNode, type CSSProperties } from 'react';
-import { Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
+import { Unplug, ShieldCheck, ArrowRightLeft, Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
+import {httpsValid,validOpcSnapshot} from '../lib/opc-snapshot.mjs';
 import {availableActions,pending,pendingOrders,uniqueOrders} from '../lib/order-inbox.mjs';
 import {CostCard,type Sheet as CostSheet} from './ProjectPartners';
 import Partnerships,{OfflineBudget} from './Partnerships';
@@ -23,7 +24,8 @@ type View = {allowCost?:boolean;name:string;brief:string;files:Material[];timeli
 type Profile = {shareBusy?:boolean;busyAt?:string;busy?:{start:string;end:string}[];code:string;name:string;city:string;bio:string;headline:string;available:boolean;portfolio:Work[];services:Service[];version:number;avatar?:string;accent?:string};
 type Project = {id:string;name:string;code?:string};
 type Order = {pendingCost?:CostSheet;approvedCost?:CostSheet;id:string;workStart?:string;workEnd?:string;projectView?:View;projectId:string;from:string;to:string;fromName:string;toName:string;title:string;scope:string;lines:(Service&{qty:number})[];amountCents:number;due:string;payDue:string;status:'invited'|'accepted'|'delivered'|'revision'|'approved'|'paid'|'settled'|'declined'|'cancelled';paidCents:number;quote:null|{amountCents:number;note:string};change:null|{workStart?:string;workEnd?:string;note:string;deltaCents:number;due:string;payDue:string;by:string};deliveries:{url:string;note:string;at:string}[];payments:{ref:string;amountCents:number;at:string}[];events:{by:string;action:string;at:string;note:string;version:number}[];version:number;createdAt:string;updatedAt:string};
-type State = { created?:number;cardError?:string;capabilities?:{publish:boolean;order:boolean;receive:boolean;invite:boolean};localPersonal?:any[];availabilityPending?:boolean;connected:boolean;origin:string;me:Profile|null;members:Profile[];orders:Order[];canInvite:boolean;invitation?:string;revoked?:boolean };
+type Connection={origin:string;code:string;revision:string};
+type State = { previous?:Connection;revision?:string;created?:number;cardError?:string;capabilities?:{publish:boolean;order:boolean;receive:boolean;invite:boolean};localPersonal?:any[];availabilityPending?:boolean;connected:boolean;origin:string;me:Profile|null;members:Profile[];orders:Order[];canInvite:boolean;invitation?:string;revoked?:boolean };
 type Props = {records:any[];initialPartnershipId?:string;budgetSeed?:BudgetDraft;initialOrderId?:string;onWebsite?:()=>void;initialTab?:Keys;initialProjectId?:string;initialInvitation?:string;workspaceName?:string;notify:(message:string)=>void;onBook?:(job:any)=>void};
 type Keys = 'partnerships'|'find'|'jobs'|'own'|'settings';
 type Request = (route:string,body:Record<string,unknown>,message:string)=>Promise<State>;
@@ -45,23 +47,10 @@ const status=(o:Order)=>o.change?'待确认变更':o.pendingCost?'待核对成�
 const normalize=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\s/g,'');
 const matches=(q:string,...v:string[])=>normalize(v.join(' ')).includes(normalize(q));
 const projectText=(p:Project)=>[p.code,p.name].filter(Boolean).join(' · ');
-const httpsValid=(url:string)=>{try{const u=new URL(url);return (u.protocol==='https:'||localShare(url))&&!u.username&&!u.password}catch{return false}};
 const quantity=(basket:Record<string,number>|undefined,key:string)=>basket&&Object.prototype.hasOwnProperty.call(basket,key)?basket[key]:0;
 async function call(path:string,body?:Record<string,unknown>):Promise<State>{
  const data:State=await window.filmledger.opc('/'+path,body);
- const list=<T,>(items:T[],test:(i:T)=>boolean)=>Array.isArray(items)&&items.every(i=>i&&typeof i==='object'&&test(i));
- const strings=(...values:unknown[])=>values.every(v=>typeof v==='string');
- const service=(s:Service)=>strings(s.id,s.name,s.group,s.unit,s.scope)&&Number.isSafeInteger(s.priceCents);
- const profile=(m:Profile)=>strings(m.code,m.name,m.city,m.headline,m.bio)&&list(m.portfolio,w=>strings(w.title,w.url)&&httpsValid(w.url))&&list(m.services,service);
- const shared=(v:View)=>strings(v.name,v.brief,v.updatedAt)&&(v.timeline===null||strings(v.timeline?.stage)&&v.timeline.milestones&&typeof v.timeline.milestones==='object'&&
-   Object.values(v.timeline.milestones).every(d=>strings(d))&&list(v.timeline.tasks,(t:{phase:string;start:string;end:string})=>strings(t.phase,t.start,t.end)&&Object.hasOwn(productionPhases,t.phase)))&&
-   list(v.files,f=>strings(f.name,f.url,f.expiresAt)&&httpsValid(f.url));
- const costs=(v:CostSheet)=>Number.isSafeInteger(v.totalCents)&&list(v.rows,r=>strings(r.name,r.vendor)&&Number.isSafeInteger(r.amountCents));
- const order=(o:Order)=>(!o.pendingCost||costs(o.pendingCost))&&(!o.approvedCost||costs(o.approvedCost))&&(!o.projectView||shared(o.projectView))&&strings(o.from,o.to,o.id,o.title,o.fromName,o.toName,o.due,o.payDue,o.scope)&&Number.isSafeInteger(o.amountCents)&&Number.isSafeInteger(o.paidCents)&&
-   list(o.lines,s=>service(s)&&Number.isSafeInteger(s.qty))&&list(o.events,v=>strings(v.at,v.by,v.note,v.action))&&
-   list(o.deliveries,v=>strings(v.at,v.note,v.url)&&httpsValid(v.url))&&list(o.payments,v=>strings(v.at,v.ref)&&Number.isSafeInteger(v.amountCents))&&
-   (!o.quote||strings(o.quote.note)&&Number.isSafeInteger(o.quote.amountCents))&&(!o.change||strings(o.change.by,o.change.note,o.change.due,o.change.payDue)&&Number.isSafeInteger(o.change.deltaCents));
- if(typeof data?.connected!=='boolean'||!list(data.members,profile)||!list(data.orders,order)||(data.connected&&(!data.me||!profile(data.me))))throw Error('协作网络返回的数据不完整，请刷新或联系运营方检查版本。');
+ if(!validOpcSnapshot(data))throw Error('协作网络返回的数据不完整，请刷新或联系运营方检查版本。');
  return {...data,orders:uniqueOrders(data.orders)};
 }
 function external(url:string){
@@ -597,6 +586,74 @@ function Job({o,me,projects,request,busy,back,onBook,records,state}:{state:State
   {action&&<ActionForm state={state} records={records} action={action} busy={busy} o={o} request={request} close={()=>choose('')}/>}
  </div>
 }
+type RecoveryMode='restore'|'replace'|'forget';
+const recoveryTitles={restore:'恢复原号',replace:'更换连接',forget:'仅断开本地连接'};
+function RecoverySheet({mode,info,invite,workspaceName,busy,request,close}:{
+ mode:RecoveryMode;info:Connection;invite:string;workspaceName:string;busy:boolean;request:Request;close:()=>void;
+}){
+ const [ticket,fill]=useState(invite),[name,rename]=useState(workspaceName.slice(0,50)),[checked,check]=useState(false),[error,fail]=useState('');
+ const restore=mode==='restore',forget=mode==='forget';
+ let origin='';try{origin=new URL(ticket.trim()).origin}catch{}
+ const mismatch=restore&&!!origin&&origin!==info.origin;
+ const canSubmit=forget?checked:ticket.trim()&&!mismatch&&(restore||(checked&&name.trim()));
+ const submit=async()=>{
+  if(!canSubmit||busy)return;
+  fail('');
+  try{
+   await request(mode,{confirm:true,revision:info.revision,...(forget?{}:{invitation:ticket.trim()}),...(mode==='replace'?{name:name.trim()}:{})},
+    restore?'已恢复柏应号 '+info.code+'，请核对企业服务授权':forget?'已断开本地连接，原柏应号已保留':'已更换连接，请核对柏应号和服务授权');
+   close();
+  }catch(e){fail(errorText(e))}
+ };
+ return <Sheet title={recoveryTitles[mode]} busy={busy} close={close}>
+  <form className="op-sheet-form" onSubmit={e=>{e.preventDefault();void submit()}}>
+   <div className="op-scroll op-form">
+    <div className="op-recovery-id"><strong>柏应号 {info.code}</strong><small>{info.origin}</small></div>
+    {restore?<p>请在运营中台的「工作室」找到这个号码，点「恢复原号」生成恢复邀请。粘贴后会核对原号，保留历史协作单和项目关联。</p>:
+     <p>{forget?'本工作台将移除接入凭据，停止同步。重连原号需要中台解除旧设备并生成恢复邀请。':'新邀请验证成功后才切换。换号或换中台后，原号的协作历史和项目关联不会转到新号。'}</p>}
+    {!forget&&<>
+     <label className="op-field"><span>{restore?'恢复邀请':'新邀请链接'}</span>
+      <input type="password" required autoComplete="off" maxLength={600} placeholder={restore?'粘贴原号的完整恢复邀请':'粘贴新连接的完整邀请'} value={ticket} disabled={busy} onChange={e=>{fill(e.currentTarget.value);fail('');check(false)}}/>
+     </label>
+     {mismatch?<span role="alert" className="op-warn">邀请地址和原中台不同。请核对恢复邀请。</span>:origin&&<small>请核对邀请来源　{origin}</small>}
+     {restore?<small>原来的加入链接不能重复使用。恢复后，请核对排期共享、豆包与企查查授权。</small>:
+      <label className="op-field"><span>我的公开名称</span><input required maxLength={50} value={name} disabled={busy} onChange={e=>rename(e.currentTarget.value)}/></label>}
+    </>}
+    {!restore&&<>
+     <p className="op-note">客户、项目和账本都保留。此操作不会撤销原中台的授权或已发出的共享链接。</p>
+     <label className="op-line op-leading"><input type="checkbox" checked={checked} disabled={busy} onChange={e=>check(e.currentTarget.checked)}/>{forget?'我已核对原号，确认只断开本地连接':'我已核对邀请，确认更换连接'}</label>
+    </>}
+   </div>
+   <Alert message={error}/>
+   <div className="op-sheet-foot">
+    <button type="button" className="op-btn" onClick={close} disabled={busy}>取消</button>
+    <button type="submit" className={'op-btn '+(forget?'op-remove':'op-positive')} disabled={busy||!canSubmit}>{busy?'正在处理…':restore?'确认恢复原号':forget?'确认断开':'确认更换'}</button>
+   </div>
+  </form>
+ </Sheet>
+}
+function RecoveryPanel({info,reason,detail,busy,retry,open}:{
+ info:Connection;reason:'offline'|'revoked'|'detached';detail:string;busy:boolean;retry:()=>void;open:(mode:RecoveryMode)=>void;
+}){
+ const offline=reason==='offline';
+ return <section className="op-recovery" aria-label="连接管理">
+  <div className="op-recovery-copy">
+   <div className="op-with-icon">{offline?<Unplug/>:<ShieldCheck/>}{offline?'连接中断':reason==='revoked'?'中台已解除接入':'本地已断开'}</div>
+   <h2>{offline?'暂时连不上协作网络':'接回原来的柏应号'}</h2>
+   <p>{offline?'网络恢复后，直接重新连接即可。中台已解除接入时，请用恢复邀请接回原号。':'使用原中台的恢复邀请，继续查看历史协作单。无需新领号码。'}</p>
+   {detail&&!detail.includes('暂时无法连接协作网络')&&<p className="op-warn" role="alert">{detail}</p>}
+   <div className="op-line op-leading">
+    {offline&&<button className="op-btn op-positive" type="button" disabled={busy} onClick={retry}><RefreshCw/>重新连接</button>}
+    <button className={'op-btn'+(offline?'':' op-positive')} type="button" disabled={busy} onClick={()=>open('restore')}><ShieldCheck/>恢复原号</button>
+    <button className="op-btn op-plain" type="button" disabled={busy} onClick={()=>open('replace')}><ArrowRightLeft/>更换连接</button>
+   </div>
+  </div>
+  <div className="op-recovery-id">
+   <small>原柏应号</small><strong>{info.code}</strong><small>{info.origin}</small>
+   {offline&&<button className="op-btn op-plain" type="button" disabled={busy} onClick={()=>open('forget')}>仅断开本地连接</button>}
+  </div>
+ </section>
+}
 function Join({invite,request,busy,workspaceName}:{invite:string;request:Request;busy:boolean;workspaceName:string}){
  const [ticket,setTicket]=useState(invite),[name,setName]=useState(workspaceName.slice(0,50)),[error,fail]=useState('');
  let origin='';try{origin=new URL(ticket).origin}catch{}
@@ -715,6 +772,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
  const [project,filter]=useState(initialProjectId),[q,search]=useState(''),[jobFilter,refine]=useState('全部');
  const [basket,pick]=useState<Record<string,number>>({}),[modal,show]=useState<'edit'|'checkout'|''>('');
  const [ticket,setTicket]=useState(''),[confirmRelease,ask]=useState(false);
+ const [offline,setOffline]=useState<Connection|null>(null),[recovery,manage]=useState<RecoveryMode|null>(null);
  const serial=useRef(0);
  const top=useRef<HTMLDivElement>(null);
  useEffect(()=>{
@@ -723,8 +781,9 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
  },[tab,member,order]);
  const prior=useRef('');
  function commit(next:State){
-  set(next);
-  const stamp=JSON.stringify(next.orders?.map(o=>[o.id,o.version,o.projectId]));
+  if(next.revision!==data?.revision){ask(false);setTicket('')}
+  set(next);setOffline(null);
+  const stamp=JSON.stringify([next.revision,next.orders?.map(o=>[o.id,o.version,o.projectId])]);
   if(prior.current!==stamp||next.created){
    prior.current=stamp;
    window.dispatchEvent(new CustomEvent('baice-orders-changed',{detail:{from:'desk'}}));
@@ -740,7 +799,15 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
  async function refresh(){
   const n=++serial.current;wait(true);fail('');
   try{const next=await call('state');if(n===serial.current)commit(next)}
-  catch(e){if(n===serial.current){fail(errorText(e));set(null)}}
+  catch(e){
+   // A missing hub response says nothing about the local connection or permissions.
+   let info:Connection|null=null;
+   try{info=await window.filmledger.opc('/connection')}catch{/* Older servers may lack the local endpoint. */}
+   if(n===serial.current){
+    fail(errorText(e));set(null);
+    setOffline(info?.revision&&info?.origin&&info?.code?info:null);
+   }
+  }
   finally{if(n===serial.current)wait(false)}
  }
  useEffect(()=>{void refresh();return()=>{serial.current++}},[]);
@@ -748,15 +815,16 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
  useEffect(()=>{filter(initialProjectId);if(initialProjectId&&!initialOrderId)switchTab(budgetSeed?'partnerships':'find')},[initialProjectId,initialOrderId,budgetSeed]);
  useEffect(()=>{
   const update=(event:Event)=>{
+   if(recovery)return;
    if((event as CustomEvent).detail?.from==='desk'||busy||modal||member)return;
    void refresh()
   };
   window.addEventListener('baice-orders-changed',update);
   return()=>window.removeEventListener('baice-orders-changed',update)
- },[busy,modal,member]);
+ },[busy,modal,member,recovery]);
  useEffect(()=>{
   // An active basket is a quote snapshot. Do not reprice it or replace any draft.
-  if(!data?.connected||modal||member||busy||tab==='settings')return;
+  if(!data?.connected||modal||recovery||member||busy||tab==='settings')return;
   const generation=serial.current;
   let disposed=false,running=false;
   const idle=()=>!disposed&&serial.current===generation&&!document.hidden&&!document.querySelector('dialog[open],.op-binding-draft,.op-columns select:focus');
@@ -766,13 +834,18 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
    try{
     const next=await call('state');
     if(idle()){commit(next);fail('')}
-   }catch{if(idle())fail('自动同步暂时失败，当前仍显示上次记录。可稍后刷新。')}
+   }catch{
+    if(idle()){
+     fail('下方为上次同步的记录。请重新连接后再核对。');
+     if(data?.me&&data.revision)setOffline({code:data.me.code,origin:data.origin,revision:data.revision});
+    }
+   }
    finally{running=false}
   };
   const timer=window.setInterval(sync,30000);
   document.addEventListener('visibilitychange',sync);
   return()=>{disposed=true;window.clearInterval(timer);document.removeEventListener('visibilitychange',sync)};
- },[data?.connected,modal,member,busy,tab,order]);
+ },[data?.connected,data?.revision,modal,recovery,member,busy,tab,order]);
  const request:Request=async(route,body,message)=>{
   if(busy)throw Error('正在同步，请稍后。');
   const n=++serial.current;wait(true);fail('');
@@ -781,12 +854,14 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
    if(n===serial.current){
     const {invitation,...clean}=next;commit(clean);notify(clean.cardError||(clean.created?message+'，已自动建立项目卡片':message));
     if(route==='join'){switchTab(initialProjectId?'find':'own')}
-    if(route==='disconnect')switchTab('find');
+    if(route==='restore'||route==='replace'){switchTab('jobs');filter('')}
+    if(route==='disconnect'||route==='forget')switchTab('find');
     if(invitation)setTicket(invitation);
    }
    return next;
   }finally{if(n===serial.current)wait(false)}
  };
+ const known=offline||data?.previous;
  const pendingCount=pendingOrders(data).length;
  const members=(data?.members||[]).filter(p=>matches(q,p.name,p.code,p.city,p.headline,...p.services.map(s=>s.name+' '+s.group)));
  const openFunds=useOpenFunds();
@@ -800,13 +875,15 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
    <button type="button" className="op-btn op-icon op-settings" aria-label="连接管理" title="连接管理" aria-pressed={tab==='settings'} onClick={()=>switchTab(tab==='settings'?'jobs':'settings')}><Settings2/></button></>}
    <button type="button" className="op-btn" disabled={busy||!!modal} onClick={()=>{void refresh()}}>{busy?<LoaderCircle className="op-spin"/>:<RefreshCw/>}刷新</button></div>
   </div>
-  <Alert message={error||data?.cardError||''}/>
+  <Alert message={offline?'':error||data?.cardError||''}/>
   {data?.availabilityPending&&<Alert message="档期暂未更新到网络，请稍后刷新。"/>}
-  {data?.revoked&&<Alert message="原工作台授权已失效。请联系运营方获取原号恢复邀请，粘贴到下方重新连接。独立账本及项目仍保存在本地。"/>}
-  {!data?busy?<p className="op-note">正在读取协作信息…</p>:<Empty title="暂时无法读取协作网络"><p>本地客户、项目和账本不受影响。请核对网络后刷新。</p></Empty>:!data.connected||!me?<>
+  {data?.revoked&&!known&&<Alert message="原工作台授权已失效。请联系运营方获取原号恢复邀请，粘贴到下方重新连接。独立账本及项目仍保存在本地。"/>}
+  {known&&recovery&&<RecoverySheet key={known.revision} mode={recovery} info={known} busy={busy} close={()=>manage(null)} invite={initialInvitation} workspaceName={workspaceName} request={request}/>}
+  {known&&<RecoveryPanel info={known} reason={offline?'offline':data?.revoked?'revoked':'detached'} detail={error} busy={busy} retry={refresh} open={manage}/>}
+  {!data&&!offline?busy?<p className="op-note">正在读取协作信息…</p>:<Empty title="暂时无法读取协作网络"><p>本地客户、项目和账本不受影响。请核对网络后刷新。</p></Empty>:!data?.connected||!me?<>
    <button type="button" className="op-btn" data-biin-open="partnerships" onClick={()=>switchTab('partnerships')}><Wallet/>项目预算</button>
    {tab==='partnerships'&&<OfflineBudget records={records} close={()=>switchTab('jobs')}/>}
-   <Join invite={initialInvitation} workspaceName={workspaceName} request={request} busy={busy}/>
+   {known?<p className="op-recovery-note">客户、项目和账本仍可使用。请保管好邀请链接，只在自己的工作台粘贴。</p>:<Join invite={initialInvitation} workspaceName={workspaceName} request={request} busy={busy}/>}
   </>:<>
    <nav className="op-tabs op-rail pt-rail" aria-label="协作工具">
     <button type="button" aria-pressed={tab==='jobs'} onClick={()=>{switchTab('jobs');filter('')}}><Inbox/>协作单{!!pendingCount&&<span>{pendingCount}</span>}</button>
@@ -850,7 +927,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
     <details className="op-danger"><summary>解除工作台连接</summary>
      <p>断开后当前工作台不能继续读写协作记录。请先核对未结费用及交付，恢复原号码需联系运营人员。</p>
      <label className="op-line op-leading"><input type="checkbox" checked={confirmRelease} onChange={e=>ask(e.currentTarget.checked)}/>我已核对项目，确认解除连接</label>
-     <button type="button" className="op-btn" disabled={!confirmRelease||busy} onClick={()=>request('disconnect',{confirm:true},'已解除工作台连接').catch(e=>fail(errorText(e)))}>解除连接</button>
+     <button type="button" className="op-btn" disabled={!confirmRelease||busy} onClick={()=>request('disconnect',{confirm:true,revision:data.revision},'已解除工作台连接').catch(e=>fail(errorText(e)+' 如中台无法访问，请点「刷新」，再选「仅断开本地连接」。'))}>解除连接</button>
     </details>
    </section>}
    {modal==='checkout'&&target&&<Checkout records={records} person={target} lines={lines} projectId={project} projects={projects} request={request} busy={busy} close={()=>show('')} done={id=>{show('');switchTab('jobs');filter('');inspect(id)}}/>}

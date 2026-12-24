@@ -17,6 +17,7 @@ import {calendarBusy} from '../lib/calendar.mjs';
 import {rememberCalendarOrders,personalCalendar} from './calendar.mjs';
 import {adoptOrders,projectGroup,recognizeCosts,costOriginal} from './partner-projects.mjs';
 import {budgetSnapshot,canSubmitSheet} from '../lib/partner-budget.mjs';
+import {validOpcSnapshot} from '../lib/opc-snapshot.mjs';
 import {canSync,publicTimeline} from '../lib/project-share.mjs';
 
 const reserved=new net.BlockList();
@@ -91,10 +92,56 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   fs.renameSync(tmp,target);
   if(data.budgets)knownBudget=data.budgets;
  };
+ // A six-digit number identifies a member only inside its original network.
+ // Bind confirmations to the installation's actual key generation, not just the number.
+ function summary(c){
+  if(!c?.code)return null;
+  const {origin,code}=c;
+  const revision=crypto.createHmac('sha256',bridgeToken)
+    .update(JSON.stringify(['opc-recovery',origin,code,c.key||c.generation||'archived'])).digest('hex');
+  return {origin,code,revision};
+ }
+ const archive=c=>({origin:c.origin,code:c.code,links:c.links||{},financeLinks:c.financeLinks,
+   works:c.works,budgets:c.budgets||{},budgetAt:c.budgetAt,generation:c.generation});
+ const inactive=(prior,compact=false,revoked=false)=>({
+  ...(compact?disconnected(prior):empty()),...(revoked?{revoked:true}:{}),
+  ...(!compact&&prior?.code?{previous:summary(prior)}:{})
+ });
+ const sameMember=(c,origin,code)=>c?.origin===origin&&c?.code===code;
+ // Keep a single set of local references per membership. No old signing keys,
+ // automatic calendar sharing or project publication settings go in the archive.
+ function remember(c){
+  const last=oldBudget();
+  const history=[...(last?.history||[]),...(last?.code?[archive(last)]:[])]
+    .filter(row=>!sameMember(row,c.origin,c.code));
+  const previous={...archive(c),generation:crypto.randomUUID(),history};
+  save(previous,budgetPath);
+  return previous;
+ }
  const detach=c=>{
-  save({origin:c.origin,code:c.code,links:c.links,financeLinks:c.financeLinks,budgets:c.budgets||{},budgetAt:c.budgetAt},budgetPath);
-  fs.unlinkSync(file);cacheCalendar(null);return empty();
+  const previous=remember(c);
+  fs.unlinkSync(file);cacheCalendar(null);return inactive(previous);
  };
+ function confirmIdentity(body,prior){
+  if(body?.confirm!==true)fail('请确认要操作的柏应号。');
+  if(!prior?.code||body.revision!==summary(prior).revision)fail('工作台连接已变化，请刷新后重新核对。',409);
+ }
+ function prepareJoin(c,prior,origin,ticket){
+  const inviteHash=digest(ticket);
+  // The original hub may have accepted a recovery before the reply was lost.
+  // A typo or rejected second invitation must not destroy its candidate key.
+  const candidate=c?.code?c.pending:c;
+  const original=prior?.origin===origin;
+  const retry=candidate?.origin===origin&&candidate.inviteHash===inviteHash;
+  const key=(retry&&candidate.key)||(original&&c?.recoveryKey)||
+    crypto.generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'});
+  if(!retry){
+   const pending={origin,inviteHash,key};
+   const recoveryKey=original?key:c?.recoveryKey;
+   save(c?.code?{...c,pending,recoveryKey}:{...pending,recoveryKey,old:prior,links:{}});
+  }
+  return {origin,key,links:{},old:prior};
+ }
  function project(id,optional=false){
   if(optional&&id==='')return '';
   if(!id||!store.snapshot().records.some(r=>r.kind==='project'&&r.id===id))fail('请选择本工作室已经保存的项目。');
@@ -117,28 +164,35 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
  }
  async function handle({method,path:route,body,actor},background=false){
   if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅限工作台管理员。',403);
-  const match=route.match(/^\/opc\/(state|partners|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
+  const match=route.match(/^\/opc\/(state|partners|connection|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
   if(!match)fail('无此协作入口。',404);
-  const compact=match[1]==='partners',op=compact?'state':match[1];
-  if(method!==(op==='state'?'GET':'POST'))fail('请求方式不正确。',405);
+  const routeName=match[1],compact=routeName==='partners',restoring=routeName==='restore';
+  const op=compact?'state':restoring||routeName==='replace'?'join':routeName;
+  if(method!==(['state','connection'].includes(op)?'GET':'POST'))fail('请求方式不正确。',405);
   let c=read(),data;
+  const active=c?.code&&!c.revoked;
+  if(op==='connection')return active?summary(c):null;
+  if(op==='forget'){
+   confirmIdentity(body,active?c:null);
+   return detach(c);
+  }
   if(op==='join'){
-   if(c?.code&&!c.revoked)fail('工作台已接入，请刷新。',409);
+   const previous=c?.code?c:c?.old||oldBudget();
+   if(routeName!=='join')confirmIdentity(body,previous);
+   else if(active)fail('工作台已接入，请刷新。',409);
    const {ticket,origin}=readInvite(body.invitation);
-   data=clean('join',{ticket,name:body.name,city:body.city});
-   if(!c||c.origin!==origin||c.inviteHash!==digest(ticket)){
-    const keys=crypto.generateKeyPairSync('ed25519');
-    c={old:c?.revoked?{code:c.code,origin:c.origin,links:c.links,financeLinks:c.financeLinks,works:c.works,tracking:c.tracking,budgets:c.budgets,budgetAt:c.budgetAt}:c?.old||oldBudget(),origin,inviteHash:digest(ticket),key:keys.privateKey.export({type:'pkcs8',format:'pem'}),links:{}};
-    save(c);
-   }
+   if(restoring&&origin!==previous.origin)fail('恢复原号需要原协作网络的邀请，请核对地址。',409);
+   data=clean('join',restoring?{ticket,restore:previous.code}:{ticket,name:body.name,city:body.city});
+   c=prepareJoin(c,previous?.code?archive(previous):null,origin,ticket);
   }else{
-   if(!c?.code){
-    if(op==='state')return compact?disconnected(oldBudget()):empty();
+   if(!active){
+    if(op==='state')return inactive(c?.code?c:c?.old||oldBudget(),compact,!!c?.revoked);
+    if(c?.revoked)fail('工作室连接已失效，请先核对。',403);
     fail('请先接入协作网络。',409);
    }
-   if(background&&(c.revoked||(!c.shareBusy&&!Object.keys(c.tracking||{}).length)))return;
+   if(background&&!c.shareBusy&&!Object.keys(c.tracking||{}).length)return;
+   if(op==='disconnect'&&body?.revision!==undefined)confirmIdentity(body,c);
    if(op==='finance'){
-    if(c.revoked)fail('工作室连接已失效，请先核对。',403);
     const request=(verb,data)=>remote(c.origin,verb,memberPacket(c,verb,data));
     return workspaceFinance({body,actor,c,store,projectAlias,project,save,request,saveOps,exclusive,localTerms});
    }
@@ -242,8 +296,15 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
     }while(changes.length);
   }
   catch(e){
-   if(e.status===403&&op==='disconnect'&&body.confirm===true)return detach(c);
-   if(e.status===403&&op==='state'&&/已失效/.test(e.message)){if(!c.revoked){c.revoked=true;save(c)}cacheCalendar(null);return {...(compact?disconnected(c):empty()),revoked:true}}
+   if(restoring&&e.status===400&&e.message.includes('展示名'))
+    fail('当前中台暂不支持原号核对。请先更新中台，旧邀请不会被领取。',409);
+   // A suspension, clock mismatch or proxy error must not revoke membership.
+   const revoked=e.status===403&&['工作台授权已失效，请联系网络运营方恢复号码。','工作台连接已失效。'].includes(e.message);
+   if(revoked&&op==='disconnect'&&body.confirm===true)return detach(c);
+   if(revoked&&op==='state'){
+    c.revoked=true;save(c);cacheCalendar(null);
+    return inactive(c,compact,true);
+   }
    if(compact&&(!e.status||e.status>=500||e.status===403))
       return {...empty(),connected:true,me:{code:c.code},budgets:c.budgets||{},at:c.budgetAt||'',stale:true};
    throw e;
@@ -256,7 +317,18 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   if(op==='disconnect'){if(result.connected!==false)fail('解除失败。',503);return detach(c)}
   if(!result?.connected||result.origin!==c.origin||!Array.isArray(result.members)||!Array.isArray(result.orders)||!result.me?.code)fail('协作网络返回不完整。',503);
   const code=memberCode(result.me.code);
-  if(op==='join'){if(c.old?.code===code&&c.old?.origin===c.origin)Object.assign(c,c.old);c.code=code;delete c.old;delete c.inviteHash;save(c)}
+  if(op==='join'){
+   if(restoring&&code!==data.restore)fail('中台返回的柏应号与原号不符，未更换连接。',409);
+   if(!validOpcSnapshot(result))fail('协作网络返回不完整，未更换连接。',503);
+   if(sameMember(c.old,c.origin,code))Object.assign(c,c.old);
+   else if(c.old?.code){
+    const prior=remember(c.old).history.find(row=>sameMember(row,c.origin,code));
+    if(prior)Object.assign(c,archive(prior));
+   }
+   c.code=code;delete c.old;delete c.generation;
+   c.budgets??={};
+   save(c);cacheCalendar(null);
+  }
   if(code!==c.code)fail('请核对连接身份。',403);
   if(binding){
    const [id,pid]=binding;
@@ -310,7 +382,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
     }
   }
   if(compact)return {connected:true,me:{code},orders,budgets,financeTasks:Array.isArray(result.financeTasks)?result.financeTasks:[],partnershipTasks:Array.isArray(result.partnershipTasks)?result.partnershipTasks:[],cardError,at:new Date().toISOString(),created:adoption?.created||0};
-  return {connected:true,...(adoption?.created?{created:adoption.created}:{}),...(cardError?{cardError}:{}),origin:c.origin,me:result.me,members:result.members,canInvite:result.canInvite===true,
+  return {connected:true,...(adoption?.created?{created:adoption.created}:{}),...(cardError?{cardError}:{}),origin:c.origin,revision:summary(c).revision,me:result.me,members:result.members,canInvite:result.canInvite===true,
     capabilities:result.capabilities,localPersonal:personal(),availabilityPending:!!result.availabilityPending,
     ...(op==='invite'?{invitation:result.invitation}:{}),
     orders};
@@ -362,7 +434,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
  const enqueue=(opts,background=false)=>{const task=serial.then(()=>handle(opts,background));serial=task.catch(()=>{});return task};
  return {
    cachedBudget,worksReferences,providerIdentity,callProvider,planningState,
-   handle:opts=>opts.path==='/opc/costPreview'?handle(opts):enqueue(opts),
+   handle:opts=>['/opc/costPreview','/opc/connection'].includes(opts.path)?handle(opts):enqueue(opts),
    syncProjects:()=>enqueue({method:'GET',path:'/opc/state',actor:{source:'local',roles:['admin']}},true)
  };
 }
