@@ -10,6 +10,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, createHash } from 'node:crypto';
 import { HUB_VERSION, HUB_FILES, MAX_HUB_PACKAGE, buildHubPackage } from '../network/hub-update.mjs';
 
+const nextPatch = delta => HUB_VERSION.replace(/\d+$/, patch => String(Number(patch) + delta));
 const installer = new URL('../deploy/cloud/install-hub-updater.sh', import.meta.url);
 const runner = new URL('../deploy/cloud/hub-updater.mjs', import.meta.url);
 const verifier = new URL('../network/hub-update.mjs', import.meta.url);
@@ -57,7 +58,7 @@ async function fixture(t) {
     }
   }
   make(app, HUB_VERSION);
-  const upload = (version = '3.6.3', key = rootKey.privateKey) => {
+  const upload = (version = nextPatch(1), key = rootKey.privateKey) => {
     make(home + '/source', version);
     const bytes = buildHubPackage(home + '/source', key, '模拟更新');
     write(ready, bytes);
@@ -85,15 +86,15 @@ test('one-shot worker checks the signed version, snapshots stopped state and ato
   const bytes = f.upload();
   f.run();
   assert.deepEqual(f.calls, ['validate', 'healthy ' + HUB_VERSION, 'stop ' + edge, 'stop ' + hub,
-    'start ' + hub, 'start ' + edge, 'ready 3.6.3']);
+    'start ' + hub, 'start ' + edge, 'ready ' + nextPatch(1)]);
   assert.equal(f.status().status, 'success');
   assert.equal(f.status().sha256, digest(bytes));
-  assert.equal(f.status().version, '3.6.3');
+  assert.equal(f.status().version, nextPatch(1));
   assert.ok(Number.isFinite(Date.parse(f.status().updatedAt)));
   assert.equal(mode(f.queue + '/status.json'), 0o644);
   assert.equal(fs.existsSync(f.ready), false);
   assert.equal(fs.existsSync(f.queue + '/private/transaction.json'), false);
-  assert.equal(read(f.app + '/network/control.html'), 'fixture 3.6.3');
+  assert.equal(read(f.app + '/network/control.html'), 'fixture ' + nextPatch(1));
   assert.equal(read(f.app + '/outside.txt'), 'preserved');
   assert.equal(mode(f.app + '/network/control.html'), 0o644);
   assert.equal(digest(read(f.base + '/updater/hub-update.mjs')), before);
@@ -112,10 +113,10 @@ test('one-shot worker checks the signed version, snapshots stopped state and ato
   f.run();
   assert.equal(f.status().status, 'failed');
   assert.deepEqual(f.calls, []);
-  f.upload('3.6.4');
+  f.upload(nextPatch(2));
   f.run();
   assert.equal(f.status().status, 'success');
-  assert.equal(f.calls[1], 'healthy 3.6.3');
+  assert.equal(f.calls[1], 'healthy ' + nextPatch(1));
 });
 
 test('reject alternate key, tampering, linked, special and oversized inbox files before stopping anything', linux, async t => {
@@ -126,7 +127,7 @@ test('reject alternate key, tampering, linked, special and oversized inbox files
     assert.equal(fs.existsSync(f.ready), false);
     assert.deepEqual(f.calls, []);
   };
-  f.upload('3.6.3', keys().privateKey);
+  f.upload(nextPatch(1), keys().privateKey);
   attempt();
   const bytes = f.upload();
   bytes[bytes.length - 1] ^= 1;
@@ -189,7 +190,7 @@ test('failed post-switch probe restores old program, keeps both copies and live 
   assert.deepEqual(f.calls.slice(-5), ['stop ' + edge, 'stop ' + hub, 'start ' + hub, 'start ' + edge, 'ready ' + HUB_VERSION]);
   assert.equal(read(f.app + '/network/control.html'), 'fixture ' + HUB_VERSION);
   assert.equal(read(f.db), 'state after switch');
-  assert.equal(read(f.base + '/.ota/' + fs.readdirSync(f.backup)[0] + '/app/network/control.html'), 'fixture 3.6.3');
+  assert.equal(read(f.base + '/.ota/' + fs.readdirSync(f.backup)[0] + '/app/network/control.html'), 'fixture ' + nextPatch(1));
   assert.equal(json(f.queue + '/private/current.json'), HUB_VERSION);
 });
 
@@ -227,7 +228,7 @@ test('unhealthy rollback preserves journal, disables heartbeat and blocks subseq
   assert.ok(fs.existsSync(f.queue + '/private/transaction.json'));
   assert.ok(!fs.existsSync(f.queue + '/heartbeat'));
   f.calls.length = 0;
-  f.upload('3.6.4');
+  f.upload(nextPatch(2));
   f.run();
   assert.deepEqual(f.calls, []);
   assert.ok(!fs.existsSync(f.queue + '/heartbeat'));
