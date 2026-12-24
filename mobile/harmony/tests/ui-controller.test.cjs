@@ -652,3 +652,18 @@ test('详情操作条下滑阅读时收窄，反向滑动恢复，减弱动态�
  page.detailKind='contact';
  assert.equal(at(210),false);
 });
+
+test('项目底栏不同可用宽度都避让两侧，折叠不改变当前项目或总览页签',()=>{
+ const {page}=harness();
+ Object.assign(page,{detailKind:'project',detailId:'p1',detailSection:1,tab:1});
+ for(const [width,expanded] of [[280,248],[320,288],[360,328],[390,358],[600,424],[1024,424]]){
+  page.detailWidth=width;
+  page.detailCompact=false;
+  assert.equal(page.projectBarWidth(),expanded);
+  assert.equal(page.showProjectActionLabels(),width>=300);
+  page.detailCompact=true;
+  assert.equal(page.projectBarWidth(),236);
+  assert.equal(page.showProjectActionLabels(),false);
+ }
+ assert.deepEqual([page.tab,page.detailId,page.detailSection],[1,'p1',1]);
+});

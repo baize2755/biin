@@ -108,7 +108,7 @@ test('滚动层延伸至系统栏，操作保留避让，项目操作条浮在�
   assert.match(index, /top: this\.safeTop \+ TITLE_BAR_HEIGHT \+ 12/);
   assert.match(index, /barBottomMargin: [^\n]*this\.safeBottom/);
   assert.match(index, /onDidScroll\(\(\) => \{ this\.followDetailScroll\(\)/);
-  assert.match(part('recordActions', 'recordHeader'), /detailCompact \? 236 : 424[\s\S]+systemMaterial\(this\.navigationMaterial\(\)\)[\s\S]+bottom: this\.safeBottom/);
+  assert.match(part('recordEditActions', 'recordHeader'), /systemMaterial\(this\.navigationMaterial\(\)\)[\s\S]+bottom: this\.safeBottom/);
   const summary = read('components/FinanceSummary');
   assert.doesNotMatch(summary, /WordBreak\.BREAK_ALL/);
   assert.equal((summary.match(/this\.figure\('/g) || []).length, 4);
@@ -116,7 +116,7 @@ test('滚动层延伸至系统栏，操作保留避让，项目操作条浮在�
 });
 
 test('综合报告只出现在所有者的往来方详情顶栏，图标打开原查询页面', () => {
-  const header = part('recordHeader', 'recordDestination');
+  const header = part('recordHeader', 'recordScrollContent');
   assert.match(header, /this\.detailKind === 'contact'[\s\S]*session\.isWorkspaceOwner[\s\S]*scene: 'report', compact: true/);
   assert.equal((index.match(/scene: 'report'/g) || []).length, 1);
   const entry = read('components/EnterpriseEntry');
@@ -129,4 +129,29 @@ test('企业服务与授权位于工作台设置的同一圆角分组，主账�
   const settings = part('workspaceSettings', 'financeSettings');
   assert.equal((settings.match(/Column\(\)/g) || []).length, 1);
   assert.match(settings, /Column\(\)[\s\S]*公司资料[\s\S]*canUseCollaboration\(\) && app\.client\.session\.isWorkspaceOwner[\s\S]*scene: 'settings'[\s\S]*账号与权限[\s\S]*版本与升级[\s\S]*borderRadius\(20\)\.clip\(true\)/);
+});
+
+test('项目详情用总览同款 HDS 原生悬浮栏承载操作，按钮不切换页面或复制正文', () => {
+  const destination = part('recordDestination', 'scenePicker');
+  const project = destination.slice(destination.indexOf("this.detailKind === 'project'"), destination.indexOf('Stack({'));
+  assert.match(destination, /this\.locked \|\| !this\.visible[\s\S]*!text\(this\.currentRecord\(\), 'id'\)[\s\S]*HdsTabs\(/);
+  assert.equal((project.match(/TabContent\(/g) || []).length, 1);
+  assert.match(project, /TabContent\(\)\s*\{\s*this\.recordScrollContent\(\)\s*\}\.tabBar\(this\.recordActions\(\)\)/);
+  assert.match(project, /barPosition\(BarPosition\.End\)\.vertical\(false\)\.scrollable\(false\)[\s\S]*barOverlap\(true\)[\s\S]*barFloatingStyle\(/);
+  assert.match(project, /barBottomMargin: this\.safeBottom \+ 12/);
+  assert.match(project, /materialType: hdsMaterial\.MaterialType\.IMMERSIVE, materialLevel: hdsMaterial\.MaterialLevel\.ADAPTIVE/);
+  for (const size of ['smallWidth', 'mediumWidth', 'largeWidth']) assert.ok(project.includes(size + ': this.projectBarWidth()'));
+  assert.doesNotMatch(project, /onChange\(|onTabBarClick\(|this\.tab\b|backgroundBlurStyle|borderRadius|shadow\(/);
+  assert.match(destination, /this\.recordEditActions\(\)[\s\S]*bindToScrollable\(\[this\.detailScroller\]\)/);
+  assert.match(part('recordScrollContent', 'recordDestination'), /Scroll\(this\.detailScroller\)[\s\S]*bottom: this\.safeBottom \+ 106/);
+});
+
+test('项目栏只包含原生操作及菜单，收拢时保留记业务和两侧读屏说明', () => {
+  const buttons = part('recordActions', 'recordEditActions');
+  assert.match(buttons, /canReadFinance\(\)[\s\S]*'查看本项目合同'[\s\S]*openProjectAction\('contracts'\)/);
+  assert.match(buttons, /canWriteProject\(\)[\s\S]*Text\('记业务'\)[\s\S]*openProjectAction\('entry'\)[\s\S]*Text\('只读'\)/);
+  assert.match(buttons, /sys\.symbol\.more[\s\S]*Text\('更多'\)[\s\S]*bindMenu\(this\.recordMenu\)[\s\S]*accessibilityText\('更多项目操作'\)/);
+  assert.equal((buttons.match(/if \(this\.showProjectActionLabels\(\)\)/g) || []).length, 2);
+  assert.match(buttons, /enabled\(!this\.busy\)/);
+  assert.doesNotMatch(buttons, /systemMaterial\(|backgroundBlurStyle\(|borderRadius\(|shadow\(|linearGradient\(|Canvas\(/);
 });

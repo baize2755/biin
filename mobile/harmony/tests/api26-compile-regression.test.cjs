@@ -140,3 +140,31 @@ test('鸿蒙版本页的宿主上下文和返回操作通过当前 UIContext 获
   assert.doesNotMatch(source, /\bgetContext\s*\(\s*this\s*\)/);
   assert.doesNotMatch(source, /\bimport\s*\{[^}]*\brouter\b[^}]*\}\s*from\s*['"]@kit\.ArkUI['"]/);
 });
+
+test('ArkUI 组件的自定义 Builder 不与内置方向属性重名', () => {
+  const ets = path.join(root, 'entry/src/main/ets');
+  for (const file of fs.readdirSync(ets, { recursive: true }).filter(name => name.endsWith('.ets'))) {
+    const source = fs.readFileSync(path.join(ets, file), 'utf8');
+    const conflict = /@Builder\s+(?:(?:public|protected|private)\s+)?direction\s*\(/.exec(source);
+    if (conflict) assert.fail(file + ':' + source.slice(0, conflict.index + conflict[0].indexOf('direction')).split('\n').length +
+      ' 请给自定义 Builder 使用业务名称，保留 ArkUI direction 属性');
+  }
+});
+
+test('协作页收发入口成对调用，关键中文标签与读屏提示保持完整', () => {
+  const bytes = fs.readFileSync(path.join(root, 'entry/src/main/ets/pages/OpcNetwork.ets'));
+  const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  assert.ok(!/[\u0000\uFFFD]/.test(source), '协作页包含损坏的字符');
+  assert.ok(/@Builder\s+directionTab\(received: boolean\)/.test(source));
+  assert.deepEqual(source.match(/this\.directionTab\((?:true|false)\)/g),
+    ['this.directionTab(true)', 'this.directionTab(false)']);
+  assert.ok(!/this\.direction\s*\(\s*(?:true|false)\s*\)/.test(source));
+  for (const text of [
+    "FILTERS: string[] = ['全部', '待处理', '履约中', '结算中', '已结束']",
+    "NAVIGATION: string[] = ['协作单', '找伙伴', '我的主页']",
+    "this.note('此步只在本机检查格式。不要把邀请转发给其他工作室。')",
+    "FormField({ label: '工作室公开名称'", "Button('显示全部')",
+    "Button('解除协作连接'", "accessibilityText('筛选委托状态，当前' + this.filter)",
+    "accessibilityText((received ? '收到的委托 ' : '发出的委托 ') + this.shownOrders(received).length + ' 单')"
+  ]) assert.ok(source.includes(text), '请检查协作页文案或编码 · ' + text);
+});
