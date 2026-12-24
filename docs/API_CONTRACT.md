@@ -68,9 +68,9 @@ iOS 与 Android 的受控桥新增 `guide` 和 `projectAction`。前者仅接受
 | start | 同会话的 `id`、`agreeTls=true`、`confirm=true`、旧站 `currentPassword`。再次验证后才允许安装并申请证书 |
 | cancel | 同会话的 `id`。只允许 identifying、identity、checking、ready 阶段 |
 
-`serverMove.stage` 从 idle 经 identifying、identity、checking、ready、installing、backup、sending、verifying、activating 到 completed，出错为 failed 或 uncertain。核对阶段另一个登录会话只见 busy。两次等待用户确认均限 10 分钟。按阶段返回 id、domain、ip、username、port、fingerprint、expiresAt、done、total、message、paused。拒绝用户指定地址覆盖、远程命令、文件路径、脚本或信任绕过。没有通用 SSH 代理接口。
+`serverMove.stage` 从 idle 经 identifying、identity、checking、ready、installing、backup、sending、verifying、activating 到 completed，出错为 failed 或 uncertain。核对阶段另一个登录会话只见 busy。两次等待用户确认均限 10 分钟。按阶段返回 id、domain、ip、username、port、fingerprint、expiresAt、done、total、message、paused。工作台 3.6.3 起 ready 阶段额外提供 version，供主账号确认新站即将安装的版本。旧服务无此字段时，界面仍可继续。拒绝用户指定地址覆盖、远程命令、文件路径、脚本或信任绕过。没有通用 SSH 代理接口。
 
-新机安装完毕且仍禁止启动后，旧站才暂停。临时程序包与试恢复备份放在旧站数据目录外。启用前持久化阶段记录，只有收端确认启用且公开 HTTPS 健康检查通过才标记完成。中断后区分启用前、可能已启用和已完成。后两者禁止普通 resume、重置、导入、升级或再次切换。重启不会解锁旧站。无业务数据库结构变更。既有 `.baice`、`.flbackup`、重置、预配对接口仍可独立使用。
+新机安装完毕且仍禁止启动后，旧站才暂停。临时程序包与试恢复备份放在旧站数据目录外。启用前持久化阶段记录，只有收端确认启用且公开 HTTPS 健康检查成功、返回版本与当前工作台一致才标记完成。中断后区分启用前、可能已启用和已完成。后两者禁止普通 resume、重置、导入、升级或再次切换。重启不会解锁旧站。无业务数据库结构变更。既有 `.baice`、`.flbackup`、重置、预配对接口仍可独立使用。
 
 ## BIIN-032 · 整站搬家与工作台重置
 
