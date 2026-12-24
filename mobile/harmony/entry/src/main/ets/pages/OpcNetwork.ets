@@ -1150,7 +1150,7 @@ struct OpcNetwork {
   }
 
   @Builder
-  direction(received: boolean) {
+  directionTab(received: boolean) {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Text((received ? '收到 ' : '发出 ') + this.shownOrders(received).length)
         .width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('12vp').maxFontSize(15)
@@ -1196,8 +1196,8 @@ struct OpcNetwork {
       }.width('100%')
       this.searchBox('搜索委托、项目或合作方')
       Row() {
-        this.direction(true)
-        this.direction(false)
+        this.directionTab(true)
+        this.directionTab(false)
       }.margin({ top: 4 }).padding(3).borderRadius(17).width('100%').backgroundColor($r('app.color.input_surface'))
       if (!this.shownOrders(this.recipient).length) {
         this.note(this.query.trim() || this.filter !== '全部' ? '没有符合条件的委托。可切换收发方向或清除筛选。' :
