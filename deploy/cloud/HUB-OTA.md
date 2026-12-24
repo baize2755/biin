@@ -45,8 +45,8 @@ sudo /opt/biin-net/node deploy/cloud/check-hub-invites.mjs
 # 专用密钥仅在全新、独立的发行环境生成一次。已有签名备份时跳过。
 node tools/build-hub-update.mjs keygen /offline/new-keys
 # 示例版本号以实际发行版本为准。使用明文私钥时省略最后的口令文件路径。
-node tools/build-hub-update.mjs build /offline/issuer.pem /offline/BIIN-3.6.3.biinhub "本次更新说明" /offline/passphrase.txt
-node tools/build-hub-update.mjs verify /offline/hub-update-public.pem /offline/BIIN-3.6.3.biinhub 3.6.2
+node tools/build-hub-update.mjs build /offline/issuer.pem /offline/BIIN-3.6.4.biinhub "本次更新说明" /offline/passphrase.txt
+node tools/build-hub-update.mjs verify /offline/hub-update-public.pem /offline/BIIN-3.6.4.biinhub 3.6.2
 ```
 
 验签第二个版本参数为实际正在运行的旧版本。公钥 PEM 文件摘要与升级包 SHA-256 不同。使用 Ed25519 独立签名，单文件上限 24 MiB。固定清单不接受脚本路径、目录、符号链接和归档解压指令。在线操作参阅[使用说明](../../docs/柏应运营中台.md)。
