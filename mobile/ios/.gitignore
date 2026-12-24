@@ -2,3 +2,6 @@ DerivedData/
 build/
 xcuserdata/
 *.xcuserstate
+
+# Vendor-provided printer SDK for local Xcode builds only.
+/vendor/LPAPI/

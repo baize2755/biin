@@ -5,6 +5,8 @@ enum WorkspaceModule: String, Identifiable {
     case quickEntry = "quick-entry"
     case crm, leads, contracts, drive, calendar, reimbursements
     case network = "opc-network"
+    case networkJobs = "network-jobs", networkFind = "network-find"
+    case networkProfile = "network-profile", networkSettings = "network-settings"
     case finance, partnerships
     case companyQuery = "company-query"
     case companySettings = "company-settings"
@@ -29,6 +31,10 @@ enum WorkspaceModule: String, Identifiable {
         case .calendar: "工作日历"
         case .reimbursements: "项目报销"
         case .network: "协作网络"
+        case .networkJobs: "协作单"
+        case .networkFind: "找伙伴"
+        case .networkProfile: "我的主页"
+        case .networkSettings: "连接设置"
         case .finance: "资金与收益"
         case .partnerships: "项目合伙与预算"
         case .companyQuery: "企业查询 · 企查查"
@@ -62,7 +68,7 @@ enum WorkspaceModule: String, Identifiable {
         case .drive: "externaldrive.connected.to.line.below"
         case .calendar: "calendar"
         case .reimbursements: "creditcard"
-        case .network: "point.3.connected.trianglepath.dotted"
+        case .network, .networkJobs, .networkFind, .networkProfile, .networkSettings: "point.3.connected.trianglepath.dotted"
         case .finance: "banknote"
         case .partnerships: "chart.pie"
         case .companyQuery: "building.2"

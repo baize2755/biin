@@ -1,3 +1,5 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { router } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
@@ -817,39 +819,56 @@ struct TeamPlanner {
     this.primary('检验并导入方案', !!this.personalReply.trim(), () => { this.personal('import'); })
   }
 
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.back(); } })
+      Text('项目总览与智能组队').layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'planner' })
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
+  }
+
   build() {
     Column() {
-      Row({ space: 10 }) {
-        LedgerBackButton({ onBack: () => { this.back(); } })
-        Text('项目总览与智能组队').fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: 'planner' })
-      }.width('100%').padding({ left: 12, right: 16, top: 10, bottom: 12 })
-      if (!this.active() || !this.visible) {
-        LedgerEmpty({ title: '当前工作台已锁定' })
-      } else {
-        Scroll(this.scroller) {
-          Column({ space: 12 }) {
-            if (this.error) {
-              Text(this.error).width('100%').padding(12).borderRadius(12).fontSize(14).lineHeight(22)
-                .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.input_surface'))
-            }
-            if (this.busy) { this.note(this.busy) }
-            if (this.message) { this.note(this.message) }
-            if (app.offline) {
-              LedgerEmpty({ title: '联网后继续组队', subtitle: '需先核对最新伙伴报价与委托权限。' })
-            } else {
-              if (this.mode === 'setup') { this.setupView() }
-              if (this.mode === 'draft') { this.draftView() }
-              if (this.mode === 'edit') { this.editView() }
-              if (this.mode === 'review') { this.reviewView() }
-              if (this.mode === 'result') { this.resultView() }
-              if (this.mode === 'files') { this.filesView() }
-              if (this.mode === 'personal') { this.personalView() }
-            }
-          }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, bottom: 28 })
-        }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
-      }
-    }.width('100%').height('100%').padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
-      .backgroundColor($r('app.color.canvas'))
+      HdsNavigation() {
+        Column() {
+          if (!this.active() || !this.visible) {
+            Column() {
+              LedgerEmpty({ title: '当前工作台已锁定' })
+            }.width('100%').padding({ top: this.safeTop + TITLE_BAR_HEIGHT })
+          } else {
+            Scroll(this.scroller) {
+              Column({ space: 12 }) {
+                if (this.error) {
+                  Text(this.error).width('100%').padding(12).borderRadius(12).fontSize(14).lineHeight(22)
+                    .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.input_surface'))
+                }
+                if (this.busy) { this.note(this.busy) }
+                if (this.message) { this.note(this.message) }
+                if (app.offline) {
+                  LedgerEmpty({ title: '联网后继续组队', subtitle: '需先核对最新伙伴报价与委托权限。' })
+                } else {
+                  if (this.mode === 'setup') { this.setupView() }
+                  if (this.mode === 'draft') { this.draftView() }
+                  if (this.mode === 'edit') { this.editView() }
+                  if (this.mode === 'review') { this.reviewView() }
+                  if (this.mode === 'result') { this.resultView() }
+                  if (this.mode === 'files') { this.filesView() }
+                  if (this.mode === 'personal') { this.personalView() }
+                }
+              }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: 28 })
+            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+          }
+        }.width('100%').height('100%').padding({ bottom: this.safeBottom })
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.scroller])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

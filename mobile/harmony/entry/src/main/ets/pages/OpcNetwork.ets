@@ -1,7 +1,11 @@
+import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
+import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
+import { inviteSite, localInvite, readNetworkDesk, nextOrder, stepHint, stepLabel, orderDue, orderStage,
+  deskActions } from '../core/NetworkGuide';
 import { util } from '@kit.ArkTS';
 import { appController as app } from '../services/AppController';
 import { Attachment } from '../services/CloudClient';
@@ -10,7 +14,7 @@ import { DataRecord, LedgerError, formatMoney, localDate, text } from '../core/L
 import { pickerDate, pickedValue, calendarStart, calendarEnd } from '../core/DateFields';
 import { DriveItem } from '../core/Drive';
 import { OpcState, actionLabel, amountText, checkedAmount, checkSchedule, closedOrder, lineTotal, newOrderDraft,
-  objectRecord, orderActions, orderStatus, orderSubmission, pendingOrder, readOpcState, recordList, signedDelta, updateRecord } from '../core/Collaboration';
+  objectRecord, orderStatus, orderSubmission, pendingOrder, recordList, signedDelta, updateRecord } from '../core/Collaboration';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
 import { DrivePicker } from '../components/DrivePicker';
 import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
@@ -22,6 +26,7 @@ interface NetworkRoute {
 
 const OPC_API = '/ledger/api/opc/';
 const FILTERS: string[] = ['全部', '待处理', '履约中', '结算中', '已结束'];
+const STAGES: string[] = ['接单', '交付', '验收', '结算'];
 const NAVIGATION: string[] = ['协作单', '找伙伴', '我的主页'];
 const DISCLOSURE_NAMES: Record<string, string> = {
   'category': '项目类别', 'customer': '客户名称', 'contract': '项目合同额（含税）', 'budget': '制作预算',
@@ -41,6 +46,10 @@ struct OpcNetwork {
   @State records: DataRecord[] = [];
   @State screen: string = 'dashboard';
   @State tab: string = '协作单';
+  @State private recipient: boolean = true;
+  @State private composeStep: number = 1;
+  @State private expandedActions: boolean = false;
+  @State private expandedHistory: boolean = false;
   @State query: string = '';
   @State filter: string = '全部';
   @State projectId: string = '';
@@ -100,6 +109,13 @@ struct OpcNetwork {
     if (!this.locked) return;
     this.generation++;
     this.network = undefined;
+    this.orderId = '';
+    this.partnerCode = '';
+    this.query = '';
+    this.joinName = '';
+    this.joinCity = '';
+    this.message = '';
+    this.projectDrafts = [];
     this.records = [];
     this.draft = {};
     this.rowDraft = {};
@@ -122,7 +138,8 @@ struct OpcNetwork {
   private valid(run: number): boolean { return this.active() && run === this.generation; }
 
   private heading(): string {
-    if (this.screen === 'partner') return text(this.partner(), 'name') || '伙伴工作室';
+    if (this.screen === 'partner') return '伙伴主页';
+    if (this.screen === 'join') return '确认公开资料';
     if (this.screen === 'order') return '协作单详情';
     if (this.screen === 'create') return '发出委托';
     if (this.screen === 'review') return '核对委托';
@@ -137,6 +154,9 @@ struct OpcNetwork {
   private show(screen: string): void {
     this.screen = screen;
     this.error = '';
+    this.message = '';
+    this.expandedActions = false;
+    this.expandedHistory = false;
     this.reviewed = false;
     try { this.body.scrollEdge(Edge.Top); } catch (_) {}
   }
@@ -153,11 +173,18 @@ struct OpcNetwork {
     if (this.screen === 'files') { this.show(this.selection); return; }
     if (this.screen === 'review') { this.show('create'); return; }
     if (this.screen === 'service' || this.screen === 'portfolio') { this.show('profile'); return; }
+    if (this.screen === 'create' && this.composeStep > 1) {
+      this.moveToStep(this.composeStep - 1);
+      return;
+    }
     if (['create', 'profile', 'action'].includes(this.screen)) {
       if (!await this.confirm('离开当前表单？', '当前填写尚未提交，将返回详情。', '放弃填写')) return;
     }
     if (this.screen === 'create') { this.show('partner'); return; }
     if (this.screen === 'action') { this.show('order'); return; }
+    if (this.screen === 'order') {
+      this.orderId = '';
+    }
     this.show('dashboard');
   }
 
@@ -180,8 +207,9 @@ struct OpcNetwork {
     try {
       const response = await app.client.workspaceGet(OPC_API + 'state');
       if (!this.valid(run)) return;
-      this.network = readOpcState(response);
+      this.network = readNetworkDesk(response);
       this.records = app.snapshot.records;
+      this.chooseInbox();
       if (this.screen === 'dashboard' && this.orderId && this.network.connected) {
         if (text(this.order(), 'id')) this.show('order');
         else this.error = '该委托不在当前工作台或已不可访问。';
@@ -202,17 +230,26 @@ struct OpcNetwork {
     try {
       const response = await app.client.workspacePost(OPC_API + route, payload);
       if (!this.valid(run)) return;
-      this.network = readOpcState(response);
+      this.network = readNetworkDesk(response);
       this.issued = route === 'invite' ? text(response, 'invitation') : '';
       this.show(target);
-      this.message = success;
-      if (route === 'join') this.invitation = '';
+      if (route === 'join' || route === 'disconnect') {
+        this.invitation = '';
+        this.orderId = '';
+        this.tab = '协作单';
+        this.resetList();
+      }
+      if (route === 'invite') this.tab = '我的主页';
       if (route === 'order') {
         this.orderId = this.myCode() + '-' + this.requestId;
+        this.recipient = false;
+        this.filter = '全部';
+        this.query = '';
         this.tab = '协作单';
         this.reviewedPacket = {};
         if (text(this.order(), 'id')) this.show('order');
       }
+      this.message = success;
       try {
         await app.refresh();
         if (this.valid(run)) this.records = app.snapshot.records;
@@ -246,7 +283,8 @@ struct OpcNetwork {
     return options;
   }
   private counterpart(row: DataRecord): string {
-    return text(row, text(row, 'to') === this.myCode() ? 'fromName' : 'toName');
+    const received = text(row, 'to') === this.myCode();
+    return text(row, received ? 'fromName' : 'toName') || text(row, received ? 'from' : 'to');
   }
   private match(values: string[]): boolean {
     return !this.query.trim() || values.join(' ').toLowerCase().includes(this.query.trim().toLowerCase());
@@ -257,7 +295,7 @@ struct OpcNetwork {
       const status = text(row, 'status');
       if (text(row, received ? 'to' : 'from') !== code || (this.projectId && text(row, 'projectId') !== this.projectId)) return false;
       if (this.filter === '待处理' && !pendingOrder(row, code)) return false;
-      if (this.filter === '履约中' && (closedOrder(row) || status === 'invited')) return false;
+      if (this.filter === '履约中' && !['accepted', 'revision', 'delivered'].includes(status)) return false;
       if (this.filter === '结算中' && !['approved', 'paid'].includes(status)) return false;
       if (this.filter === '已结束' && !closedOrder(row)) return false;
       return this.match([text(row, 'title'), text(row, 'id'), this.counterpart(row), this.projectName(text(row, 'projectId'))]);
@@ -270,9 +308,68 @@ struct OpcNetwork {
         recordList(row['services']).map((service: DataRecord) => text(service, 'name')).join(' ')]));
   }
 
+  private mayReceive(): boolean {
+    return this.network?.capabilities['receive'] !== false;
+  }
+
+  private maySend(): boolean {
+    return this.network?.connected === true && this.network.capabilities['order'] !== false;
+  }
+
+  private pending(): DataRecord[] {
+    return (this.network?.orders || []).filter((row: DataRecord) =>
+      (!this.projectId || text(row, 'projectId') === this.projectId) && pendingOrder(row, this.myCode()));
+  }
+
+  private next(): DataRecord {
+    return nextOrder(this.network?.orders || [], this.myCode(), this.projectId) || {};
+  }
+
+  private chooseInbox(): void {
+    const first = this.next();
+    this.recipient = text(first, 'id') ? text(first, 'to') === this.myCode() :
+      this.shownOrders(true).length > 0 || !this.shownOrders(false).length;
+  }
+
+  private setFilter(filter: string): void {
+    this.filter = filter;
+    if (!this.shownOrders(this.recipient).length && this.shownOrders(!this.recipient).length) {
+      this.recipient = !this.recipient;
+    }
+  }
+
+  private resetList(): void {
+    this.filter = '全部';
+    this.query = '';
+    this.chooseInbox();
+  }
+
+  private nextDetails(): void {
+    const row = this.next();
+    if (text(row, 'id')) {
+      this.resetList();
+      this.chooseOrder(text(row, 'id'));
+    }
+  }
+
+  private allowedActions(): string[] {
+    return deskActions(this.order(), this.myCode(), this.mayReceive());
+  }
+
+  private primaryAction(): string {
+    const row = this.order();
+    return pendingOrder(row, this.myCode()) ? this.allowedActions().find((key: string) => key !== 'decline') || '' : '';
+  }
+
+  private otherActions(): string[] {
+    const primary = this.primaryAction();
+    return this.allowedActions().filter((key: string) => key !== primary).concat(this.extraActionIds());
+  }
+
   private selectTab(tab: string): void {
     this.tab = tab;
     this.query = '';
+    if (tab === '协作单') this.resetList();
     this.issued = '';
     this.orderId = '';
     this.show('dashboard');
@@ -280,11 +377,12 @@ struct OpcNetwork {
   private choosePartner(code: string): void { this.partnerCode = code; this.show('partner'); }
   private chooseOrder(id: string): void { this.orderId = id; this.show('order'); }
   private canOrder(): boolean {
-    return this.network?.connected === true && this.network.capabilities['order'] !== false && this.partner()['available'] === true;
+    return this.maySend() && this.partner()['available'] === true && recordList(this.partner()['services']).length > 0;
   }
   private startOrder(): void {
     if (!this.canOrder()) return;
     const project = this.projectName(this.projectId) ? this.projectId : '';
+    this.composeStep = 1;
     this.draft = newOrderDraft(localDate(), project);
     this.lines = [];
     this.selectedFiles = [];
@@ -397,6 +495,34 @@ struct OpcNetwork {
     try { await router.pushUrl({ url: 'pages/Drive', params: params }); }
     catch (_) { this.error = '工作云盘暂未打开，请重试。'; }
   }
+  private moveToStep(step: number): void {
+    if (this.busy || !this.active() || step < 1 || step > 3) return;
+    try {
+      if (step > this.composeStep) {
+        if (this.composeStep === 1) {
+          if (!this.projectName(text(this.draft, 'projectId'))) {
+            throw new LedgerError('请先选择本工作室的项目。');
+          }
+          lineTotal(this.partner(), this.lines);
+          const amount = text(this.draft, 'amount').trim();
+          if (amount) checkedAmount(amount);
+          const negotiated = recordList(this.partner()['services']).some((row: DataRecord) =>
+            row['priceCents'] === 0 && this.quantity(text(row, 'id')) > 0);
+          if (negotiated && !amount) {
+            throw new LedgerError('所选服务包含面议，请填写双方商定的总价。');
+          }
+        } else {
+          orderSubmission(this.draft, this.partner(), this.lines, this.requestId, this.selectedFiles);
+        }
+      }
+      this.composeStep = step;
+      this.show('create');
+    } catch (error) {
+      this.error = (error as Error).message;
+      this.body.scrollEdge(Edge.Top);
+    }
+  }
+
   private reviewOrder(): void {
     try {
       this.reviewedPacket = orderSubmission(this.draft, this.partner(), this.lines, this.requestId, this.selectedFiles);
@@ -404,8 +530,28 @@ struct OpcNetwork {
       this.show('review');
     } catch (error) { this.error = (error as Error).message; }
   }
+  private async sendReviewedOrder(): Promise<void> {
+    if (this.screen !== 'review' || !this.reviewed || !this.visible || !this.canOrder() ||
+        !this.requestId || text(this.reviewedPacket, 'requestId') !== this.requestId ||
+        text(this.reviewedPacket, 'to') !== this.partnerCode) return;
+    await this.mutate('order', this.reviewedPacket, '委托已发出', 'dashboard');
+  }
+
+  private previewInvitation(): void {
+    if (!inviteSite(this.invitation)) {
+      this.error = '请粘贴含 /#join= 的完整邀请链接，不要只填工作台地址或柏应号。';
+      return;
+    }
+    this.show('join');
+  }
+
   private join(): void {
-    if (!this.invitation.trim() || !this.joinName.trim()) { this.error = '请填写完整邀请和公开名称。'; return; }
+    if (!this.active() || !this.visible || this.busy || !this.network ||
+        (this.network.connected && !this.network.revoked)) return;
+    if (this.screen !== 'join' || !inviteSite(this.invitation) || !this.joinName.trim()) {
+      this.error = '请填写完整邀请和公开名称。';
+      return;
+    }
     const data: DataRecord = { 'invitation': this.invitation.trim(), 'name': this.joinName.trim(), 'city': this.joinCity.trim() };
     this.mutate('join', data, '已接入协作网络', 'dashboard');
   }
@@ -532,7 +678,8 @@ struct OpcNetwork {
 
   private beginAction(action: string): void {
     const order = this.order();
-    if (!text(order, 'id')) return;
+    if (!text(order, 'id') || !this.active() || this.busy ||
+        !this.allowedActions().concat(this.extraActionIds()).includes(action)) return;
     const view = objectRecord(order['projectView']);
     this.resetDisclosure();
     this.command = action;
@@ -729,10 +876,12 @@ struct OpcNetwork {
   }
 
   @Builder
-  primary(label: string, enabled: boolean, choose: () => void) {
+  primary(label: string, allowed: () => boolean, choose: () => void) {
     Button(this.busy || label).width('100%').constraintSize({ minHeight: 50 }).fontSize(16)
       .backgroundColor($r('app.color.contract_action')).fontColor($r('app.color.contract_on_action'))
-      .enabled(enabled && !this.busy).onClick(choose)
+      .enabled(allowed() && !this.busy).onClick(() => {
+        if (this.active() && this.visible && !this.busy && allowed()) choose();
+      })
   }
 
   @Builder
@@ -742,15 +891,15 @@ struct OpcNetwork {
   }
 
   @Builder
-  option(label: string, checked: boolean, choose: () => void) {
+  option(label: string, checked: () => boolean, choose: () => void) {
     Button() {
       Row({ space: 12 }) {
-        Text(checked ? '已选' : '选择').fontSize(12).fontColor(checked ? $r('app.color.accent') : $r('app.color.text_secondary'))
+        Text(checked() ? '已选' : '选择').fontSize(12).fontColor(checked() ? $r('app.color.accent') : $r('app.color.text_secondary'))
         Text(label).fontSize(15).lineHeight(23).fontColor($r('app.color.text_primary')).layoutWeight(1).textAlign(TextAlign.Start)
       }.width('100%')
     }.type(ButtonType.Normal).width('100%').padding(12).constraintSize({ minHeight: 46 })
-      .backgroundColor(checked ? $r('app.color.accent_container') : $r('app.color.input_surface'))
-      .enabled(!this.busy).onClick(choose).accessibilityText(label + (checked ? '，已选中' : '，未选中'))
+      .backgroundColor(checked() ? $r('app.color.accent_container') : $r('app.color.input_surface'))
+      .enabled(!this.busy).onClick(choose).accessibilityText(label).accessibilitySelected(checked())
   }
 
   @Builder
@@ -765,8 +914,15 @@ struct OpcNetwork {
       Select(this.projectOptions('选择项目')).value(this.projectName(text(this.draft, field)) || '选择项目')
         .width('100%').height(52).onSelect((index: number) => {
           const project = this.projects()[index - 1];
-          this.setField(field, project ? text(project, 'id') : '');
-          if (this.screen === 'create') this.resetDisclosure();
+          const projectId = project ? text(project, 'id') : '';
+          if (projectId === text(this.draft, field)) return;
+          this.setField(field, projectId);
+          this.reviewed = false;
+          if (this.screen === 'create') {
+            this.resetDisclosure();
+            this.selectedFiles = [];
+            this.reviewedPacket = {};
+          }
         })
     }.width('100%')
   }
@@ -787,10 +943,10 @@ struct OpcNetwork {
       } })
     FormNote({ label: '给伙伴看的项目简介（选填）', value: text(this.draft, 'brief'), maxLength: 800,
       placeholder: '只填写对方需要知道的背景', onValueChange: (value: string) => { this.setField('brief', value); this.reviewed = false; } })
-    this.option('共享项目制作阶段与日期', this.draft['timeline'] === true, () => {
+    this.option('共享项目制作阶段与日期', (): boolean => this.draft['timeline'] === true, () => {
       this.setField('timeline', this.draft['timeline'] !== true); this.reviewed = false;
     })
-    this.option('允许对方提交制作成本报价', this.draft['allowCost'] === true, () => {
+    this.option('允许对方提交制作成本报价', (): boolean => this.draft['allowCost'] === true, () => {
       this.setField('allowCost', this.draft['allowCost'] !== true); this.reviewed = false;
     })
     this.note('勾选阶段与日期后，对方可接收更新。日历标题、客户联系人和财务信息不随本次默认共享。')
@@ -800,7 +956,7 @@ struct OpcNetwork {
         if (this.disclosureLoading) { this.note('正在读取项目披露预览…') }
         ForEach(this.disclosureFields, (field: DataRecord) => {
           this.option(text(field, 'label') + ' · ' + (field['amount'] === true ? amountText(field['value']) : text(field, 'value')),
-            this.disclosureSelected.includes(text(field, 'key')), () => { this.toggleDisclosure(text(field, 'key')); })
+            (): boolean => this.disclosureSelected.includes(text(field, 'key')), () => { this.toggleDisclosure(text(field, 'key')); })
         }, (field: DataRecord) => text(field, 'key'))
         if (this.disclosureSelected.length) {
           this.secondary('清除额外共享授权', () => { this.disclosureSelected = []; this.reviewed = false; })
@@ -810,18 +966,60 @@ struct OpcNetwork {
   }
 
   @Builder
+  stageBar(labels: string[], current: () => number) {
+    Row({ space: 6 }) {
+      ForEach(labels, (label: string, index: number) => {
+        Column({ space: 8 }) {
+          Row().width('100%').height(3).borderRadius(2)
+            .backgroundColor(index < current() ? $r('app.color.accent') : $r('app.color.contract_line'))
+          Text(label).width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('12vp').maxFontSize(14)
+            .fontWeight(index + 1 === current() ? FontWeight.Bold : FontWeight.Normal)
+            .fontColor(index + 1 === current() ? $r('app.color.accent') : $r('app.color.text_secondary'))
+            .accessibilityText('第' + (index + 1) + '步，' + label + (index + 1 === current() ? '，当前步骤' : ''))
+        }.layoutWeight(1)
+      }, (label: string) => label)
+    }.width('100%').margin({ bottom: 8 })
+  }
+
+  @Builder
+  sectionTitle(value: string) {
+    Text(value).fontSize(18).fontWeight(FontWeight.Medium)
+      .fontColor($r('app.color.text_primary')).width('100%').margin({ top: 12 })
+  }
+
+  @Builder
   disconnected() {
-    LedgerHeading({ title: this.network?.revoked ? '授权已失效' : '加入协作网络',
-      subtitle: this.network?.revoked ? '请向运营方领取恢复邀请。已有项目和账务保留在本工作室。' :
-        '使用运营方发给本工作室的一次性邀请，加入同一个协作网络。' })
-    FormField({ label: '邀请链接', value: this.invitation, placeholder: '粘贴完整邀请', inputType: InputType.Password,
-      onValueChange: (value: string) => { this.invitation = value; } })
-    FormField({ label: '工作室公开名称', value: this.joinName,
-      onValueChange: (value: string) => { this.joinName = value; } })
-    FormField({ label: '城市（选填）', value: this.joinCity,
-      onValueChange: (value: string) => { this.joinCity = value; } })
-    this.note('加入后，伙伴可见公开名称、城市和柏应号。')
-    this.primary('确认加入', !!this.invitation.trim() && !!this.joinName.trim(), () => { this.join(); })
+    this.stageBar(['核对邀请', '确认资料'], (): number => this.screen === 'join' ? 2 : 1)
+    if (this.screen !== 'join') {
+      Column({ space: 10 }) {
+        Text(this.network?.revoked ? '重新接入工作室' : '加入协作网络')
+          .fontSize(23).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).width('100%')
+        this.note(this.network?.revoked ? '授权已失效，请联系运营方领取恢复邀请。原有项目和账务仍保留在本工作室。' :
+          '请向运营方索取本工作室的一次性邀请链接。加入后可以查看伙伴报价、发出委托和接单。')
+      }.width('100%').margin({ bottom: 8 })
+      FormField({ label: '邀请链接', value: this.invitation, placeholder: '粘贴完整邀请', inputType: InputType.Password,
+        onValueChange: (value: string) => { this.invitation = value; this.error = ''; } })
+      this.primary('下一步，核对接入地址', (): boolean => !!this.invitation.trim(), () => { this.previewInvitation(); })
+      this.note('此步只在本机检查格式。不要把邀请转发给其他工作室。')
+    } else {
+      Column({ space: 6 }) {
+        Text('将连接到').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+        Text(inviteSite(this.invitation)).fontSize(17).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary')).width('100%')
+        if (localInvite(inviteSite(this.invitation))) {
+          Text('这是本机地址。跨服务器接入请返回，向运营方索取公网 HTTPS 邀请。')
+            .width('100%').fontSize(14).fontColor($r('app.color.warning_text'))
+        } else {
+          this.note('请先向邀请人核实这个地址。填错了可返回修改。')
+        }
+      }.width('100%').padding(18).borderRadius(20).backgroundColor($r('app.color.surface')).margin({ bottom: 10 })
+      FormField({ label: '工作室公开名称', value: this.joinName, placeholder: '填写伙伴能认出的工作室名称',
+        onValueChange: (value: string) => { this.joinName = value; } })
+      FormField({ label: '城市（选填）', value: this.joinCity,
+        onValueChange: (value: string) => { this.joinCity = value; } })
+      this.note('加入后，伙伴可见公开名称、城市和柏应号。客户与账本保留在你的工作台。')
+      this.primary('确认加入', (): boolean => !!this.joinName.trim() && !!inviteSite(this.invitation), () => { this.join(); })
+    }
   }
 
   @Builder
@@ -834,15 +1032,29 @@ struct OpcNetwork {
     } else if (!this.network) {
       LedgerEmpty({ title: '暂时无法打开协作', subtitle: '请确认网络和当前工作室管理权限。' })
       this.secondary('重新读取', () => { this.load(); })
-    } else if (!this.network.connected) {
+    } else if (!this.network.connected || this.network.revoked) {
       this.disconnected()
     } else {
-      LedgerHeading({ title: text(this.network.me, 'name'), subtitle: '柏应号 ' + this.myCode() })
-      Row({ space: 6 }) {
+      if (this.tab !== '我的主页') {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.link')).fontSize(17).fontColor([$r('app.color.home_receipt')]).accessibilityLevel('no')
+          Text(text(this.network.me, 'name') || '已连接').fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('柏应号 ' + this.myCode()).fontSize(13).fontColor($r('app.color.text_secondary'))
+        }.width('100%').margin({ bottom: 4 })
+      }
+      Row() {
         ForEach(NAVIGATION, (item: string) => {
-          Button(item).layoutWeight(1).constraintSize({ minHeight: 44 }).fontSize(14)
-            .backgroundColor(this.tab === item ? $r('app.color.accent_container') : $r('app.color.surface'))
-            .fontColor(this.tab === item ? $r('app.color.accent') : $r('app.color.text_primary'))
+          Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+            Column({ space: 9 }) {
+              Text(item).width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('13vp').maxFontSize(16)
+                .fontWeight(this.tab === item ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(this.tab === item ? $r('app.color.accent') : $r('app.color.text_secondary'))
+              Row().width(24).height(3).borderRadius(2)
+                .backgroundColor(this.tab === item ? $r('app.color.accent') : Color.Transparent)
+            }.width('100%')
+          }.layoutWeight(1).constraintSize({ minHeight: 48 }).padding({ top: 10, bottom: 5, left: 0, right: 0 })
+            .backgroundColor(Color.Transparent).accessibilityText(item).accessibilitySelected(this.tab === item)
             .enabled(!this.busy).onClick(() => { this.selectTab(item); })
         }, (item: string) => item)
       }.width('100%')
@@ -853,79 +1065,228 @@ struct OpcNetwork {
   }
 
   @Builder
-  orders() {
-    LedgerMenuRow({ title: '资金与收益', subtitle: '合伙出资、报销审批、对公收付及本方记账',
-      onChoose: () => {
-        this.getUIContext().getRouter().pushUrl({ url: 'pages/JointFinance' }).catch(() => {
-          this.error = '资金与收益暂未打开，请稍后重试。';
-        });
-      } })
-    LedgerMenuRow({ title: '项目合伙', subtitle: '按序认领、共担开支和利润清分',
-      onChoose: () => {
+  focusOrder() {
+    Column({ space: 12 }) {
+      if (text(this.next(), 'id')) {
+        Row({ space: 8 }) {
+          Text('待我处理 · ' + this.pending().length + ' 单').fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.accent')).layoutWeight(1)
+          if (orderDue(this.next())) {
+            Text((['approved', 'paid'].includes(text(this.next(), 'status')) ? '付款 ' : '交付 ') + orderDue(this.next()))
+              .fontSize(13).fontColor($r('app.color.text_secondary'))
+          }
+        }.width('100%')
+        Column({ space: 6 }) {
+          Text(text(this.next(), 'title') || '未命名委托').fontSize(20).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary')).width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text((text(this.next(), 'to') === this.myCode() ? '收到 · ' : '发出 · ') + this.counterpart(this.next()))
+            .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+        }.width('100%')
+        Button() {
+          Row({ space: 8 }) {
+            Text(stepLabel(this.next(), this.myCode(), this.mayReceive())).fontSize(15).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.contract_on_action')).layoutWeight(1).textAlign(TextAlign.Start)
+            Text('查看').fontSize(14).fontColor($r('app.color.contract_on_action'))
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(14)
+              .fontColor([$r('app.color.contract_on_action')]).accessibilityLevel('no')
+          }.width('100%')
+        }.width('100%').constraintSize({ minHeight: 48 }).padding({ left: 18, right: 16 })
+          .backgroundColor($r('app.color.contract_action')).enabled(!this.busy)
+          .accessibilityText('查看委托，' + stepLabel(this.next(), this.myCode(), this.mayReceive()))
+          .onClick(() => { this.nextDetails(); })
+      } else {
+        Text(this.network?.orders.length ? '暂无需要你处理的委托' : '从第一份协作开始')
+          .fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).width('100%')
+        if (this.maySend()) {
+          this.note('选一位合作伙伴，查看档期与报价，再填写委托。提交前还有一次核对。')
+          this.primary('找伙伴发委托', (): boolean => this.maySend(), () => { this.selectTab('找伙伴'); })
+        } else {
+          this.note(this.network?.capabilities['publish'] === false ? '当前工作室不能发出委托。可查看伙伴和已有协作记录。' :
+            '在我的主页维护服务、报价和接单状态，让伙伴知道你能提供什么。')
+          this.secondary('查看我的主页', () => { this.selectTab('我的主页'); })
+        }
+      }
+    }.width('100%').padding(18).borderRadius(22).backgroundColor($r('app.color.surface'))
+  }
+
+  @Builder
+  shortcut(icon: Resource, label: string, choose: () => void) {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Column({ space: 8 }) {
+        SymbolGlyph(icon).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+        Text(label).fontSize(14).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center)
+          .fontColor($r('app.color.text_primary')).width('100%')
+      }.width('100%')
+    }.layoutWeight(1).constraintSize({ minHeight: 64 }).padding({ top: 10, bottom: 10, left: 2, right: 2 })
+      .backgroundColor(Color.Transparent).accessibilityText(label).enabled(!this.busy).onClick(choose)
+  }
+
+  @Builder
+  tools() {
+    Row({ space: 8 }) {
+      if (this.maySend()) {
+        this.shortcut($r('sys.symbol.calendar'), '智能组队', () => { this.openPlanner(); })
+      }
+      this.shortcut($r('sys.symbol.person_2'), '项目合伙', () => {
         this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships' }).catch(() => {
           this.error = '项目合伙暂未打开，请稍后重试。';
         });
-      } })
-    Search({ value: this.query, placeholder: '搜委托、项目或合作方' }).height(48)
-      .backgroundColor($r('app.color.input_surface')).onChange((value: string) => { this.query = value; })
+      })
+      this.shortcut($r('sys.symbol.calculator_1'), '资金与收益', () => {
+        this.getUIContext().getRouter().pushUrl({ url: 'pages/JointFinance' }).catch(() => {
+          this.error = '资金与收益暂未打开，请稍后重试。';
+        });
+      })
+    }.width('100%')
+  }
+
+  @Builder
+  filters() {
+    Menu() {
+      ForEach(FILTERS, (item: string) => {
+        MenuItem({ content: item }).selected(this.filter === item).onClick(() => { this.setFilter(item); })
+      }, (item: string) => item)
+    }
+  }
+
+  @Builder
+  direction(received: boolean) {
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Text((received ? '收到 ' : '发出 ') + this.shownOrders(received).length)
+        .width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('12vp').maxFontSize(15)
+        .fontWeight(this.recipient === received ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(this.recipient === received ? $r('app.color.accent') : $r('app.color.text_secondary'))
+    }.layoutWeight(1).constraintSize({ minHeight: 44 }).padding(4).borderRadius(14)
+      .backgroundColor(this.recipient === received ? $r('app.color.surface') : Color.Transparent)
+      .accessibilityText((received ? '收到的委托 ' : '发出的委托 ') + this.shownOrders(received).length + ' 单')
+      .accessibilitySelected(this.recipient === received).onClick(() => { this.recipient = received; })
+  }
+
+  @Builder
+  searchBox(placeholder: string) {
+    Search({ value: this.query, placeholder: placeholder }).width('100%').height(48)
+      .textFont({ size: 15 }).fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_secondary'))
+      .backgroundColor($r('app.color.surface')).border({ width: 1, color: $r('app.color.contract_line'), radius: 24 })
+      .onChange((value: string) => { this.query = value; })
+  }
+
+  @Builder
+  orders() {
     if (this.projectId) {
-      LedgerInfoRow({ label: '仅显示项目', value: this.projectName(this.projectId) || '已选项目' })
-      this.secondary('显示所有项目', () => { this.projectId = ''; })
-    }
-    Scroll() {
       Row({ space: 8 }) {
-        ForEach(FILTERS, (item: string) => {
-          Button(item).height(42).backgroundColor(this.filter === item ? $r('app.color.accent_container') : $r('app.color.surface'))
-            .fontColor(this.filter === item ? $r('app.color.accent') : $r('app.color.text_primary'))
-            .onClick(() => { this.filter = item; })
-        }, (item: string) => item)
-      }
-    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
-    if (this.network?.capabilities['order'] !== false) {
-      LedgerMenuRow({ title: '项目总览与智能组队', subtitle: '看伙伴档期和报价，生成待核对方案',
-        onChoose: () => { this.openPlanner(); } })
+        Text(this.projectName(this.projectId) || '仅显示已选项目').fontSize(14)
+          .fontColor($r('app.color.text_primary')).layoutWeight(1)
+        Button('显示全部').constraintSize({ minHeight: 44 }).fontSize(14).backgroundColor(Color.Transparent)
+          .fontColor($r('app.color.accent')).onClick(() => { this.projectId = ''; this.resetList(); })
+      }.width('100%')
     }
-    LedgerHeading({ title: '收到的委托', subtitle: this.shownOrders(true).length + ' 单' })
-    if (!this.shownOrders(true).length) { this.note('没有符合当前条件的委托。') }
-    ForEach(this.shownOrders(true), (row: DataRecord) => { this.orderRow(row) }, (row: DataRecord) => text(row, 'id'))
-    LedgerHeading({ title: '发出的委托', subtitle: this.shownOrders(false).length + ' 单' })
-    if (!this.shownOrders(false).length) { this.note('没有符合当前条件的委托。') }
-    ForEach(this.shownOrders(false), (row: DataRecord) => { this.orderRow(row) }, (row: DataRecord) => text(row, 'id'))
+    this.focusOrder()
+    this.tools()
+    if (this.network?.orders.length) {
+      Divider().color($r('app.color.contract_line'))
+      Row({ space: 8 }) {
+        Text('委托记录').fontSize(18).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 6 }) {
+            Text(this.filter).fontSize(14).fontColor($r('app.color.accent'))
+            SymbolGlyph($r('sys.symbol.funnel')).fontSize(16).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+          }
+        }.constraintSize({ minHeight: 44 }).padding({ left: 8, right: 4 }).backgroundColor(Color.Transparent)
+          .accessibilityText('筛选委托状态，当前' + this.filter).bindMenu(this.filters)
+      }.width('100%')
+      this.searchBox('搜索委托、项目或合作方')
+      Row() {
+        this.direction(true)
+        this.direction(false)
+      }.margin({ top: 4 }).padding(3).borderRadius(17).width('100%').backgroundColor($r('app.color.input_surface'))
+      if (!this.shownOrders(this.recipient).length) {
+        this.note(this.query.trim() || this.filter !== '全部' ? '没有符合条件的委托。可切换收发方向或清除筛选。' :
+          this.recipient ? '暂无收到的委托。' : '暂无发出的委托。')
+        if (this.query.trim() || this.filter !== '全部') {
+          this.secondary('清除筛选', () => { this.resetList(); })
+        }
+      } else {
+        Column() {
+          ForEach(this.shownOrders(this.recipient), (row: DataRecord, index: number) => {
+            if (index > 0) { Divider().color($r('app.color.contract_line')) }
+            this.orderRow(row)
+          }, (row: DataRecord, index: number) => text(row, 'id') + ':' + text(row, 'version') + ':' + index)
+        }.width('100%').padding({ left: 16, right: 16 }).borderRadius(20).backgroundColor($r('app.color.surface'))
+      }
+    }
   }
 
   @Builder
   orderRow(row: DataRecord) {
-    LedgerMenuRow({ title: text(row, 'title'), subtitle: orderStatus(row) + ' · ' + this.counterpart(row),
-      value: amountText(row['amountCents']), onChoose: () => { this.chooseOrder(text(row, 'id')); } })
+    Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+      Row({ space: 10 }) {
+        Column({ space: 7 }) {
+          Text(text(row, 'title') || '未命名委托').width('100%').fontSize(16).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Start)
+          Text(this.counterpart(row) + ' · ' + stepLabel(row, this.myCode(), this.mayReceive())).fontSize(13)
+            .fontColor(pendingOrder(row, this.myCode()) ? $r('app.color.accent') : $r('app.color.text_secondary'))
+            .width('100%').textAlign(TextAlign.Start)
+          Text(amountText(row['amountCents'])).width('100%').maxLines(1).minFontSize('13vp').maxFontSize(16)
+            .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).textAlign(TextAlign.Start)
+        }.layoutWeight(1)
+        SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
+      }.width('100%')
+    }.width('100%').padding({ top: 16, bottom: 16, left: 0, right: 0 })
+      .backgroundColor(Color.Transparent).enabled(!this.busy).onClick(() => { this.chooseOrder(text(row, 'id')); })
   }
 
   @Builder
   partners() {
-    Search({ value: this.query, placeholder: '搜六位号、城市、名称或服务' }).height(48)
-      .backgroundColor($r('app.color.input_surface')).onChange((value: string) => { this.query = value; })
+    this.searchBox('搜索柏应号、城市、名称或服务')
+    this.note(this.maySend() ? '点开工作室查看服务、报价和档期，再选择要委托的内容。' : '点开工作室查看公开服务、报价与档期。')
     if (!this.shownPartners().length) {
-      LedgerEmpty({ title: this.query ? '没有匹配的伙伴' : '还没有其他伙伴', subtitle: '选择同一网络的工作室后即可查看其公开报价。' })
+      LedgerEmpty({ title: this.query ? '没有匹配的伙伴' : '还没有其他伙伴', subtitle: this.query ?
+        '换一个名称或城市试试。' : '对方加入同一协作网络后会出现在这里。' })
+    } else {
+      Column() {
+        ForEach(this.shownPartners(), (row: DataRecord, index: number) => {
+          if (index > 0) { Divider().color($r('app.color.contract_line')) }
+          LedgerMenuRow({ title: text(row, 'name'),
+            subtitle: [text(row, 'code'), text(row, 'city'), text(row, 'headline')].filter((value: string) => !!value).join(' · '),
+            value: row['available'] === true ? '可接单' : '暂停接单', onChoose: () => { this.choosePartner(text(row, 'code')); } })
+        }, (row: DataRecord, index: number) => text(row, 'code') + ':' + text(row, 'version') + ':' + index)
+      }.width('100%').borderRadius(20).clip(true)
     }
-    ForEach(this.shownPartners(), (row: DataRecord) => {
-      LedgerMenuRow({ title: text(row, 'name'), subtitle: text(row, 'code') + ' · ' + (text(row, 'city') || '城市未填写'),
-        value: row['available'] === true ? '可接单' : '暂停接单', onChoose: () => { this.choosePartner(text(row, 'code')); } })
-    }, (row: DataRecord) => text(row, 'code'))
+    if (this.network?.canInvite) { this.secondary('邀请新伙伴', () => { this.invitePartner(); }) }
   }
 
   @Builder
-  profileFields(card: DataRecord) {
+  profileFields(card: DataRecord, own: boolean) {
     LedgerHeading({ title: text(card, 'name'), subtitle: [text(card, 'code'), text(card, 'city')].filter((x: string) => !!x).join(' · ') })
-    LedgerStatus({ label: card['available'] === true ? '可接单' : '暂停接单', tone: card['available'] === true ? 'success' : '' })
+    if (own && !this.mayReceive()) {
+      LedgerStatus({ label: '接单权限已暂停', tone: 'warning' })
+    } else {
+      LedgerStatus({ label: card['available'] === true ? '可接单' : '暂停接单', tone: card['available'] === true ? 'success' : '' })
+    }
     if (text(card, 'headline')) { this.note(text(card, 'headline')) }
     if (text(card, 'bio')) { this.note(text(card, 'bio')) }
+    if (own) {
+      if (this.network?.capabilities['publish'] !== false) {
+        this.primary('编辑能力主页', (): boolean => this.network?.capabilities['publish'] !== false, () => { this.openProfile(); })
+      }
+      if (this.network?.canInvite) { this.secondary('邀请伙伴', () => { this.invitePartner(); }) }
+    } else if (this.canOrder()) {
+      this.primary('选择服务并发委托', (): boolean => this.canOrder(), () => { this.startOrder(); })
+    } else if (!this.maySend()) {
+      this.note('当前工作室未开通发出委托权限。')
+    } else if (card['available'] !== true) {
+      this.note('伙伴已暂停接单。可先核对报价和档期。')
+    } else {
+      this.note('请联系伙伴发布服务报价，再发出委托。')
+    }
     if (card['shareBusy'] === true) {
       LedgerHeading({ title: '共享档期' })
-      if (!recordList(card['busy']).length) { this.note('对方未标记忙碌时段，实际档期请确认。') }
+      if (!recordList(card['busy']).length) { this.note('暂未标记忙碌时段，实际档期请双方确认。') }
       ForEach(recordList(card['busy']), (slot: DataRecord) => {
         this.note(text(slot, 'start') + ' 至 ' + text(slot, 'end') + ' · 忙碌')
       }, (slot: DataRecord) => text(slot, 'start') + text(slot, 'end'))
-    } else this.note('对方未共享忙闲，实际档期请确认。')
-    LedgerHeading({ title: '服务与报价' })
+    } else { this.note('未共享忙闲，实际档期请双方确认。') }
+    this.sectionTitle('服务与报价')
     if (!recordList(card['services']).length) { this.note('尚未发布服务报价。') }
     ForEach(recordList(card['services']), (item: DataRecord) => {
       Column({ space: 8 }) {
@@ -944,47 +1305,69 @@ struct OpcNetwork {
 
   @Builder
   myProfile() {
-    this.profileFields(this.network?.me || {})
-    if (this.network?.capabilities['publish'] !== false) {
-      this.primary('编辑能力主页', true, () => { this.openProfile(); })
+    if (this.issued) {
+      LedgerInfoRow({ label: '长按复制一次性邀请，仅发给对应伙伴', value: this.issued })
+      this.secondary('清除本页邀请链接', () => { this.issued = ''; })
     }
-    if (this.network?.canInvite) { this.secondary('邀请伙伴', () => { this.invitePartner(); }) }
-    if (this.issued) { LedgerInfoRow({ label: '一次性邀请 · 仅发给对应伙伴', value: this.issued }) }
-    this.secondary('解除协作连接', () => { this.disconnect(); })
+    this.profileFields(this.network?.me || {}, true)
+    Divider().color($r('app.color.contract_line')).margin({ top: 16 })
+    Button('解除协作连接', { buttonStyle: ButtonStyleMode.TEXTUAL }).constraintSize({ minHeight: 44 })
+      .width('100%').fontSize(14).fontColor($r('app.color.contract_danger')).backgroundColor(Color.Transparent)
+      .enabled(!this.busy).onClick(() => { this.disconnect(); })
   }
 
   @Builder
   makeOrder() {
-    LedgerHeading({ title: '委托给 ' + text(this.partner(), 'name'), subtitle: '先选择服务和项目，再核对给伙伴的内容。' })
-    this.projectPicker('关联本工作室项目', 'projectId')
-    LedgerHeading({ title: '选择服务' })
-    ForEach(recordList(this.partner()['services']), (service: DataRecord) => {
-      FormField({ label: text(service, 'name') + ' · ' +
-        (service['priceCents'] === 0 ? '面议' : amountText(service['priceCents']) + '/' + text(service, 'unit')),
-        value: this.quantity(text(service, 'id')) ? String(this.quantity(text(service, 'id'))) : '',
-        placeholder: '留空则不选择', inputType: InputType.Number,
-        onValueChange: (value: string) => { this.setQuantity(text(service, 'id'), value); } })
-    }, (service: DataRecord) => text(service, 'id'))
-    this.note(this.estimate())
-    FormField({ label: '商定总价（元，选填）', value: text(this.draft, 'amount'), inputType: InputType.NUMBER_DECIMAL,
-      placeholder: '以公开报价合计或双方商定金额为准', onValueChange: (value: string) => { this.setField('amount', value); } })
-    this.scheduleFields()
-    FormField({ label: '委托名称', value: text(this.draft, 'title'), onValueChange: (value: string) => { this.setField('title', value); } })
-    FormNote({ label: '工作范围、交付与验收约定', value: text(this.draft, 'scope'), maxLength: 1500,
-      onValueChange: (value: string) => { this.setField('scope', value); } })
-    LedgerHeading({ title: '给伙伴的共享内容' })
-    this.shareFields()
-    this.secondary('选择随单附件 · ' + this.selectedFiles.length + ' 份', () => { this.chooseFiles('create'); })
-    this.primary('核对委托', !!text(this.draft, 'projectId') && this.lines.length > 0, () => { this.reviewOrder(); })
+    this.stageBar(['选服务', '定交付', '选资料', '核对'], (): number => this.composeStep)
+    this.note('委托给 ' + text(this.partner(), 'name') + ' · ' + this.partnerCode)
+    if (this.composeStep === 1) {
+      this.sectionTitle('选择项目与服务')
+      if (!this.projects().length) {
+        this.note('当前没有可选项目，请先在「项目」创建并保存项目。')
+      }
+      this.projectPicker('关联本工作室项目', 'projectId')
+      this.note('为需要的服务填写数量，同一服务只选一个报价档。')
+      ForEach(recordList(this.partner()['services']), (service: DataRecord) => {
+        FormField({ label: text(service, 'name') + ' · ' +
+          (service['priceCents'] === 0 ? '面议' : amountText(service['priceCents']) + '/' + text(service, 'unit')),
+          value: this.quantity(text(service, 'id')) ? String(this.quantity(text(service, 'id'))) : '',
+          placeholder: '留空则不选择', inputType: InputType.Number,
+          onValueChange: (value: string) => { this.setQuantity(text(service, 'id'), value); } })
+      }, (service: DataRecord) => text(service, 'id'))
+      this.note(this.estimate())
+      FormField({ label: '商定总价（元，选填）', value: text(this.draft, 'amount'), inputType: InputType.NUMBER_DECIMAL,
+        placeholder: '以公开报价合计或双方商定金额为准', onValueChange: (value: string) => { this.setField('amount', value); } })
+      this.primary('下一步，约定交付', (): boolean => true, () => { this.moveToStep(2); })
+    } else if (this.composeStep === 2) {
+      this.sectionTitle('约定交付内容与日期')
+      FormField({ label: '委托名称', value: text(this.draft, 'title'), onValueChange: (value: string) => { this.setField('title', value); } })
+      FormNote({ label: '工作范围、交付与验收约定', value: text(this.draft, 'scope'), maxLength: 1500,
+        onValueChange: (value: string) => { this.setField('scope', value); } })
+      this.scheduleFields()
+      this.primary('下一步，选择共享资料', (): boolean => true, () => { this.moveToStep(3); })
+    } else {
+      this.sectionTitle('选择要共享的资料')
+      this.note('只选择伙伴履约需要的内容。下一步会列出本次共享范围。')
+      this.shareFields()
+      this.secondary('选择随单附件 · ' + this.selectedFiles.length + ' 份', () => { this.chooseFiles('create'); })
+      this.primary('核对委托', (): boolean => true, () => { this.reviewOrder(); })
+    }
+    if (this.composeStep > 1) { this.secondary('上一步', () => { this.moveToStep(this.composeStep - 1); }) }
   }
 
   @Builder
   reviewOrderView() {
+    this.stageBar(['选服务', '定交付', '选资料', '核对'], (): number => 4)
     LedgerHeading({ title: text(this.reviewedPacket, 'title'), subtitle: '接收方 ' + text(this.partner(), 'name') + ' · ' + this.partnerCode })
+    LedgerInfoRow({ label: '本工作室项目', value: this.projectName(text(this.reviewedPacket, 'projectId')) })
+    ForEach(recordList(this.partner()['services']).filter((item: DataRecord) => this.quantity(text(item, 'id')) > 0), (item: DataRecord) => {
+      this.note(text(item, 'name') + ' × ' + this.quantity(text(item, 'id')) + text(item, 'unit'))
+    }, (item: DataRecord) => text(item, 'id'))
     LedgerInfoRow({ label: '委托总价', value: amountText(this.reviewedPacket['amountCents']) })
     LedgerInfoRow({ label: '工作范围及验收', value: text(this.reviewedPacket, 'scope') })
     LedgerInfoRow({ label: '工作日期', value: text(this.reviewedPacket, 'workStart') + ' 至 ' + text(this.reviewedPacket, 'workEnd') })
     LedgerInfoRow({ label: '交付与付款约定', value: '交付 ' + text(this.reviewedPacket, 'due') + ' · 付款 ' + text(this.reviewedPacket, 'payDue') })
+    LedgerInfoRow({ label: '对外项目名称', value: text(objectRecord(this.reviewedPacket['projectView']), 'name') })
     LedgerInfoRow({ label: '项目共享范围', value: this.draft['timeline'] === true ? '对外名称、简介及项目阶段与日期' : '对外名称与简介' })
     if (text(this.draft, 'brief')) { LedgerInfoRow({ label: '项目简介', value: text(this.draft, 'brief') }) }
     if (this.draft['allowCost'] === true) { this.note('本单允许对方提交制作成本报价。') }
@@ -995,8 +1378,8 @@ struct OpcNetwork {
     ForEach(this.selectedFiles, (file: DataRecord) => {
       LedgerInfoRow({ label: '随单附件 · 有效期 30 天', value: text(file, 'name') })
     }, (file: DataRecord) => text(file, 'id'))
-    this.option('已核对接收方、金额、日期、共享范围及附件', this.reviewed, () => { this.reviewed = !this.reviewed; })
-    this.primary('确认发送委托', this.reviewed, () => { this.mutate('order', this.reviewedPacket, '委托已发出', 'dashboard'); })
+    this.option('已核对接收方、金额、日期、共享范围及附件', (): boolean => this.reviewed, () => { this.reviewed = !this.reviewed; })
+    this.primary('确认发送委托', (): boolean => this.reviewed, () => { this.sendReviewedOrder(); })
   }
 
   @Builder
@@ -1010,7 +1393,7 @@ struct OpcNetwork {
           publicOnly: this.command !== 'costSubmit', onChoose: (files: Attachment[]) => { this.keepFiles(files); },
           onClose: () => { this.show(this.selection); } })
       }.layoutWeight(1).width('100%')
-    }.width('100%').layoutWeight(1).padding({ left: 20, right: 20 })
+    }.width('100%').layoutWeight(1).padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: this.safeBottom })
   }
 
   @Builder
@@ -1018,8 +1401,43 @@ struct OpcNetwork {
     if (!text(this.order(), 'id')) {
       LedgerEmpty({ title: '协作单暂不可查看', subtitle: '请刷新后重新核对工作室及记录范围。' })
     } else {
-      LedgerHeading({ title: text(this.order(), 'title'), subtitle: text(this.order(), 'id') })
-      LedgerStatus({ label: orderStatus(this.order()) })
+      LedgerHeading({ title: text(this.order(), 'title'), subtitle: this.counterpart(this.order()) })
+      this.note('单号 ' + text(this.order(), 'id'))
+      if (orderStage(this.order())) {
+        this.stageBar(STAGES, (): number => orderStage(this.order()))
+      }
+      Column({ space: 12 }) {
+        Row({ space: 8 }) {
+          Text(text(this.order(), 'to') === this.myCode() ? '收到的委托' : '发出的委托').fontSize(14)
+            .fontColor($r('app.color.text_secondary')).layoutWeight(1)
+          LedgerStatus({ label: orderStatus(this.order()) })
+        }.width('100%')
+        if (!closedOrder(this.order())) {
+          Text(stepLabel(this.order(), this.myCode(), this.mayReceive())).fontSize(19).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.text_primary')).width('100%')
+        }
+        this.note(stepHint(this.order(), this.myCode(), this.mayReceive()))
+        if (this.primaryAction()) {
+          Button(actionLabel(this.primaryAction())).width('100%').constraintSize({ minHeight: 48 }).fontSize(16)
+            .backgroundColor($r('app.color.contract_action')).fontColor($r('app.color.contract_on_action'))
+            .enabled(!this.busy).onClick(() => { this.beginAction(this.primaryAction()); })
+        }
+        if (this.otherActions().length) {
+          Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+            Row({ space: 6 }) {
+              Text(this.expandedActions ? '收起其他操作' : '其他操作').fontSize(14).fontColor($r('app.color.accent'))
+              SymbolGlyph(this.expandedActions ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
+                .fontSize(14).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+            }
+          }.width('100%').constraintSize({ minHeight: 44 }).backgroundColor(Color.Transparent)
+            .onClick(() => { this.expandedActions = !this.expandedActions; })
+          if (this.expandedActions) {
+            ForEach(this.otherActions(), (key: string) => {
+              this.secondary(actionLabel(key), () => { this.beginAction(key); })
+            }, (key: string) => key)
+          }
+        }
+      }.width('100%').padding(18).borderRadius(20).backgroundColor($r('app.color.surface')).margin({ bottom: 8 })
       if (['accepted', 'revision', 'delivered', 'approved', 'paid', 'settled'].includes(text(this.order(), 'status'))) {
         FinanceSummary({ bookId: text(this.order(), 'id') })
       }
@@ -1049,17 +1467,6 @@ struct OpcNetwork {
         this.note(text(line, 'name') + ' × ' + text(line, 'qty') + text(line, 'unit') + ' · ' + amountText(line['priceCents']))
       }, (line: DataRecord) => text(line, 'id'))
       this.orderSupportingRecords()
-      LedgerHeading({ title: '委托操作' })
-      if (!orderActions(this.order(), this.myCode()).length && !this.extraActionIds().length) {
-        this.note('当前状态无待办操作。')
-      }
-      ForEach(orderActions(this.order(), this.myCode()), (action: string, index: number) => {
-        if (index === 0) { this.primary(actionLabel(action), true, () => { this.beginAction(action); }) }
-        else { this.secondary(actionLabel(action), () => { this.beginAction(action); }) }
-      }, (action: string) => action)
-      ForEach(this.extraActionIds(), (action: string) => {
-        this.secondary(actionLabel(action), () => { this.beginAction(action); })
-      }, (action: string) => action)
     }
   }
 
@@ -1103,10 +1510,13 @@ struct OpcNetwork {
       if (this.order()['approvedCost']) { this.costDetails(objectRecord(this.order()['approvedCost']), '已确认') }
     }
     if (recordList(this.order()['events']).length) {
-      LedgerHeading({ title: '协作记录' })
-      ForEach(recordList(this.order()['events']), (row: DataRecord, index: number) => {
-        this.note(text(row, 'at').slice(0, 16) + ' · ' + (text(row, 'message') || text(row, 'note')))
-      }, (row: DataRecord, index: number) => text(row, 'at') + String(index))
+      this.secondary((this.expandedHistory ? '收起' : '查看') + '协作记录 · ' + recordList(this.order()['events']).length,
+        () => { this.expandedHistory = !this.expandedHistory; })
+      if (this.expandedHistory) {
+        ForEach(recordList(this.order()['events']), (row: DataRecord, index: number) => {
+          this.note(text(row, 'at').slice(0, 16) + ' · ' + (text(row, 'message') || text(row, 'note')))
+        }, (row: DataRecord, index: number) => text(row, 'at') + String(index))
+      }
     }
   }
 
@@ -1180,27 +1590,27 @@ struct OpcNetwork {
       this.note('对方将不能再看本单中的共享项目资料。已经发出的附件链接需在云盘另行撤销。')
     }
     if (this.command === 'costPermission') {
-      this.option('允许对方提交制作成本报价', this.draft['allowCost'] === true, () => {
+      this.option('允许对方提交制作成本报价', (): boolean => this.draft['allowCost'] === true, () => {
         this.setField('allowCost', this.draft['allowCost'] !== true); this.reviewed = false;
       })
     }
     if (this.command === 'costApprove') { this.costDetails(objectRecord(this.order()['pendingCost']), '本次需确认') }
     if (this.command === 'costSubmit') { this.costEditor() }
-    this.option('我已核对对象、金额及本次操作影响', this.reviewed, () => { this.reviewed = !this.reviewed; })
+    this.option('我已核对对象、金额及本次操作影响', (): boolean => this.reviewed, () => { this.reviewed = !this.reviewed; })
     this.primary('确认' + (actionLabel(this.command).startsWith('确认') ? actionLabel(this.command).slice(2) : actionLabel(this.command)),
-      this.reviewed, () => { this.submitAction(); })
+      (): boolean => this.reviewed, () => { this.submitAction(); })
   }
 
   @Builder
   costEditor() {
-    this.option('费用已包含在原委托中', this.draft['kind'] === 'included', () => { this.setField('kind', 'included'); this.reviewed = false; })
-    this.option('费用为额外成本', this.draft['kind'] === 'extra', () => { this.setField('kind', 'extra'); this.reviewed = false; })
+    this.option('费用已包含在原委托中', (): boolean => this.draft['kind'] === 'included', () => { this.setField('kind', 'included'); this.reviewed = false; })
+    this.option('费用为额外成本', (): boolean => this.draft['kind'] === 'extra', () => { this.setField('kind', 'extra'); this.reviewed = false; })
     this.secondary(this.selectedFiles.length ? '原件 · ' + text(this.selectedFiles[0], 'name') : '从云盘选择报价文件',
       () => { this.chooseFiles('action'); })
     if (this.selectedFiles.length) {
       this.secondary('提取本地报价明细', () => { this.readCost(false); })
       this.secondary('用豆包读取报价', () => { this.readCost(true); })
-      this.option('将所选报价原件发送给对方', this.draft['shareOriginal'] === true,
+      this.option('将所选报价原件发送给对方', (): boolean => this.draft['shareOriginal'] === true,
         () => { this.setField('shareOriginal', this.draft['shareOriginal'] !== true); this.reviewed = false; })
     }
     ForEach(this.projectDrafts, (row: DataRecord, index: number) => {
@@ -1224,8 +1634,8 @@ struct OpcNetwork {
     FormField({ label: '简短介绍', value: text(this.draft, 'headline'), onValueChange: (value: string) => { this.setField('headline', value); } })
     FormNote({ label: '工作室简介', value: text(this.draft, 'bio'), maxLength: 800,
       onValueChange: (value: string) => { this.setField('bio', value); } })
-    this.option('可接单', this.draft['available'] === true, () => { this.setField('available', this.draft['available'] !== true); })
-    this.option('共享档期忙闲', this.draft['shareBusy'] === true, () => { this.setField('shareBusy', this.draft['shareBusy'] !== true); })
+    this.option('可接单', (): boolean => this.draft['available'] === true, () => { this.setField('available', this.draft['available'] !== true); })
+    this.option('共享档期忙闲', (): boolean => this.draft['shareBusy'] === true, () => { this.setField('shareBusy', this.draft['shareBusy'] !== true); })
     LedgerHeading({ title: '服务与报价' })
     ForEach(recordList(this.draft['services']), (row: DataRecord) => {
       LedgerMenuRow({ title: text(row, 'name'), subtitle: Number(row['priceCents']) ? amountText(row['priceCents']) : '面议',
@@ -1238,7 +1648,7 @@ struct OpcNetwork {
         onChoose: () => { this.beginProfileRow('portfolio', text(row, 'url')); } })
     }, (row: DataRecord) => text(row, 'url'))
     this.secondary('添加作品', () => { this.beginProfileRow('portfolio', ''); })
-    this.primary('核对并发布', true, () => { this.publishProfile(); })
+    this.primary('核对并发布', (): boolean => true, () => { this.publishProfile(); })
   }
 
   @Builder
@@ -1264,52 +1674,73 @@ struct OpcNetwork {
       FormField({ label: '作品名称', value: text(this.rowDraft, 'title'), onValueChange: (value: string) => { this.setRow('title', value); } })
       FormField({ label: '作品链接（HTTPS）', value: text(this.rowDraft, 'url'), onValueChange: (value: string) => { this.setRow('url', value); } })
     }
-    this.primary('保存到主页草稿', true, () => { this.saveProfileRow(); })
+    this.primary('保存到主页草稿', (): boolean => true, () => { this.saveProfileRow(); })
     if (this.rowKey) { this.secondary('移除该项', () => { this.removeProfileRow(); }) }
+  }
+
+  @Builder
+  harmonyHeader() {
+    Row({ space: 8 }) {
+      LedgerBackButton({ onBack: () => { this.back(); } })
+      Text(this.heading()).layoutWeight(1).maxLines(1).minFontSize(14).maxFontSize(20)
+        .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+      PageGuide({ glass: true, topic: 'network' })
+      if (this.screen === 'dashboard' && this.active()) {
+        Button({ type: ButtonType.Circle }) {
+          SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(21)
+            .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
+        }.width(44).height(44).padding(0).backgroundColor(Color.Transparent).systemMaterial(glassButtonMaterial())
+          .accessibilityText('刷新').enabled(!this.busy)
+          .onClick(() => { this.load(); })
+      }
+    }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
   }
 
   build() {
     Column() {
-      Row({ space: 10 }) {
-        LedgerBackButton({ onBack: () => { this.back(); } })
-        Text(this.heading()).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        PageGuide({ topic: 'network' })
-        if (this.screen === 'dashboard' && this.active()) {
-          Button('刷新').height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.accent'))
-            .enabled(!this.busy).onClick(() => { this.load(); })
-        }
-      }.width('100%').padding({ left: 12, right: 16, top: 10, bottom: 12 })
-      if (!this.active() || !this.visible) {
-        LedgerEmpty({ title: '协作工作台已锁定', subtitle: '请返回主页面解锁。' })
-      } else if (this.screen === 'files') {
-        this.chooseFilesView()
-      } else {
-        Scroll(this.body) {
-          Column({ space: 12 }) {
-            if (this.error) {
-              Text(this.error).width('100%').padding(12).borderRadius(12).fontSize(14).lineHeight(22)
-                .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.input_surface'))
-            }
-            if (this.message) { this.note(this.message) }
-            if (this.busy && this.network) { this.note(this.busy) }
-            if (this.network?.cardError) { this.note(this.network.cardError) }
-            if (this.network?.availabilityPending) { this.note('档期暂未更新到柏应，可稍后刷新。') }
-            if (this.screen === 'dashboard') { this.dashboard() }
-            if (this.screen === 'partner') {
-              this.profileFields(this.partner())
-              EnterpriseEntry({ scene: 'risk', lookupText: text(this.partner(), 'name') })
-              if (this.canOrder()) { this.primary('选择服务并发委托', true, () => { this.startOrder(); }) }
-            }
-            if (this.screen === 'order') { this.orderDetail() }
-            if (this.screen === 'create') { this.makeOrder() }
-            if (this.screen === 'review') { this.reviewOrderView() }
-            if (this.screen === 'action') { this.orderAction() }
-            if (this.screen === 'profile') { this.editProfile() }
-            if (this.screen === 'service' || this.screen === 'portfolio') { this.editProfileRow() }
-          }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, bottom: 28 })
-        }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
-      }
-    }.width('100%').height('100%').padding({ top: this.safeTop, bottom: this.safeBottom, left: this.safeLeft, right: this.safeRight })
-      .backgroundColor($r('app.color.canvas'))
+      HdsNavigation() {
+        Column() {
+          if (!this.active() || !this.visible) {
+            Column() {
+              LedgerEmpty({ title: '协作工作台已锁定', subtitle: '请返回主页面解锁。' })
+            }.width('100%').padding({ top: this.safeTop + TITLE_BAR_HEIGHT })
+          } else if (this.screen === 'files') {
+            this.chooseFilesView()
+          } else {
+            Scroll(this.body) {
+              Column({ space: 12 }) {
+                if (this.error) {
+                  Text(this.error).width('100%').padding(12).borderRadius(12).fontSize(14).lineHeight(22)
+                    .fontColor($r('app.color.contract_danger')).backgroundColor($r('app.color.input_surface'))
+                }
+                if (this.message) { this.note(this.message) }
+                if (this.busy && this.network) { this.note(this.busy) }
+                if (this.network?.cardError) { this.note(this.network.cardError) }
+                if (this.network?.availabilityPending) { this.note('档期暂未更新到柏应，可稍后刷新。') }
+                if (this.screen === 'dashboard') { this.dashboard() }
+                if (this.screen === 'join') { this.disconnected() }
+                if (this.screen === 'partner') {
+                  this.profileFields(this.partner(), false)
+                  EnterpriseEntry({ scene: 'risk', lookupText: text(this.partner(), 'name') })
+                }
+                if (this.screen === 'order') { this.orderDetail() }
+                if (this.screen === 'create') { this.makeOrder() }
+                if (this.screen === 'review') { this.reviewOrderView() }
+                if (this.screen === 'action') { this.orderAction() }
+                if (this.screen === 'profile') { this.editProfile() }
+                if (this.screen === 'service' || this.screen === 'portfolio') { this.editProfileRow() }
+              }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: this.safeBottom + 28 })
+            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+          }
+        }.width('100%').height('100%')
+      }.width('100%').height('100%').mode(NavigationMode.Stack)
+        .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
+        .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
+        .bindToScrollable([this.body])
+        .backgroundColor(Color.Transparent)
+    }.width('100%').height('100%')
+      .padding({ left: this.safeLeft, right: this.safeRight })
+      .ignoreLayoutSafeArea([LayoutSafeAreaType.SYSTEM], [LayoutSafeAreaEdge.TOP, LayoutSafeAreaEdge.BOTTOM])
+      .linearGradient({ angle: 165, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.canvas'), 0.30]] })
   }
 }

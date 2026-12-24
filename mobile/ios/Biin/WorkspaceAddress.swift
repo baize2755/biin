@@ -107,3 +107,33 @@ enum WorkspaceConnectionError: LocalizedError {
         }
     }
 }
+
+/// Parse locally before showing a confirmation. Never send the invitation to a navigation URL.
+struct CollaborationInvitation {
+    let origin: String
+    private let value: String
+
+    init?(_ raw: String) {
+        let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.utf8.count <= 600, clean.hasPrefix("https://"),
+              let delimiter = clean.range(of: "/#join="),
+              let authority = try? WorkspaceAddress(String(clean[..<delimiter.lowerBound])),
+              authority.root.absoluteString == String(clean[..<delimiter.lowerBound]),
+              !authority.host.hasSuffix(".localhost"), !authority.host.hasSuffix(".local"),
+              !authority.host.hasSuffix(".internal") else { return nil }
+        let token = clean[delimiter.upperBound...]
+        guard token.utf8.count == 43, token.utf8.allSatisfy({
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }), !clean[..<delimiter.lowerBound].hasSuffix("/") else { return nil }
+        self.origin = authority.root.absoluteString
+        self.value = clean
+    }
+
+    func confirmedPayload(name: String, city: String) -> [String: Any]? {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCity = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...50).contains(trimmedName.utf16.count), trimmedCity.utf16.count <= 40,
+              (trimmedName + trimmedCity).rangeOfCharacter(from: .newlines) == nil else { return nil }
+        return ["invitation": value, "name": trimmedName, "city": trimmedCity, "confirmed": true]
+    }
+}

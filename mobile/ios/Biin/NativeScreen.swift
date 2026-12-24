@@ -20,6 +20,7 @@ struct NativeScreen: View {
     @State private var overviewSession: Int?
     @State private var generation = UUID()
     @State private var needsRefresh = false
+    @State private var compactProjectBar = false
     @State private var showAllReminders = false
     @State private var taxFilter = TaxFilter.all
     @State private var selectedMonth = Date()
@@ -49,12 +50,24 @@ struct NativeScreen: View {
                 content
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let reply, loadedSession == client.session, client.available,
-               section == .projects || (section == .project && !projectID.isEmpty) {
-                ProjectControls(section: section, page: reply, perform: begin)
+        .overlay(alignment: .bottomTrailing) {
+            if let reply, loadedSession == client.session, client.available {
+                if section == .projects && reply.canCreate == true {
+                    FloatingCreateButton(label: "新建项目", identifier: "native-project-create") { begin(.create) }
+                } else if section == .entries && reply.canWrite {
+                    FloatingCreateButton(label: "记一笔", identifier: "native-entry-create") {
+                        client.open(.quickEntry)
+                    }
+                }
             }
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let reply, loadedSession == client.session, client.available,
+               section == .project && !projectID.isEmpty {
+                ProjectControls(page: reply, compact: compactProjectBar, perform: begin)
+            }
+        }
+        .toolbar(section == .project ? .hidden : .automatic, for: .tabBar)
         .disabled(operation != nil)
         .overlay {
             if operation != nil {
@@ -90,14 +103,16 @@ struct NativeScreen: View {
                 }
                 Menu {
                     Button { Task { await refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                    if section == .entries || section == .overview {
+                    if section == .overview && reply?.canRecord == true {
                         Button { client.open(.quickEntry) } label: {
                             Label("记一笔业务", systemImage: "square.and.pencil")
                         }
                     }
                     if section == .projects {
                         Button { client.open(.planner) } label: { Label("智能组队", systemImage: "person.3") }
-                        Button { client.open(.finance) } label: { Label("资金与收益", systemImage: "banknote") }
+                        if reply?.canFinance == true {
+                            Button { client.open(.finance) } label: { Label("资金与收益", systemImage: "banknote") }
+                        }
                     }
                     fullWorkspace
                 } label: {
@@ -155,6 +170,25 @@ struct NativeScreen: View {
                                          Color.indigo.opacity(0.08)],
                                 startPoint: .bottomLeading, endPoint: .topTrailing))
                     }
+                    if reply.canFinance == true {
+                        Section {
+                            Button { client.open(.finance) } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "banknote").font(.title3)
+                                        .frame(width: 42, height: 42).background(Color.accentColor.opacity(0.10), in: Circle())
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("资金与收益").font(.headline).foregroundStyle(.primary)
+                                        Text("进入资金台账，按项目名称核对收付和分配")
+                                            .font(.footnote).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                                }
+                                .padding(.vertical, 10).contentShape(Rectangle())
+                            }
+                            .accessibilityIdentifier("native-project-finance")
+                        }
+                    }
                 } else if !reply.metrics.isEmpty {
                     MetricSummary(fields: reply.metrics)
                 }
@@ -185,8 +219,18 @@ struct NativeScreen: View {
                     .listRowBackground(Color.clear)
             }
         }
+        .modifier(ProjectScrollObserver(enabled: section == .project, compact: $compactProjectBar))
         .listStyle(.insetGrouped)
+        .listSectionSpacing(22)
+        .scrollContentBackground(.hidden)
+        .background(MobileCanvas())
+        .contentMargins(.bottom, showFloatingAction ? 92 : 16, for: .scrollContent)
         .refreshable { await refresh() }
+    }
+
+    private var showFloatingAction: Bool {
+        guard client.available, loadedSession == client.session, let reply else { return false }
+        return (section == .projects && reply.canCreate == true) || (section == .entries && reply.canWrite)
     }
 
     private func destination(_ target: NativeSection) -> some View {
@@ -241,7 +285,8 @@ struct NativeScreen: View {
                         NativeScreen(section: .project, client: client, projectID: item.id)
                     } else {
                         NativeDetail(section: section, item: item, client: client,
-                                     month: month, revision: reply.revision, canWrite: reply.canWrite) {
+                                     month: month, revision: reply.revision, canWrite: reply.canWrite,
+                                     canReport: reply.canReport == true) {
                             needsRefresh.toggle()
                         }
                     }
@@ -372,15 +417,20 @@ struct MetricSummary: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : 128),
+        let single = typeSize >= .xxLarge || fields.contains { $0.value.count > 12 }
+        LazyVGrid(columns: [GridItem(single ? .flexible() : .adaptive(minimum: 150),
                                      spacing: 16, alignment: .topLeading)], alignment: .leading, spacing: 20) {
             ForEach(fields.indices, id: \.self) { index in
                 let metric = fields[index]
                 VStack(alignment: .leading, spacing: 6) {
                     Text(metric.label).font(.subheadline).foregroundStyle(.secondary)
-                    Text(metric.value).font(.title3.weight(.semibold)).monospacedDigit()
+                    let amount = Text(metric.value).font(.title3.weight(.semibold)).monospacedDigit()
                         .foregroundStyle(index == 0 ? Color.accentColor : Color.primary)
-                        .lineLimit(1).minimumScaleFactor(0.3).allowsTightening(true)
+                        .fixedSize(horizontal: true, vertical: false)
+                    ViewThatFits(in: .horizontal) {
+                        amount
+                        ScrollView(.horizontal) { amount }
+                    }
                 }
                 .accessibilityElement(children: .combine)
             }

@@ -70,7 +70,7 @@ final class SyntheticWebView extends WebView {
         firstPoll = true;
         String encoded = args.substring(start + PAYLOAD.length(), args.length() - 2);
         payload = new JSONObject(new JSONArray("[" + encoded + "]").getString(0));
-        if (List.of("createLead", "createEvent", "markTax").contains(action)) {
+        if (List.of("createLead", "createEvent", "markTax", "joinNetwork").contains(action)) {
             mutations.add(action);
             writes.add(payload);
         }
@@ -85,7 +85,7 @@ final class SyntheticWebView extends WebView {
         String key = action.equals("weather") && payload.length() == 0 ? "cities" : action;
         JSONObject response;
         if (failure != null) response = failure;
-        else if (key.equals("projectAction")) response = new JSONObject().put("ok", true);
+        else if (key.equals("projectAction") || key.equals("contactReport")) response = new JSONObject().put("ok", true);
         else if (key.equals("guide")) {
             boolean ai = payload.getBoolean("generate");
             if (ai) generated++;

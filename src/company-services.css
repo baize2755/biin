@@ -68,3 +68,79 @@ button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
  .qcc-control:has(>button.qcc-trigger)>:is(input,select){min-height:44px}
  .qcc-control>button.qcc-trigger{width:42px;right:1px}
 }
+
+/* Company review and saved reports */
+.qcc-dialog small.qcc-age,.qcc-sheet small.qcc-age{display:flex;gap:5px;align-items:center;color:#667283;font-size:12px;line-height:1.6;font-weight:400}
+.qcc-dialog .qcc-history-button,.table-scroll button.qcc-history-button{font-size:12px;color:#325788;display:flex;margin:0;padding:4px 0;background:none;border:none}
+.table-scroll button.qcc-history-button:hover,.qcc-dialog .qcc-history-button:hover{color:#2358af;text-decoration:underline}
+.qcc-dialog .qcc-no-match{color:#495e78;background:#f4f7fb;padding:12px;border-radius:12px}
+.qcc-dialog .qcc-generate{display:grid;gap:6px;margin:6px 0}
+.qcc-dialog .qcc-generate button{background:linear-gradient(115deg,#394fa4,#4865b1);border:none}
+.qcc-dialog .qcc-sections{display:grid;gap:0;margin:6px 0}
+.qcc-dialog .qcc-sections h4,.qcc-dialog .qcc-analysis h4{margin:0 0 8px;font-size:15px;font-weight:650;color:#192d47}
+.qcc-dialog .qcc-sections details{width:100%;border:0;border-bottom:1px solid #dfe7ef;margin:0;padding:0}
+.qcc-dialog .qcc-sections summary{padding:12px 0;min-height:48px;display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;font-size:15px;font-weight:600;list-style:none;color:#264775}
+.qcc-dialog .qcc-sections summary::-webkit-details-marker{display:none}
+.qcc-dialog .qcc-sections details[open] summary svg{transform:rotate(180deg)}
+.qcc-dialog .qcc-sections details>p{padding-bottom:14px}
+.qcc-dialog .qcc-record{border-left:2px solid #c8d6eb;padding-left:12px;margin:10px 0 16px}
+.qcc-dialog .qcc-record>strong{font-size:13px;color:#445875}
+.qcc-dialog dl.qcc-data{display:block;margin:0 0 14px;background:#f5f8fc;border-radius:14px;padding:4px 14px}
+.qcc-dialog .qcc-record dl.qcc-data{background:none;padding:0}
+.qcc-dialog dl.qcc-data>div{display:grid;grid-template-columns:minmax(0,32%) minmax(0,1fr);gap:14px;align-items:baseline;padding:9px 0;font-size:14px}
+.qcc-dialog dl.qcc-data>div+div{border-top:1px solid #e1e8f1}
+.qcc-dialog .qcc-data dt{font-size:13px;color:#52657f}
+.qcc-dialog .qcc-data dd{font-weight:500;margin:0;white-space:pre-line;font-variant-numeric:tabular-nums;color:#192d47}
+.qcc-dialog.qcc-sheet{width:min(714px,calc(100% - 28px));padding:0 28px 28px;border-radius:24px}
+.qcc-sheet>header{gap:12px;padding-block:16px}
+.qcc-sheet>header h2{font-size:17px;flex:1;margin:0;outline:none}
+.qcc-sheet>header button{width:40px;height:40px;border-radius:50%}
+.qcc-paper{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.qcc-sheet .qcc-cover{padding:22px;border-radius:20px;background:linear-gradient(120deg,#eeeefe 0%,#edf6fc 55%,#e1f6f0 100%)}
+.qcc-sheet .qcc-cover>p:first-child{display:flex;align-items:center;gap:7px;color:#354da4;font-weight:600}
+.qcc-sheet .qcc-cover h3{font-size:clamp(20px,3vw,26px);line-height:1.45;margin:8px 0;color:#192d47}
+.qcc-sheet .qcc-cover small{margin-top:6px}
+.qcc-sheet .qcc-analysis{padding:0 4px 22px;border-bottom:1px solid #dde6ee}
+.qcc-sheet .qcc-analysis h3,.qcc-sheet .qcc-snapshot h3{display:flex;gap:8px;align-items:center;font-size:18px;color:#263b70;margin:0 0 10px}
+.qcc-sheet .qcc-analysis h3 svg{color:#6555bf}
+.qcc-sheet .qcc-analysis p,.qcc-sheet .qcc-snapshot>p{font-size:15px;line-height:1.8;color:#334760;margin-bottom:12px}
+.qcc-sheet .qcc-analysis h4{margin-top:18px}
+.qcc-sheet .qcc-paper :is(ul,ol){margin:0 0 16px;padding-left:22px;line-height:1.7;font-size:15px;color:#334760}
+.qcc-sheet .qcc-paper li+li{margin-top:7px}
+.qcc-sheet .qcc-paper li::marker{color:#34569a;font-weight:600}
+.qcc-sheet .qcc-list button{width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:white;padding:16px 4px;border-radius:0;border-width:0 0 1px;white-space:normal}
+.qcc-sheet .qcc-list button:hover{background:#f6f8fc}
+.qcc-list button>span{flex:1;min-width:0;display:grid;gap:5px}
+.qcc-list strong{font-size:16px;color:#192d47}
+.qcc-list button>span>span{color:#52657f;font-size:13px;font-weight:400}
+@media(max-width:560px){
+ .qcc-dialog.qcc-sheet{width:100%;max-height:94dvh;margin:auto 0 0;border-radius:22px 22px 0 0;padding:0 18px max(24px,env(safe-area-inset-bottom))}
+ .qcc-sheet .qcc-cover{padding:16px}
+ .qcc-sheet .qcc-cover h3{font-size:20px}
+ .qcc-sheet .qcc-list button{gap:8px}
+ .qcc-sheet header button{height:44px;width:44px}
+ .qcc-dialog .qcc-history-button,.table-scroll button.qcc-history-button{min-height:44px}
+}
+
+.qcc-sections .qcc-switch{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.qcc-dialog .qcc-switch button{flex:1 1 auto;gap:3px;padding:8px 6px;min-height:40px;border-radius:12px;color:#405678;border:none;background:#f3f6fb}
+.qcc-dialog .qcc-switch button[aria-pressed=true]{color:#fff;background:#354da4}
+.qcc-switch i{display:block;width:6px;height:6px;border-radius:50%;background:#c75020}
+.qcc-switch [aria-pressed=true] i{background:#ffcd9f}
+.qcc-sections summary>span{flex:1}
+.qcc-sections summary>strong{font-size:13px;color:#61728a;font-weight:500}
+.qcc-sections summary>strong.qcc-alert{background:#fff2df;color:#98400f;padding:3px 10px;border-radius:12px}
+@media(max-width:430px){.qcc-dialog .qcc-switch button{min-height:44px;flex-basis:44%}}
+.qcc-sheet .qcc-toolbar{display:flex;justify-content:space-between;gap:10px;margin-bottom:-6px}
+.qcc-sheet .qcc-toolbar button{min-height:40px}
+.qcc-dialog .qcc-generate{gap:9px;padding:14px 16px;border-radius:16px;background:linear-gradient(110deg,#eff1ff,#ebf9f6)}
+
+.company-services .qcc-service{gap:8px;border:1px solid #dfe9ee;border-radius:16px;background:linear-gradient(115deg,#f7fafc,#f7fbfa);padding:10px 18px 17px}
+.qcc-provider-heading,.qcc-allowance{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qcc-provider-heading .qcc-source{color:#5a6980;background:#e9edf2;font-weight:550;font-size:12px;border-radius:30px;padding:4px 9px}
+.qcc-provider-heading .qcc-source[data-enabled=true]{background:#dff2ec;color:#086655}
+.company-services button.qcc-manage{box-shadow:none;min-height:42px;margin-left:auto;font-weight:550;color:#2855a0;background:none;padding:5px 7px;font-size:13px;border:0}
+.company-services button.qcc-manage:hover{background:#e5edf9}
+.qcc-allowance{font-size:14px;font-variant-numeric:tabular-nums;gap:16px;color:#42546b}
+.qcc-allowance strong{color:#183554;font-weight:600}
+.qcc-options{display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr);padding-top:14px;margin-top:6px;border-top:1px solid #dce7ef}

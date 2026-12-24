@@ -46,6 +46,7 @@ function commerceRecords(reply: DataRecord, field: string): DataRecord[] {
 
 @Component
 export struct CommerceWorkspace {
+  contentScroller: Scroller = new Scroller();
   @Prop @Watch('onSectionChanged') section: string = 'opportunities';
   @Prop @Watch('onBackRequest') backRequest: number = 0;
   @Link mode: string;
@@ -923,7 +924,7 @@ export struct CommerceWorkspace {
 
   build() {
     Column() {
-      Scroll() {
+      Scroll(this.contentScroller) {
         Column({ space: 12 }) {
           if (this.loading && !this.loaded) {
             LoadingProgress().width(24).height(24).color($r('app.color.accent'))

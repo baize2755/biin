@@ -146,14 +146,15 @@ test('attachment upload keeps the original filename, MIME type and multipart fie
 });
 
 test('AI recognition requests allow the workspace model deadline without lengthening normal requests', async () => {
-  const h = clientHarness(Array.from({ length: 6 }, () => reply({})));
+  const h = clientHarness(Array.from({ length: 7 }, () => reply({})));
+  await h.client.workspacePost('/ledger/api/opc/company',{action:'generate'});
   await h.client.recognizeContactText('合成往来方');
   await h.client.recognize('12345678-1234-1234-1234-123456789012');
   await h.client.reimbursementReceipt('sample');
   await h.client.contractAction('analyze', {});
   await h.client.projectAction('recognize', {});
   await h.client.page('');
-  assert.deepEqual(h.calls.map(call => call.options.readTimeout), [210000, 210000, 210000, 210000, 300000, 20000]);
+  assert.deepEqual(h.calls.map(call => call.options.readTimeout), [210000, 210000, 210000, 210000, 210000, 300000, 20000]);
 });
 
 function authReply(actor = adminActor) {

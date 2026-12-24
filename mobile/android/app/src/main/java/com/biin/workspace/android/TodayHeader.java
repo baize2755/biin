@@ -69,10 +69,11 @@ final class TodayHeader extends LinearLayout {
         LocalDate date;
         try { date = LocalDate.parse(day); }
         catch (DateTimeParseException invalid) { date = WorkspaceDates.today(); }
-        hello.addView(host.text(WorkspaceDates.day(date), 14, host.muted, false));
-        greeting = host.text(data.optString("greeting", "你好"), 29, host.text, true);
-        host.addBlock(hello, greeting, 3, -2);
-        boolean large = host.getResources().getConfiguration().fontScale >= 1.3f;
+        hello.addView(host.text(WorkspaceDates.day(date), 13, host.muted, false));
+        greeting = host.text(data.optString("greeting", "你好"), 23, host.text, true);
+        host.addBlock(hello, greeting, 6, -2);
+        boolean large = host.getResources().getConfiguration().fontScale >= 1.3f
+                || host.getResources().getConfiguration().screenWidthDp < 346;
         if (large) top.setOrientation(VERTICAL);
         top.addView(hello, large ? new LayoutParams(-1, -2) : new LayoutParams(0, -2, 1));
 
@@ -90,22 +91,22 @@ final class TodayHeader extends LinearLayout {
             chooseCity();
         });
         icon = new Sky(host);
-        forecast.addView(icon, new LayoutParams(host.dp(65), host.dp(55)));
+        forecast.addView(icon, new LayoutParams(host.dp(58), host.dp(52)));
         LinearLayout reading = host.column();
         reading.setGravity(Gravity.END);
-        temperature = host.text("", 23, host.text, true);
+        temperature = host.text("", 20, host.text, true);
         caption = host.text("", 13, host.accent, false);
         reading.addView(temperature);
         reading.addView(caption);
         forecast.addView(reading, new LayoutParams(-2, -2));
         top.addView(forecast, large ? new LayoutParams(-2, -2) : new LayoutParams(0, -2, 1.22f));
-        host.addBlock(this, top, 4, -2);
+        host.addBlock(this, top, 10, -2);
         LinearLayout brief = new LinearLayout(host);
         brief.setGravity(Gravity.CENTER_VERTICAL);
         if (large) brief.setOrientation(VERTICAL);
-        summary = host.text("", 15, host.text, false);
+        summary = host.text("", 13, host.muted, false);
         if (Build.VERSION.SDK_INT >= 29) summary.setBreakStrategy(LineBreaker.BREAK_STRATEGY_BALANCED);
-        summary.setLineSpacing(host.dp(3), 1f);
+        summary.setLineSpacing(host.dp(4), 1f);
         summary.setGravity(Gravity.CENTER_VERTICAL);
         summary.setMinHeight(host.dp(48));
         summary.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_star, 0, 0, 0);
@@ -116,12 +117,12 @@ final class TodayHeader extends LinearLayout {
         askButton.setPadding(host.dp(10), 0, host.dp(2), 0);
         askButton.setMinWidth(host.dp(48));
         askButton.setMinimumWidth(host.dp(48));
-        askButton.setTextSize(14);
+        askButton.setTextSize(13);
         askButton.setBackground(host.buttonBackground(Color.TRANSPARENT));
         askButton.setOnClickListener(ignored -> ask());
         brief.addView(askButton, new LayoutParams(-2, -2));
         bind(data);
-        host.addBlock(this, brief, 8, -2);
+        host.addBlock(this, brief, 14, -2);
         if (follow) locate(false);
         else if (city.isEmpty()) display("", "添加天气", "");
         else loadCity(city, false);

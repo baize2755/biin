@@ -7,3 +7,6 @@
 /app/*.iml
 *.jks
 *.keystore
+
+# Verified local printer SDK, kept outside app and Gradle inputs.
+/vendor/LPAPI/

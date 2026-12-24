@@ -212,3 +212,61 @@ test('企查查参考价按来源独立保存，允许免费项，拒绝无效�
   assert.equal(qcc.configured,true);
   assert.equal(calls,0);
 });
+
+test('已授权的企查查和豆包默认使用中台，不预扣额度。明确选择自有后跨重启保留，不跟随新成员身份', async t=>{
+ const {studio,admin}=await fixture(t,{query:async()=>{throw Error('不应调用')}});
+ const a=await studio('默认来源合成工作室');
+ const {code,services}=a;
+ initWorkspaceAI(a.root,a.safe,id=>id==='owner',services);
+ admin({action:'save',provider:'doubao',key:key()});
+ admin({action:'save',provider:'qcc',key:key(),secret:key()});
+ const limit={action:'grant',code,qcc:3,doubao:2,scenes:['report'],revision:0};
+ admin(limit);
+ const status=await services.manage({action:'status'});
+ assert.equal(status.qcc.source,'hub');
+ assert.equal(status.doubao.source,'hub');
+ assert.equal(status.grants.usedQcc,0);
+ assert.equal(status.grants.usedDoubao,0);
+ await services.manage(source('qcc','local'));
+ const fresh=workspaceServices(a.settings);
+ const preference=await fresh.manage({action:'grants'});
+ assert.equal(preference.qcc.source,'local');
+ assert.equal(preference.doubao.source,'hub');
+ admin({...limit,doubao:0,revision:1});
+ const revoked=await fresh.manage({action:'status'});
+ assert.equal(revoked.doubao.source,'hub');
+ assert.equal(revoked.grants.doubao,0);
+ const b=await studio('保留自有密钥');
+ admin({...limit,code:b.code});
+ await b.services.manage({action:'save',key:key(),secret:key()});
+ const old=await b.services.manage({action:'status'});
+ assert.equal(old.qcc.source,'local');
+ await b.services.manage(source('qcc','hub'));
+ assert.equal((await b.services.manage({action:'status'})).qcc.source,'hub');
+});
+
+test('中台返回慢时以最新的手动选择为准，授权读取失败时不掩盖当前来源',async t=>{
+ const {studio}=await fixture(t,{});
+ const a=await studio('合成慢响应');
+ let release,offline=false,queries=0;
+ const waiting=new Promise(resolve=>{release=resolve});
+ const opc={providerIdentity:()=>a.code,callProvider:async body=>{
+  assert.equal(body.action,'grants');
+  queries++;
+  if(offline)throw Object.assign(Error('offline'),{status:422});
+  await waiting;
+  return {grants:{qcc:10,doubao:0,scenes:['risk']}};
+ }};
+ const api=workspaceServices({...a.settings,opc});
+ const first=api.manage({action:'status'}),second=api.manage({action:'status'});
+ await api.manage(source('qcc','local'));
+ release();
+ for(const reply of await Promise.all([first,second]))assert.equal(reply.qcc.source,'local');
+ assert.equal(queries,1);
+ await api.manage(source('qcc','hub'));
+ offline=true;
+ const offlineState=await api.manage({action:'status'});
+ assert.equal(offlineState.qcc.source,'hub');
+ assert.equal(offlineState.grants,undefined);
+ await assert.rejects(api.manage({action:'grants'}),{status:422});
+});

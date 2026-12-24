@@ -28,6 +28,27 @@ enum WorkspaceAddressTests {
         }
 
         let address = try WorkspaceAddress("studio.example.org:8443")
+        let token = String(repeating: "x", count: 41) + "_-"
+        let origin = "https://studio.example.org:8443"
+        let invitation = origin + "/#join=" + token
+        guard let parsed = CollaborationInvitation(invitation) else { preconditionFailure("valid invitation") }
+        precondition(parsed.origin == origin)
+        let payload = parsed.confirmedPayload(name: " 示例工作室 ", city: "")
+        precondition(payload?["confirmed"] as? Bool == true && payload?["invitation"] as? String == invitation)
+        precondition(payload?["name"] as? String == "示例工作室")
+        precondition(parsed.confirmedPayload(name: " ", city: "") == nil)
+        precondition(parsed.confirmedPayload(name: "示例\n工作室", city: "") == nil)
+        precondition(parsed.confirmedPayload(name: String(repeating: "名", count: 51), city: "") == nil)
+        precondition(parsed.confirmedPayload(name: "工作室", city: String(repeating: "市", count: 41)) == nil)
+        for bad in ["http://studio.example.org", "https://127.0.0.1", "https://studio.local",
+                    "https://name@studio.example.org", origin + "/", origin + "/path", origin + "?key=1"] {
+            precondition(CollaborationInvitation(bad + "/#join=" + token) == nil)
+        }
+        for bad in [invitation + "x", String(invitation.dropLast()), origin + "/#other=" + token,
+                    String(invitation.dropLast()) + ".", invitation + "?next=example"] {
+            precondition(CollaborationInvitation(bad) == nil)
+        }
+
         let allowed = [
             "https://studio.example.org:8443/ledger/access/",
             "https://studio.example.org:8443/ledger/#projects",
@@ -53,6 +74,6 @@ enum WorkspaceAddressTests {
         precondition(!address.isDownload(URL(string: "https://other.example.org:8443/ledger/api/files/one")!))
         precondition(address.isWorkspaceBlob(URL(string: "blob:https://studio.example.org:8443/f7eefc2a-5d7f-49b0-bfc0-fe93fc29b9d7")!))
         precondition(!address.isWorkspaceBlob(URL(string: "blob:https://other.example.org:8443/f7eefc2a-5d7f-49b0-bfc0-fe93fc29b9d7")!))
-        print("PASS \(valid.count + invalid.count + allowed.count + forbidden.count + 4) iOS Foundation workspace address cases")
+        print("PASS \(valid.count + invalid.count + allowed.count + forbidden.count + 4) iOS Foundation workspace address cases plus collaboration invitation and consent checks")
     }
 }

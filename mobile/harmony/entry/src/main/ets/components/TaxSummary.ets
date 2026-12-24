@@ -80,7 +80,7 @@ export struct TaxSummary {
             Text(homeText(this.label || '正在核对工作室日程…', this.masked)).fontSize(14).lineHeight(22).textAlign(TextAlign.Start)
               .fontColor(this.urgent ? $r('app.color.contract_danger') : $r('app.color.text_secondary')).width('100%')
           }.layoutWeight(1)
-          Image($r('app.media.contract_forward')).width(16).height(16).accessibilityLevel('no')
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }.width('100%')
       }.type(ButtonType.Normal).padding(20).width('100%').backgroundColor($r('app.color.surface'))
         .borderRadius(20).margin({ bottom: 16 }).onClick(() => { this.onOpen(); })

@@ -26,7 +26,7 @@ for(const subnet of ['0.0.0.0/8','10.0.0.0/8','100.64.0.0/10','127.0.0.0/8','169
 export async function remote(origin,op,envelope){
  const url=new URL('/v1/'+op,validateOrigin(origin));
  const local=url.protocol==='http:';
- const options={agent:false,method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(op==='providers'?120000:12500)};
+ const options={agent:false,method:'POST',headers:{'content-type':'application/json'},signal:AbortSignal.timeout(op==='providers'?(envelope?.data?.action==='grants'?4500:120000):12500)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
  if(!local){
   const host=url.hostname.replace(/^\[|\]$/g,'');

@@ -7,7 +7,7 @@ enum NativeReplyTests {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
         let expected: Set<String> = [
-            "overview", "projects", "project", "calendar", "entries", "contacts", "leads",
+            "overview", "network", "projects", "project", "calendar", "entries", "contacts", "leads",
             "tax", "contracts", "drive", "reimbursements", "createLead", "markTax",
             "createEvent", "readOnlyCalendar", "weather", "brief", "cities"
         ]
@@ -26,6 +26,15 @@ enum NativeReplyTests {
         precondition(home.dashboardAmounts.map(\.value) == [
             "¥261,890.00", "¥151,745.29", "¥42,000.00", "¥168,000.00", "¥68,460.00", "¥281,630.00"
         ])
+        precondition(home.canRecord == true && home.recentEntries?.first?.amount == "¥28.00")
+        precondition(pages["entries"]?.canWrite == true && pages["contacts"]?.canReport == true)
+        precondition(pages["project"]?.canFinance == true && pages["projects"]?.canFinance == true)
+        guard let collaboration = pages["network"] else { preconditionFailure("network missing") }
+        precondition(collaboration.connected == true && !collaboration.mayJoinNetwork)
+        precondition(collaboration.collaborationOrders.count == 2 && collaboration.pendingOrders.count == 1)
+        precondition(collaboration.pendingOrders.first?.kind == "received")
+        precondition(collaboration.collaborationOrders.last?.kind == "sent")
+        precondition(collaboration.members?.first?.id == collaboration.pendingOrders.first?.ref)
         precondition(home.canWrite && home.revision == pages["leads"]?.revision)
         precondition(home.canAsk == true && home.ai == false && home.summary?.isEmpty == false)
         precondition(home.agenda?.count == 3 && home.projects?.count == 3)
@@ -93,15 +102,37 @@ enum NativeReplyTests {
         precondition(ProjectOperation.entry.payload(for: .project, id: "p1", permissions: limited) == nil)
         precondition(ProjectOperation.contracts.payload(for: .project, id: "p1", permissions: limited) != nil)
         precondition(ProjectOperation.entry.topic == .entry && ProjectOperation.edit.topic == .projectForm)
-        precondition(GuideTopic.allCases.count == 19)
+        precondition(GuideTopic.allCases.count == 20)
         precondition(GuideTopic.allCases.allSatisfy {
             !$0.guidance.title.isEmpty && !$0.guidance.attention.isEmpty && !$0.guidance.steps.isEmpty
         })
         precondition(GuideTopic(rawValue: "user-text") == nil)
 
+        func order(_ id: String, _ direction: String, _ done: Bool = false) -> WorkspaceItem {
+            WorkspaceItem(id: id, title: "委托", subtitle: "伙伴", detail: "核对", status: "", amount: "",
+                          date: "", end: "", kind: direction, ref: "", fromTime: "", toTime: "",
+                          note: "pending", done: done, fields: [])
+        }
+        var network = WorkspaceReply(ok: true, status: 200, error: "", title: "", subtitle: "",
+                                     revision: 0, canWrite: false, metrics: [],
+                                     items: [order("a", "sent"), order("b", "received"),
+                                             order("c", "sent", true), order("d", "unknown"), order("", "sent")])
+        precondition(network.collaborationOrders.isEmpty && !network.mayJoinNetwork)
+        network.connected = true
+        network.canJoin = true
+        precondition(network.pendingOrders.map(\.id) == ["a", "b"])
+        precondition(network.collaborationOrders.count == 3 && !network.mayJoinNetwork)
+        network.revoked = true
+        precondition(network.pendingOrders.isEmpty && !network.mayJoinNetwork)
+        network.canJoin = false
+        precondition(!network.mayJoinNetwork)
+        network.connected = false
+        network.canJoin = true
+        precondition(network.mayJoinNetwork && network.collaborationOrders.isEmpty)
+
         let instant = ISO8601DateFormatter().date(from: "2026-12-31T16:10:00Z")!
         precondition(WorkspaceDates.day(instant) == "2027-01-01")
         precondition(WorkspaceDates.time(instant) == "00:10")
-        print("PASS 18 shared responses, 5 scoped project operations, 19 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
+        print("PASS 19 shared responses, 5 scoped project operations, network states, 20 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
     }
 }

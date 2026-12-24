@@ -64,7 +64,7 @@ export struct ProjectSchedule {
             .fontSize(12).lineHeight(18).fontColor(this.tone(scheduleTone(task))).width('100%')
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (!this.readOnly) {
-          Text('›').fontSize(23).fontColor($r('app.color.text_secondary'))
+          SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }
       }.width('100%')
   }
@@ -124,11 +124,11 @@ export struct ProjectSchedule {
       if (!this.listMode) {
         Column({ space:5 }) {
           Row() {
-            Button('‹').width(44).height(44).fontSize(22).fontColor($r('app.color.text_primary'))
+            Button() { SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(18).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no') }.width(44).height(44).padding(0)
               .backgroundColor(Color.Transparent).accessibilityText('上个月').onClick(() => { this.moveMonth(-1); })
             Text(monthLabel(this.displayedMonth())).fontSize(17).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary')).textAlign(TextAlign.Center).layoutWeight(1)
-            Button('›').width(44).height(44).fontSize(22).fontColor($r('app.color.text_primary'))
+            Button() { SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(18).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no') }.width(44).height(44).padding(0)
               .backgroundColor(Color.Transparent).accessibilityText('下个月').onClick(() => { this.moveMonth(1); })
           }.width('100%')
           Row({ space:2 }) {

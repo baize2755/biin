@@ -8,12 +8,16 @@ struct NativeDetail: View {
     let month: String
     let revision: Int
     let canWrite: Bool
+    var canReport = false
     let refresh: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
     @State private var sending = false
     @State private var failure: String?
+
+    @State private var openingReport = false
+    @State private var reportIssue = false
 
     private var markLabel: String { item.done ? "撤销完成登记" : "登记已完成" }
 
@@ -89,12 +93,42 @@ struct NativeDetail: View {
         .navigationTitle(section.title)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(sending)
+        .scrollContentBackground(.hidden)
+        .background(MobileCanvas())
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if section == .contacts && canReport && !item.id.isEmpty {
+                    Button { openingReport = true } label: {
+                        Label("综合调查报告", systemImage: "magnifyingglass")
+                    }
+                    .disabled(openingReport || !client.available)
+                    .accessibilityIdentifier("native-contact-report")
+                    .accessibilityHint("只打开预填页面。在线查询需另行确认，可能产生费用。")
+                }
                 WorkspaceGuide(topic: section == .project ? .lifecycle : GuideTopic(rawValue: section.id) ?? .general,
                                client: client)
                     .disabled(sending)
             }
+        }
+        .task(id: openingReport) {
+            guard openingReport else { return }
+            defer { openingReport = false }
+            guard section == .contacts, canReport, client.available, !item.id.isEmpty else { return }
+            do {
+                let prepared = try await client.request("contactReport", ["id": item.id])
+                try Task.checkCancellation()
+                if prepared.ok { client.revealReport() }
+                else { reportIssue = true }
+            } catch is CancellationError {
+                return
+            } catch {
+                if !Task.isCancelled { reportIssue = true }
+            }
+        }
+        .alert("无法打开综合调查报告", isPresented: $reportIssue) {
+            Button("知道了") {}
+        } message: {
+            Text("请核对工作室权限，确认没有未完成的表单后重试。此操作不会自行发起付费查询。")
         }
     }
 

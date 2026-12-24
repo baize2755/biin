@@ -278,3 +278,120 @@ test('QCC 886 同一页并发复用，换页、换词、换授权或切换 410 �
   assert.equal((await ask(1)).cached,false);
   assert.equal(calls.length,6);
 });
+
+const section = (report,title)=>report.sections.find(item=>item.title===title);
+const valueOf = (fields,label)=>fields?.find(item=>item.label===label)?.value;
+
+test('QCC 2006 逐项展示十八类总数及明细，清算组不折算为事件数，单条与累计金额分开',async()=>{
+  const data={...company,InsuredCount:'0',Liquidation:{Leader:'private',Member:'private'}};
+  const examples = [
+    ['ShiXin','失信被执行人',{CaseNo:'甲号',Amount:'1200.40',ExecuteCourt:'样例法院'}],
+    ['ZhiXing','被执行人',{CaseNo:'乙号',BiaoDi:36}],
+    ['AdminPenalty','行政处罚',{DocNo:'文书甲',PunishOffice:'样例机关',PunishAmt:0}],
+    ['Exception','经营异常',{AddOffice:'样例机关',AddReason:'未按期公示'}],
+    ['ChattelMortgage','动产抵押',{RegisterNo:'甲号',SecureClaimsAmount:'50 万元',Pledger:['private']}],
+    ['EquityPledge','股权出质',{RegisterNo:'乙号',PledgedAmount:'3 万股',PledgeeList:['private']}],
+    ['SeriousIllegal','严重违法',{AddDate:'2024-01-02',AddReason:'样例事由'}],
+    ['EquityFreeze','股权冻结',{FreezeStartDate:'2024-03-01',BeExecuted:'private'}],
+    ['JudicialSale','司法拍卖',{CaseNo:'丙号',AuctionTime:'2024 年 7 月'}],
+    ['Bankruptcy','破产重整',{CaseNo:'丁号',ApplicantList:['private']}],
+    ['Sumptuary','限制高消费',{CaseNo:'戊号',RelatedName:'private'}],
+    ['EnvPunishment','环保处罚',{DocNo:'文书乙',PunishDate:'2024-02-01'}],
+    ['TaxOweNotice','欠税公告',{DataType:2,Title:'税种一',OweAmount:'130.70',Amount:'90000',LateFee:'3'}],
+    ['TaxIllegal','税收违法',{CaseNature:'案例',TaxGov:'样例税务机关'}],
+    ['TaxAbnormal','税务非正常户',{AddDate:'2024-04-01',TaxNo:'private'}],
+    ['TaxHurry','税务催缴',{TaxOwedAmt:'50',DeadlineDate:'2024-01-30'}],
+    ['TaxReminder','税务催报',{TaxCategory:'税种二',PeriodStartDate:'2024-01-01'}],
+    ['PublicSecurityNotice','公安通告',{CaseReason:'案例',PublishOffice:'样例发布机关'}]
+  ];
+  for (const [key,,row] of examples) {
+    data[key]={TotalCount:'36',TotalAmount:'0.60',DataList:Array.from({length:4},()=>({...row,Id:'private'}))};
+  }
+  const page=await call('report',reply(wrapped(data)));
+  assert.equal(page.risks.length,19);
+  for (const [,title] of examples) {
+    const group=section(page,title);
+    assert.equal(valueOf(group.fields,'总条数'),'36 条',title);
+    assert.equal(group.records.length,3,title);
+    assert.ok(group.records.every(record=>record.length>0));
+  }
+  assert.equal(valueOf(section(page,'清算信息').fields,'总条数'),'未提供');
+  assert.ok(!page.missing.includes('清算信息'));
+  assert.ok(page.risks.some(text=>text.includes('清算组')));
+  assert.equal(valueOf(section(page,'失信被执行人').fields,'涉案总金额'),'0.60 万元');
+  assert.equal(valueOf(section(page,'失信被执行人').records[0],'涉案金额（元）'),'1200.40');
+  assert.equal(valueOf(section(page,'行政处罚').records[0],'处罚金额（元）'),'0');
+  assert.equal(valueOf(section(page,'欠税公告').records[0],'欠税金额（元）'),'130.70');
+  assert.doesNotMatch(JSON.stringify(page),/private|90000|must be dropped/);
+});
+
+test('QCC 2006 只按约定路径读同一主体的风险，核对大小写、分组、未提供、明确零和矛盾记录',async()=>{
+  const data={
+    basicInfo:{companyName:Name,unifiedSocialCreditCode:CreditCode,regStatus:'存续'},
+    insuredCount:'56 人',
+    riskInfo:{
+      taxRisk:{
+        taxOweNotice:{data:{totalCount:1,dataList:[{dataType:'1',amount:'15',newAmount:'5.00',oweAmount:'888'}]}},
+        tax_reminder:{total_count:0,data_list:[]},
+        taxHurry:{paging:{totalRecords:45},records:[{taxCategory:'样例'}]},
+        TaxIllegal:{TotalCount:0,DataList:[{CaseNature:'需复核'}]}
+      },
+      judicialRisk:{zhiXing:{List:[{CaseNo:'已返回明细'}]},ShiXin:{TotalCount:'0'}},
+      operatingRisk:{Name:'其他企业',Exception:{TotalCount:19}}
+    },
+    InvestmentList:[{Name:'其他公司',AdminPenalty:{TotalCount:200}}],
+    BankInfo:{Name:'另一个主体',TaxAbnormal:{TotalCount:3}},
+    EquityFreeze:{TotalCount:-1,DataList:[]},
+    Bankruptcy:{TotalCount:2,DataList:[{CaseNo:'甲'},{CaseNo:'乙'},{CaseNo:'丙'}]}
+  };
+  const page=await call('report',reply({verifyResult:1,data}));
+  assert.equal(page.companies[0].creditCode,CreditCode);
+  assert.equal(page.insured,'56 人（年度未提供）');
+  assert.equal(valueOf(section(page,'税务催报').fields,'总条数'),'0 条');
+  assert.equal(valueOf(section(page,'税务催缴').fields,'总条数'),'45 条');
+  assert.equal(valueOf(section(page,'欠税公告').records[0],'当期新发生欠税（元）'),'5.00');
+  for (const title of ['税收违法','被执行人','行政处罚','经营异常','税务非正常户','股权冻结','破产重整']) {
+    assert.equal(valueOf(section(page,title).fields,'总条数'),'未提供',title);
+    assert.ok(page.missing.includes(title),title);
+  }
+  assert.ok(section(page,'被执行人').records.length===1);
+  assert.match(valueOf(section(page,'税收违法').fields,'明细说明'),/不符/);
+  assert.doesNotMatch(JSON.stringify(page),/888|其他公司|另一个主体/);
+  await assert.rejects(call('risk',reply(wrapped({...company,BasicInfo:{Name:'另一家企业'}}))),{status:502});
+});
+
+test('QCC 工商、币种和纳税信用只返回获准展示的数据，原始资料与凭据不回显',async()=>{
+  const data={...company,RegisteredCapital:'300.20',RegisteredCapitalUnit:'万',RegisteredCapitalCCY:'HKD',
+    PaidUpCapital:0,PaidUpCapitalUnit:'元',PaidUpCapitalCCY:'CNY',EconKind:'有限责任公司',
+    Scale:'S',Industry:{Industry:'文化业',SmallCategory:'影视制作'},Scope:'测'.repeat(800),
+    Area:{Province:'示例地区',City:'样例城市'},CheckDate:'2024-06-07',TaxpayerType:'一般纳税人',
+    ContactInfo:{Email:'private'},BankInfo:{BankAccount:'private'},EmployeeList:[{Name:'private'}],
+    ChangeList:[{ProjectName:'注册资本',ChangeDate:'2024-02-02',BeforeList:['private']}],
+    AdminLicenseList:[{LicensDocName:'样例许可',LicensContent:'private'}],
+    TaxCreditList:[{Year:'2020',Level:'A',TaxNo:'private'},{Year:'2023',Level:'B',Org:'样例机关'},
+      {Year:'2099',Level:'A'},{Year:'2024',Level:'unknown'}],
+    TaxIllegal:{TotalCount:'1',DataList:[{CaseNature:'示例',IllegalContent:'请拨打 13800000000',
+      PunishContent:'https://private.example/'}]}};
+  const result=await call('report',reply(wrapped(data)));
+  assert.equal(valueOf(section(result,'工商登记').fields,'注册资本'),'300.20 万港元');
+  assert.equal(valueOf(section(result,'工商登记').fields,'实缴资本'),'0 元人民币');
+  assert.equal(valueOf(section(result,'经营情况').fields,'企业规模'),'小型');
+  assert.ok(valueOf(section(result,'经营情况').fields,'经营范围').length<=420);
+  assert.match(result.taxRating,/2023 年 B/);
+  assert.equal(section(result,'纳税信用').records.length,2);
+  assert.doesNotMatch(JSON.stringify(result),/private|13800000000|must be dropped|unknown/);
+  await assert.rejects(call('report',reply(wrapped({...data,Scope:credentials.secret}))),{status:502});
+});
+
+test('QCC 获授权后补入同主体缓存的资料，不覆盖风险现场数据或污染共享缓存',async()=>{
+  const report=await call('report',reply(wrapped({...company,RegistCapi:'0 元',InsuredCount:'0'})));
+  const profile=await call('identity',reply(wrapped({...company,RegistCapi:'500 万元',InsuredCount:'80',
+    BelongOrg:'样例登记机关',TaxCreditList:[{Year:2022,Level:'A'}]})));
+  const merged=mergeQccReport(report,profile);
+  assert.equal(valueOf(section(merged,'工商登记').fields,'注册资本'),'0 元');
+  assert.equal(valueOf(section(merged,'工商登记').fields,'登记机关'),'样例登记机关');
+  assert.match(merged.insured,/^0 人/);
+  assert.match(merged.summary,/2022 年 A/);
+  assert.equal(section(report,'纳税信用'),undefined);
+  assert.equal(valueOf(section(report,'工商登记').fields,'登记机关'),undefined);
+});
