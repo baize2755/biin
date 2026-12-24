@@ -2,6 +2,13 @@
 
 本文以 3.5.2 交付包为起点，按工单维护接口索引。改动公共接口时同步更新本文、消费端和契约测试。
 
+## BIIN-045 · 税务日历与协作入口
+
+- 工作台 /ledger/api/mobile/tax-reminders 在原财务读权限下返回 calendar，包含 enabled 与 kinds。各 events 项附 calendarSelected。设置以 settings.taxCalendar 按工作台保存。未设置沿用全部适用事项，非法旧值按关闭处理。kinds 仅接受无重复的 vat、cit、pit、stamp、ad、input、yearend、annual、evidence，开启至少一项。不会扩展实际税费种或改变日期与登记。
+- POST 使用原 revision 和可选 month。action 为 calendar 时只提交 calendar，须先核定纳税身份。configure 可连同原 profile 一起提交 calendar，省略时保留原选择。需财务读写和设置管理，版本冲突返回 409。税务详情仍返回完整事项，独立提醒、内部催票与外部日历相互独立。
+- 工作台 /ledger/api/mobile/overview 的 items 增加 kind 为 tax 的临近、当日与过期未登记事项。id 加 tax: 前缀，target 是原事项 ID。内部日历按原财务读权限列出选中类别，不用于伙伴忙闲、冲突或公开大屏。
+- 中台 3.6.2 使用 BIIN_PUBLIC_ORIGIN_ALIASES 明示同一主机旧 HTTPS 入口。[部署约束](BIIN-045-HUB.md)。旧入口 GET /health 及 POST /v1/state 带原 origin 与 canonicalOrigin。工作台不跟随签名 API 跳转。恢复邀请与原地址端口不同时只向已保存的原地址探测，严格核对一对地址后仍在原入口完成原号恢复，不改写历史关联。
+
 ## BIIN-043 · 原号恢复和本地连接管理
 
 工作台沿用 `/ledger/api/opc/` 下的本工作室管理员及既有管理、财务读取和采购审批权限。POST 只收同源 JSON。下表仅列新增或扩展行为。
