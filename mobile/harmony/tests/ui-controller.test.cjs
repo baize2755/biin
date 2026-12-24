@@ -652,3 +652,52 @@ test('详情操作条下滑阅读时收窄，反向滑动恢复，减弱动态�
  page.detailKind='contact';
  assert.equal(at(210),false);
 });
+
+test('项目底栏不同可用宽度都避让两侧，折叠不改变当前项目或总览页签',()=>{
+ const {page}=harness();
+ Object.assign(page,{detailKind:'project',detailId:'p1',detailSection:1,tab:1});
+ for(const [width,expanded] of [[280,248],[320,288],[360,328],[390,358],[600,424],[1024,424]]){
+  page.detailWidth=width;
+  page.detailCompact=false;
+  assert.equal(page.projectBarWidth(),expanded);
+  assert.equal(page.showProjectActionLabels(),width>=300);
+  page.detailCompact=true;
+  assert.equal(page.projectBarWidth(),236);
+  assert.equal(page.showProjectActionLabels(),false);
+ }
+ assert.deepEqual([page.tab,page.detailId,page.detailSection],[1,'p1',1]);
+});
+
+test('首页税务待办按事件去重并定位，关闭后旧响应不能回填，权限变化后不再跳转',async()=>{
+ const month='2026-12';
+ const item={id:'tax:input-2026-12',kind:'tax',title:'核对进项',day:'2026-12-31',target:'input-2026-12',detail:'内部催票节点'};
+ const overview={month,metrics:{receivable:0,revenue:0,grossProfit:0,bank:0},
+  items:[item,item,{...item,target:''},{...item,target:'invalid',day:'2026-02-30'},{...item,target:'done',done:true}]};
+ let read=async()=>overview;
+ const {page,routes}=harness({permissions:['finance.read'],workspaceGet:()=>read()});
+ page.getUIContext=()=>({getRouter:()=>({pushUrl(value){routes.push(value);return Promise.resolve();}})});
+ page.homeMonth=month;
+ await page.refreshHome(true);
+ assert.deepEqual(page.todoFilters(),['全部','财务','税务']);
+ page.homeFilter='税务';
+ const rows=page.filteredTodos();
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].day,item.day);
+ page.openTodo(rows[0]);
+ assert.deepEqual(routes,[{url:'pages/TaxReminders',params:{eventId:item.target}}]);
+ page.permissions=[];
+ page.openTodo(rows[0]);
+ assert.equal(page.homeTodos().length,0);
+ assert.equal(routes.length,1);
+ page.permissions=['finance.read'];
+ let finish;
+ read=()=>new Promise(resolve=>{finish=resolve;});
+ const stale=page.refreshHome(true);
+ read=async()=>({...overview,items:[]});
+ await page.taxCalendarChanged();
+ finish(overview);
+ await stale;
+ assert.deepEqual(page.homeTodos(),[]);
+ page.openTodo(rows[0]);
+ assert.equal(routes.length,1);
+});

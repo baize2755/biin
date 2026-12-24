@@ -19,6 +19,8 @@ import { FormDate, FormField, FormNote } from '../components/FormFields';
 import { DrivePicker } from '../components/DrivePicker';
 import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
 
+interface ConnectionRoute { section: string; }
+
 interface NetworkRoute {
   projectId?: string;
   orderId?: string;
@@ -83,6 +85,7 @@ struct OpcNetwork {
   private reviewedPacket: DataRecord = {};
   private preparedLinks: Map<string, DataRecord> = new Map<string, DataRecord>();
   private dateOpen: boolean = false;
+  private managingConnection: boolean = false;
   private body: Scroller = new Scroller();
 
   aboutToAppear(): void {
@@ -94,6 +97,12 @@ struct OpcNetwork {
     const workspace = this.records.find((row: DataRecord) => text(row, 'kind') === 'settings');
     this.joinName = workspace ? text(workspace, 'workspaceName') || text(workspace, 'name') : '';
     this.load();
+  }
+
+  onPageShow(): void {
+    if (!this.managingConnection) return;
+    this.managingConnection = false;
+    if (this.active()) this.load();
   }
 
   aboutToDisappear(): void {
@@ -109,6 +118,7 @@ struct OpcNetwork {
     if (!this.locked) return;
     this.generation++;
     this.network = undefined;
+    this.managingConnection = false;
     this.orderId = '';
     this.partnerCode = '';
     this.query = '';
@@ -200,7 +210,11 @@ struct OpcNetwork {
 
   private async load(): Promise<void> {
     if (!this.active() || this.busy) return;
-    if (app.offline) { this.error = '联网后才能读取当前工作室的协作资料。'; return; }
+    if (app.offline) {
+      this.network = undefined;
+      this.error = '联网后才能读取当前工作室的协作资料。';
+      return;
+    }
     const run = ++this.generation;
     this.busy = '正在读取协作网络…';
     this.error = '';
@@ -215,7 +229,10 @@ struct OpcNetwork {
         else this.error = '该委托不在当前工作台或已不可访问。';
       }
     } catch (error) {
-      if (this.valid(run)) this.error = (error as Error).message;
+      if (this.valid(run)) {
+        this.network = undefined;
+        this.error = (error as Error).message;
+      }
     } finally {
       if (this.valid(run)) this.busy = '';
     }
@@ -537,7 +554,28 @@ struct OpcNetwork {
     await this.mutate('order', this.reviewedPacket, '委托已发出', 'dashboard');
   }
 
+  private needsRecovery(): boolean {
+    return !!this.network && (this.network.revoked || !!this.network.previousCode);
+  }
+
+  private async manageConnection(): Promise<void> {
+    if (!this.active() || !this.visible || this.busy || this.managingConnection || this.screen !== 'dashboard') return;
+    this.invitation = '';
+    this.issued = '';
+    this.orderId = '';
+    this.message = '';
+    this.managingConnection = true;
+    const params: ConnectionRoute = { section: 'opc-network' };
+    try {
+      await router.pushUrl({ url: 'pages/Workbench', params: params });
+    } catch (_) {
+      this.managingConnection = false;
+      if (this.active()) this.error = '未能打开管理连接。请登录当前工作台网页版，进入「协作网络」核对原柏应号。';
+    }
+  }
+
   private previewInvitation(): void {
+    if (!this.active() || !this.visible || this.busy || !this.network || this.network.connected || this.needsRecovery()) return;
     if (!inviteSite(this.invitation)) {
       this.error = '请粘贴含 /#join= 的完整邀请链接，不要只填工作台地址或柏应号。';
       return;
@@ -547,7 +585,7 @@ struct OpcNetwork {
 
   private join(): void {
     if (!this.active() || !this.visible || this.busy || !this.network ||
-        (this.network.connected && !this.network.revoked)) return;
+        this.network.connected || this.needsRecovery()) return;
     if (this.screen !== 'join' || !inviteSite(this.invitation) || !this.joinName.trim()) {
       this.error = '请填写完整邀请和公开名称。';
       return;
@@ -992,10 +1030,9 @@ struct OpcNetwork {
     this.stageBar(['核对邀请', '确认资料'], (): number => this.screen === 'join' ? 2 : 1)
     if (this.screen !== 'join') {
       Column({ space: 10 }) {
-        Text(this.network?.revoked ? '重新接入工作室' : '加入协作网络')
+        Text('加入协作网络')
           .fontSize(23).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).width('100%')
-        this.note(this.network?.revoked ? '授权已失效，请联系运营方领取恢复邀请。原有项目和账务仍保留在本工作室。' :
-          '请向运营方索取本工作室的一次性邀请链接。加入后可以查看伙伴报价、发出委托和接单。')
+        this.note('请向运营方索取本工作室的一次性邀请链接。加入后可以查看伙伴报价、发出委托和接单。')
       }.width('100%').margin({ bottom: 8 })
       FormField({ label: '邀请链接', value: this.invitation, placeholder: '粘贴完整邀请', inputType: InputType.Password,
         onValueChange: (value: string) => { this.invitation = value; this.error = ''; } })
@@ -1031,8 +1068,21 @@ struct OpcNetwork {
       }.padding(28)
     } else if (!this.network) {
       LedgerEmpty({ title: '暂时无法打开协作', subtitle: '请确认网络和当前工作室管理权限。' })
-      this.secondary('重新读取', () => { this.load(); })
-    } else if (!this.network.connected || this.network.revoked) {
+      this.primary('重新连接', (): boolean => true, () => { this.load(); })
+      this.secondary('管理连接', () => { this.manageConnection(); })
+      this.note('中台已解除接入？进入管理连接，核对原柏应号后选择「恢复原号」。')
+    } else if (this.needsRecovery()) {
+      Column({ space: 10 }) {
+        Text('接回原来的柏应号').width('100%').fontSize(21).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+        if (this.network.previousCode) {
+          LedgerInfoRow({ label: '原柏应号', value: this.network.previousCode })
+        }
+        this.note('请让运营方为原号码签发恢复邀请，再进入「管理连接」选择「恢复原号」。普通邀请不能接回原有协作单。')
+      }.width('100%').padding(18).backgroundColor($r('app.color.input_surface')).borderRadius(20)
+      this.primary('管理连接', (): boolean => true, () => { this.manageConnection(); })
+      this.note('确需换号时，在管理页选择「更换连接」。')
+    } else if (!this.network.connected) {
       this.disconnected()
     } else {
       if (this.tab !== '我的主页') {
@@ -1150,7 +1200,7 @@ struct OpcNetwork {
   }
 
   @Builder
-  direction(received: boolean) {
+  directionTab(received: boolean) {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Text((received ? '收到 ' : '发出 ') + this.shownOrders(received).length)
         .width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('12vp').maxFontSize(15)
@@ -1196,8 +1246,8 @@ struct OpcNetwork {
       }.width('100%')
       this.searchBox('搜索委托、项目或合作方')
       Row() {
-        this.direction(true)
-        this.direction(false)
+        this.directionTab(true)
+        this.directionTab(false)
       }.margin({ top: 4 }).padding(3).borderRadius(17).width('100%').backgroundColor($r('app.color.input_surface'))
       if (!this.shownOrders(this.recipient).length) {
         this.note(this.query.trim() || this.filter !== '全部' ? '没有符合条件的委托。可切换收发方向或清除筛选。' :

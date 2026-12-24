@@ -36,6 +36,9 @@ final class NativeEditor {
     private final LocalDate day;
     private final TextView error;
     private CheckBox timed;
+    private android.widget.Switch calendarSwitch;
+    private final java.util.Set<String> initialKinds = new java.util.HashSet<>();
+    private final java.util.List<CheckBox> kinds = new java.util.ArrayList<>();
     private Button startTime;
     private Button endTime;
     private AlertDialog form;
@@ -63,7 +66,34 @@ final class NativeEditor {
         content = host.panel();
         AlertDialog.Builder builder = new AlertDialog.Builder(host);
         String submit;
-        if (route.equals("tax")) {
+        if (route.equals("taxCalendar")) {
+            command = "taxCalendar";
+            values.put("month", YearMonth.from(day).toString());
+            content.addView(screens.helpHeading("提醒设置", "tax"));
+            calendarSwitch = new android.widget.Switch(host);
+            calendarSwitch.setText("加入全局日历和待办");
+            calendarSwitch.setTextSize(16);
+            calendarSwitch.setMinHeight(host.dp(48));
+            calendarSwitch.setChecked(reminder.optBoolean("enabled"));
+            calendarSwitch.setTag(calendarSwitch.isChecked());
+            host.addBlock(content, calendarSwitch, 8, -2);
+            host.addBlock(content, host.text("仅有财务查看权限的成员可见。关闭后保留选择，税务提醒和办理记录不变。", 14, host.muted, false), 8, -2);
+            JSONArray options = reminder.optJSONArray("options"), selected = reminder.optJSONArray("kinds");
+            for (int i = 0; selected != null && i < selected.length(); i++) initialKinds.add(selected.optString(i));
+            for (int i = 0; options != null && i < options.length(); i++) {
+                JSONObject item = options.optJSONObject(i);
+                if (item == null) continue;
+                String key = item.optString("value");
+                CheckBox box = option(item.optString("label"), initialKinds.contains(key));
+                box.setTag(key);
+                box.setVisibility(calendarSwitch.isChecked() ? View.VISIBLE : View.GONE);
+                kinds.add(box);
+            }
+            calendarSwitch.setOnCheckedChangeListener((button, checked) -> {
+                for (CheckBox box : kinds) box.setVisibility(checked ? View.VISIBLE : View.GONE);
+            });
+            submit = "保存设置";
+        } else if (route.equals("tax")) {
             command = "markTax";
             boolean done = reminder.optBoolean("done");
             content = screens.describe(reminder);
@@ -124,6 +154,13 @@ final class NativeEditor {
     }
 
     private boolean edited() {
+        if (calendarSwitch != null) {
+            if (!calendarSwitch.getTag().equals(calendarSwitch.isChecked())) return true;
+            for (CheckBox box : kinds) {
+                if (box.isChecked() != initialKinds.contains(box.getTag())) return true;
+            }
+            return false;
+        }
         for (EditText field : inputs.values()) if (field.length() != 0) return true;
         if (command.equals("createLead")) return !"".equals(values.get("followUpDate"));
         return command.equals("createEvent") && (timed.isChecked() || !Boolean.TRUE.equals(values.get("busy"))
@@ -215,11 +252,22 @@ final class NativeEditor {
 
     private void submit() {
         if (reload) {
-            if (command.equals("markTax")) form.dismiss();
+            if (command.equals("markTax") || calendarSwitch != null) form.dismiss();
             else refreshDraft();
             return;
         }
         Map<String, Object> request = new HashMap<>(values);
+        if (calendarSwitch != null) {
+            if (!edited()) { form.dismiss(); return; }
+            JSONArray selected = new JSONArray();
+            for (CheckBox box : kinds) if (box.isChecked()) selected.put(box.getTag());
+            if (calendarSwitch.isChecked() && selected.length() == 0) {
+                warn("请至少选择一种提醒，或关闭加入全局日历和待办。");
+                return;
+            }
+            request.put("enabled", calendarSwitch.isChecked());
+            request.put("kinds", selected);
+        }
         for (Map.Entry<String, EditText> field : inputs.entrySet()) {
             request.put(field.getKey(), field.getValue().getText().toString().trim());
         }

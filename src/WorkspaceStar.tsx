@@ -41,6 +41,7 @@ const dialogTopics: [string,string][]=[
  ['.drv-dialog,.drv36-organize','drive'],['.gv','planning'],['.wb-modal','website'],['.op-sheet-head','network']
 ];
 function contextual(anchor:HTMLElement|null,fallback:string){
+ if(fallback==='network'&&document.querySelector('.op-net .op-recovery')&&(!anchor||anchor.closest('dialog')?.querySelector('.op-recovery-id')))return 'networkRecovery';
  const calendar=anchor?.closest('.ac-dlg');
  if(calendar)return calendar.querySelector('input[type="date"]')?'eventForm':'calendar';
  for(const [selector,topic] of dialogTopics)if(anchor?.closest(selector))return topic;
@@ -78,7 +79,7 @@ export default function WorkspaceStar({page,form,remote}:Props){
     setTopic(contextual(host,contextTopic(page,form)));
   }}>{starIcon()}</button>;
  return <>{host?createPortal(trigger,host):trigger}
-  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote} close={close}/>,document.body)}
+  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote&&topic!=='networkRecovery'} close={close}/>,document.body)}
  </>;
 }
 

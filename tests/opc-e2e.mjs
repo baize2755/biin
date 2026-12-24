@@ -11,7 +11,7 @@ const shots=process.env.OPC_E2E_SCREENSHOTS==='1';
 if(shots)console.log('测试截图和临时账套',here);
 const require=createRequire(new URL('../package.json',import.meta.url));
 const { chromium }=require('playwright');
-const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
+const browser=await chromium.launch({...(process.env.BROWSER_EXECUTABLE?{executablePath:process.env.BROWSER_EXECUTABLE}:{channel:'chrome'}),headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
 const processes=[],pages=[],errors=[];
 const hub=openHub(path.join(scratch,'hub'),{origin:'http://127.0.0.1:17503'});
 const server=hubServer(hub);server.listen(17503,'127.0.0.1');await once(server,'listening');
@@ -200,11 +200,12 @@ try{
  {
   hub.revoke(bc);
   const revoked=await api(b,'opc/state');assert.equal(revoked.connected,false);
-  await b.reload();await b.waitForSelector('.op-join');
-  await b.locator('.op-alert').filter({hasText:'恢复邀请'}).waitFor();
-  const restored=await join(b,'北双',hub.invite({restore:bc}));
-  assert.equal(restored,bc);const back=await api(b,'opc/state');
-  assert.equal(back.orders[0].status,'settled');assert.equal(back.orders[0].projectId,'sample-project-17502');
+  await b.reload();await b.waitForSelector('.op-recovery');
+  await click(b,'恢复原号');
+  await b.locator('dialog.op-sheet input[type=password]').fill(hub.invite({restore:bc}));
+  await click(b,'确认恢复原号');await done(b);
+  const back=await api(b,'opc/state');
+  assert.equal(back.me.code,bc);assert.equal(back.orders[0].status,'settled');assert.equal(back.orders[0].projectId,'sample-project-17502');
   assert.equal(back.me.services[0].priceCents,130000);console.log('PASS restored member, orders, project link and service');
  }
 }catch(e){

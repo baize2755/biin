@@ -42,6 +42,7 @@ final class NativeWorkspace {
         String id = "";
         String query = "";
         LocalDate date = WorkspaceDates.today();
+        boolean taxOnly;
         int scrollY;
         int limit;
 
@@ -274,7 +275,10 @@ final class NativeWorkspace {
         if (!message.isEmpty()) add(panel, host.text(message, 15, host.muted, false), 8);
         if (status != 403) add(panel, action("重新加载", true, this::load), 20);
         if (page.route.equals("overview")) shortcuts(panel);
-        if (status != 403) webButton(panel);
+        if (status != 403 && page.route.equals("network")) {
+            add(panel, host.text("中台已解除接入？请在「管理连接」选择「恢复原号」，使用运营方提供的恢复邀请。", 14, host.muted, false), 18);
+            add(panel, action("管理连接", false, () -> host.shortcut("opc-network")), 12);
+        } else if (status != 403) webButton(panel);
         scroll = host.showPanel(panel);
     }
 
@@ -303,7 +307,8 @@ final class NativeWorkspace {
         LinearLayout panel = host.panel(20);
         if (page.route.equals("network")) {
             new NetworkDesk(host, this, snapshot, this::show, this::joinNetwork).draw(panel);
-            add(panel, action("打开完整协作工作台", false, () -> host.shortcut("opc-network")), 24);
+            boolean recover = snapshot.optBoolean("revoked") || snapshot.optBoolean("needsRecovery");
+            add(panel, action(recover ? "管理连接" : "打开完整协作工作台", recover, () -> host.shortcut("opc-network")), 24);
             scroll = host.showPanel(panel);
             return;
         }
@@ -323,12 +328,27 @@ final class NativeWorkspace {
             add(panel, heading("项目排期"), 22);
         } else if (page.route.equals("calendar")) {
             dates(panel);
+            taxFilter(panel);
         } else if (!overview) {
             search(panel);
         }
         if (snapshot.optBoolean("canWrite")) {
             if (page.route.equals("calendar")) add(panel, createButton("添加个人日程", () -> edit(null)), 12);
             if (page.route.equals("leads")) add(panel, createButton("记录线索", () -> edit(null)), 12);
+            JSONObject settings = snapshot.optJSONObject("taxCalendar");
+            if (page.route.equals("tax") && settings != null) {
+                String label = settings.optBoolean("configured") ?
+                        (settings.optBoolean("enabled") ? "提醒设置 · 已加入全局日历和待办" : "提醒设置 · 未加入全局日历和待办")
+                        : "先在工作台核定税务身份";
+                Button configure = action(label, false, () -> {
+                    if (settings.optBoolean("configured")) edit("taxCalendar", settings);
+                    else host.shortcut("tax");
+                });
+                configure.setContentDescription("提醒设置，" + label.substring(label.lastIndexOf(' ') + 1));
+                configure.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_calendar, 0, R.drawable.ic_next, 0);
+                configure.setCompoundDrawableTintList(ColorStateList.valueOf(host.accent));
+                add(panel, configure, 12);
+            }
         }
         rows = host.column();
         add(panel, rows, 6);
@@ -405,58 +425,85 @@ final class NativeWorkspace {
         }
     }
 
+    private Button projectSide(String title, int icon, Runnable click) {
+        Button button = action(title, false, click);
+        button.setBackground(host.buttonBackground(Color.TRANSPARENT));
+        button.setContentDescription(title.equals("更多") ? "更多项目操作" : title);
+        button.setMinWidth(host.dp(48));
+        button.setMinimumWidth(host.dp(48));
+        button.setTextSize(14);
+        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
+        button.setCompoundDrawableTintList(ColorStateList.valueOf(host.text));
+        button.setTextColor(host.text);
+        button.setCompoundDrawablePadding(host.dp(4));
+        return button;
+    }
+
     private void projectBar() {
         LinearLayout bar = horizontal();
-        bar.setPadding(host.dp(8), host.dp(8), host.dp(8), host.dp(8));
+        bar.setGravity(Gravity.CENTER);
+        int pad = host.dp(8);
+        bar.setPadding(pad, pad, pad, pad);
         bar.setBackground(host.floatingGlass());
-        if (snapshot.optBoolean("canContracts")) {
-            Button contracts = action("合同", false, () -> projectAction("contracts"));
-            contracts.setBackground(host.buttonBackground(Color.TRANSPARENT));
-            contracts.setPadding(host.dp(12), 0, host.dp(12), 0);
-            bar.addView(contracts, new LinearLayout.LayoutParams(-2, -2));
+        Button contracts = projectSide("合同", R.drawable.ic_entries, () -> projectAction("contracts"));
+        Button more = projectSide("更多", R.drawable.ic_ellipsis, this::projectMenu);
+        Button record = createButton("记业务", () -> projectAction("entry"));
+        record.setContentDescription("记业务");
+        record.setCompoundDrawablePadding(host.dp(4));
+        record.setPadding(pad, host.dp(6), pad, host.dp(6));
+        record.setTextSize(16);
+        record.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        record.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            float textWidth = record.getPaint().measureText(record.getText().toString());
+            int iconWidth = record.getCompoundDrawablesRelative()[0].getIntrinsicWidth();
+            int start = Math.max(0, (int) ((right - left - iconWidth - record.getCompoundDrawablePadding() - textWidth) / 2));
+            if (start != record.getPaddingStart()) record.setPaddingRelative(start, host.dp(6), 0, host.dp(6));
+        });
+        if (snapshot.optBoolean("canContracts")) bar.addView(contracts);
+        if (snapshot.optBoolean("canRecord")) bar.addView(record, new LinearLayout.LayoutParams(0, -2, 1));
+        if (snapshot.optBoolean("canEdit")) bar.addView(more);
+        if (bar.getChildCount() == 0) return;
+        host.floatOver(scroll, bar, false);
+        android.content.res.Configuration config = host.getResources().getConfiguration();
+        int fullWidth = config.screenWidthDp >= 470 ? host.dp(424) : -1;
+        if (fullWidth > 0 && bar.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams expanded) {
+            expanded.width = fullWidth;
+            expanded.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            bar.setLayoutParams(expanded);
         }
-        if (snapshot.optBoolean("canRecord")) {
-            Button record = action("记业务", true, () -> projectAction("entry"));
-            record.setContentDescription("记业务");
-            record.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_add, 0, 0, 0);
-            record.setCompoundDrawableTintList(ColorStateList.valueOf(host.onAction));
-            record.setCompoundDrawablePadding(host.dp(4));
-            record.setPadding(host.dp(8), host.dp(6), host.dp(8), host.dp(6));
-            record.setTextSize(16);
-            bar.addView(record, new LinearLayout.LayoutParams(0, -2, 1));
-            if (host.getResources().getConfiguration().fontScale <= 1.15f) {
-                scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-                    int anchor;
-                    boolean compact;
-                    @Override public void onScrollChange(View view, int x, int y, int oldX, int oldY) {
-                        anchor = compact ? Math.max(anchor, y) : Math.min(anchor, y);
-                        if (compact ? y > host.dp(24) && anchor - y < host.dp(44)
-                                : y < host.dp(96) || y - anchor < host.dp(52)) return;
-                        compact = !compact;
-                        anchor = y;
-                        if (!(bar.getParent() instanceof android.widget.FrameLayout frame)) return;
-                        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                            android.transition.TransitionManager.beginDelayedTransition(frame,
-                                    new android.transition.ChangeBounds().setDuration(180));
-                        }
-                        android.widget.FrameLayout.LayoutParams bounds =
-                                (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
-                        bounds.width = compact ? -2 : -1;
-                        bounds.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                        bar.setLayoutParams(bounds);
-                        record.setText(compact ? "" : "记业务");
-                        record.setPaddingRelative(host.dp(compact ? 12 : 8), host.dp(6), host.dp(8), host.dp(6));
-                        record.setLayoutParams(new LinearLayout.LayoutParams(compact ? host.dp(48) : 0,
-                                -2, compact ? 0 : 1));
-                        bar.setGravity(Gravity.CENTER);
-                    }
-                });
+        boolean small = config.screenWidthDp < 330 || config.fontScale > 1.15f;
+        projectLabels(contracts, more, small);
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() || config.fontScale > 1.15f || record.getParent() == null) return;
+        scroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            int anchor;
+            boolean compact;
+            @Override public void onScrollChange(View view, int x, int y, int oldX, int oldY) {
+                anchor = compact ? Math.max(anchor, y) : Math.min(anchor, y);
+                if (compact ? y > host.dp(24) && anchor - y < host.dp(44)
+                        : y < host.dp(96) || y - anchor < host.dp(52)) return;
+                if (!(bar.getParent() instanceof android.widget.FrameLayout frame)) return;
+                compact = !compact;
+                anchor = y;
+                android.transition.TransitionManager.beginDelayedTransition(frame,
+                        new android.transition.ChangeBounds().setDuration(180));
+                android.widget.FrameLayout.LayoutParams bounds = (android.widget.FrameLayout.LayoutParams) bar.getLayoutParams();
+                bounds.width = compact ? Math.min(host.dp(236), frame.getWidth() - bounds.leftMargin - bounds.rightMargin) : fullWidth;
+                bounds.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                bar.setLayoutParams(bounds);
+                projectLabels(contracts, more, compact || small);
             }
+        });
+    }
+
+    private void projectLabels(Button contracts, Button more, boolean iconsOnly) {
+        contracts.setText(iconsOnly ? "" : "合同");
+        more.setText(iconsOnly ? "" : "更多");
+        int inset = host.dp(iconsOnly ? 12 : 8);
+        for (Button side : new Button[]{contracts, more}) {
+            side.setCompoundDrawablePadding(iconsOnly ? 0 : host.dp(4));
+            side.setPadding(inset, 0, inset, 0);
+            side.setLayoutParams(new LinearLayout.LayoutParams(host.dp(iconsOnly ? 48 : 76), -2));
         }
-        if (snapshot.optBoolean("canEdit")) {
-            bar.addView(host.iconButton(R.drawable.ic_ellipsis, "更多项目操作", this::projectMenu));
-        }
-        if (bar.getChildCount() > 0) host.floatOver(scroll, bar, false);
     }
 
     private void projectMenu() {
@@ -559,6 +606,27 @@ final class NativeWorkspace {
         if (title.isEmpty() || metrics != null && metrics.length() > 0) title = "待处理";
         JSONArray items = snapshot.optJSONArray("items");
         add(panel, heading(title + (items != null && items.length() > 0 ? "  " + items.length() : "")), 26);
+        taxFilter(panel);
+    }
+
+    private void taxFilter(LinearLayout panel) {
+        JSONArray items = snapshot.optJSONArray("items");
+        page.taxOnly = false;
+        for (int i = 0; items != null && i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (item == null || !"tax".equals(item.optString("kind"))) continue;
+            android.widget.CheckBox filter = new android.widget.CheckBox(host);
+            filter.setText("只看税务");
+            filter.setMinHeight(host.dp(48));
+            filter.setTextColor(host.accent);
+            filter.setOnCheckedChangeListener((v, selected) -> {
+                page.taxOnly = selected;
+                page.resetLimit();
+                drawRows();
+            });
+            add(panel, filter, 4);
+            break;
+        }
     }
 
     private void homeGroup(LinearLayout panel, String title, String action, String route, JSONArray list) {
@@ -798,6 +866,7 @@ final class NativeWorkspace {
             if (item == null) continue;
             if (page.route.equals("calendar") && !WorkspaceDates.occurs(
                     item.optString("date"), item.optString("end"), page.date)) continue;
+            if (page.taxOnly && !item.optString("kind").equals("tax")) continue;
             if (!query.isEmpty() && !matches(item, query)) continue;
             if (++count > page.limit) {
                 add(rows, action("显示更多", false, () -> {
@@ -809,7 +878,7 @@ final class NativeWorkspace {
             add(rows, row(item), page.route.equals("overview") ? 0 : 8);
         }
         if (count == 0) {
-            String message = !query.isEmpty() ? "没有匹配的记录" : switch (page.route) {
+            String message = page.taxOnly ? "当天暂无税务提醒" : !query.isEmpty() ? "没有匹配的记录" : switch (page.route) {
                 case "overview" -> "本月暂无待处理事项";
                 case "project" -> "暂无排期";
                 case "calendar" -> "当天暂无日程";
@@ -837,7 +906,7 @@ final class NativeWorkspace {
         String to = item.optString("toTime");
         if (start.isEmpty()) return "";
         String label = switch (item.optString("kind")) {
-            case "tax" -> "到期 ";
+            case "tax" -> "参考日 ";
             case "lead" -> "跟进 ";
             default -> "";
         };
@@ -889,7 +958,7 @@ final class NativeWorkspace {
         }
         String meta = date.isEmpty() ? status : status.isEmpty() ? date : date + "  ·  " + status;
         if (!meta.isEmpty()) {
-            description.addView(host.text(meta, 13, status.equals("已逾期") ? host.errorTone : host.accent, true));
+            description.addView(host.text(meta, 13, status.contains("已过参考日") ? host.errorTone : host.accent, true));
         }
         TextView title = host.text(label, 17, host.text, true);
         title.setMaxLines(2);
@@ -922,9 +991,13 @@ final class NativeWorkspace {
             push(next);
             return;
         }
-        if (page.route.equals("calendar") && "tax".equals(item.optString("kind"))) {
+        if ((page.route.equals("calendar") || page.route.equals("overview")) && kind.equals("tax")) {
             Page next = new Page("tax");
             next.date = page.date;
+            try {
+                LocalDate target = LocalDate.parse(item.optString("date"));
+                if (WorkspaceDates.valid(target)) next.date = target;
+            } catch (java.time.DateTimeException ignored) { /* Older servers may omit the date. */ }
             next.id = item.optString("ref");
             push(next);
             return;
@@ -1001,9 +1074,13 @@ final class NativeWorkspace {
     }
 
     private void edit(JSONObject reminder) {
+        edit(page.route.equals("overview") ? "leads" : page.route, reminder);
+    }
+
+    private void edit(String route, JSONObject reminder) {
         if (editor != null) return;
         editor = new NativeEditor(host, this, bridge, snapshot.optLong("revision"), page.date);
-        editor.show(page.route.equals("overview") ? "leads" : page.route, reminder);
+        editor.show(route, reminder);
     }
 
     void editingEnded(boolean refresh, LocalDate day) {

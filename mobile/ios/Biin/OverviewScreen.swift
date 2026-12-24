@@ -10,6 +10,7 @@ struct OverviewScreen: View {
     let createLead: () -> Void
     let reload: () async -> Void
     @State private var expanded = false
+    @State private var taxOnly = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -95,17 +96,22 @@ struct OverviewScreen: View {
     }
 
     private var inbox: some View {
-        let count = reply.items.count
+        let items = taxOnly ? reply.items.filter { $0.kind == "tax" } : reply.items
+        let count = items.count
         let title = reply.metrics.isEmpty && !reply.subtitle.isEmpty ? reply.subtitle : "待处理"
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 heading(title)
                 Text("\(count)").foregroundStyle(.secondary).monospacedDigit()
+                if reply.items.contains(where: { $0.kind == "tax" }) {
+                    Spacer()
+                    Toggle("只看税务", isOn: $taxOnly).font(.subheadline).fixedSize()
+                }
             }
             if count == 0 {
                 Text("暂无待处理事项").font(.subheadline).foregroundStyle(.secondary)
             } else {
-                ForEach(reply.items.prefix(expanded ? count : 5)) { item in
+                ForEach(items.prefix(expanded ? count : 5)) { item in
                     detailLink(item, section: .overview)
                 }
                 if count > 5 {
@@ -156,6 +162,8 @@ struct OverviewScreen: View {
         NavigationLink {
             if section == .projects || item.kind == "project" {
                 NativeScreen(section: .project, client: client, projectID: item.id)
+            } else if item.kind == "tax" {
+                NativeScreen(section: .tax, client: client, reminderID: item.ref, reminderDate: item.date)
             } else {
                 NativeDetail(section: section, item: item, client: client,
                              month: WorkspaceDates.month(selectedMonth), revision: reply.revision,

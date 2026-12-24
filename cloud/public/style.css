@@ -1438,6 +1438,29 @@ body:has(.baice-focus) .fl-refresh{display:none}
  .op-net .op-desk{gap:12px}
 }
 
+/* Keep the saved studio visible even when its network cannot answer. */
+.op-net .op-recovery{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,30%);align-items:center;gap:28px;padding:clamp(22px,3.6cqi,44px);border:1px solid #dce9ec;border-radius:22px;background:linear-gradient(115deg,#edf0fd,#ebf5fb 51%,#dff5ed)}
+.op-net .op-recovery-copy{display:grid;justify-items:start;gap:12px}
+.op-net .op-recovery-copy>.op-with-icon{font-weight:600;color:#31645d;font-size:13px}
+.op-net .op-recovery h2{font-size:clamp(21px,2.3cqi,27px);color:#192d47}
+.op-net .op-recovery-copy p{max-width:33em;color:#455b6b}
+.op-net .op-recovery-copy>.op-line{margin-top:8px}
+.op-net .op-recovery-id{padding:18px 21px;border-radius:16px;background:#ffffffbf;display:grid;justify-items:start;gap:4px;border:1px solid #ffffffdb}
+.op-net .op-sheet .op-recovery-id{background:#eff7f4}
+.op-net .op-recovery-id strong{color:#164c45;font-size:20px}
+.op-net .op-recovery .op-recovery-id strong{font-size:29px;letter-spacing:.085em;line-height:1.25}
+.op-net .op-recovery-id small{color:#47635e;overflow-wrap:anywhere;max-width:100%}
+.op-net .op-recovery .op-btn{min-height:44px}
+.op-net .op-recovery-id .op-plain{color:#845039;padding:0;min-height:36px;margin-top:6px}
+.op-net .op-btn.op-remove{background:#923829;color:white;border-color:#923829}
+.op-net p.op-recovery-note{font-size:13px;text-align:center}
+@container op (max-width:730px){
+ .op-net .op-recovery{grid-template-columns:minmax(0,1fr);gap:18px;padding:20px}
+ .op-net .op-recovery-id{padding:14px 16px}
+ .op-net .op-recovery-copy .op-line{gap:10px}
+ .op-net .op-recovery-copy .op-btn{padding-inline:12px}
+}
+
 .txd{--tx-brand:#086b5c;--tx-line:#dce7e3;--tx-muted:#516967;background:#fff;color:#112f35;border:1px solid var(--tx-line);border-radius:16px;margin:0 0 20px;padding:21px 24px 16px;font-size:14px;line-height:1.5;min-width:0;font-variant-numeric:tabular-nums}
 .txd .txd-top,.txd .txd-end,.txd .txd-alert,.txd .txd-empty{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .txd h2{font-size:18px;font-weight:650;color:#112f35;margin:0;line-height:1.45}
@@ -1681,6 +1704,17 @@ body:has(.baice-focus) .fl-refresh{display:none}
  .topbar:has(.tr29-alert) .breadcrumb b{font-size:13px}
  .baice-shell .topbar:has(.tr29-alert){padding-inline:12px;gap:8px}
 }
+
+.tr29 .tr29-calendar{min-width:0;background:var(--tr-paper,#fff);border:1px solid var(--tr-line);border-radius:13px;padding:12px 16px}
+.tr29 .tr29-calendar .tr29-between label{font-weight:650;font-size:15px}
+.tr29 .tr29-calendar .tr29-grid{border-top:1px solid var(--tr-line);margin-top:12px;padding:10px 0;gap:4px 16px}
+.tr29 .tr29-calendar button{padding-inline:6px}
+.tr29 .tr29-calendar input[role=switch]{appearance:none;width:38px;height:23px;border:0;border-radius:16px;background:#728096;cursor:pointer;padding:3px}
+.tr29 .tr29-calendar input[role=switch]::before{display:block;content:'';width:17px;height:17px;background:white;border-radius:50%}
+.tr29 .tr29-calendar input[role=switch]:checked{background:var(--tr-accent)}
+.tr29 .tr29-calendar input[role=switch]:checked::before{transform:translateX(15px)}
+@media(forced-colors:active){.tr29 .tr29-calendar input[role=switch]{appearance:auto}.tr29 .tr29-calendar input[role=switch]::before{display:none}}
+@media(min-width:1000px){.tr29 .tr29-calendar .tr29-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 /* Shared library and picker. Scoped so the same component fits the full workspace and stacked native dialogs. */
 dialog.drv-dialog {width:min(1090px,96vw);max-width:96vw;max-height:94dvh;margin:auto;inset:0;border:0;border-radius:18px;padding:0;color:inherit;box-shadow:0 22px 85px #0d252849;background:white;overflow:auto}

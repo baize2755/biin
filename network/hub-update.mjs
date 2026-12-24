@@ -1,4 +1,4 @@
-export const HUB_VERSION='3.6.1';
+export const HUB_VERSION='3.6.2';
 // Also installed as a standalone verifier outside the replaceable application.
 // Keep this module independent of the payload, including lib/update-format.mjs.
 import {createHash,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
@@ -21,6 +21,24 @@ export const HUB_FILES=Object.freeze([
 const magic=Buffer.from('BIIN-HUB-OTA-1\n'),signatureSize=64,maxManifest=32*1024;
 const sha256=data=>createHash('sha256').update(data).digest('hex');
 function reject(message,status=400){throw Object.assign(new Error(message),{status})}
+// Kept in the pinned standalone verifier so the updater never imports a module from the live app.
+export function hubOriginAliases(origin,setting=''){
+  if(setting==='')return [];
+  const invalid=()=>reject('旧协作入口必须是与主协作地址同域、端口不同的规范 HTTPS 根地址。');
+  if(typeof setting!=='string'||setting.length>2200)invalid();
+  const primary=new URL(origin),aliases=setting.split(',');
+  if(aliases.length>8||new Set(aliases).size!==aliases.length||primary.protocol!=='https:'||
+    !primary.hostname.includes('.')||primary.hostname.length>253||/^[0-9.]+$|\.(?:localhost|local|internal)$/.test(primary.hostname)||
+    primary.hostname.split('.').some(label=>!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))invalid();
+  for(const alias of aliases){
+    let url;
+    try{url=new URL(alias)}catch{invalid()}
+    const port=Number(url.port||443);
+    if(url.origin!==alias||url.protocol!=='https:'||url.hostname!==primary.hostname||
+       url.port===primary.port||(port!==443&&port<1024)||[8787,8790].includes(port))invalid();
+  }
+  return aliases;
+}
 function parts(value){
   if(typeof value!=='string'||!/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/.test(value))
     reject('中台版本应为三段数字。');

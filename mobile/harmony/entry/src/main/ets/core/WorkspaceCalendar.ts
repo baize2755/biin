@@ -36,10 +36,22 @@ export function workspaceCalendarData(value: DataRecord): WorkspaceCalendarData 
   if (!Array.isArray(events) || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0) {
     throw new LedgerError('工作台返回了无法识别的日历数据。', 422);
   }
-  return { events: (events as DataRecord[]).filter((event: DataRecord) =>
-    Boolean(event && text(event, 'id') && text(event, 'title') && text(event, 'kind') &&
-      WORKSPACE_CALENDAR_KINDS.includes(text(event, 'kind')))),
-    personalVersion: version, warning: text(value, 'warning') };
+  const seenTax = new Set<string>();
+  const rows = (events as DataRecord[]).filter((event: DataRecord): boolean => {
+    if (!event || !text(event, 'id') || !text(event, 'title') || !text(event, 'kind') ||
+        !WORKSPACE_CALENDAR_KINDS.includes(text(event, 'kind'))) {
+      return false;
+    }
+    if (text(event, 'kind') === 'tax') {
+      const ref = text(event, 'ref');
+      if (!ref || seenTax.has(ref)) {
+        return false;
+      }
+      seenTax.add(ref);
+    }
+    return true;
+  });
+  return { events: rows, personalVersion: version, warning: text(value, 'warning') };
 }
 
 export function workspaceCalendarKind(key: string): string {

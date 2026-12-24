@@ -1,6 +1,7 @@
 import {createPageAssistant} from './page-assistant.mjs';
 import {createHomeBrief} from './home-brief.mjs';
 import {createWeather} from './home-weather.mjs';
+import {taxTimeline,taxTodoItems} from '../lib/tax-reminders.mjs';
 import {createTaxService} from './tax-reminders.mjs';
 import {publicGuide} from './guide.mjs';
 import {createDrive} from './drive.mjs';
@@ -10,7 +11,7 @@ import {createWebsite} from './website.mjs';
 import {recognizeStatement,statementAIReady} from './statements.mjs';
 import {projectAssessments} from './assessment-queue.mjs';
 import {workspaceServices} from './workspace-services.mjs';
-import {createOpcNetwork} from './opc-network.mjs';
+import {createOpcNetwork,opcProblem} from './opc-network.mjs';
 import {businessCases,businessResponse,projectPosition} from '../lib/business-view.mjs';
 import {projectContractAmounts} from '../lib/project-addons.mjs';
 import {detailsKeys,disclosureValues,moneyFields,textFields} from '../lib/project-disclosure.mjs';
@@ -786,7 +787,7 @@ async function route(req,res){
     id:'issue-'+index,title:issue.text,detail:'月结核对 · '+month,kind:'issue'
    }));
    return send(res,{month,metrics:{...monthlyFlow(snapshot.records,month),receivable:result.balance.receivable,revenue:result.pl.revenue,
-    grossProfit:result.pl.grossProfit,bank:result.balance.bank},items:[...receivable,...issues]});
+    grossProfit:result.pl.grossProfit,bank:result.balance.bank},items:[...receivable,...issues,...taxTodoItems(taxTimeline(snapshot.records))]});
   }
   if(p==='/api/project-planner'||/^\/api\/(assistant|drive|website|opening|calendar|leads|updates)\//.test(p))return workspaceAPI(req,res,p,u,actor);
   if(p.startsWith('/api/opc/')){
@@ -838,7 +839,7 @@ async function route(req,res){
     }
     return send(res,await opc.handle({method:req.method,path:p.slice(4),body,actor}));
    }
-   catch(e){const status=e.status>=400&&e.status<=599?e.status:503;return send(res,{error:status<500?e.message:'暂时无法连接协作网络，工作台其他功能可以正常使用。'},status)}
+   catch(e){const status=e.status>=400&&e.status<=599?e.status:503;return send(res,{error:opcProblem(e)},status)}
   }
   if(localActor(actor)){
    if(!['GET','HEAD','OPTIONS'].includes(req.method))requireLocalOrigin(req);

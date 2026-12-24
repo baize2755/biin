@@ -318,6 +318,22 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void revokedOrOfflineNetworkOpensRecoveryAndNeverOffersFreshJoin() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false)
+                .put("revoked", true).put("canJoin", true));
+        screen.click("我的");
+        web.failNext(503, "连接暂时不可用");
+        screen.click("协作网络");
+        assertTrue(screen.texts().contains("管理连接"));
+        assertFalse(screen.texts().contains("核对邀请"));
+        screen.click("重新加载");
+        assertTrue(screen.texts().contains("原连接已失效"));
+        assertFalse(screen.texts().contains("核对邀请"));
+        screen.click("管理连接");
+        assertEquals(1, web.moduleOpens);
+        assertTrue(web.writes.isEmpty());
+    }
+
     @Test public void networkInviteReviewOnlyRevealsHttpsOrigin() {
         String suffix = "/#join=" + "a".repeat(43);
         assertEquals("https://hub.example.org", NetworkDesk.inviteOrigin("https://hub.example.org" + suffix));
@@ -382,7 +398,9 @@ public class WorkspaceUITest {
         view.scrollTo(0, host.dp(190));
         idle();
         assertTrue(screen.hasAction("记业务"));
-        assertFalse(screen.texts().contains("记业务"));
+        assertTrue(screen.texts().contains("记业务"));
+        assertFalse(screen.texts().contains("更多"));
+        assertTrue(screen.hasAction("更多项目操作"));
         screen.capture("project-compact");
         view.scrollTo(0, 0);
         idle();
@@ -793,6 +811,71 @@ public class WorkspaceUITest {
         assertEquals(41, web.writes.get(0).optLong("revision"));
         assertEquals(done, web.writes.get(0).optBoolean("done"));
         assertEquals("tax", web.action);
+    }
+
+    private static final String CALENDAR_SETTINGS = "提醒设置 · 已加入全局日历和待办";
+
+    @Test public void taxCalendarSwitchKeepsSelectionAndNoOtherTaxChanges() throws Exception {
+        screen.click("税务提醒");
+        screen.click(CALENDAR_SETTINGS);
+        AlertDialog settings = dialog();
+        screen.capture("tax-settings", false, settings);
+        Screen.clickInDialog(settings, "个税扣缴");
+        Screen.clickInDialog(settings, "加入全局日历和待办");
+        assertFalse(Screen.inDialog(settings, "个税扣缴"));
+        assertTrue(web.writes.isEmpty());
+        submit(settings);
+        assertEquals(List.of("taxCalendar"), web.mutations);
+        JSONObject saved = web.writes.get(0);
+        assertEquals(41, saved.getLong("revision"));
+        assertFalse(saved.getBoolean("enabled"));
+        assertEquals("[\"vat\",\"pit\",\"yearend\"]", saved.getJSONArray("kinds").toString());
+        assertEquals(4, saved.length());
+        assertEquals("tax", web.action);
+    }
+
+    @Test public void taxCalendarRejectsEmptySelectionAndNeverReplaysConflict() throws Exception {
+        screen.click("税务提醒");
+        screen.click(CALENDAR_SETTINGS);
+        AlertDialog settings = dialog();
+        Screen.clickInDialog(settings, "增值税及附加");
+        Screen.clickInDialog(settings, "年末凭证盘点");
+        submit(settings);
+        assertTrue(settings.isShowing());
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(settings, "印花税");
+        web.failNext(409, "请刷新核对");
+        submit(settings);
+        assertTrue(settings.isShowing());
+        submit(settings);
+        assertEquals(List.of("taxCalendar"), web.mutations);
+        assertEquals("tax", web.action);
+    }
+
+    @Test public void taxCalendarReadOnlyAndOlderServersHaveNoWriteAction() throws Exception {
+        JSONObject tax = web.fixture.getJSONObject("tax");
+        tax.put("canWrite", false);
+        screen.click("税务提醒");
+        assertFalse(screen.hasAction(CALENDAR_SETTINGS));
+        tax.put("canWrite", true);
+        tax.remove("taxCalendar");
+        screen.click("刷新");
+        assertFalse(screen.hasAction(CALENDAR_SETTINGS));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void taxTodoOpensOriginalReminderWithoutWriting() throws Exception {
+        JSONObject todo = new JSONObject().put("kind", "tax").put("title", "待核实的税务事项")
+                .put("ref", "tax1").put("date", "2027-01-03");
+        web.fixture.getJSONObject("overview").getJSONArray("items").put(todo);
+        screen.click("刷新");
+        screen.click("只看税务");
+        assertFalse(screen.texts().contains("外景交通费待补凭证"));
+        screen.click("待核实的税务事项");
+        assertEquals("tax", web.action);
+        assertEquals("2027-01", web.payload.getString("month"));
+        assertTrue(Screen.inDialog(dialog(), REMINDER));
+        assertTrue(web.writes.isEmpty());
     }
 
     @Test public void markTaxAndRefresh() {

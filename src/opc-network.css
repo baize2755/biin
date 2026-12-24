@@ -400,3 +400,26 @@
  .op-net .op-meters button>span svg{width:15px;height:15px}
  .op-net .op-desk{gap:12px}
 }
+
+/* Keep the saved studio visible even when its network cannot answer. */
+.op-net .op-recovery{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,30%);align-items:center;gap:28px;padding:clamp(22px,3.6cqi,44px);border:1px solid #dce9ec;border-radius:22px;background:linear-gradient(115deg,#edf0fd,#ebf5fb 51%,#dff5ed)}
+.op-net .op-recovery-copy{display:grid;justify-items:start;gap:12px}
+.op-net .op-recovery-copy>.op-with-icon{font-weight:600;color:#31645d;font-size:13px}
+.op-net .op-recovery h2{font-size:clamp(21px,2.3cqi,27px);color:#192d47}
+.op-net .op-recovery-copy p{max-width:33em;color:#455b6b}
+.op-net .op-recovery-copy>.op-line{margin-top:8px}
+.op-net .op-recovery-id{padding:18px 21px;border-radius:16px;background:#ffffffbf;display:grid;justify-items:start;gap:4px;border:1px solid #ffffffdb}
+.op-net .op-sheet .op-recovery-id{background:#eff7f4}
+.op-net .op-recovery-id strong{color:#164c45;font-size:20px}
+.op-net .op-recovery .op-recovery-id strong{font-size:29px;letter-spacing:.085em;line-height:1.25}
+.op-net .op-recovery-id small{color:#47635e;overflow-wrap:anywhere;max-width:100%}
+.op-net .op-recovery .op-btn{min-height:44px}
+.op-net .op-recovery-id .op-plain{color:#845039;padding:0;min-height:36px;margin-top:6px}
+.op-net .op-btn.op-remove{background:#923829;color:white;border-color:#923829}
+.op-net p.op-recovery-note{font-size:13px;text-align:center}
+@container op (max-width:730px){
+ .op-net .op-recovery{grid-template-columns:minmax(0,1fr);gap:18px;padding:20px}
+ .op-net .op-recovery-id{padding:14px 16px}
+ .op-net .op-recovery-copy .op-line{gap:10px}
+ .op-net .op-recovery-copy .op-btn{padding-inline:12px}
+}

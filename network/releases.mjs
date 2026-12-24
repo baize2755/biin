@@ -85,15 +85,16 @@ export function createReleases({hub,directory}){
  const read=()=>fs.existsSync(index)?JSON.parse(fs.readFileSync(index,'utf8')):[];
  const save=items=>{const tmp=index+'.'+randomUUID();fs.writeFileSync(tmp,JSON.stringify(items),{flag:'wx',mode:0o600,flush:true});fs.renameSync(tmp,index)};
  function verified(row){
-  return validateRecord(row,pub,hub.legacyOrigin&&row.origin===hub.legacyOrigin?hub.legacyOrigin:hub.origin);
+  const historical=(hub.legacyOrigin&&row.origin===hub.legacyOrigin)||hub.isPublicAlias?.(row.origin);
+  return validateRecord(row,pub,historical?row.origin:hub.origin);
  }
- // Keep the original catalog intact. Only project verified entries to the second pinned identity.
+ // Preserve the original catalog. Project only authenticated rows onto the selected identity.
  const list=(admin,v2=false,origin=hub.origin)=>({
   origin,publicKey:pub,fingerprint:fingerprint(pub),...(admin?{platforms}:{}),
   // Workspaces before 3.5 reject an entire list if a single unknown channel is present.
   items:read().filter(m=>admin||(!m.withdrawn&&!hubOnly(m.platform)&&
     (v2||['workspace','android','harmony','ios'].includes(m.platform))))
-    .map(m=>!hub.legacyOrigin||m.origin===origin?m:signRecord({...verified(m),origin},key))
+    .map(m=>m.origin===origin?verified(m):signRecord({...verified(m),origin},key))
  });
  async function ownerDownload(id,res){
   const row=read().find(m=>m.id===id&&!m.url&&!m.withdrawn);
