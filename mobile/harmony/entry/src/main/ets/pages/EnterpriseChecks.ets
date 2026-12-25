@@ -5,7 +5,7 @@ import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text, localDate } from '../core/LedgerCore';
 import { objectRecord, recordList, stringList } from '../core/Collaboration';
 import { COMPANY_API, SERVICES_API, COMPANY_SCENES, SCENE_HINTS, localCompanies, companyRequest, sourceRequest,
-  sectionCategories, activeCategory, categoryRows,
+  sectionCategories, activeCategory, categoryRows, RiskGroup, riskGroups, initialRisk, riskEvidence, profileRows,
   candidateCode, checkedCandidatePage, MAX_COMPANY_PAGE, EnterpriseSection, enterpriseSections, enterpriseAge,
   reportRecipient, savedReportRows, checkedEnterpriseReport, sectionSummary, ServiceView, serviceView } from '../core/EnterpriseChecks';
 import { LedgerBackButton, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
@@ -31,7 +31,7 @@ struct EnterpriseChecks {
   @State private historyNote: string = '';
   @State private working: string = '';
   @State private selectedCategory: string = '';
-  @State private expanded: number = -1;
+  @State private expanded: string = '';
   @State private showAll: boolean = false;
   @State private generationPending: boolean = false;
   @State private selectedContact: string = '';
@@ -111,6 +111,8 @@ struct EnterpriseChecks {
       this.busy = false;
       this.clearSecrets();
       this.report = {};
+      this.selectedCategory = '';
+      this.expanded = '';
       this.selectedContact = '';
       this.archived = {};
       this.saved = [];
@@ -213,10 +215,21 @@ struct EnterpriseChecks {
     });
   }
 
+  private selectRisk(group: RiskGroup): void {
+    this.selectedCategory = group.name;
+    this.expanded = group.first;
+  }
+
+  private focusEvidence(data: DataRecord): void {
+    this.selectedCategory = '';
+    this.expanded = '';
+    if (riskEvidence(data)) this.selectRisk(initialRisk(riskGroups(enterpriseSections(data))));
+  }
+
   private clearResult(): void {
     this.report = {};
     this.selectedCategory = '';
-    this.expanded = -1;
+    this.expanded = '';
     this.generationPending = false;
     this.selectedContact = '';
     this.feedback = '';
@@ -254,6 +267,7 @@ struct EnterpriseChecks {
           throw new LedgerError('查询返回不完整，请在重新查询前核对用量。');
         }
         if (this.scene === 'fuzzy') checkedCandidatePage(response, Number(body['pageIndex']));
+        this.focusEvidence(response);
         this.report = response;
         if (this.scene !== 'fuzzy') this.scroller?.scrollEdge(Edge.Top);
       } else {
@@ -417,8 +431,7 @@ struct EnterpriseChecks {
       if (!this.active(run) || this.contactId !== contact) return;
       if (reportId) {
         this.archived = checkedEnterpriseReport(response, contact, reportId);
-        this.selectedCategory = '';
-        this.expanded = -1;
+        this.focusEvidence(objectRecord(this.archived['evidence']));
         this.feedback = '';
         this.scroller?.scrollEdge(Edge.Top);
       } else {
@@ -472,6 +485,7 @@ struct EnterpriseChecks {
         this.saved = [first].concat(this.saved.filter((row: DataRecord) => text(row, 'id') !== text(report, 'id')));
       }
       this.clearResult();
+      this.focusEvidence(objectRecord(report['evidence']));
       this.archived = report;
       this.scroller?.scrollEdge(Edge.Top);
     } catch (error) {
@@ -497,7 +511,7 @@ struct EnterpriseChecks {
       if (review) this.readReports();
     } else return false;
     this.selectedCategory = '';
-    this.expanded = -1;
+    this.expanded = '';
     this.scroller?.scrollEdge(Edge.Top);
     return true;
   }
@@ -667,8 +681,60 @@ struct EnterpriseChecks {
   }
 
   @Builder
+  riskPanel(groups: RiskGroup[], asOf: string) {
+    Column({ space: 12 }) {
+      this.reportHeading('合作风险明细')
+      Row({ space: 6 }) {
+        ForEach(groups, (group: RiskGroup) => {
+          Button() {
+            Column({ space: 4 }) {
+              Text(group.name).fontSize(16).fontWeight(FontWeight.Medium)
+                .fontColor(this.selectedCategory === group.name ? $r('app.color.accent') : $r('app.color.text_primary'))
+              Text(group.status).fontSize(12).textAlign(TextAlign.Center)
+                .fontColor(this.selectedCategory === group.name ? $r('app.color.accent') : $r('app.color.text_secondary'))
+            }.width('100%')
+          }.type(ButtonType.Normal).borderRadius(14).layoutWeight(1)
+            .constraintSize({ minHeight: 64 }).padding({ left: 4, right: 4, top: 10, bottom: 10 })
+            .backgroundColor(this.selectedCategory === group.name ? $r('app.color.accent_container') : $r('app.color.surface'))
+            .accessibilityText(group.name + '风险，' + group.status)
+            .accessibilitySelected(this.selectedCategory === group.name)
+            .onClick(() => { this.selectRisk(group); })
+        }, (group: RiskGroup) => asOf + ':' + group.name)
+      }.width('100%')
+      ForEach(groups, (group: RiskGroup) => {
+        if (this.selectedCategory === group.name) {
+          if (group.hint) {
+            this.note(group.hint)
+          }
+          if (group.sections.length) {
+            this.sectionList(group.sections, asOf)
+          }
+        }
+      }, (group: RiskGroup) => asOf + ':items:' + group.name)
+    }.width('100%')
+  }
+
+  @Builder
+  riskEvidencePanel(data: DataRecord, rows: EnterpriseSection[]) {
+    this.riskPanel(riskGroups(rows), text(data, 'asOf'))
+    this.reportHeading('企业资料与查询摘要')
+    this.evidenceSummary(data)
+    if (profileRows(rows).length) {
+      this.sectionList(profileRows(rows), text(data, 'asOf'))
+    }
+  }
+
+  @Builder
   sourceSections(data: DataRecord) {
-    this.groupedEvidence(enterpriseSections(data), text(data, 'asOf'))
+    if (riskEvidence(data)) {
+      this.riskEvidencePanel(data, enterpriseSections(data))
+    } else {
+      if (!text(data, 'scene')) {
+        this.note('这份报告未保留查询范围和风险分项，不能据此判断没有风险。')
+      }
+      this.evidenceSummary(data)
+      this.groupedEvidence(enterpriseSections(data), text(data, 'asOf'))
+    }
   }
 
   @Builder
@@ -684,38 +750,47 @@ struct EnterpriseChecks {
               .backgroundColor(activeCategory(rows, this.selectedCategory) === name ?
                 $r('app.color.accent_container') : Color.Transparent)
               .accessibilitySelected(activeCategory(rows, this.selectedCategory) === name)
-              .onClick(() => { this.selectedCategory = name; this.expanded = -1; })
+              .onClick(() => { this.selectedCategory = name; this.expanded = ''; })
           }, (name: string) => asOf + ':' + name)
         }.width('100%')
       }
-      Column() {
-        ForEach(categoryRows(rows, this.selectedCategory), (section: EnterpriseSection, index: number) => {
-          if (index > 0) {
-            Divider().margin({ left: 16, right: 16 }).color($r('app.color.input_surface'))
-          }
-          Column() {
-            LedgerMenuRow({ title: section.title, subtitle: sectionSummary(section),
-              value: this.expanded === index ? '收起' : '',
-              onChoose: () => { this.expanded = this.expanded === index ? -1 : index; } })
-            if (this.expanded === index) {
-              Column({ space: 15 }) {
-                this.fieldList(section.fields)
-                if (!section.fields.length && !section.records.length) {
-                  this.note('本次查询未提供明细')
-                }
-                ForEach(section.records, (row: DataRecord[], position: number) => {
-                  Column({ space: 12 }) {
-                    Text('第 ' + (position + 1) + ' 条').fontSize(13).fontWeight(FontWeight.Medium)
-                      .fontColor($r('app.color.accent')).width('100%')
-                    this.fieldList(row)
-                  }.padding(16).borderRadius(14).backgroundColor($r('app.color.input_surface')).width('100%')
-                }, (row: DataRecord[], position: number) => String(position))
-              }.width('100%').padding({ left: 16, right: 16, bottom: 18, top: 8 })
-            }
-          }.width('100%')
-        }, (section: EnterpriseSection, index: number) => asOf + ':' + index + ':' + section.title)
-      }.borderRadius(20).clip(true).backgroundColor($r('app.color.surface')).width('100%')
+      ForEach(sectionCategories(rows), (name: string) => {
+        if (activeCategory(rows, this.selectedCategory) === name) {
+          this.sectionList(categoryRows(rows, name), asOf)
+        }
+      }, (name: string) => asOf + ':items:' + name)
     }
+  }
+
+  @Builder
+  sectionList(rows: EnterpriseSection[], asOf: string) {
+    Column() {
+      ForEach(rows, (section: EnterpriseSection, index: number) => {
+        if (index > 0) {
+          Divider().margin({ left: 16, right: 16 }).color($r('app.color.input_surface'))
+        }
+        Column() {
+          LedgerMenuRow({ title: section.title, subtitle: sectionSummary(section),
+            value: this.expanded === section.title ? '收起' : '',
+            onChoose: () => { this.expanded = this.expanded === section.title ? '' : section.title; } })
+          if (this.expanded === section.title) {
+            Column({ space: 15 }) {
+              this.fieldList(section.fields)
+              if (!section.fields.length && !section.records.length) {
+                this.note('本次查询未提供明细')
+              }
+              ForEach(section.records, (row: DataRecord[], position: number) => {
+                Column({ space: 12 }) {
+                  Text('第 ' + (position + 1) + ' 条').fontSize(13).fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.accent')).width('100%')
+                  this.fieldList(row)
+                }.padding(16).borderRadius(14).backgroundColor($r('app.color.input_surface')).width('100%')
+              }, (row: DataRecord[], position: number) => String(position))
+            }.width('100%').padding({ left: 16, right: 16, bottom: 18, top: 8 })
+          }
+        }.width('100%')
+      }, (section: EnterpriseSection, index: number) => asOf + ':' + index + ':' + section.title)
+    }.borderRadius(20).clip(true).backgroundColor($r('app.color.surface')).width('100%')
   }
 
   @Builder
@@ -754,7 +829,6 @@ struct EnterpriseChecks {
     this.analysisGroup('重点关注', stringList(objectRecord(this.archived['analysis'])['focus']))
     this.analysisGroup('合作前核对', stringList(objectRecord(this.archived['analysis'])['steps']))
     LedgerHeading({ title: '查询依据', subtitle: '企查查 · 原查询结果' })
-    this.evidenceSummary(objectRecord(this.archived['evidence']))
     this.sourceSections(objectRecord(this.archived['evidence']))
     this.companies(objectRecord(this.archived['evidence']), false)
   }
@@ -812,7 +886,6 @@ struct EnterpriseChecks {
         EnterpriseEntry({ scene: 'settings' })
       }
     }.width('100%')
-    this.evidenceSummary(this.report)
     this.sourceSections(this.report)
     this.companies(this.report, this.scene === 'fuzzy')
   }
