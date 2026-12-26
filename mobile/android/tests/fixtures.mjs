@@ -12,6 +12,7 @@ const project = { kind: 'project', id: 'mock-p1', name: '山海之间 · 春季�
   status: '制作中', contactId: 'mock-c1', dueDate: offset(7) };
 const client = { kind: 'contact', id: 'mock-c1', name: '云岚文化', role: '客户', person: '林然' };
 const related = { contactId: client.id, projectId: project.id };
+const invoiceFile = randomUUID(), signedFile = randomUUID();
 const records = [
   client, project,
   { kind: 'project', id: 'mock-p2', name: '麦田计划 · 新品发布会', code: 'P-027', status: '筹备中', dueDate: offset(9) },
@@ -100,6 +101,16 @@ const window = {
   async fetch(url, options) {
     assert.ok(url.startsWith('/ledger/api/'));
     const route = url.slice('/ledger/api/'.length).split('?')[0];
+    if (route.startsWith('files/')) {
+      assert.equal(options.method, 'GET');
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.credentials, 'same-origin');
+      if (route === 'files/' + signedFile + '/thumbnail') {
+        return Response.json({ previewKind: 'text', text: '合同摘要', privateField: 'excluded' });
+      }
+      assert.equal(route, 'files/' + invoiceFile + '/thumbnail');
+      return Response.json({ previewKind: 'image', mime: 'image/png', base64: 'AQIDAA==', privateField: 'excluded' });
+    }
     if (route === 'mobile/guide') {
       const ai = options.method === 'POST';
       if (ai) assert.deepEqual(JSON.parse(options.body), {topic: 'leadForm'});
@@ -217,10 +228,25 @@ assert.equal(taxItem.date, date);
 assert.equal(taxItem.status, '税务 · 今天');
 samples['mobile/overview'].items.pop();
 
+// Separate fixture for lazy covers. No full records, file metadata or extraneous fields cross the bridge.
+records.find(row => row.id === 'e1').attachments = [{ id: invoiceFile, name: '原凭据.pdf', privateField: 'excluded' }];
+records.push({ kind: 'contractEvent', eventType: 'signed', contractId: 'ct1', date,
+  attachments: [{ id: signedFile, name: '签订稿.docx' }] });
+const entries = await request('entries', { month });
+assert.equal(entries.items[0].previewId, invoiceFile);
+assert.equal(JSON.stringify(entries).includes('原凭据.pdf'), false);
+assert.equal((await request('contracts')).items[0].previewId, signedFile);
+const preview = await request('thumbnail', { id: invoiceFile });
+assert.equal(preview.base64, 'AQIDAA==');
+assert.equal(preview.privateField, undefined);
+assert.equal((await request('thumbnail', { id: signedFile })).text, '合同摘要');
+await request('thumbnail', { id: '../data' }, 400);
+
 const event = { title: '剧本围读', start: date, end: date, revision: responses.calendar.revision, busy: true };
 await request('createEvent', event, 412);
 responses.createEvent = await request('createEvent', { ...event, confirmOverlap: true });
 samples.info.identity.permissions = ['project.read'];
+await request('thumbnail', { id: signedFile }, 403);
 await request('taxCalendar', settings, 403);
 await request('network', {}, 403);
 await request('contactReport', { id:client.id }, 403);

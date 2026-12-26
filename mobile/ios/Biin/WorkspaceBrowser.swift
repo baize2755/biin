@@ -43,6 +43,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     private var activeShare: URL?
     @Published private(set) var presentationsProtected = false
     @Published private(set) var sessionEpoch = 0
+    let snapshots = NativeSnapshots()
     private var nativeRequests: Set<String> = []
     private var active = true
 
@@ -81,7 +82,8 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         view.load(URLRequest(url: address.accessPage, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
-    private func invalidateNativeRequests() {
+    func invalidateNativeRequests() {
+        snapshots.clear()
         sessionEpoch += 1
         for id in nativeRequests { cancelNativeRequest(id) }
         nativeRequests.removeAll()
@@ -96,6 +98,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     func request(_ action: String, payload: [String: Any]) async throws -> WorkspaceReply {
         let id = UUID().uuidString
         let epoch = sessionEpoch
+        let generation = snapshots.generation
         func checkSession() throws {
             try Task.checkCancellation()
             guard active, !presentationsProtected, isDashboard, !loading,
@@ -131,6 +134,12 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
                     view.load(URLRequest(url: address.accessPage, cachePolicy: .reloadIgnoringLocalCacheData))
                     notify("登录已过期，请重新登录工作室。")
                     throw CancellationError()
+                }
+                if reply.status == 403 || (reply.ok && ["createLead", "createEvent", "markTax", "taxCalendar"].contains(action)) {
+                    snapshots.clear()
+                } else if generation == snapshots.generation && (reply.ok || reply.status == 404) {
+                    snapshots.save(reply, route: action, month: payload["month"] as? String ?? "",
+                                   id: payload["id"] as? String ?? "", bytes: raw.utf8.count)
                 }
                 return reply
             }

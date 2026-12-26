@@ -21,7 +21,7 @@ async function agencyCall(route,body){
  const data=await response.json();
  if(!response.ok){
   if(response.status===401)showLogin(data.error);
-  throw Error(data.error||'柏策work操作未完成');
+  throw Object.assign(Error(data.error||'柏策work操作未完成'),{status:response.status});
  }
  return data;
 }
@@ -132,6 +132,13 @@ window.filmledger=Object.freeze({cloud:true,workspaceFetch:nativeFetch,
   if(!confirm('备份包含 '+p.records+' 条记录、'+p.files+' 个附件。\n'+(p.currentRecords?'云端已有 '+p.currentRecords+' 条记录。本次将替换云端账套，替换前自动备份。':'将导入至当前空云端账套。')+'\n请确认这是你要迁入的正式账套。'))return {canceled:true};
   if(p.currentRecords){replace=prompt('输入“替换云端账套”确认：')||'';if(replace!=='替换云端账套')return {canceled:true}}
   return call('/api/backup/restore',{confirmation:p.confirmation,replace});
+ },
+ async attachmentThumbnail(id){
+  if(!/^[a-f0-9-]{36}$/.test(id))throw Error('附件编号无效');
+  await ready;
+  const response=await raw('/api/files/'+id+'/thumbnail');
+  if(!response.ok)throw Error('暂无预览');
+  return response.json();
  },
  async saveAttachment(id){await ready;const r=await raw('/api/files/'+id);if(!r.ok)throw Error('附件下载失败');const disposition=r.headers.get('Content-Disposition')||'';const match=disposition.match(/filename\*=UTF-8''(.*)/i);download(await r.blob(),match?decodeURIComponent(match[1]):'附件');return {ok:true}},
  openPolicy:async url=>{const u=new URL(url);if(u.protocol!=='https:'||!['fgk.chinatax.gov.cn','www.chinatax.gov.cn'].includes(u.hostname))throw Error('请使用程序列出的官方页面');window.open(u.href,'_blank','noopener,noreferrer')},

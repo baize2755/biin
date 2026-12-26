@@ -13,7 +13,7 @@ const start=()=>{
 };
 (async()=>{try{
  const link=await start();assert.ok(link.startsWith(local+'access/#setup='));
- b=await chromium.launch({channel:'chrome',headless:true,downloadsPath:scratch});page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(9000);
+ b=await chromium.launch({...(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{channel:'chrome'}),headless:true,downloadsPath:scratch});page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(9000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message.slice(0,300)));
  assert.equal((await fetch(local+'api/drive/state')).status,401);
  await page.goto(link);await page.locator('[name=brand]').fill('柏策');await page.locator('[name=month]').fill('2026-11');await page.locator('[name=password]').fill(password);await page.locator('[name=confirmPassword]').fill(password);await page.locator('#go').click();
@@ -59,8 +59,18 @@ const start=()=>{
  await btn('春日客户原件');await page.locator('.drv36-entry').click();
  const organize=page.locator('.drv36-organize');await organize.waitFor();
  assert.equal(await organize.getByLabel('整理范围').inputValue(),'f:'+folder.id);
+ const internal=organize.getByLabel('包含仅内部的普通文件'),ai=organize.getByLabel('本次使用豆包');
+ assert(await internal.isChecked());assert(!await ai.isChecked());
+ await ai.check();assert(!await internal.isChecked());assert(await internal.isDisabled());
+ await ai.uncheck();assert(await internal.isChecked());
  await organize.getByText('开始整理',{exact:true}).click();
  await organize.locator('.drv36-log-row').first().waitFor();await shot('naming');
+ await organize.getByText('开始整理',{exact:true}).click();
+ await organize.getByRole('status').filter({hasText:'已自动命名 1 份'}).waitFor();
+ await organize.getByLabel('重新整理已自动命名的文件').check();
+ await organize.getByText('开始整理',{exact:true}).click();
+ await organize.getByRole('status').filter({hasText:'已提交 1 份'}).waitFor();
+ await organize.locator('.drv36-log-row').first().waitFor();
  await organize.getByRole('switch').click();await page.waitForFunction(()=>document.querySelector('.drv36-enable [role=switch]')?.getAttribute('aria-checked')==='true');
  await page.setViewportSize({width:390,height:844});await shot('mobile-naming');
  assert(await organize.evaluate(n=>n.scrollWidth<=n.clientWidth+1&&n.querySelector('.drv36-scroll').scrollWidth<=n.querySelector('.drv36-scroll').clientWidth+1));

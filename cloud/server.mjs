@@ -18,6 +18,7 @@ import {projectContractAmounts} from '../lib/project-addons.mjs';
 import {detailsKeys,disclosureValues,moneyFields,textFields} from '../lib/project-disclosure.mjs';
 import {createProjectService} from './project-service.mjs';
 import {createProjectProvider} from './project-documents.mjs';
+import {attachmentThumbnail} from './thumbnail.mjs';
 import {attachmentInfo,previewPdfPage} from './file-preview.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -176,13 +177,11 @@ async function workspaceAPI(req,res,p,u,actor){
   }else if(!['GET','HEAD'].includes(req.method))throw fail('不支持此请求',405);
   if(p==='/api/drive/naming'){
    if(!standalone||!workspaceAIStatus().available||!has(actor,'project.read')||!has(actor,'finance.write'))throw fail('仅本工作室主账号可以整理云盘。',403);
-   if(req.method==='GET'){
-    await discoverServices(actor);
-    return send(res,await driveNaming.handle(actor,{action:'status'}));
-   }
-   if(req.method!=='POST'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请通过工作台提交。',405);
-   const body=await bodyJSON(req,64*1024);
-   if(body.action==='start'||body.action==='status'||(body.action==='settings'&&body.enabled===true))await discoverServices(actor);
+   const read=req.method==='GET';
+   if(!read&&(req.method!=='POST'||!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||'')))throw fail('请通过工作台提交。',405);
+   const body=read?{action:'status'}:await bodyJSON(req,64*1024);
+   // A local naming job must work even when service discovery is offline.
+   if(body.action==='start'&&body.mode==='ai')await discoverServices(actor);
    return send(res,await driveNaming.handle(actor,body));
   }
   if(p==='/api/project-planner'||p.startsWith('/api/assistant/')){
@@ -970,6 +969,8 @@ async function route(req,res){
   const legacyMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})\/recognize$/);
   if(recognitionRequests.has(req.method+' '+p)||(legacyMatch&&req.method==='POST'))await discoverServices(actor);
   if(p==='/api/contacts/recognize'&&req.method==='POST')return send(res,standalone?await workspaceContacts(await bodyJSON(req)):await recognizeContact(await bodyJSON(req),req.headers,actor.id));
+  const thumbMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})\/thumbnail$/);
+  if(thumbMatch&&req.method==='GET')return send(res,await attachmentThumbnail(store,thumbMatch[1]));
   const pageMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})\/pages\/(\d{1,8})$/);
   if(pageMatch && req.method==='GET') return send(res,await previewPdfPage(store,pageMatch[1],Number(pageMatch[2])));
   const originalMatch=p.match(/^\/api\/files\/([a-f0-9-]{36})$/);

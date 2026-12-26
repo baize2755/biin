@@ -1,10 +1,10 @@
 # 柏应工作台 · HarmonyOS
 
-**BIIN-052 鸿蒙界面源码**　[页面变化与真机核对](UI_REVIEW.md) · [图标对照表](SYMBOLS.md) · [鸿蒙设计 Skill](.agents/skills/biin-harmony-hds/SKILL.md)
+**BIIN-054 鸿蒙界面源码**　[页面变化与真机核对](UI_REVIEW.md) · [图标对照表](SYMBOLS.md) · [鸿蒙设计 Skill](.agents/skills/biin-harmony-hds/SKILL.md)
 
 鸿蒙工作台以用户提供的片场账本 2.2.3 原生工程为基础，使用 ArkTS、ArkUI 和 HarmonyOS API 26。项目、账务和协作使用同一个 OPC 工作室账号及账套。
 
-当前研发候选为 0.4.5（versionCode 405）。原生税务提醒需配套含 BIIN-029 的 OPC 工作台，日历和待办范围选择需配套 BIIN-045。应用 ID `com.biin.workspace` 和 API 26 保持原配置。旧版源码与 OPC 的对照见 [0.2.0 基线](AUDIT.md)。
+当前研发候选为 0.4.6（versionCode 406）。原生税务提醒需配套含 BIIN-029 的 OPC 工作台，日历和待办范围选择需配套 BIIN-045。应用 ID `com.biin.workspace` 和 API 26 保持原配置。旧版源码与 OPC 的对照见 [0.2.0 基线](AUDIT.md)。
 
 **收到 DevEco 源码 ZIP 时**，完整解压，打开含 `build-profile.json5` 的工程根目录。如果 `entry/libs/dz-lpapi-2.2.0.har` 已随私有源码包提供，跳过下方的 SDK 导入步骤。请用本机调试签名，覆盖安装前核实原签名并保留未同步的草稿。厂商库仅供获授权的本机构建，请勿随工程对外发布。
 

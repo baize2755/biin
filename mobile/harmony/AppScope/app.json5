@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.biin.workspace",
     "vendor": "柏应",
-    "versionCode": 405,
-    "versionName": "0.4.5",
+    "versionCode": 406,
+    "versionName": "0.4.6",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

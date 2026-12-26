@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 
 @MainActor
 struct NativeScreen: View {
@@ -7,7 +8,20 @@ struct NativeScreen: View {
     var projectID = ""
     var reminderID = ""
     var reminderDate = ""
-    @State private var reply: WorkspaceReply?
+    @State private var displayed: WorkspaceReply?
+    @State private var displayedKey: String?
+    @State private var stale = false
+
+    private var cacheKey: String? {
+        NativeSnapshots.key(section.id, month: month, id: projectID)
+    }
+
+    private var reply: WorkspaceReply? {
+        // A protected editor may keep its draft, but a new session or selected
+        // month must never render amounts from the previous page.
+        guard editorOpen || (client.available && loadedSession == client.session && displayedKey == cacheKey) else { return nil }
+        return displayed
+    }
     @State private var operation: ProjectOperation?
     @State private var operationIssue: String?
     @State private var loadedSession: Int?
@@ -48,8 +62,8 @@ struct NativeScreen: View {
                 if overviewSession == client.session {
                     OverviewScreen(client: client, reply: reply, selectedMonth: $selectedMonth, leadSaved: $leadSaved,
                                    amountsHidden: $amountsHidden, createLead: { leadSaved = false; editorOpen = true },
-                                   reload: { needsRefresh.toggle() })
-                        .id(generation)
+                                   reload: { needsRefresh.toggle() }, stale: stale)
+                        .id("\(client.session)-\(month)")
                 } else {
                     ProgressView()
                 }
@@ -59,11 +73,23 @@ struct NativeScreen: View {
                 content
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if stale && reply != nil {
+                HStack {
+                    Text(busy ? "上次数据 · 正在更新" : "更新失败 · 正在显示上次数据")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                    if !busy { Button("刷新") { needsRefresh.toggle() }.font(.footnote) }
+                }
+                .padding(.horizontal, 20).padding(.vertical, 6)
+                .background(.thinMaterial)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if let reply, loadedSession == client.session, client.available {
-                if section == .projects && reply.canCreate == true {
+                if !stale && section == .projects && reply.canCreate == true {
                     FloatingCreateButton(label: "新建项目", identifier: "native-project-create") { begin(.create) }
-                } else if section == .entries && reply.canWrite {
+                } else if !stale && section == .entries && reply.canWrite {
                     FloatingCreateButton(label: "记一笔", identifier: "native-entry-create") {
                         client.open(.quickEntry)
                     }
@@ -74,6 +100,7 @@ struct NativeScreen: View {
             if let reply, loadedSession == client.session, client.available,
                section == .project && !projectID.isEmpty {
                 ProjectControls(page: reply, compact: compactProjectBar, perform: begin)
+                    .disabled(stale)
             }
         }
         .toolbar(section == .project ? .hidden : .automatic, for: .tabBar)
@@ -107,7 +134,7 @@ struct NativeScreen: View {
                     Button { editorOpen = true } label: {
                         Label(section == .calendar ? "新建个人日程" : "新增线索", systemImage: "plus")
                     }
-                    .disabled(busy)
+                    .disabled(busy || stale)
                     .accessibilityIdentifier("native-create-\(section.id)")
                 }
                 Menu {
@@ -139,7 +166,10 @@ struct NativeScreen: View {
                 }
             }
         }
-        .onChange(of: client.session) { _, _ in editingTaxCalendar = false }
+        .onChange(of: client.session) { _, _ in
+            editingTaxCalendar = false
+            if !editorOpen { displayed = nil }
+        }
         .onChange(of: client.available) { _, active in if !active { editingTaxCalendar = false } }
         .navigationDestination(isPresented: $editorOpen) {
             if let reply {
@@ -332,7 +362,12 @@ struct NativeScreen: View {
                         }
                     }
                 } label: {
-                    WorkspaceRow(item: item)
+                    HStack(spacing: 12) {
+                        if let id = item.previewId {
+                            AttachmentCover(client: client, id: id, cachedOnly: stale)
+                        }
+                        WorkspaceRow(item: item)
+                    }
                 }
             }
         } header: {
@@ -354,7 +389,7 @@ struct NativeScreen: View {
     }
 
     private func begin(_ action: ProjectOperation) {
-        guard operation == nil, client.available, loadedSession == client.session,
+        guard !stale, operation == nil, client.available, loadedSession == client.session,
               let reply, action.payload(for: section, id: projectID, permissions: reply) != nil else { return }
         operation = action
     }
@@ -378,13 +413,33 @@ struct NativeScreen: View {
         }
     }
 
+    private func display(_ next: WorkspaceReply) {
+        loadedSession = client.session
+        displayedKey = cacheKey
+        if section == .overview {
+            // Apply the account's mask before the cached or fresh first frame.
+            if let key = next.amountPreference {
+                amountsHidden = UserDefaults.standard.bool(forKey: key)
+            } else if overviewSession != client.session {
+                amountsHidden = false
+            }
+            #if DEBUG && targetEnvironment(simulator)
+            if NativeTestWorkspace.scene == "privacy" { amountsHidden = true }
+            #endif
+            overviewSession = client.session
+        }
+        displayed = next
+    }
+
     private func refresh() async {
         guard operation == nil else { return }
         let token = UUID()
         generation = token
         busy = true
         failure = nil
-        reply = nil
+        let previous = client.snapshots?.read(cacheKey)
+        stale = previous != nil
+        if let previous { display(previous) } else { displayed = nil }
         defer { if token == generation { busy = false } }
         var payload = [String: Any]()
         if section.hasMonth { payload["month"] = month }
@@ -393,28 +448,74 @@ struct NativeScreen: View {
             let next = try await client.request(section.id, payload)
             guard !Task.isCancelled, generation == token else { return }
             if next.ok {
-                loadedSession = client.session
-                if section == .overview {
-                    // Resolve the account preference before publishing any amount to the first frame.
-                    if let key = next.amountPreference {
-                        amountsHidden = UserDefaults.standard.bool(forKey: key)
-                    } else if overviewSession != client.session {
-                        amountsHidden = false
-                    }
-                    #if DEBUG && targetEnvironment(simulator)
-                    if NativeTestWorkspace.scene == "privacy" { amountsHidden = true }
-                    #endif
-                    overviewSession = client.session
-                }
-                reply = next
-            } else {
+                display(next)
+                stale = false
+            } else if !stale || (next.status != 408 && next.status < 500) {
+                stale = false
+                displayed = nil
                 failure = next.error.isEmpty ? "请核对账号权限和工作台版本。" : next.error
             }
         } catch is CancellationError {
             return
         } catch {
-            guard generation == token else { return }
+            guard generation == token, !stale else { return }
             failure = error.localizedDescription
+        }
+    }
+}
+
+/// SwiftUI starts the task when the list cell appears and cancels it when it
+/// leaves. Missing previews (including older workspaces) add no empty frame.
+@MainActor
+struct AttachmentCover: View {
+    let client: NativeClient
+    let id: String
+    var cachedOnly = false
+    @State private var image: CGImage?
+    @State private var excerpt: String?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(decorative: image, scale: 1)
+                    .resizable().scaledToFit()
+                    .frame(width: 78, height: 76)
+            } else if let excerpt {
+                Text(excerpt).font(.caption2).lineLimit(4)
+                    .frame(width: 78, height: 76)
+            }
+        }
+        .accessibilityHidden(true)
+        .task(id: "\(client.session)-\(id)-\(cachedOnly)") {
+            image = nil
+            excerpt = nil
+            guard client.available else { return }
+            let key = NativeSnapshots.key("thumbnail", month: "", id: id)
+            let preview: WorkspaceReply
+            if let cached = client.snapshots?.read(key) {
+                preview = cached
+            } else {
+                guard !cachedOnly else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(150))
+                    preview = try await client.request("thumbnail", ["id": id])
+                    try Task.checkCancellation()
+                } catch { return }
+            }
+            guard preview.ok else { return }
+            if preview.previewKind == "text" {
+                excerpt = preview.text
+            } else if preview.previewKind == "image",
+                      let encoded = preview.base64, encoded.utf8.count <= 524288,
+                      let data = Data(base64Encoded: encoded),
+                      let source = CGImageSourceCreateWithData(data as CFData, nil) {
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 320
+                ]
+                image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            }
         }
     }
 }

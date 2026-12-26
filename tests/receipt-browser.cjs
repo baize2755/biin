@@ -20,6 +20,11 @@ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://local
    else if(p.startsWith('/api/data')){if(req.method()==='POST'){const b=JSON.parse(req.postData());state.writes.push(b);for(const op of b.ops){state.rows=state.rows.filter(r=>r.id!==op.record.id);if(op.action==='save')state.rows.push(op.record);}state.revision++;body={ok:true,revision:state.revision};}else body={records:state.rows,revision:state.revision};}
    else if(p==='/api/files'){state.uploads++;body={id:'10000000-0000-4000-8000-00000000000'+state.uploads,name:'测试票据.png',size:png.length};}
    else if(p==='/api/receipts/recognize'){state.recognitions++;if(mode==='model-key'){status=409;body={error:'豆包视觉连接凭据无效，请检查后台模型配置；附件已保留'};}else if(mode==='failure'&&state.recognitions===1){status=503;body={error:'模拟网络失败，请重试'};}else{if(mode==='deferred')await new Promise(resolve=>state.reply=resolve);body={ok:true,fileId:JSON.parse(req.postData()).fileId,model:'vision-test',warnings:[],documents:mode==='multiple'?[doc(),doc({key:'1',invoiceNumber:'00001234567890123457',totalAmount:2120,netAmount:2000,taxAmount:120})]:mode==='new-contact'?[doc({seller:{name:'新供应商公司',taxId:'91330000NEW12345678'}})]:[doc()]};}}
+   else if(p.endsWith('/thumbnail')){
+    state.thumbnails=(state.thumbnails||0)+1;
+    const image=require('../desktop/vendor/jpeg-js/encoder.cjs')({width:16,height:10,data:Buffer.alloc(16*10*4,230)},60);
+    body={previewKind:'image',mime:'image/jpeg',base64:image.data.toString('base64')};
+   }
    else if(p==='/api/receipts/status')body={configured:true,model:'vision-test'};
    else{status=404;body={error:'unmocked '+p};}
    await route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
@@ -31,7 +36,22 @@ const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://local
   return {page,context,state,counterparty,upload:()=>page.locator('.record-drawer input[type=file]').setInputFiles({name:'测试票据.png',mimeType:'image/png',buffer:png})};
  }
  try{
-  {const {page,context,state,counterparty,upload}=await setup();await upload();await page.locator('.receipt-applied').waitFor();await page.getByLabel('业务场景',{exact:true}).selectOption('mgmt_ap');assert.equal(await page.getByLabel('含税金额 / 实际收付额',{exact:true}).inputValue(),'1060');assert.equal(await page.getByLabel('本行票面税额（选填）',{exact:true}).inputValue(),'60');assert.equal(await page.getByLabel('发票号码',{exact:true}).inputValue(),'00001234567890123456');assert.equal(await counterparty.inputValue(),'vendor');assert.equal(state.writes.length,0);await page.getByRole('button',{name:'保存并记账',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.record-drawer'));assert.equal(state.writes.length,1);assert.equal(state.writes[0].ops.length,1);assert.equal(state.writes[0].ops[0].record.attachments.length,1);console.log('PASS upload → autofill → review → explicit save');await context.close();}
+  {const {page,context,state,counterparty,upload}=await setup();await upload();await page.locator('.receipt-applied').waitFor();await page.getByLabel('业务场景',{exact:true}).selectOption('mgmt_ap');assert.equal(await page.getByLabel('含税金额 / 实际收付额',{exact:true}).inputValue(),'1060');assert.equal(await page.getByLabel('本行票面税额（选填）',{exact:true}).inputValue(),'60');assert.equal(await page.getByLabel('发票号码',{exact:true}).inputValue(),'00001234567890123456');assert.equal(await counterparty.inputValue(),'vendor');assert.equal(state.writes.length,0);await page.getByRole('button',{name:'保存并记账',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.record-drawer'));assert.equal(state.writes.length,1);assert.equal(state.writes[0].ops.length,1);assert.equal(state.writes[0].ops[0].record.attachments.length,1);
+   await page.getByLabel('查看月份',{exact:true}).fill(state.writes[0].ops[0].record.date.slice(0,7));
+   const link=page.locator('.file-link').first();
+   await link.waitFor({timeout:4000});
+   assert.equal(state.thumbnails,undefined);
+   await link.hover();
+   const image=page.locator('.attachment-float img');
+   await image.waitFor({timeout:4000});
+   await page.waitForFunction(()=>document.querySelector('.attachment-float img')?.naturalWidth===16);
+   await page.mouse.move(5,5);await image.waitFor({state:'hidden'});
+   await link.focus();await image.waitFor({timeout:4000});
+   await page.keyboard.press('Escape');await image.waitFor({state:'hidden'});
+   assert.equal(state.thumbnails,2);
+   assert.equal(state.writes.length,1);
+   console.log('PASS hover + keyboard preview without opening the original');
+   console.log('PASS upload → autofill → review → explicit save');await context.close();}
   {const {page,context,state,upload}=await setup({mode:'deferred'});await page.getByLabel('业务场景',{exact:true}).selectOption('mgmt_ap');await upload();await page.getByText('豆包正在识别票据…',{exact:true}).waitFor();await page.getByLabel('含税金额 / 实际收付额',{exact:true}).fill('123.45');const dateInput=page.getByLabel('业务日期',{exact:true}),day=new Date((await dateInput.inputValue())+'T12:00:00Z');day.setUTCDate(day.getUTCDate()+1);const editedDate=day.toISOString().slice(0,10);await dateInput.fill(editedDate);state.reply();await page.locator('.receipt-applied').waitFor();assert.equal(await page.getByLabel('含税金额 / 实际收付额',{exact:true}).inputValue(),'123.45');assert.equal(await page.getByLabel('业务日期',{exact:true}).inputValue(),editedDate);assert.ok(await page.locator('.receipt-conflicts').isVisible());await page.getByRole('button',{name:'撤销本次填入',exact:true}).click();assert.equal(await page.getByLabel('含税金额 / 实际收付额',{exact:true}).inputValue(),'123.45');assert.equal(await page.getByLabel('业务日期',{exact:true}).inputValue(),editedDate);assert.equal(await page.getByLabel('发票号码',{exact:true}).inputValue(),'');console.log('PASS preserve mid-request edits and undo automatic fields');await context.close();}
   {const {page,context,state,upload}=await setup({mode:'failure'});await upload();await page.getByText('附件已保留，识别未完成',{exact:true}).waitFor();assert.equal(await page.locator('.attached-file').count(),1);await page.getByRole('button',{name:'重试识别',exact:true}).click();await page.locator('.receipt-applied').waitFor();assert.equal(state.uploads,1);assert.equal(state.recognitions,2);console.log('PASS retry without a duplicate upload');await context.close();}
   {const {page,context,upload}=await setup({mode:'multiple'});await page.getByLabel('业务场景',{exact:true}).selectOption('mgmt_ap');await upload();await page.locator('.receipt-choices').waitFor();assert.equal(await page.getByLabel('含税金额 / 实际收付额',{exact:true}).inputValue(),'');await page.locator('.receipt-choices button').nth(1).click();await page.locator('.receipt-applied').waitFor();assert.equal(await page.getByLabel('含税金额 / 实际收付额',{exact:true}).inputValue(),'2120');await page.getByLabel('业务场景',{exact:true}).selectOption('deduct_vat');assert.equal(await page.getByLabel('本次税额',{exact:true}).inputValue(),'120');console.log('PASS select one invoice and recompute tax-only amount after scene change');await context.close();}

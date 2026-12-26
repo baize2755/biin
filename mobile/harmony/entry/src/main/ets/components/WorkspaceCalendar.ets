@@ -33,6 +33,7 @@ export struct WorkspaceCalendar {
   @State private rows: DataRecord[] = [];
   @State private loaded: boolean = false;
   @State private loading: boolean = false;
+  @State private cachedOnly: boolean = false;
   @State private saving: boolean = false;
   @State private error: string = '';
   @State private warning: string = '';
@@ -51,6 +52,7 @@ export struct WorkspaceCalendar {
   private lastRequestedDay: string = '';
   private lastRequestedEpoch: number = -1;
   private personalVersion: number = -1;
+  private cachedDetail: boolean = false;
   private viewedVersion: number = -1;
   private editedVersion: number = -1;
   private originalDraft: string = '';
@@ -76,15 +78,11 @@ export struct WorkspaceCalendar {
     this.requestId += 1;
     this.operationId += 1;
     this.sourceScope = '';
-    this.rows = [];
-    this.loaded = false;
     this.loading = false;
     this.saving = false;
-    this.warning = '';
     this.notice = '';
     this.error = '';
-    this.personalVersion = -1;
-    this.hideSheet();
+    this.clearRows();
   }
 
   private accountChanged(): void {
@@ -121,6 +119,8 @@ export struct WorkspaceCalendar {
     if (!this.active) {
       this.requestId += 1;
       this.loading = false;
+      // The other tab can change or lose access to the same calendar.
+      if (!this.editing && !this.saving) this.clearRows();
       return;
     }
     this.accountChanged();
@@ -134,34 +134,70 @@ export struct WorkspaceCalendar {
     this.selectedDate = this.requestedDay;
   }
 
+  private clearRows(): void {
+    this.rows = [];
+    this.loaded = false;
+    this.cachedOnly = false;
+    this.personalVersion = -1;
+    this.warning = '';
+    this.hideSheet();
+  }
+
+  private showCalendar(data: WorkspaceCalendarData, cached: boolean): void {
+    this.rows = data.events;
+    this.warning = data.warning;
+    this.personalVersion = data.personalVersion;
+    this.loaded = true;
+    this.cachedOnly = cached;
+    // A displayed detail is read-only until a live response confirms it.
+    // Keep in-progress drafts and their original CAS version untouched.
+    if (!cached && this.sheetOpen && !this.editing && !this.saving) {
+      const id = text(this.detail, 'id');
+      const event = data.events.find((row: DataRecord) => text(row, 'id') === id);
+      if (!event) this.hideSheet();
+      else if (this.cachedDetail) this.openEvent(event);
+    }
+  }
+
   private async loadCalendar(): Promise<void> {
     if (!this.active || !this.live || this.locked || !app.scope) return;
     const request = ++this.requestId;
     const scope = app.scope;
+    const client = app.client;
+    const key = 'calendar';
+    const ticket = app.sessionViews.begin(scope, key);
+    const current = (): boolean => this.live && this.active && !this.locked && app.scope === scope &&
+      app.client === client && request === this.requestId;
     this.loading = true;
     this.error = '';
     try {
-      const reply = await app.client.workspaceGet('/ledger/api/calendar/state');
+      if (!this.loaded) {
+        const previous = app.sessionViews.read(scope, key);
+        if (previous && previous['taxEpoch'] === this.taxCalendarEpoch) {
+          this.showCalendar(workspaceCalendarData(previous), true);
+        }
+      }
+      const reply = await client.workspaceGet('/ledger/api/calendar/state');
+      if (!current() || !app.sessionViews.current(scope, key, ticket)) return;
       const data: WorkspaceCalendarData = workspaceCalendarData(reply);
-      if (!this.live || !this.active || this.locked || app.scope !== scope || request !== this.requestId) return;
-      this.rows = data.events;
-      this.warning = data.warning;
-      this.personalVersion = data.personalVersion;
-      this.loaded = true;
+      // Share only the validated schedule. The raw response also contains
+      // private display aliases and server-side sharing configuration.
+      const safe: DataRecord = { 'events':data.events, 'personalVersion':data.personalVersion, 'warning':data.warning,
+        'taxEpoch':this.taxCalendarEpoch };
+      app.sessionViews.save(scope, key, ticket, safe);
+      this.showCalendar(data, false);
     } catch (failure) {
-      if (!this.live || !this.active || this.locked || app.scope !== scope || request !== this.requestId) return;
+      if (!app.sessionViews.current(scope, key, ticket)) return;
       const err = failure as LedgerError;
+      const denied = [401, 403, 404].includes(err.status);
+      if (denied) app.sessionViews.forget(scope, key);
+      if (!current()) return;
+      if (denied) this.clearRows();
       if (err.status === 401) app.lock();
       else {
-        if (err.status === 403) {
-          this.rows = [];
-          this.loaded = false;
-          this.personalVersion = -1;
-          this.warning = '';
-          this.hideSheet();
-        }
         this.error = err.status === 403 ? '当前账号无权查看工作室日历，可在项目内查看已授权排期。' :
-          err.status === 404 ? '当前工作台尚未提供全局日历，请核对服务版本。' : err.message;
+          err.status === 404 ? '当前工作台尚未提供全局日历，请核对服务版本。' :
+          this.loaded ? '暂未同步，当前显示上次的日程。' : err.message;
       }
     } finally {
       if (request === this.requestId) this.loading = false;
@@ -169,7 +205,7 @@ export struct WorkspaceCalendar {
   }
 
   private mayWrite(): boolean {
-    if (this.locked || !this.loaded || app.offline) return false;
+    if (this.locked || !this.loaded || this.cachedOnly || app.offline) return false;
     try {
       const grants = JSON.parse(app.client.session.permissionKey) as string[][];
       return grants[1].includes('project.write');
@@ -240,6 +276,7 @@ export struct WorkspaceCalendar {
 
   private openEvent(event: DataRecord): void {
     if (this.locked || !this.loaded) return;
+    this.cachedDetail = this.cachedOnly;
     this.sheetId += 1;
     this.detail = event;
     this.viewedVersion = this.personalVersion;
@@ -320,19 +357,23 @@ export struct WorkspaceCalendar {
   private async commitPersonal(command: DataRecord, remove: boolean): Promise<void> {
     if (!this.live || this.locked || this.saving || !this.mayWrite()) return;
     const scope = app.scope;
+    const client = app.client;
     const mutation = ++this.operationId;
     this.saving = true;
     this.editorError = '';
     try {
-      const reply = await app.client.workspacePost('/ledger/api/calendar/personal', command);
+      const reply = await client.workspacePost('/ledger/api/calendar/personal', command);
       if (reply['ok'] !== true) throw new LedgerError('尚未取得保存确认，请刷新日历核对。', 422);
-      if (!this.live || this.locked || app.scope !== scope || mutation !== this.operationId) return;
-      this.hideSheet();
+      if (app.client !== client || app.scope !== scope) return;
+      app.sessionViews.forget(scope, 'calendar');
+      app.sessionViews.forget(scope, 'brief');
+      if (!this.live || this.locked || mutation !== this.operationId) return;
+      this.clearRows();
       if (!remove) this.select(text(command, 'start'));
       this.notice = remove ? '日程已删除' : '日程已保存';
       await this.loadCalendar();
     } catch (failure) {
-      if (!this.live || this.locked || app.scope !== scope || mutation !== this.operationId) return;
+      if (!this.live || this.locked || app.client !== client || app.scope !== scope || mutation !== this.operationId) return;
       const err = failure as LedgerError;
       if (err.status === 401) app.lock();
       else this.editorError = err.status === 409 ? '云端日程已更新。请关闭后刷新日历，再核对并重试。' : err.message;
@@ -715,17 +756,15 @@ export struct WorkspaceCalendar {
           .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).enabled(!this.loading)
           .padding({ left:0, right:10 }).onClick(() => { this.loadCalendar(); })
       }
-      if (this.loading) {
-        Text(this.loaded ? '正在刷新日历…' : '正在读取日历…')
-          .fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-      }
+      Column({ space:4 }) {
+        this.dateBar()
+        this.dateGrid()
+      }.width('100%').padding(this.compact ? 0 : 8).borderRadius(16)
+        .backgroundColor(this.compact ? Color.Transparent : $r('app.color.surface'))
       if (this.loaded) {
-        Column({ space:4 }) {
-          this.dateBar()
-          this.dateGrid()
-        }.width('100%').padding(this.compact ? 0 : 8).borderRadius(16)
-          .backgroundColor(this.compact ? Color.Transparent : $r('app.color.surface'))
         this.calendarRows()
+      } else if (this.loading) {
+        Text('正在同步日程…').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
       }
       if (this.compact) {
         Divider().color($r('app.color.contract_line'))

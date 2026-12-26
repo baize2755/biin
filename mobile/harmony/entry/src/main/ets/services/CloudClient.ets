@@ -384,6 +384,10 @@ export class CloudClient implements Gateway {
     const response = await this.request('/ledger/api/files/' + id + '/pages/' + page,http.RequestMethod.GET);
     return JSON.parse(response.result as string) as DataRecord;
   }
+  async attachmentThumbnail(id: string): Promise<DataRecord> {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new LedgerError('附件编号无效');
+    return JSON.parse((await this.request('/ledger/api/files/' + id + '/thumbnail', http.RequestMethod.GET)).result as string) as DataRecord;
+  }
   async attachmentInfo(id: string): Promise<DataRecord> {
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new LedgerError('附件编号无效');
     return JSON.parse((await this.request('/ledger/api/files/' + id + '/info', http.RequestMethod.GET)).result as string) as DataRecord;

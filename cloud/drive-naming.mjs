@@ -10,9 +10,27 @@ const inContext=(actor,action,signal)=>workspaceRequest(()=>{bindWorkspaceActor(
 const week=7*86400000;
 const CHUNK=500;
 const requested=s=>typeof s==='string'&&s.length>0&&s.length<=220;
-const idsOf=items=>items.map(x=>({id:x.id,revision:x.revision}));
+const idsOf=items=>items.map(x=>({id:x.id,revision:x.revision,internal:x.private===true}));
 const zeros=()=>({renamed:0,tagged:0,skipped:0,failed:0,processed:0});
 const summary=j=>'已处理 '+j.processed+'/'+j.total+' 份，已命名 '+j.renamed+' 份，已标记 '+j.tagged+' 份'+(j.skipped?'，跳过 '+j.skipped+' 份':'')+(j.failed?'，失败 '+j.failed+' 份':'');
+const reasons={
+ protected:'敏感或业务保护',legacy:'业务原件',internal:'仅内部',manual:'手动命名',auto:'已自动命名',
+ pending:'正在整理',shared:'归属其他项目或跨项目共用',unavailable:'文件不可用'
+};
+function report(queued,excluded){
+ const parts=Object.entries(reasons).filter(([key])=>excluded[key]).map(([key,label])=>label+' '+excluded[key]+' 份');
+ if(!parts.length&&!queued)return '所选范围没有文件。请切换到全部云盘，或先上传文件。';
+ let text=(queued?'已提交 '+queued+' 份，后台整理中。':'未新增任务。')+(parts.length?'已跳过 '+parts.join('、')+'。':'');
+ if(!queued){
+  if(excluded.auto)text+='可勾选重新整理已自动命名的文件。';
+  else if(excluded.internal)text+='可使用本地规则并包含仅内部的普通文件。';
+  else if(excluded.pending)text+='请查看整理记录。';
+  else if(excluded.manual)text+='手动名称受保护，可在网页版单选文件重新整理。';
+  else if(excluded.shared)text+='请改选全部云盘。';
+  else if(excluded.legacy||excluded.protected)text+='业务原件和敏感资料保留原名。'
+ }
+ return text
+}
 function describe(e){
  if(e?.status===504||e?.name==='TimeoutError')return '豆包响应超时，已按本地规则整理。';
  if(e?.status===429)return '豆包正在处理其他任务或已限流，已按本地规则整理。';
@@ -80,9 +98,9 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
   if(!owner(actor))return [];
   auth(actor);prune();return rows(actor).map(header)
  }
- function response(actor,queued){
+ function response(actor,result={}){
   const current=auth(actor);prune();
-  return {available:true,configured:current.configured,enabled:!!prefs.get(actor.id),jobs:rows(actor).slice(0,20).map(j=>({...header(j),items:j.items})),...(queued==null?{}:{queued})}
+  return {available:true,localFirst:true,configured:current.configured,enabled:!!prefs.get(actor.id),jobs:rows(actor).slice(0,20).map(j=>({...header(j),items:j.items})),...result}
  }
  function stop(j,reason){
   if(!active(j))return;
@@ -96,8 +114,7 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
  }
  function stopAll(){
   if(closed)return;
-  for(const id of auto.keys())clearAuto(id);
-  for(const j of history.values())if(active(j))stop(j,'豆包连接已停用，未完成的整理已停止。')
+  for(const j of history.values())if(active(j)&&j.mode==='ai')stop(j,'豆包连接已停用，未完成的整理已停止。')
  }
  function shutdown(){
   closed=true;
@@ -105,15 +122,19 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
   for(const ctrl of controllers.values())ctrl.abort();
   queue.splice(0)
  }
- function enqueue(actor,files,title,automatic=false){
+ function enqueue(actor,files,title,{automatic=false,mode='local',excluded}={}){
   const pending=new Set(queue.flatMap(q=>q.files.map(f=>f.id)));
-  const candidates=files.filter(f=>!pending.has(f.id)&&eligible(f));
+  const candidates=files.filter(f=>{
+   if(!eligible(f,mode==='local')){if(excluded)excluded.protected++;return false}
+   if(pending.has(f.id)){if(excluded)excluded.pending++;return false}
+   return true
+  });
   if(!candidates.length)return 0;
   if(Math.ceil(candidates.length/CHUNK)+queue.length>20)fail('请等待当前整理完成，或分批选择文件。单轮最多 10,000 份。',429);
   for(let i=0;i<candidates.length;i+=CHUNK){
    const part=candidates.slice(i,i+CHUNK),id=randomUUID();
    const batchTitle=title+(candidates.length>CHUNK?' · 第 '+(i/CHUNK+1)+' 批':'');
-   const j={id,owner:actor.id,title:batchTitle,status:'queued',createdAt:clock(),total:part.length,...zeros(),automatic,items:[],seen:false,source:''};
+   const j={id,owner:actor.id,title:batchTitle,status:'queued',createdAt:clock(),total:part.length,...zeros(),automatic,mode,items:[],seen:false,source:''};
    persist(j);
    queue.push({id,actor:{source:'local',id:actor.id,username:actor.username,isWorkspaceOwner:true,roles:['admin']},files:idsOf(part)})
   }
@@ -131,7 +152,7 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
     row.timer=setTimeout(()=>{
      auto.delete(actor.id);
      if(closed||!prefs.get(actor.id)||!row.files.size)return;
-     try{auth(actor);enqueue(actor,[...row.files.values()],'新上传文件整理',true)}catch{/* uploading must remain independent */}
+     try{auth(actor);enqueue(actor,[...row.files.values()],'新上传文件整理',{automatic:true})}catch{/* uploading must remain independent */}
     },delay);
    }
    row.files.set(id,f)
@@ -166,23 +187,27 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
   }
   if(action==='start'){
    if(['ids','projectId','folderId','all'].filter(k=>Object.hasOwn(body,k)).length!==1)fail('请选择一个整理范围。');
-   let files,title;
+   const {mode='local',includeAuto=false,includePrivate=false}=body;
+   if(!['local','ai'].includes(mode)||typeof includeAuto!=='boolean'||typeof includePrivate!=='boolean'||mode==='ai'&&includePrivate)fail('仅内部文件只能按本地规则整理。');
+   let scope,title;
    if(Array.isArray(body.ids)){
     if(!body.ids.length||body.ids.length>CHUNK||!body.ids.every(requested))fail('请选择 1 至 500 份文件。');
-    if(body.ids.length===1)files=[drive.namingSource(body.ids[0])].filter(Boolean);
-    else{
-     const byId=new Map(drive.listForNaming().map(f=>[f.id,f]));
-     files=[...new Set(body.ids)].map(id=>byId.get(id)).filter(Boolean)
-    }
-    title='整理选中文件'
-   }else{
-    files=drive.listForNaming().filter(f=>!f.manualName&&!f.autoNamed);
-    if(requested(body.projectId)){files=files.filter(f=>f.projectId===body.projectId);title='整理项目资料'}
-    else if(requested(body.folderId)){files=files.filter(f=>f.folderId===body.folderId);title='整理文件夹'}
-    else if(body.all===true)title='整理工作云盘';
-    else fail('请选择已有项目或文件夹。');
-   }
-   return response(actor,enqueue(actor,files,title))
+    scope={ids:new Set(body.ids)};title='整理选中文件'
+   }else if(requested(body.projectId)){scope={projectId:body.projectId};title='整理项目资料'}
+   else if(requested(body.folderId)){scope={folderId:body.folderId};title='整理文件夹'}
+   else if(body.all===true){scope={};title='整理工作云盘'}
+   else fail('请选择已有项目或文件夹。');
+   const excluded=Object.fromEntries(Object.keys(reasons).map(k=>[k,0]));
+   excluded.legacy=drive.namingLegacyCount(scope);
+   const one=scope.ids?.size===1;
+   const files=drive.listForNaming(one?body.ids[0]:undefined,{scope,includePrivate,excluded}).filter(f=>{
+    if(f.manualName&&!one){excluded.manual++;return false}
+    if(f.autoNamed&&!includeAuto&&!scope.ids){excluded.auto++;return false}
+    return true
+   });
+   if(scope.ids)excluded.unavailable+=Math.max(0,scope.ids.size-files.length-Object.values(excluded).reduce((a,b)=>a+b,0));
+   const queued=enqueue(actor,files,title,{mode,excluded});
+   return response(actor,{queued,excluded,message:report(queued,excluded)})
   }
   const j=history.get(id);
   if(!j||j.owner!==actor.id)fail('该整理任务不存在或已过期。',404);
@@ -196,8 +221,8 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
 
  function current(ref){
   if(!ref||ref.purged||closed)return false;
-  const file=drive.namingSource(ref.id);
-  return file?.revision===ref.revision&&eligible(file)?file:null;
+  const file=drive.namingSource(ref.id,ref.internal);
+  return file?.revision===ref.revision&&eligible(file,ref.internal)?file:null;
  }
  async function organize(batch,j,controller){
   const {actor,files}=batch;
@@ -218,14 +243,14 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
    for(const ref of chunk){
     if(!live())return;
     const f=current(ref);
-    const prepared=f?await prepareName(f,drive,parse):null;
+    const prepared=f?await prepareName(f,drive,parse,ref.internal):null;
     if(prepared)work.push({ref,prepared});
     else record(ref,{note:f?'文件中含敏感内容，已跳过。':'文件或权限已变化，已跳过。'});
     await tick()
    }
    if(!live())return;
    const connected=ownerState().configured;
-   const online=connected&&!pauseReason?work.filter(x=>x.prepared.model&&current(x.ref)).map(x=>x.prepared):[];
+   const online=j.mode==='ai'&&connected&&!pauseReason?work.filter(x=>x.prepared.model&&current(x.ref)).map(x=>x.prepared):[];
    let suggestions=new Map(),issue=pauseReason;
    if(online.length){
     try{
@@ -244,10 +269,12 @@ export function createDriveNaming({drive,store,safe,ask=askWorkspaceAI,status=wo
     const f=prepared.f,answer=suggestions.get(f.id),out=composeName(prepared,answer);
     const ai=out.source==='豆包'||out.tagSource.startsWith('豆包');
     const note=ai?(prepared.read?'已参考文件摘录。':'依据目录、类型和原名整理。'):
+      f.private?'仅内部文件，只使用本地名称和目录信息。':
+      j.mode==='local'?(prepared.read?'本地提取文字，未发送给豆包。':'仅使用原名、类型和目录信息。'):
       f.allowContent===false?'项目资料未授权，已使用本地规则。':!connected?'未连接豆包，已使用本地规则。':
       !prepared.model?'线索有限，已保留基础描述。':issue||'模型结果未通过核对，已使用本地规则。';
     try{
-     const item=drive.applyName(f.id,f.revision,out.name,actor,out.source,out.tags,out.tagSource);
+     const item=drive.applyName(f.id,f.revision,out.name,actor,out.source,out.tags,out.tagSource,ref.internal);
      if(ai)j.source='豆包';else if(!j.source)j.source='本地规则';
      record(ref,{status:item.name===f.name?'tagged':'renamed',before:f.name,after:item.name,source:out.source,tagSource:out.tagSource,tags:out.tags,note})
     }catch(e){

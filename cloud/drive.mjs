@@ -160,7 +160,7 @@ export function createDrive({store,root,extraReferences}){
   if(u.username||u.password||u.protocol!=='https:'&&!(local&&u.protocol==='http:'))fail('请配置有效的 HTTPS 访问地址。');
   return {origin:u.origin,local};
  }
- function list(){
+ function legacyRows(){
   const old=all('SELECT l.id,l.name,l.mime,l.size,l.at,l.object_key,a.fileId AS adopted,1 AS legacy FROM ledger_uploads l LEFT JOIN drive_adoptions a ON a.uploadId=l.id WHERE l.owner=?',OWNER);
   if(old.length){
    const index=new Map(old.map(x=>[x.id,x]));
@@ -177,6 +177,16 @@ export function createDrive({store,root,extraReferences}){
     }
    }
   }
+  return old
+ }
+ function namingLegacyCount({ids,folderId,projectId}){
+  if(folderId)return 0;
+  if(!projectId&&!ids)return get('SELECT count(*) AS n FROM ledger_uploads WHERE owner=?',OWNER).n;
+  if(ids)return all('SELECT id FROM ledger_uploads WHERE owner=?',OWNER).filter(r=>ids.has(r.id)).length;
+  return legacyRows().filter(r=>r.projectId===projectId).length
+ }
+ function list(){
+  const old=legacyRows();
   const files=library.describeAll([...all('SELECT * FROM drive_files'),...old].map(fmt),old).sort((a,b)=>b.at.localeCompare(a.at));
   const folders=all('SELECT id,name,at FROM drive_folders ORDER BY name COLLATE NOCASE');
   const shares=all('SELECT s.id,s.fileId,s.at,s.expiresAt,s.revoked,o.recipient,o.title FROM drive_shares s LEFT JOIN drive_order_shares o ON o.shareId=s.id ORDER BY s.at DESC')
@@ -377,5 +387,5 @@ export function createDrive({store,root,extraReferences}){
    return send({...(e.references?{references:e.references}:{}),error:e.status?e.message:e.code==='ENOSPC'?'磁盘空间不足。':'云盘操作未完成，请稍后重试。'},e.status||500);
   }
  }
- return {handle,describe,describeDraft:id=>find(id).info,filePath,serve,readPrivate,put,isSharedFile,orderShares,projectMaterials:materials.pack,readProjectMaterial:materials.aiRead,...library.api};
+ return {handle,describe,describeDraft:id=>find(id).info,filePath,serve,readPrivate,put,isSharedFile,orderShares,projectMaterials:materials.pack,readProjectMaterial:materials.aiRead,namingLegacyCount,...library.api};
 }

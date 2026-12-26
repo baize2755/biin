@@ -13,7 +13,7 @@ const start=()=>{
 };
 (async()=>{try{
  const link=await start();assert.ok(link.startsWith(local+'access/#setup='));
- b=await chromium.launch({channel:'chrome',headless:true,downloadsPath:scratch});page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(9000);
+ b=await chromium.launch({...(process.env.BROWSER_EXECUTABLE?{executablePath:process.env.BROWSER_EXECUTABLE}:{channel:'chrome'}),headless:true,downloadsPath:scratch});page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(9000);
  const errors=[];page.on('pageerror',e=>errors.push(e.message.slice(0,300)));
  assert.equal((await fetch(local+'api/calendar/state')).status,401);
  await page.goto(link);await page.locator('[name=brand]').fill('柏策');await page.locator('[name=month]').fill('2026-11');await page.locator('[name=password]').fill(password);await page.locator('[name=confirmPassword]').fill(password);await page.locator('#go').click();
@@ -35,7 +35,24 @@ const start=()=>{
  for(const [title,n,fromTime,toTime,busy] of [['灯光器材归还',-7,'','',true],['日落空镜',-4,'17:00','18:30',true],['客户提案会',0,'16:00','17:00',true],['机房交接',3,'11:30','12:30',true],['剧组聚餐',5,'','',false],['年度复盘',11,'','',true]]){
   await send('calendar/personal',{personalVersion:(await send('calendar/state')).personalVersion,title,start:day(n),end:day(n),fromTime,toTime,busy});
  }
- await nav('全局日历');await page.locator('.ac-aside').waitFor();await page.waitForTimeout(600);
+ // Hold the refresh. The last week must stay readable while the full calendar opens.
+ const beforeNav=page.waitForResponse(res=>res.url().endsWith('/api/calendar/state')&&res.status()===200);
+ await page.getByRole('button',{name:'刷新日历'}).count().then(n=>n?btn('刷新日历'):page.evaluate(()=>window.dispatchEvent(new Event('focus'))));
+ await beforeNav;
+ await page.locator('.ac-mini .ac-aside').getByText('客户提案会',{exact:false}).first().waitFor();
+ let unblock;
+ const waiting=new Promise(resolve=>{unblock=resolve});
+ await page.route('**/api/calendar/state',async route=>{await waiting;await route.continue()},{times:1});
+ const response=page.waitForResponse(res=>res.url().endsWith('/api/calendar/state'));
+ await nav('全局日历');
+ try{
+   const desk=page.locator('.ac-calendar:not(.ac-mini)');
+   await desk.getByText('正在同步排期…').waitFor({timeout:3000});
+   assert(await desk.locator('.ac-aside').getByText('客户提案会',{exact:false}).first().isVisible());
+ }finally{unblock()}
+ await response;
+ await page.locator('.ac-calendar:not(.ac-mini) .ac-aside').waitFor();await page.waitForTimeout(600);
+ console.log('retained home schedule during slow full calendar refresh');
  const shot=(p,name)=>p.screenshot({path:path.resolve(scratch,name+'.png'),animations:'disabled'});
  await btn('项目简称');await page.locator('.ac-names-list input[type=text]').first().fill('气泡水');
  await shot(page,'guide-names');await btn('保存简称 · 1');await page.getByText(/已保存 1 个简称/).waitFor();await btn('返回');

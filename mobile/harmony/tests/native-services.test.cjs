@@ -725,3 +725,16 @@ test('truncated originals and HTTP error pages are discarded; retries start clea
  await assert.rejects(f.ready,/取消/);h.files.clear();await assert.rejects(replacement.ready,/取消/);
  }finally{h.clean()}
 });
+
+test('锁定清空日程缓存，同一账号重新解锁也拒收锁定前的回包', () => {
+  const { controller } = controllerHarness();
+  const views = controller.sessionViews;
+  views.reset(controllerScope);
+  const ticket = views.begin(controllerScope, 'calendar');
+  views.save(controllerScope, 'calendar', ticket, {events:[{title:'私密日程'}]});
+  controller.lock();
+  assert.equal(views.read(controllerScope, 'calendar'), undefined);
+  views.reset(controllerScope);
+  views.save(controllerScope, 'calendar', ticket, {events:[{title:'旧日程'}]});
+  assert.equal(views.read(controllerScope, 'calendar'), undefined);
+});

@@ -25,6 +25,9 @@ struct WorkspaceItem: Decodable, Identifiable {
     let done: Bool
     let fields: [WorkspaceField]
 
+    var previewId: String?
+    var previewIds: [String]?
+
     var period: String {
         if !end.isEmpty && end != date { return "\(date) 至 \(end)" }
         if !fromTime.isEmpty { return "\(date)  \(fromTime) – \(toTime)" }
@@ -77,6 +80,7 @@ struct WorkspaceReply: Decodable {
     let items: [WorkspaceItem]
 
     // Optional additions keep older servers and all non-overview replies readable.
+    var previewKind, mime, base64, text: String?
     var taxCalendar: TaxCalendarSelection?
     var accountKey, date, greeting, summary: String?
     var canAsk, ai: Bool?
@@ -182,6 +186,64 @@ struct NativeClient {
     let available: Bool
     // contactReport only prepares the report form. No further navigation or query.
     var revealReport: () -> Void = {}
+    var snapshots: NativeSnapshots?
+}
+
+/// The owning browser clears these in-memory projections whenever its authenticated
+/// document changes or is protected. There is no offline store or cookie copy.
+@MainActor
+final class NativeSnapshots {
+    private struct Entry {
+        let reply: WorkspaceReply
+        let time: TimeInterval
+    }
+    private var pages = [String: Entry]()
+    private var covers = [String: Entry]()
+    private(set) var generation = 0
+    private let now: () -> TimeInterval
+
+    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.now = now
+    }
+
+    static func key(_ route: String, month: String, id: String) -> String? {
+        switch route {
+        case "overview", "entries": route + ":" + month
+        case "project", "thumbnail": route + ":" + id
+        case "calendar", "projects", "contracts": route
+        default: nil
+        }
+    }
+
+    func read(_ key: String?) -> WorkspaceReply? {
+        guard let key, let entry = pages[key] ?? covers[key], now() - entry.time < 180 else { return nil }
+        return entry.reply
+    }
+
+    func save(_ reply: WorkspaceReply, route: String, month: String, id: String, bytes: Int) {
+        guard let key = Self.key(route, month: month, id: id) else { return }
+        let preview = route == "thumbnail"
+        if preview { covers[key] = nil } else { pages[key] = nil }
+        guard reply.ok, bytes <= 530_000 else { return }
+        let entry = Entry(reply: reply, time: now())
+        if preview {
+            if covers.count >= 14, let first = covers.min(by: { $0.value.time < $1.value.time }) {
+                covers[first.key] = nil
+            }
+            covers[key] = entry
+        } else {
+            if pages.count >= 8, let first = pages.min(by: { $0.value.time < $1.value.time }) {
+                pages[first.key] = nil
+            }
+            pages[key] = entry
+        }
+    }
+
+    func clear() {
+        generation += 1
+        pages.removeAll()
+        covers.removeAll()
+    }
 }
 
 enum WorkspaceDates {
