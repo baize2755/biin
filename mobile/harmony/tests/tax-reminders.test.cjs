@@ -263,7 +263,10 @@ test('鸿蒙日历选择与服务端九种类别一致，旧服务和只读账�
 
 test('日历开关只保存显示范围，关闭保留勾选，失败不丢草稿，锁屏丢弃迟到响应', async () => {
   const data = { ...dashboard(), calendar: { enabled: true, kinds: ['vat', 'input'] } };
-  const app = { scope: 'first', client: { workspaceGet: async () => data } };
+  const invalidated = [];
+  const expected = ['calendar', 'brief', 'taxSummary'].map(key => ['first', key]);
+  const app = { scope: 'first', client: { workspaceGet: async () => data },
+    sessionViews: { forget(scope, key) { invalidated.push([scope, key]); } } };
   const page = controller(app);
   await page.refresh();
   page.edit(true);
@@ -280,6 +283,7 @@ test('日历开关只保存显示范围，关闭保留勾选，失败不丢草�
   await page.submit(action);
   assert.equal(page.editing, true);
   assert.equal(page.taxCalendarEpoch, 0);
+  assert.deepEqual(invalidated, []);
   assert.deepEqual(page.draft.calendar, { enabled: false, kinds: ['stamp', 'input'] });
   const calls = [];
   app.client.workspacePost = async (path, body) => {
@@ -291,6 +295,7 @@ test('日历开关只保存显示范围，关闭保留勾选，失败不丢草�
     calendar: { enabled: false, kinds: ['stamp', 'input'] } }]]);
   assert.equal(page.editing, false);
   assert.equal(page.taxCalendarEpoch, 1);
+  assert.deepEqual(invalidated, expected);
   page.edit(true);
   page.updateCalendar(true);
   assert.deepEqual(page.calendarKinds(), ['stamp', 'input']);
@@ -304,6 +309,7 @@ test('日历开关只保存显示范围，关闭保留勾选，失败不丢草�
   assert.deepEqual(page.data, {});
   assert.deepEqual(page.draft, {});
   assert.equal(page.taxCalendarEpoch, 1);
+  assert.deepEqual(invalidated, expected);
 });
 
 test('类别可全选或清空，空白启用时预选全部，关闭时保留已选范围且保存前不修改服务器', async () => {

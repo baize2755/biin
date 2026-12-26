@@ -46,7 +46,9 @@ const accountPermissions=['finance.read','finance.write','project.read','account
 function harness({offline=false,permissions=accountPermissions,roles=['admin'],isWorkspaceOwner=false,workspaceGet=async()=>({})}={}){
  const saved=[],pending=[],routes=[],reads=[],dateDialogs=[],prompts=[];const services={},storage=new Map();
  const records=[{id:'c1',kind:'contact',name:'测试供应商',role:'供应商',taxId:'TAX-1'},{id:'p1',kind:'project',name:'拍摄',code:'P1',contract:'1060',budget:'500',rate:6,status:'制作中'}];
- const app={scope:'scope-1',policy:{biometric:false},snapshot:{records,revision:1,fetchedAt:1},
+ const views=new (require(path.join(process.env.CORE_BUILD_DIR,'SessionViews.js')).SessionViews)();
+ views.reset('scope-1');
+ const app={scope:'scope-1',sessionViews:views,policy:{biometric:false},snapshot:{records,revision:1,fetchedAt:1},
   client:{session:{username:'测试账号',permissionKey:JSON.stringify([roles,permissions]),isWorkspaceOwner},
    async workspaceGet(route){reads.push(route);return workspaceGet(route);}},
   lock(){app.scope='';},store:{async list(){return pending;}},async save(record,base){saved.push({record,base});if(offline)pending.push({id:record.id,scope:app.scope,state:'pending',recordJSON:JSON.stringify(record),baseJSON:base});else app.snapshot.records.push(record);return offline?'已存本机草稿':'已保存';}};
@@ -122,6 +124,71 @@ function financeOverview() {
  return {month:financeMonth,metrics:{receivable:5300,revenue:30000,grossProfit:30000,bank:26500},
   items:[{id:'finance-test',kind:'receivable',title:'合成应收事项',target:'p1'}]};
 }
+
+async function savedFinanceHome() {
+ let raw='';
+ const previous=harness({permissions:['finance.read'],roles:['finance'],workspaceGet:async()=>financeOverview()});
+ previous.app.sessionViews.attach(previous.app.scope,'',json=>{raw=json;});
+ previous.page.homeMonth=financeMonth;
+ await previous.page.refreshHome(true);
+ assert.equal(previous.page.homeTodoTitle(),'待处理 1');
+ assert.ok(raw);
+ assert.doesNotMatch(raw,/finance-test|合成应收事项/);
+ previous.app.sessionViews.reset('');
+ return raw;
+}
+
+test('隔天重新启动后先展示同月经营金额，待办等待在线结果，随后更新金额',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-24T12:00:00+08:00')});
+ const raw=await savedFinanceHome();
+ t.mock.timers.tick(24*60*60*1000);
+ let finish,updated='';
+ const waiting=new Promise(resolve=>{finish=resolve;});
+ const h=harness({permissions:['finance.read'],roles:['finance'],workspaceGet:()=>waiting});
+ h.app.sessionViews.attach(h.app.scope,raw,json=>{updated=json;});
+ h.page.homeMonth=financeMonth;
+ const loading=h.page.refreshHome(true);
+ assert.deepEqual(h.reads,[financeRoute]);
+ assert.equal(h.page.homeFinanceState,'loading');
+ assert.match(h.page.homeSourceNote('finance'),/显示上次结果/);
+ assert.equal(h.page.homeMetric('bank'),'¥ 265.00');
+ assert.deepEqual(h.page.homeTodos(),[]);
+ assert.equal(h.page.homeTodoTitle(),'待处理');
+ const live=financeOverview();
+ live.metrics.bank=41200;
+ live.items[0].id='new-todo';
+ finish(live);
+ await loading;
+ assert.equal(h.page.homeFinanceState,'ready');
+ assert.equal(h.page.homeSourceNote('finance'),'');
+ assert.equal(h.page.homeMetric('bank'),'¥ 412.00');
+ assert.deepEqual(h.page.homeTodos().map(row=>row.id),['new-todo']);
+ assert.equal(JSON.parse(updated).entries.find(row=>row.key==='finance:'+financeMonth).value.metrics.bank,41200);
+ assert.doesNotMatch(updated,/new-todo|合成应收事项/);
+});
+
+test('重启后不跨月显示经营金额，断网保留同月金额，权限被收回后清除旧结果',async()=>{
+ let raw=await savedFinanceHome();
+ let forbidden=false;
+ const h=harness({permissions:['finance.read'],roles:['finance'],workspaceGet:async()=>{
+  if(forbidden)throw new core.LedgerError('禁止访问',403);
+  throw new core.LedgerError('网络断开');
+ }});
+ h.app.sessionViews.attach(h.app.scope,raw,json=>{raw=json;});
+ h.page.homeMonth='2027-01';
+ await h.page.refreshHome(true);
+ assert.equal(h.page.homeMetric('bank'),'—');
+ h.page.homeMonth=financeMonth;
+ await h.page.refreshHome(true);
+ assert.equal(h.page.homeFinanceState,'offline');
+ assert.equal(h.page.homeMetric('bank'),'¥ 265.00');
+ forbidden=true;
+ await h.page.refreshHome(true);
+ assert.equal(h.page.homeFinanceState,'forbidden');
+ assert.equal(h.page.homeMetric('bank'),'—');
+ assert.equal(h.app.sessionViews.read(h.app.scope,'finance:'+financeMonth),undefined);
+ assert.deepEqual(JSON.parse(raw).entries,[]);
+});
 
 test('未接入协作网络仍可正常显示经营数据和待办',async()=>{
  const h=harness({workspaceGet:async route=>route===financeRoute?financeOverview():{connected:false,stale:true,orders:[]}});

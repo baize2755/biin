@@ -92,7 +92,7 @@ export class CloudClient implements Gateway {
     }
   }
 
-  private async request(path: string, method: http.RequestMethod, body: string | ArrayBuffer = '', files?: http.MultiFormData[], binary: boolean = false): Promise<http.HttpResponse> {
+  private async request(path: string, method: http.RequestMethod, body: string | ArrayBuffer = '', files?: http.MultiFormData[], binary: boolean = false, resuming: boolean = false): Promise<http.HttpResponse> {
     if (!this.origin) throw new LedgerError('请先填写 HTTPS 工作台地址。', 400);
     const login = path === '/ledger/auth/login';
     const logout = path === '/ledger/auth/logout';
@@ -114,7 +114,7 @@ export class CloudClient implements Gateway {
     }
     const options: http.HttpRequestOptions = {
       method: method, header: headers, expectDataType: binary ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING,
-      usingCache: false, connectTimeout: 12000, readTimeout: requestReadTimeout(path, files !== undefined || typeof body !== 'string' || binary),
+      usingCache: false, connectTimeout: resuming ? 4000 : 12000, readTimeout: resuming ? 5000 : requestReadTimeout(path, files !== undefined || typeof body !== 'string' || binary),
       maxRedirects: 0
     };
     if (binary) options.maxLimit=24*1024*1024;
@@ -175,9 +175,9 @@ export class CloudClient implements Gateway {
     }
   }
 
-  async status(): Promise<AccountStatus> {
+  async status(resuming: boolean = false): Promise<AccountStatus> {
     const session = this.session;
-    const response = await this.request('/ledger/auth/me', http.RequestMethod.GET);
+    const response = await this.request('/ledger/auth/me', http.RequestMethod.GET, '', undefined, false, resuming);
     if (this.session !== session) throw new LedgerError('登录状态已改变，请重新登录。', 401);
 
     const identity = readOpcIdentity(typeof response.result === 'string' ? response.result : '');

@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
     private ImageButton backButton;
     private ImageView brand;
     private NativeWorkspace screens;
+    PreviousPages previousPages;
     private NativeGuide connectGuide;
     private ProgressBar progress;
     private WebView web;
@@ -111,6 +112,7 @@ public final class MainActivity extends Activity {
         accentContainer = getColor(R.color.accent_container);
         onAction = getColor(R.color.on_action);
         errorTone = getColor(R.color.error_text);
+        previousPages = new PreviousPages(this);
         preferences = getSharedPreferences("workspace", MODE_PRIVATE);
         remembered = preferences.getString("address", "");
         try (InputStream script = getAssets().open("workspace.js")) {
@@ -508,6 +510,7 @@ public final class MainActivity extends Activity {
             }
             failOverlayOff();
             if (!ledger) {
+                if (!portal) previousPages.erase();
                 navigation.setVisibility(View.GONE);
                 return;
             }
@@ -673,6 +676,7 @@ public final class MainActivity extends Activity {
         if (busy || origin == null) return;
         busy = true;
         WorkspaceOrigin previous = origin;
+        previousPages.erase();
         String endpoint = previous + "/ledger/auth/logout";
         String cookie = CookieManager.getInstance().getCookie(endpoint);
         showLoading();
@@ -748,6 +752,7 @@ public final class MainActivity extends Activity {
     }
 
     void signInAgain() {
+        previousPages.erase();
         if (web == null) return;
         notice("登录已过期，请重新登录。");
         showLoading();

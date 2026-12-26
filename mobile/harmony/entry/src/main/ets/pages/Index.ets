@@ -60,6 +60,10 @@ struct Index {
   @StorageLink('safeLeft') safeLeft: number = 0;
   @StorageLink('safeRight') safeRight: number = 0;
   @State ready: boolean = false;
+  @State private resuming: boolean = true;
+  @State private ledgerHint: string = '';
+  private viewRequest: number = 0;
+  private retryAt: number = 0;
   @State busy: boolean = false;
   @State message: string = '';
   @State private accountRoles: string[] = [];
@@ -238,11 +242,24 @@ struct Index {
       if (this.workspaceAddress && !this.biometric) await this.unlock();
       if (this.nativeRefreshTimer < 0) this.nativeRefreshTimer = setInterval(() => {
         if (!this.locked && this.visible) {
+          this.retrySaved();
           if (this.tab === 0) this.refreshHome();
           this.refreshTasks();
         }
       }, 15000);
     } catch (error) { this.message = (error as Error).message; }
+    finally { this.resuming = false; }
+  }
+  private retrySaved(): void {
+    if (!app.showingSaved || app.refreshingSaved || this.busy || Date.now() < this.retryAt) return;
+    this.retryAt = Date.now() + 60000;
+    const scope = app.scope;
+    const client = app.client;
+    app.refresh().then((): void => {
+      if (!this.locked && this.visible && scope === app.scope && client === app.client) {
+        if (this.tab === 0) this.refreshHome(true);
+      }
+    }).catch(() => {});
   }
   aboutToDisappear(): void {
     if (this.nativeRefreshTimer >= 0) clearInterval(this.nativeRefreshTimer);
@@ -269,6 +286,7 @@ struct Index {
       this.taskSheetVisible = false;
       this.taskMessage = '';
     } else if (!this.locked) {
+      this.retrySaved();
       this.refreshHome();
       this.refreshTasks();
     }
@@ -308,6 +326,9 @@ struct Index {
   }
   onLockChanged(): void {
     if (this.locked) {
+      this.viewRequest++;
+      this.ledgerHint = '';
+      this.retryAt = 0;
       this.nativeRequests++;
       this.taskGeneration++;
       this.startingAssessment = '';
@@ -330,9 +351,12 @@ struct Index {
   }
   async reloadView(): Promise<void> {
     if (this.locked || !app.scope) return;
-    const scope = app.scope; const drafts = await app.store.list(scope);
-    if (this.locked || scope !== app.scope) return;
-    this.records = app.snapshot.records.slice(); this.drafts = drafts; this.biometric = app.policy.biometric;
+    const scope = app.scope;
+    const request = ++this.viewRequest;
+    const client = app.client;
+    this.ledgerHint = app.showingSaved ? (app.refreshingSaved ? '正在同步' : '显示上次账套') + ' · ' + this.updatedAt() : '';
+    this.records = app.snapshot.records.slice();
+    this.biometric = app.policy.biometric;
     try {
       const grant = JSON.parse(app.client.session.permissionKey) as string[][];
       this.accountRoles = grant[0] || [];
@@ -343,14 +367,21 @@ struct Index {
     }
     if (this.tab === 0) this.refreshHome();
     this.refreshTasks();
+    // Several watches can fire in the same turn on unlock. Read drafts once
+    // after rendering the verified snapshot, never overwrite a newer account.
+    await Promise.resolve();
+    if (this.locked || request !== this.viewRequest || client !== app.client || scope !== app.scope) return;
+    const drafts = await app.store.list(scope);
+    if (this.locked || request !== this.viewRequest || client !== app.client || scope !== app.scope) return;
+    this.drafts = drafts;
   }
   async unlock(): Promise<void> {
     if (!this.ready || this.busy || !this.canUnlockWorkspace()) return;
     this.busy = true;
     try {
       await app.unlock();
+      this.message = '';
       await this.reloadView();
-      this.message = app.offline ? '网络不可用，正在查看本机加密缓存。' : '';
     }
     catch (error) { this.message = (error as Error).message; }
     finally { this.busy = false; this.consumeQuickAction(); }
@@ -366,8 +397,8 @@ struct Index {
       this.workspaceAddress = app.workspaceOrigin;
       await app.login(this.username, this.password);
       this.password = '';
+      this.message = '';
       await this.reloadView();
-      this.message = app.offline ? '网络不可用，正在查看本机加密缓存。' : '';
     }
     catch (error) { this.message = (error as Error).message; }
     finally { this.password = ''; this.busy = false; this.consumeQuickAction(); }
@@ -1186,6 +1217,12 @@ struct Index {
     const load = async (source: HomeSource, path: string, available: boolean): Promise<void> => {
       if (only && only !== source) return;
       if (!available) { this.assignHome(source, {}); this.setHomeStatus(source, 'idle'); return; }
+      const financeKey = 'finance:' + month;
+      const ticket = source === 'finance' ? app.sessionViews.begin(scope, financeKey) : 0;
+      if (source === 'finance' && !this.homeHasMonth()) {
+        const saved = app.sessionViews.read(scope, financeKey);
+        if (saved && homeResultState('finance', saved, month) === 'ready') this.homeFinance = saved;
+      }
       this.setHomeStatus(source, 'loading');
       let result: DataRecord = {};
       let state: HomeLoadState;
@@ -1211,8 +1248,17 @@ struct Index {
         app.lock();
         return;
       }
-      if (state === 'ready') this.assignHome(source, result);
-      else if (!homeCanRetry(state)) this.assignHome(source, {});
+      if (state === 'ready') {
+        this.assignHome(source, result);
+        if (source === 'finance') {
+          const empty: DataRecord[] = [];
+          const metrics: DataRecord = { 'month':month, 'metrics':result['metrics'], 'items':empty };
+          app.sessionViews.save(scope, financeKey, ticket, metrics);
+        }
+      } else if (!homeCanRetry(state)) {
+        if (source === 'finance') app.sessionViews.forget(scope, financeKey);
+        this.assignHome(source, {});
+      }
       this.setHomeStatus(source, state);
     };
     try {
@@ -2776,6 +2822,10 @@ struct Index {
       Stack({ alignContent: Alignment.BottomEnd }) {
         Scroll(this.tabScroller(index)) {
           Column() {
+            if (this.ledgerHint) {
+              Text(this.ledgerHint).fontSize(12).lineHeight(18).fontColor($r('app.color.text_secondary'))
+                .width('100%').margin({ bottom: 12 }).accessibilityText('账套' + this.ledgerHint)
+            }
             this.status()
             if (index === 0 && this.drafts.length) {
               Text(this.drafts.length + ' 份草稿待处理')
@@ -2937,8 +2987,14 @@ struct Index {
   }
 
   build() {
-    if (!this.visible) {
-      Column() { Image($r('app.media.app_icon')).width(66).height(66); Text('柏应工作台').margin({ top: 18 }).fontColor($r('app.color.accent')) }
+    if (!this.visible || (this.locked && this.resuming)) {
+      Column() {
+        Image($r('app.media.app_icon')).width(66).height(66)
+        Text('柏应工作台').margin({ top: 18 }).fontColor($r('app.color.accent'))
+        if (this.visible && this.resuming && this.workspaceAddress) {
+          Text('正在核对工作室…').margin({ top: 10 }).fontSize(13).fontColor($r('app.color.text_secondary'))
+        }
+      }
         .height('100%').width('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
     } else if (this.locked) {
       Column() {

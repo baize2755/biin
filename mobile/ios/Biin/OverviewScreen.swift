@@ -52,7 +52,8 @@ struct OverviewScreen: View {
                     }
                 }
                 if let agenda = reply.agenda {
-                    group("工作排期", items: agenda, section: .calendar, link: "全部排期", empty: "今天暂无排期")
+                    group(stale ? "上次排期" : "工作排期", items: agenda, section: .calendar,
+                          link: "全部排期", empty: stale ? "上次同步时暂无排期" : "今天暂无排期")
                 }
                 inbox
                 if let projects = reply.projects {

@@ -3,15 +3,130 @@ import Foundation
 /// Decode the same responses the Android view tests render, including dates over New Year.
 @main
 enum NativeReplyTests {
-    @MainActor static func main() throws {
+    // This fake is process-local; each cold start gets a new NativeSnapshots.
+    // No fixture data is written to disk and no Apple framework is substituted in the app.
+    private final class Shelf: RecentViewStore {
+        var owner: String?
+        var pages = LastPages()
+        var onRead: (() -> Void)?
+        var writes: [String] = []
+        func containsViews() async -> Bool { !pages.isEmpty }
+        func read(_ key: String, scope: String) async -> LastPage? {
+            guard scope == owner else { erase(); return nil }
+            let page = pages.read(key, at: Date())
+            onRead?()
+            return page
+        }
+        func replace(_ key: String, with page: LastPage?, scope: String) {
+            if owner != scope { erase() }
+            owner = scope
+            pages.replace(key, with: page, at: Date())
+            writes.append(key)
+        }
+        func erase() {
+            owner = nil
+            pages = LastPages()
+        }
+    }
+
+    @MainActor private static func checkColdStart(_ home: WorkspaceReply) async throws {
+        let scope = String(repeating: "a", count: 64)
+        var owner = home
+        owner.cacheScope = scope
+        owner.base64 = "never-store-original-image"
+        owner.text = "never-store-excerpt"
+        owner.summary = "never-store-ai-text"
+        let shelf = Shelf()
+        let original = NativeSnapshots(vault: shelf)
+        let live = NativeSnapshots(vault: shelf)
+        let absent = await live.restore("calendar") { preconditionFailure("no disk entry") }
+        precondition(absent == nil)
+        for route in ["createEvent", "createLead", "tax", "network", "brief", "thumbnail", "drive"] {
+            original.save(owner, route: route, month: "", id: "", bytes: 80)
+        }
+        precondition(shelf.writes.isEmpty)
+        for route in ["overview", "calendar", "project", "projects", "entries", "contracts"] {
+            original.save(owner, route: route, month: "2026-12", id: "project-A", bytes: 80)
+        }
+        precondition(shelf.writes.count == 6)
+        original.clear(forget: false)
+        precondition(original.read("calendar") == nil && !shelf.pages.isEmpty)
+        let bytes = try JSONEncoder().encode(shelf.pages)
+        let encoded = String(decoding: bytes, as: UTF8.self)
+        for marker in ["never-store", "previewId", "revision", "canWrite", "cacheScope", "password", "cookie"] {
+            precondition(!encoded.contains(marker), marker)
+        }
+        shelf.pages = try JSONDecoder().decode(LastPages.self, from: bytes)
+        let cold = NativeSnapshots(vault: shelf)
+        var checks = 0
+        let restored = await cold.restore("overview:2026-12") { checks += 1; return owner }
+        precondition(checks == 1 && restored?.reply.title == home.title)
+        precondition(restored?.reply.canWrite == false && restored?.reply.revision == 0)
+        precondition(restored?.reply.amountPreference == home.amountPreference)
+        precondition(restored?.reply.canAsk == nil && restored?.reply.canRecord == nil)
+        precondition(restored?.reply.items.first?.previewId == nil)
+        for key in ["overview:2027-01", "project:project-B", "thumbnail:abc", "tax"] {
+            let result = await cold.restore(key) { preconditionFailure("unexpected account lookup") }
+            precondition(result == nil)
+        }
+        let openProject = await cold.restore("project:project-A") { preconditionFailure("duplicate account lookup") }
+        precondition(openProject != nil)
+        let today = Date()
+        let last = LastPage(owner, at: today)
+        let tomorrow = last.display(at: today.addingTimeInterval(86_400))
+        precondition(tomorrow?.agenda?.count == home.agenda?.count && tomorrow != nil)
+        precondition(tomorrow?.summary == nil && tomorrow?.greeting == nil)
+        precondition(last.display(at: today.addingTimeInterval(3 * 86_400)) == nil)
+        precondition(last.display(at: today.addingTimeInterval(-10)) == nil)
+        var capacity = LastPages()
+        for count in 0...8 {
+            capacity.replace(String(count), with: LastPage(owner, at: today.addingTimeInterval(Double(count) - 10)), at: today)
+        }
+        precondition(capacity.read("0", at: today) == nil && capacity.read("8", at: today) != nil)
+        capacity.prune(at: today.addingTimeInterval(3 * 86_400))
+        precondition(capacity.isEmpty)
+
+        for invalid in ["", "short", String(repeating: "f", count: 64), String(repeating: "A", count: 64)] {
+            original.save(owner, route: "calendar", month: "", id: "", bytes: 80)
+            var changed = owner
+            changed.cacheScope = invalid
+            let result = await NativeSnapshots(vault: shelf).restore("calendar") { changed }
+            precondition(result == nil && shelf.pages.isEmpty)
+        }
+        original.save(owner, route: "calendar", month: "", id: "", bytes: 80)
+        let noIdentity = await NativeSnapshots(vault: shelf).restore("calendar") { throw URLError(.timedOut) }
+        precondition(noIdentity == nil && shelf.pages.isEmpty)
+        original.save(owner, route: "calendar", month: "", id: "", bytes: 80)
+        let signedOut = NativeSnapshots(vault: shelf)
+        shelf.onRead = { signedOut.clear() }
+        let revoked = await signedOut.restore("calendar") { owner }
+        precondition(revoked == nil && shelf.pages.isEmpty)
+        original.save(owner, route: "calendar", month: "", id: "", bytes: 80)
+        shelf.onRead = { signedOut.save(owner, route: "calendar", month: "", id: "", bytes: 80) }
+        let late = await signedOut.restore("calendar") { owner }
+        precondition(late == nil && signedOut.read("calendar")?.title == home.title)
+        shelf.onRead = nil
+        signedOut.save(owner, route: "calendar", month: "", id: "", bytes: 900_000)
+        precondition(signedOut.read("calendar") == nil && shelf.pages.isEmpty)
+        print("PASS 72h cold views, narrow projection, account isolation, lock/logout, timeout, expiry and late replies")
+    }
+
+    @MainActor static func main() async throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
         let expected: Set<String> = [
             "overview", "network", "projects", "project", "calendar", "entries", "contacts", "leads",
             "tax", "contracts", "drive", "reimbursements", "createLead", "markTax", "taxCalendar",
-            "createEvent", "readOnlyCalendar", "weather", "brief", "cities"
+            "createEvent", "readOnlyCalendar", "weather", "brief", "cities", "cacheIdentity"
         ]
         precondition(Set(pages.keys) == expected)
+        guard let scope = pages["cacheIdentity"]?.cacheScope, scope.count == 64 else {
+            preconditionFailure("missing owner scope")
+        }
+        for key in expected where NativeSnapshots.supportsDisk(key) {
+            precondition(pages[key]?.cacheScope == scope, key)
+        }
+        precondition((pages["readOnlyCalendar"]?.cacheScope ?? "").isEmpty)
         for (name, page) in pages {
             precondition(page.ok && page.status == 200, name)
             precondition(page.items.allSatisfy { !$0.id.isEmpty && !$0.title.isEmpty }, name)
@@ -27,6 +142,7 @@ enum NativeReplyTests {
         precondition(disabled?["kinds"] as? [String] == selection.kinds && disabled?["enabled"] as? Bool == false)
         precondition(disabled?["revision"] as? Int == 41)
         guard let home = pages["overview"] else { preconditionFailure("missing overview") }
+        try await checkColdStart(home)
         var clock = 10.0
         let cache = NativeSnapshots { clock }
         cache.save(home, route: "overview", month: "2026-12", id: "", bytes: 128)
@@ -160,6 +276,6 @@ enum NativeReplyTests {
         let instant = ISO8601DateFormatter().date(from: "2026-12-31T16:10:00Z")!
         precondition(WorkspaceDates.day(instant) == "2027-01-01")
         precondition(WorkspaceDates.time(instant) == "00:10")
-        print("PASS 19 shared responses, 5 scoped project operations, network states, 20 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
+        print("PASS \(pages.count) shared responses, 5 scoped project operations, network states, 20 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
     }
 }

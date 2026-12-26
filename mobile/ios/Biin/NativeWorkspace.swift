@@ -2,7 +2,7 @@ import Foundation
 
 /// The adapter only returns server-authorized display values. Amounts preserve
 /// both the server's financial basis and the difference between zero and unknown.
-struct WorkspaceField: Decodable {
+struct WorkspaceField: Codable, Sendable {
     let label: String
     let value: String
 }
@@ -19,7 +19,7 @@ struct TaxCalendarSelection: Decodable {
     }
 }
 
-struct WorkspaceItem: Decodable, Identifiable {
+struct WorkspaceItem: Codable, Identifiable, Sendable {
     let id, title, subtitle, detail, status, amount: String
     let date, end, kind, ref, fromTime, toTime, note: String
     let done: Bool
@@ -80,6 +80,7 @@ struct WorkspaceReply: Decodable {
     let items: [WorkspaceItem]
 
     // Optional additions keep older servers and all non-overview replies readable.
+    var cacheScope: String?
     var previewKind, mime, base64, text: String?
     var taxCalendar: TaxCalendarSelection?
     var accountKey, date, greeting, summary: String?
@@ -187,23 +188,163 @@ struct NativeClient {
     // contactReport only prepares the report form. No further navigation or query.
     var revealReport: () -> Void = {}
     var snapshots: NativeSnapshots?
+    var recentView: (String) async -> RecentView? = { _ in nil }
 }
 
-/// The owning browser clears these in-memory projections whenever its authenticated
-/// document changes or is protected. There is no offline store or cookie copy.
+/// Disk receives only the fields needed to draw read-only lists. Replies from
+/// forms, AI, collaboration, attachments, login and weather never enter it.
+struct LastPage: Codable, Sendable {
+    static let maxAge: TimeInterval = 72 * 60 * 60
+    let savedAt: Date
+    private let title, subtitle: String
+    private let metrics: [WorkspaceField]
+    private let items: [WorkspaceItem]
+    private let accountKey, date: String?
+    private let agenda, projects, recentEntries: [WorkspaceItem]?
+
+    init(_ page: WorkspaceReply, at now: Date) {
+        savedAt = now
+        title = page.title
+        subtitle = page.subtitle
+        metrics = page.metrics
+        items = page.items.map(Self.displayItem)
+        accountKey = page.accountKey
+        date = page.date
+        agenda = page.agenda?.map(Self.displayItem)
+        projects = page.projects?.map(Self.displayItem)
+        recentEntries = page.recentEntries?.map(Self.displayItem)
+    }
+
+    private static func displayItem(_ row: WorkspaceItem) -> WorkspaceItem {
+        WorkspaceItem(id: row.id, title: row.title, subtitle: row.subtitle, detail: "", status: row.status,
+                      amount: row.amount, date: row.date, end: row.end, kind: row.kind, ref: "",
+                      fromTime: row.fromTime, toTime: row.toTime, note: "", done: row.done, fields: [])
+    }
+
+    func valid(at now: Date) -> Bool {
+        let elapsed = now.timeIntervalSince(savedAt)
+        return elapsed >= 0 && elapsed < Self.maxAge
+    }
+
+    func display(at now: Date) -> WorkspaceReply? {
+        guard valid(at: now) else { return nil }
+        var result = WorkspaceReply(ok: true, status: 200, error: "", title: title, subtitle: subtitle,
+                                    revision: 0, canWrite: false, metrics: metrics, items: items)
+        result.accountKey = accountKey
+        result.date = date
+        // Overview labels this as the previous schedule. Never reuse the old greeting.
+        result.agenda = agenda
+        result.projects = projects
+        result.recentEntries = recentEntries
+        return result
+    }
+}
+
+struct LastPages: Codable {
+    private var pages = [String: LastPage]()
+
+    mutating func prune(at now: Date) {
+        pages = pages.filter { $0.value.valid(at: now) }
+    }
+
+    var isEmpty: Bool { pages.isEmpty }
+    func read(_ key: String, at now: Date) -> LastPage? {
+        guard let page = pages[key], page.valid(at: now) else { return nil }
+        return page
+    }
+
+    mutating func replace(_ key: String, with page: LastPage?, at now: Date) {
+        prune(at: now)
+        pages[key] = nil
+        guard let page, page.valid(at: now) else { return }
+        if pages.count >= 8, let oldest = pages.min(by: { $0.value.savedAt < $1.value.savedAt }) {
+            pages[oldest.key] = nil
+        }
+        pages[key] = page
+    }
+}
+
+/// Implementations enqueue mutations synchronously, in call order. Never use
+/// UserDefaults, URL caches or an unencrypted file as a fallback.
+protocol RecentViewStore: AnyObject {
+    func containsViews() async -> Bool
+    func read(_ key: String, scope: String) async -> LastPage?
+    func replace(_ key: String, with page: LastPage?, scope: String)
+    func erase()
+}
+
+struct RecentView {
+    let reply: WorkspaceReply
+    let savedAt: Date
+}
+
+/// In-memory projections are scoped to the current document. An encrypted
+/// projection may outlive the process, but is inaccessible before a new owner check.
 @MainActor
 final class NativeSnapshots {
     private struct Entry {
         let reply: WorkspaceReply
         let time: TimeInterval
+        let savedAt: Date
     }
     private var pages = [String: Entry]()
     private var covers = [String: Entry]()
     private(set) var generation = 0
     private let now: () -> TimeInterval
 
-    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+    private let vault: RecentViewStore?
+    private var confirmedScope: String?
+    private var confirmedAt: TimeInterval?
+
+    init(vault: RecentViewStore? = nil, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.vault = vault
         self.now = now
+    }
+
+    static func supportsDisk(_ route: String) -> Bool {
+        ["overview", "entries", "project", "projects", "calendar", "contracts"].contains(route)
+    }
+
+    private static func allowed(_ scope: String?) -> String? {
+        guard let scope, scope.utf8.count == 64,
+              scope.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        return scope
+    }
+
+    /// Call only from a current authenticated response. An empty scope never
+    /// authorizes a restore, even if the previous owner used the same server.
+    private func confirm(_ value: String?) {
+        let scope = Self.allowed(value) ?? ""
+        if let previous = confirmedScope, previous != scope {
+            clear()
+        } else if scope.isEmpty && confirmedScope == nil {
+            vault?.erase()
+        }
+        confirmedScope = scope
+        confirmedAt = now()
+    }
+
+    func restore(_ key: String, identity: () async throws -> WorkspaceReply) async -> RecentView? {
+        guard let vault, Self.supportsDisk(String(key.prefix { $0 != ":" })) else { return nil }
+        let ticket = generation
+        guard await vault.containsViews(), generation == ticket, !Task.isCancelled else { return nil }
+        if confirmedScope == nil || now() - (confirmedAt ?? 0) >= 180 {
+            do {
+                let result = try await identity()
+                guard generation == ticket, !Task.isCancelled else { return nil }
+                guard result.ok else { clear(); return nil }
+                confirm(result.cacheScope)
+            } catch {
+                // Normal reads run independently. Never show disk data if identity is unknown.
+                if generation == ticket && !Task.isCancelled { clear() }
+                return nil
+            }
+        }
+        guard let scope = Self.allowed(confirmedScope), generation == ticket,
+              let stored = await vault.read(key, scope: scope), !Task.isCancelled,
+              generation == ticket, scope == confirmedScope, read(key) == nil,
+              let view = stored.display(at: Date()) else { return nil }
+        return RecentView(reply: view, savedAt: stored.savedAt)
     }
 
     static func key(_ route: String, month: String, id: String) -> String? {
@@ -220,12 +361,31 @@ final class NativeSnapshots {
         return entry.reply
     }
 
+    func recent(_ key: String?) -> RecentView? {
+        guard let key, let reply = read(key), let savedAt = pages[key]?.savedAt else { return nil }
+        return RecentView(reply: reply, savedAt: savedAt)
+    }
+
     func save(_ reply: WorkspaceReply, route: String, month: String, id: String, bytes: Int) {
         guard let key = Self.key(route, month: month, id: id) else { return }
         let preview = route == "thumbnail"
+        let date = Date()
+        let cacheable = reply.ok && bytes <= 530_000
+        if Self.supportsDisk(route), let vault {
+            if reply.ok {
+                confirm(reply.cacheScope)
+            } else if reply.status == 404 && confirmedScope == nil {
+                // The live read can report deletion before the identity probe.
+                vault.erase()
+            }
+            if let scope = Self.allowed(confirmedScope) {
+                let page = cacheable ? LastPage(reply, at: date) : nil
+                vault.replace(key, with: page, scope: scope)
+            }
+        }
         if preview { covers[key] = nil } else { pages[key] = nil }
-        guard reply.ok, bytes <= 530_000 else { return }
-        let entry = Entry(reply: reply, time: now())
+        guard cacheable else { return }
+        let entry = Entry(reply: reply, time: now(), savedAt: date)
         if preview {
             if covers.count >= 14, let first = covers.min(by: { $0.value.time < $1.value.time }) {
                 covers[first.key] = nil
@@ -239,7 +399,10 @@ final class NativeSnapshots {
         }
     }
 
-    func clear() {
+    func clear(forget: Bool = true) {
+        if forget { vault?.erase() }
+        confirmedScope = nil
+        confirmedAt = nil
         generation += 1
         pages.removeAll()
         covers.removeAll()
