@@ -270,7 +270,7 @@ private struct WorkspaceShell: View {
                 guard browser.isDashboard, !browser.presentationsProtected, !closing else { return }
                 webTopic = .contacts
                 showingWeb = true
-            }
+            }, snapshots: browser.snapshots
         )
     }
 
@@ -301,6 +301,9 @@ private struct WorkspaceShell: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("退出会结束当前会话。请先保存工作台中正在编辑的内容。")
+        }
+        .onChange(of: showingWeb) { _, active in
+            if active { browser.invalidateNativeRequests() }
         }
         .onChange(of: browser.isDashboard) { _, dashboard in
             if !dashboard { showingWeb = false }

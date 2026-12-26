@@ -151,10 +151,11 @@ export function driveLibrary({db,store,get,all,run,find,fmt,legacy,dir,materials
   return value
  }
 
- function listForNaming(id){
+ function listForNaming(id,{includePrivate=false,scope={},excluded}={}){
   checkDirectory();
-  const rows=all('SELECT f.*,n.revision AS nameRev FROM drive_files f LEFT JOIN drive_names n ON n.fileId=f.id '+
-   'WHERE f.trash=0 AND f.private=0 AND NOT EXISTS (SELECT 1 FROM drive_no_ai WHERE fileId=f.id)'+(id?' AND f.id=?':''),...(id?[id]:[]));
+  const rows=all('SELECT f.*,n.revision AS nameRev,EXISTS (SELECT 1 FROM drive_no_ai WHERE fileId=f.id) AS blocked '+
+   'FROM drive_files f LEFT JOIN drive_names n ON n.fileId=f.id WHERE f.trash=0'+(id?' AND f.id=?':''),...(id?[id]:[]));
+  const skip=key=>{if(excluded)excluded[key]++};
   if(!rows.length)return [];
   const refs=references(id?[id]:undefined);
   const {names,tags}=id?{}:maps();
@@ -176,26 +177,39 @@ export function driveLibrary({db,store,get,all,run,find,fmt,legacy,dir,materials
   const out=[];
   for(const [i,file] of files.entries()){
    const r=rows[i],members=byFile.get(file.id)||[],frefs=refs.get(file.id)||[];
-   if(!idOK(file.id)||forced.test(file.name)||forced.test(file.originalName)||members.some(m=>m.stage==='商务')||
-      frefs.some(x=>['assistant','order','entry','contract','reimbursement','ledger','schedule'].includes(x.kind)))continue;
+   const projectId=file.projectId||(members.length===1?members[0].projectId:'');
+   if(scope.ids&&!scope.ids.has(file.id)||scope.folderId&&scope.folderId!==file.folderId)continue;
+   if(scope.projectId&&scope.projectId!==projectId){
+    if(members.some(m=>m.projectId===scope.projectId))skip('shared');
+    continue
+   }
+   // Ordinary internal items are opt-in, metadata-only. Never broaden access
+   // to a business original, an analysed document, or an adopted copy.
+   if(!idOK(file.id)||r.blocked||forced.test(file.name)||forced.test(file.originalName)||members.some(m=>m.stage==='商务')||
+      frefs.some(x=>['assistant','order','entry','contract','reimbursement','ledger','schedule'].includes(x.kind))||
+      file.private&&(frefs.some(x=>x.kind!=='project')||
+       get("SELECT 1 FROM drive_auto_tags WHERE fileId=? AND category<>'naming'",file.id)||
+       get('SELECT 1 FROM drive_adoptions WHERE fileId=?',file.id))){
+    skip('protected');continue
+   }
+   if(file.private&&!includePrivate){skip('internal');continue}
    const filePath=path.join(dir,file.id);
    const st=fs.lstatSync(filePath,{throwIfNoEntry:false});
-   if(!st?.isFile()||st.isSymbolicLink()||st.size!==file.size)continue;
-   const projectId=file.projectId||(members.length===1?members[0].projectId:'');
+   if(!st?.isFile()||st.isSymbolicLink()||st.size!==file.size){skip('unavailable');continue}
    const p=id&&projectId?parse(get("SELECT data FROM ledger_records WHERE owner=? AND kind='project' AND id=?",OWNER,projectId)?.data):projects.get(projectId);
    const m=members.find(m=>m.projectId===projectId);
    const folderName=(id&&file.folderId?get('SELECT name FROM drive_folders WHERE id=?',file.folderId)?.name:folders.get(file.folderId))||'';
    file.defaultStage=materials.fallbackStage({...file,name:file.originalName||file.name});
-   if(forced.test(folderName)||forced.test(p?.name||'')||m?.tags?.some(x=>forced.test(x)))continue;
-   const source={...file,projectId,projectName:p?.name||'',projectCode:p?.code||'',folderName,stage:m?.stage||file.defaultStage,tags:m?.tags||[],allowContent:members.every(x=>x.ai)};
+   if(forced.test(folderName)||forced.test(p?.name||'')||m?.tags?.some(x=>forced.test(x))){skip('protected');continue}
+   const source={...file,projectId,projectName:p?.name||'',projectCode:p?.code||'',folderName,stage:m?.stage||file.defaultStage,tags:m?.tags||[],allowContent:!file.private&&members.every(x=>x.ai)};
    const revision=hash(JSON.stringify([source,r.projectId,r.nameRev,r.digest,st.ino,st.ctimeMs,st.mtimeMs]));
    out.push({...source,revision})
   }
   return out
  }
- function namingSource(id){return idOK(id)?listForNaming(id)[0]||null:null}
- function current(id,revision){
-  const found=namingSource(id);
+ function namingSource(id,includePrivate=false){return idOK(id)?listForNaming(id,{includePrivate})[0]||null:null}
+ function current(id,revision,includePrivate=false){
+  const found=namingSource(id,includePrivate);
   if(!found||found.revision!==revision)fail('文件、权限或引用状态已变化，请重新选择。',409);
   return found
  }
@@ -208,9 +222,9 @@ export function driveLibrary({db,store,get,all,run,find,fmt,legacy,dir,materials
   }
   return {...item,bytes}
  }
- function applyName(id,revision,name,actor,source='豆包',tags=[],tagSource=source){
+ function applyName(id,revision,name,actor,source='豆包',tags=[],tagSource=source,includePrivate=false){
   return txn(()=>{
-   current(id,revision);
+   current(id,revision,includePrivate&&source==='本地规则'&&tagSource==='本地规则');
    const item=get('SELECT * FROM drive_files WHERE id=?',id);
    const target=name===item.name?item.name:uniqueName(item,name);
    if(forced.test(target))fail('涉及商务或敏感信息的文件请在云盘手工核对名称。',409);

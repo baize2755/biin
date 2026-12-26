@@ -75,6 +75,8 @@ function calendarController() {
   assert.deepEqual((compiled.diagnostics || []).filter(item => item.category === ts.DiagnosticCategory.Error), []);
   const emitted = { exports:{} };
   const app = { scope:'studio-a', offline:false, client:{ session:{ permissionKey:'[["admin"],["project.write"]]' } } };
+  app.sessionViews = new (require(path.join(process.env.CORE_BUILD_DIR, 'SessionViews.js')).SessionViews)();
+  app.sessionViews.reset(app.scope);
   const resolve = id => {
     if (id === '../services/AppController') return { appController:app };
     if (id.startsWith('../core/')) return require(path.join(process.env.CORE_BUILD_DIR, path.basename(id) + '.js'));
@@ -141,4 +143,85 @@ test('关闭税务显示立即移除旧日历条目和详情，保留个人日�
   assert.deepEqual(view.rows, [personal]);
   assert.equal(view.sheetOpen, false);
   assert.equal(view.personalVersion, 4);
+});
+
+function newCalendar(view, app, compact = false) {
+  const next = new view.constructor();
+  Object.assign(next, { live:true, locked:false, sourceScope:app.scope, compact });
+  return next;
+}
+
+function eventReply(title, personalVersion = 4) {
+  return { events:[{ id:'event', kind:'personal', title, ref:'personal', editable:true }],
+    personalVersion, aliases:{ private:'not part of the schedule' } };
+}
+
+test('首页与工作日历共用只读快照，延迟回包替换同 ID 的日程及详情', async () => {
+  const { view, app } = calendarController();
+  view.compact = true;
+  app.client.workspaceGet = async () => eventReply('早班');
+  await view.loadCalendar();
+  view.aboutToDisappear();
+  let finish;
+  app.client.workspaceGet = () => new Promise(resolve => { finish = resolve; });
+  const full = newCalendar(view, app);
+  const request = full.loadCalendar();
+  assert.equal(full.loading, true);
+  assert.equal(full.rows[0].title, '早班');
+  assert.equal(full.mayWrite(), false);
+  assert.equal(app.sessionViews.read(app.scope, 'calendar').aliases, undefined);
+  full.openEvent(full.rows[0]);
+  finish(eventReply('晚班', 5));
+  await request;
+  assert.equal(full.rows[0].title, '晚班');
+  assert.equal(full.detail.title, '晚班');
+  assert.equal(full.viewedVersion, 5);
+  assert.equal(full.mayWrite(), true);
+  const home = newCalendar(view, app, true);
+  app.client.workspaceGet = async () => { throw new Error('timeout'); };
+  await home.loadCalendar();
+  assert.equal(home.rows[0].title, '晚班');
+  assert.match(home.error, /上次/);
+  assert.equal(home.mayWrite(), false);
+});
+
+test('同一权限内会话重建、服务器拒绝和税务设置变化不会复活旧日程', async () => {
+  const { view, app } = calendarController();
+  app.client.workspaceGet = async () => eventReply('上次');
+  await view.loadCalendar();
+  const updated = newCalendar(view, app);
+  updated.taxCalendarEpoch++;
+  app.client.workspaceGet = async () => { throw new Error('offline'); };
+  await updated.loadCalendar();
+  assert.equal(updated.loaded, false);
+  app.client.workspaceGet = async () => { throw Object.assign(new Error('forbidden'), { status:403 }); };
+  await view.loadCalendar();
+  assert.equal(view.loaded, false);
+  assert.equal(app.sessionViews.read(app.scope, 'calendar'), undefined);
+  let finish;
+  app.client.workspaceGet = () => new Promise(resolve => { finish = resolve; });
+  const request = view.loadCalendar();
+  app.sessionViews.reset(app.scope);
+  finish(eventReply('已失效'));
+  await request;
+  assert.equal(view.loaded, false);
+  assert.equal(app.sessionViews.read(app.scope, 'calendar'), undefined);
+});
+
+test('过时响应不可覆盖最新日历，成功保存后刷新失败也不能还原旧日程', async () => {
+  const { view, app } = calendarController();
+  let finish;
+  app.client.workspaceGet = () => new Promise(resolve => { finish = resolve; });
+  const request = view.loadCalendar();
+  const next = newCalendar(view, app);
+  app.client.workspaceGet = async () => eventReply('最新', 6);
+  await next.loadCalendar();
+  finish(eventReply('旧版'));
+  await request;
+  assert.equal(view.loaded, false);
+  assert.equal(app.sessionViews.read(app.scope, 'calendar').personalVersion, 6);
+  app.client.workspacePost = async () => ({ ok:true });
+  app.client.workspaceGet = async () => { throw new Error('timeout'); };
+  await next.commitPersonal({}, true);
+  assert.equal(app.sessionViews.read(app.scope, 'calendar'), undefined);
 });

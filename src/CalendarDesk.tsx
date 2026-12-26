@@ -5,7 +5,7 @@ import {Sparkles,Tags,CalendarDays,CalendarPlus,Monitor,ChevronLeft,ChevronRight
 import {calendarToday,gridDays,shiftDay,betweenDays,covers,shiftProposal,timeOverlap,CAL_PHASES,CAL_KINDS} from '../lib/calendar.mjs';
 
 type Row=Record<string,any>;
-type Props={onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
+type Props={memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
 type State={aliases?:AliasData;events:Row[],projects:Row[],screen:Row|null,warning:string,orderSync:string,personalVersion:number,revision:number,crmVersion:number};
 const api=(op:string,body?:Row)=>(window as any).filmledger.calendar(op,body);
 const kinds:Row=CAL_KINDS,phases:Row=CAL_PHASES;
@@ -19,18 +19,26 @@ const titles=(e:Row)=>[e.projectName||e.partner,e.title].filter(Boolean).join(' 
 const period=(r:Row)=>!r.start?'待排期':r.start!==r.end?short(r.start)+' – '+short(r.end):short(r.start)+(r.fromTime?' '+r.fromTime+'–'+r.toTime:'');
 const section=(e:Row)=>e.done?'已完成':e.kind==='task'?phases[e.phase]||'项目':e.kind==='order'?e.proposed?'变更中':e.pending?'待确认':e.incoming?'我承接':'我委托':e.kind==='personal'&&!e.busy?'不占档':e.detail||kinds[e.kind];
 const errText=(e:any)=>e.message||'日历同步失败，请刷新重试。';
-function useData(frozen:boolean){
- const [data,set]=useState<State|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+function useData(frozen:boolean,memory:Props['memory']){
+ const [data,set]=useState<State|null>(()=>memory?.current||null),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const ticket=useRef(0);
  const refresh=useCallback(async(quiet=false)=>{
   const number=++ticket.current;
   if(!quiet)setLoading(true);
   try{
    const next=await api('/state');
-   if(ticket.current===number){set(next);setError('')}
-  }catch(e){if(ticket.current===number)setError(errText(e))}
+   if(ticket.current===number){
+     if(memory)memory.current={...next,screen:null};
+     set(next);setError('');
+   }
+   }catch(e:any){
+   if(ticket.current===number){
+    if(e?.status===401||e?.status===403){if(memory)memory.current=null;set(null)}
+    setError(errText(e));
+   }
+  }
   finally{if(ticket.current===number)setLoading(false)}
- },[]);
+ },[memory]);
  useEffect(()=>{
    if(frozen)return;
    void refresh(true);
@@ -237,7 +245,7 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
  const today=calendarToday(),[key,setKey]=useState(()=>today),[mode,setMode]=useState(mini?'week':'month');
  const [filter,setFilter]=useState(''),[edit,setEdit]=useState<Row|null>(null),[showScreen,setShowScreen]=useState(false);
  const [showNames,setShowNames]=useState(false);
- const {data,loading,error,refresh}=useData(!!edit||showScreen||showNames);
+ const {data,loading,error,refresh}=useData(!!edit||showScreen||showNames,props.memory);
  const [over,setOver]=useState(''),drag=useRef<Row|null>(null);
  const dates=mode==='week'?week(key):gridDays(key);
  const events=data?.events||[];
@@ -287,7 +295,8 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
    <button className="ac-btn ac-primary" onClick={add}><Plus size={16}/>新增日程</button>
   </div>
  </div>
- {(error||data.warning)&&<div className="ac-warning" role="status">{error||data.warning}</div>}
+  {loading&&<small role="status">正在同步排期…</small>}
+ {(error||data.warning)&&<div className="ac-warning" role="status">{error?'正在显示上次排期。'+error:data.warning}</div>}
  <div className="ac-page">
   <section className="ac-main">
    <div className="ac-head"><div className="ac-controls">{!mini&&nav}<h3>{viewTitle}</h3></div>{mini?nav:

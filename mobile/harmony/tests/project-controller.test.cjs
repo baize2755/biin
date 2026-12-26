@@ -4,7 +4,7 @@ const ts=require(path.join(path.dirname(process.env.TSC_PATH),'typescript.js')),
 function end(s,start){let depth=0,q='',line=false,block=false;for(let i=start;i<s.length;i++){const c=s[i],n=s[i+1];if(line){if(c==='\n')line=false;continue;}if(block){if(c==='*'&&n==='/'){block=false;i++;}continue;}if(q){if(c==='\\'){i++;continue;}if(c===q)q='';continue;}if(c==='/'&&n==='/'){line=true;i++;continue;}if(c==='/'&&n==='*'){block=true;i++;continue;}if(['"',"'",'`'].includes(c)){q=c;continue;}if(c==='{')depth++;if(c==='}'&&!--depth)return i+1;}throw Error('unclosed builder');}
 let s=fs.readFileSync(path.join(root,'entry/src/main/ets/pages/ProjectLifecycle.ets'),'utf8');const positions=[...s.matchAll(/@Builder\b|\n  build\(\)\s*\{/g)].map(m=>m.index);for(const p of positions.sort((a,b)=>b-a)){const b=s.indexOf('{',p);s=s.slice(0,p)+s.slice(end(s,b));}s=s.replace(/^[ \t]*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm,'').replace(/\bstruct (\w+)/g,'class $1').replace('class ProjectLifecycle','export class ProjectLifecycle');
 const compiled=ts.transpileModule(s,{reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});assert.equal((compiled.diagnostics||[]).filter(d=>d.category===1).length,0,JSON.stringify(compiled.diagnostics));
-function harness(){const calls=[],dates=[],routes=[];const app={scope:'one',client:{async projectAction(action,payload){calls.push({action,payload});return {revision:5,plan:{},nodes:[]};}},async refresh(){},lock(){}};const mod={exports:{}};const req=id=>{if(id==='@kit.ArkUI')return {router:{pushUrl:p=>routes.push(p),back(){}},uiMaterial:{}};if(id==='@kit.ArkTS')return {util:{generateRandomUUID:()=> 'mutation-test-uuid'}};if(id==='../services/AppController')return {appController:app};if(id.startsWith('../core/'))return require(path.join(out,path.basename(id)+'.js'));return {};};vm.runInThisContext('(function(exports,require,module,Scroller,Edge,DatePickerMode,$r){'+compiled.outputText+'\n})')(mod.exports,req,mod,class{scrollEdge(){}},{Top:0},{DATE:0},name=>name);const p=new mod.exports.ProjectLifecycle();p.locked=false;p.visible=true;p.scope=app.scope;p.projectId='p';p.data={revision:4,plan:{tasks:[],nodes:[],calendar:{holidays:[],workdays:[]}},presets:[{id:'custom',name:'自定义',category:'custom',anchor:'manual',offsetDays:0}],nodes:[]};p.getUIContext=()=>({showDatePickerDialog:o=>dates.push(o),getPromptAction:()=>({async showDialog(){return {index:1};}})});return {p,app,calls,dates,routes};}
+function harness(){const calls=[],dates=[],routes=[];const app={sessionViews:new (require(path.join(out,'SessionViews.js')).SessionViews)(),scope:'one',client:{async projectAction(action,payload){calls.push({action,payload});return {revision:5,plan:{},nodes:[]};}},async refresh(){},lock(){}};app.sessionViews.reset(app.scope);const mod={exports:{}};const req=id=>{if(id==='@kit.ArkUI')return {router:{pushUrl:p=>routes.push(p),back(){}},uiMaterial:{}};if(id==='@kit.ArkTS')return {util:{generateRandomUUID:()=> 'mutation-test-uuid'}};if(id==='../services/AppController')return {appController:app};if(id.startsWith('../core/'))return require(path.join(out,path.basename(id)+'.js'));return {};};vm.runInThisContext('(function(exports,require,module,Scroller,Edge,DatePickerMode,$r){'+compiled.outputText+'\n})')(mod.exports,req,mod,class{scrollEdge(){}},{Top:0},{DATE:0},name=>name);const p=new mod.exports.ProjectLifecycle();p.locked=false;p.visible=true;p.scope=app.scope;p.projectId='p';p.data={revision:4,plan:{tasks:[],nodes:[],calendar:{holidays:[],workdays:[]}},presets:[{id:'custom',name:'自定义',category:'custom',anchor:'manual',offsetDays:0}],nodes:[]};p.getUIContext=()=>({showDatePickerDialog:o=>dates.push(o),getPromptAction:()=>({async showDialog(){return {index:1};}})});return {p,app,calls,dates,routes};}
 test('native lifecycle saves through authenticated project command with CAS and operation id',async()=>{const h=harness();h.p.open('task');h.p.set('title','前期');await h.p.saveForm();assert.equal(h.calls[0].action,'command');assert.equal(h.calls[0].payload.revision,4);assert.equal(h.calls[0].payload.action,'saveTask');assert.equal(h.calls[0].payload.input.title,'前期');assert.equal(h.p.sheet,false);});
 test('native server conflict preserves form and operation id for review',async()=>{const h=harness();h.app.client.projectAction=async()=>{throw Object.assign(Error('账套已更新'),{status:409});};h.p.open('task');h.p.set('title','人工日期');const id=h.p.mutationId;await h.p.saveForm();assert.equal(h.p.form.title,'人工日期');assert.equal(h.p.sheet,true);assert.equal(h.p.mutationId,id);assert.match(h.p.message,/已更新/);});
 test('unmatched conditions stay in saved rule; blank offset cannot become zero',async()=>{const h=harness();h.p.open('node');h.p.set('offsetDays','');await h.p.saveForm();assert.equal(h.calls.length,0);h.p.set('offsetDays','30');h.p.set('conditions',['invoiceAt']);h.p.set('anchor','acceptedAt');await h.p.saveForm();assert.deepEqual(h.calls[0].payload.input.conditions,['invoiceAt']);assert.equal(h.calls[0].payload.input.offsetDays,30);});
@@ -173,4 +173,66 @@ test('assigned archive is permission-limited, and unassigned project access clea
   await assert.rejects(h.p.load(), { status: 403 });
   assert.deepEqual(h.p.data, {});
   assert.deepEqual(h.p.selected, {});
+});
+
+function reloadProject(p, app, projectId = 'p') {
+  const page = new p.constructor();
+  Object.assign(page, { locked:false, visible:true, scope:app.scope, projectId });
+  return page;
+}
+
+test('全周期打开先显示上次排期，未同步前不恢复财务与编辑数据，后续只保留最新任务', async () => {
+  const { p, app } = harness();
+  const response = title => ({ project:{id:'p'}, revision:7, finance:{paid:50},
+    plan:{tasks:[{id:'task',title},{id:'hidden',archived:true}] } });
+  app.client.projectAction = async () => response('前期');
+  await p.load();
+  assert.deepEqual(app.sessionViews.read(app.scope, 'schedule:p'), { tasks:[{id:'task',title:'前期'}] });
+  let finish;
+  app.client.projectAction = () => new Promise(resolve => { finish = resolve; });
+  const page = reloadProject(p, app);
+  const loading = page.load();
+  assert.equal(page.schedulePreview[0].title, '前期');
+  assert.deepEqual(page.data, {});
+  assert.equal(page.schedulePending, true);
+  finish(response('后期'));
+  await loading;
+  assert.equal(page.schedulePreview, undefined);
+  assert.equal(page.tasks()[0].title, '后期');
+  app.client.projectAction = async () => { throw new Error('offline'); };
+  const same = reloadProject(p, app);
+  await assert.rejects(same.load(), /offline/);
+  assert.equal(same.schedulePreview[0].title, '后期');
+  const other = reloadProject(p, app, 'other');
+  await assert.rejects(other.load(), /offline/);
+  assert.equal(other.schedulePreview, undefined);
+  app.client.projectAction = async () => { throw Object.assign(new Error('forbidden'), {status:403}); };
+  await assert.rejects(same.load(), {status:403});
+  assert.equal(same.schedulePreview, undefined);
+  assert.equal(app.sessionViews.read(app.scope, 'schedule:p'), undefined);
+});
+
+test('受限项目每次进入均核对实时授权，不能显示上次缓存的排期', async () => {
+  const { p, app } = await assignedHarness(['progress']);
+  await p.load();
+  assert.equal(app.sessionViews.read(app.scope, 'schedule:p'), undefined);
+  app.client.projectAction = async () => { throw new Error('offline'); };
+  const next = reloadProject(p, app);
+  await assert.rejects(next.load(), /offline/);
+  assert.equal(next.schedulePreview, undefined);
+  assert.deepEqual(next.data, {});
+});
+
+test('不完整的排期响应不能覆盖有效快照，错项目响应不展示', async () => {
+  const {p,app}=harness();
+  app.client.projectAction=async()=>({project:{id:'p'},plan:{tasks:[{title:'开拍',id:'a'}]}});
+  await p.load();
+  const page=reloadProject(p,app);
+  app.client.projectAction=async()=>({project:{id:'p'},plan:{}});
+  await assert.rejects(page.load(),{status:422});
+  assert.equal(page.schedulePreview[0].title,'开拍');
+  app.client.projectAction=async()=>({project:{id:'wrong'},plan:{tasks:[]}});
+  await assert.rejects(page.load(),{status:403});
+  assert.equal(page.schedulePreview,undefined);
+  assert.deepEqual(page.data,{});
 });

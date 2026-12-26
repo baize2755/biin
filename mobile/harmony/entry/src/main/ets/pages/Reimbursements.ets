@@ -1,3 +1,4 @@
+import { AttachmentThumbnail } from '../components/AttachmentThumbnail';
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
@@ -485,7 +486,10 @@ struct Reimbursements {
   @Builder
   attachments(files: DataRecord[]) {
     ForEach(files,(file:DataRecord)=>{
-      this.secondary(text(file,'name'),()=>{this.preview(file);})
+      Column() {
+        AttachmentThumbnail({fileId:text(file,'id'),fileName:text(file,'name')}).onClick(()=>{this.preview(file);})
+        this.secondary(text(file,'name'),()=>{this.preview(file);})
+      }.width('100%')
     },(file:DataRecord)=>text(file,'id'))
   }
   @Builder
@@ -528,6 +532,7 @@ struct Reimbursements {
     }
     ForEach(recordArray(this.draftLine(this.expanded),'attachments'),(file:DataRecord)=>{
       Row(){
+        AttachmentThumbnail({fileId:text(file,'id'),fileName:text(file,'name'),compact:true}).onClick(()=>{this.preview(file);})
         LedgerMenuRow({title:text(file,'name'),subtitle:text(file,'use')==='invoice'?'发票':'其他凭证',onChoose:()=>{this.preview(file);}}).layoutWeight(1)
         Button(){SymbolGlyph($r('sys.symbol.more')).fontSize(22).fontColor([$r('app.color.text_primary')]).accessibilityLevel('no')}.height(44).width(44).backgroundColor(Color.Transparent).bindMenu(this.proofMenu(file)).accessibilityText('重新识别或调整附件')
       }.width('100%')

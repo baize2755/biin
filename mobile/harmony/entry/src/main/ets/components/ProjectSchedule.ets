@@ -10,6 +10,7 @@ import {
 export struct ProjectSchedule {
   @Prop tasks: DataRecord[] = [];
   @Prop readOnly: boolean = false;
+  @Prop pending: boolean = false;
   @State private month: string = '';
   @State private selectedDay: string = '';
   @State private listMode: boolean = false;
@@ -117,7 +118,7 @@ export struct ProjectSchedule {
     Column({ space:12 }) {
       Row() {
         Text('制片排期').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1)
-        Button(this.listMode ? '月历' : '列表').height(44).fontSize(14)
+        Button(this.listMode ? '月历' : '列表').height(44).enabled(!this.pending).fontSize(14)
           .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container'))
           .onClick(() => { this.listMode = !this.listMode; this.limit = 40; })
       }.width('100%')
@@ -150,10 +151,10 @@ export struct ProjectSchedule {
             this.legend('delivery', '交付')
           }.width('100%').padding({top:7,bottom:5})
         }.width('100%').padding(10).borderRadius(18).backgroundColor($r('app.color.surface'))
-        Text(scheduleDayLabel(this.displayedDay()) + ' · ' + this.dayTasks().length + ' 个节点')
+        Text(this.pending ? '正在同步排期…' : scheduleDayLabel(this.displayedDay()) + ' · ' + this.dayTasks().length + ' 个节点')
           .fontSize(15).lineHeight(23).fontColor($r('app.color.text_primary')).width('100%')
         ForEach(this.dayTasks(), (task: DataRecord) => { this.taskRow(task); }, (task: DataRecord) => JSON.stringify(task))
-        if (this.dayTasks().length === 0) {
+        if (!this.pending && this.dayTasks().length === 0) {
           Text('当天没有排期').fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
         }
       } else {

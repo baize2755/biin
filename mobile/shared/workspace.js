@@ -279,7 +279,7 @@
   const writes = new Set(['createLead', 'createEvent', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
   let documentActor, projectOpening = false;
@@ -299,7 +299,20 @@
       'kind', 'ref', 'fromTime', 'toTime', 'note']) {
       result[key] = typeof values[key] === 'string' ? values[key] : '';
     }
+    if (values.previewIds?.length) {
+      result.previewId = values.previewIds[0];
+      result.previewIds = values.previewIds;
+    }
     return result;
+  }
+
+  // A list carries only the reference to its cover. Resolve the protected preview
+  // separately when the row becomes visible. Never use the original as fallback.
+  function covers(record) {
+    if (!Array.isArray(record.attachments)) return [];
+    return [...new Set(record.attachments.filter(file => typeof file?.id === 'string' && uuid.test(file.id) &&
+      (!file.name || /[.](pdf|png|jpe?g|webp|docx)$/i.test(file.name) ||
+        /^(application\/pdf|image\/(png|jpeg|webp))$/.test(file.mime))).map(file => file.id))];
   }
 
   function fields(pairs) {
@@ -345,6 +358,7 @@
     const kind = ledgerKinds[action];
     const records = [];
     const names = new Map();
+    const signed = new Map();
     let cursor = '', revision;
     do {
       const page = await call(signal, 'data' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
@@ -354,6 +368,13 @@
       revision = page.revision;
       for (const record of page.records) {
         if (record.kind === 'contact' || record.kind === 'project') names.set(record.id, record.name);
+        if (kind === 'contract' && record.kind === 'contractEvent' && record.eventType === 'signed') {
+          const previewIds = covers(record);
+          const date = record.createdAt || record.date || '';
+          if (previewIds.length && (!signed.has(record.contractId) || signed.get(record.contractId).date < date)) {
+            signed.set(record.contractId, { date, previewIds });
+          }
+        }
         if (record.kind === kind && (kind !== 'entry' || record.date?.slice(0, 7) === month)) records.push(record);
       }
       if (page.next && page.next === cursor) throw failure(409, '分页位置已变化，请刷新。');
@@ -369,7 +390,7 @@
           return row({ ...base, title: record.name, subtitle: joined(record.code, contact),
             date: record.dueDate || record.completionDate, fields: fields([['客户', contact], ['编号', record.code]]) });
         case 'entry':
-          return row({ ...base, title: entryTitles[record.type] || '业务流水', subtitle: joined(contact, project),
+          return row({ ...base, previewIds: covers(record), title: entryTitles[record.type] || '业务流水', subtitle: joined(contact, project),
             amount: yuan(record.amount), date: record.date, note: record.memo, status: record.evidence,
             fields: fields([['业务单号', record.doc], ['项目', project], ['往来方', contact],
               ['发票号码', record.invoice], ['票面税额', yuan(record.vat)]]) });
@@ -378,7 +399,8 @@
             fields: fields([['联系人', record.person], ['电话', record.phone], ['邮箱', record.email],
               ['地址', record.address]]) });
         case 'contract':
-          return row({ ...base, title: record.name, subtitle: joined(project, contact), date: record.signDate,
+          return row({ ...base, previewIds: signed.get(record.id)?.previewIds || covers(record),
+            title: record.name, subtitle: joined(project, contact), date: record.signDate,
             amount: yuan(record.amount), fields: fields([['合同编号', record.code], ['我方角色', record.role],
               ['所属项目', project], ['合作方', contact], ['签署日期', record.signDate]]) });
         case 'projectReimbursement': {
@@ -669,6 +691,20 @@
       return page;
     }
     switch (action) {
+      case 'thumbnail': {
+        if (!finance) throw failure(403, '当前账号没有此项权限。');
+        if (typeof input.id !== 'string' || !uuid.test(input.id)) throw failure(400, '附件不可用。');
+        const data = await call(signal, 'files/' + input.id + '/thumbnail');
+        if (data.previewKind === 'image' && ['image/jpeg', 'image/png', 'image/webp'].includes(data.mime) &&
+            typeof data.base64 === 'string' && data.base64.length <= 512 * 1024 &&
+            /^[A-Za-z0-9+/]+={0,2}$/.test(data.base64)) {
+          return { previewKind: 'image', mime: data.mime, base64: data.base64 };
+        }
+        if (data.previewKind === 'text' && typeof data.text === 'string' && data.text.trim()) {
+          return { previewKind: 'text', text: data.text.trim().slice(0, 220) };
+        }
+        throw failure(404, '暂无预览。');
+      }
       case 'contactReport': {
         if (!canReport) throw failure(403, '仅工作室主账号可打开综合调查报告。');
         if (projectOpening || !canLeave() || typeof input.id !== 'string' || !input.id ||

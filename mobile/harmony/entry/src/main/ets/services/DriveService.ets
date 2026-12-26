@@ -6,7 +6,7 @@ import { DRIVE_LIMIT, DRIVE_UPLOAD_FILTER, DriveItem, DriveState, driveGrant, dr
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 
 const DRIVE_API: string = '/ledger/api/drive/';
-export type DriveAction = 'folder' | 'rename-folder' | 'remove-folder' | 'move' | 'trash' | 'restore' | 'private' | 'share' | 'revoke';
+export type DriveAction = 'folder' | 'rename-folder' | 'remove-folder' | 'move' | 'trash' | 'restore' | 'restore-name' | 'private' | 'share' | 'revoke';
 
 export function canUseDrive(): boolean {
   return !!app.scope && !app.offline && driveGrant(app.client.session.permissionKey);

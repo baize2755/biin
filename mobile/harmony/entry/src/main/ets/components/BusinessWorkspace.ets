@@ -1,3 +1,4 @@
+import { AttachmentThumbnail } from './AttachmentThumbnail';
 import { util } from '@kit.ArkTS';
 import { LengthMetrics } from '@kit.ArkUI';
 import { appController as app } from '../services/AppController';
@@ -29,6 +30,11 @@ export struct BusinessWorkspace {
   onEntry:(group:DataRecord,type:string)=>void=(_g:DataRecord,_t:string):void=>{};
   onRecord:(id:string)=>void=(_id:string):void=>{};
   onBill:(id:string)=>void=(_id:string):void=>{};
+  private eventFiles(event: DataRecord): DataRecord[] {
+    const row = app.snapshot.records.find((item: DataRecord) =>
+      text(item, 'kind') === 'entry' && text(item, 'id') === text(event, 'id'));
+    return row ? recordArray(row, 'attachments') : [];
+  }
   aboutToAppear():void{this.alive=true;this.read();}
   aboutToDisappear():void{this.alive=false;this.generation++;if(this.timer>=0)clearTimeout(this.timer);}
   private reset():void{this.group={};this.q='';this.rows=[];this.total=0;this.read();}
@@ -101,6 +107,10 @@ export struct BusinessWorkspace {
     LedgerHeading({title:'业务记录',subtitle:recordArray(this.group,'events').length+' 条原始流水'})
     ForEach(recordArray(this.group,'events'),(e:DataRecord)=>{
       LedgerMenuRow({title:text(e,'title'),subtitle:text(e,'date')+' · '+text(e,'doc'),value:'¥ '+formatMoney(Number(e['amount'])),onChoose:()=>{this.onRecord(text(e,'id'));}})
+      ForEach(this.eventFiles(e), (file: DataRecord) => {
+        AttachmentThumbnail({fileId:text(file,'id'),fileName:text(file,'name')})
+          .onClick(() => { this.onRecord(text(e, 'id')); })
+      }, (file: DataRecord) => text(file, 'id'))
       if(this.more&&text(e,'linkId')){Button('解除此条关联').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.assign(text(e,'linkId'),true);})}
     },(e:DataRecord)=>text(e,'id'))
     if(recordArray(this.group,'actions').length){

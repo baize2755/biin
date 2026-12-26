@@ -44,6 +44,16 @@ struct NativeDetail: View {
                     }
                 }
             }
+            if let ids = item.previewIds, !ids.isEmpty {
+                Section("附件") {
+                    ForEach(ids.indices, id: \.self) { index in
+                        HStack(spacing: 14) {
+                            AttachmentCover(client: client, id: ids[index])
+                            Text("附件 \(index + 1)").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             if !item.detail.isEmpty || !item.note.isEmpty {
                 Section {
                     if !item.detail.isEmpty { Text(item.detail) }

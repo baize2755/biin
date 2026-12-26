@@ -1,3 +1,4 @@
+import AttachmentPeek from './AttachmentPeek';
 import {AssetButton,adoptedFile} from './AssetButton';
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft, ChevronRight, Download, FileText, Link2, Plus, Upload, X} from 'lucide-react';
@@ -48,9 +49,9 @@ function FilePicker({label,multiple=false,onChoose}:{label:string;multiple?:bool
 function ProofList({files,onRemove,onRecognize,onTypeChange}:{files:Proof[];onRemove?:(id:string)=>void;onRecognize?:(file:Proof)=>void;
     onTypeChange?:(id:string,use:Proof['use'])=>void}) {
     return <div className="reimburse-proof-list">{files.map(file=><div key={file.id}>
-        <button type="button" className="text-button" onClick={()=>window.filmledger.saveAttachment(file.id).catch((error:Error)=>window.alert(error.message))}>
+        <AttachmentPeek id={file.id} name={file.name}><button type="button" className="text-button" onClick={()=>window.filmledger.saveAttachment(file.id).catch((error:Error)=>window.alert(error.message))}>
             <FileText size={14}/>{file.name}
-        </button><div className="reimburse-proof-actions">
+        </button></AttachmentPeek><div className="reimburse-proof-actions">
             {onTypeChange
                 ? <select value={file.use} aria-label={'凭证类型 '+file.name} onChange={event=>onTypeChange(file.id,event.target.value as Proof['use'])}>
                     <option value="invoice">发票</option><option value="evidence">其他凭证</option>

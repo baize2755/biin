@@ -107,7 +107,7 @@ export function requireLocalPath(actor, method, path, kind) {
   if(POLICY[policyKey].includes('finance.write')&&!has(actor,'finance.read'))throw denied();
   return;
  }
- const attachment=/^\/api\/files\/[a-f0-9-]{36}(?:\/info|\/pages\/\d{1,8})?$/;
+ const attachment=/^\/api\/files\/[a-f0-9-]{36}(?:\/info|\/thumbnail|\/pages\/\d{1,8})?$/;
  if(method==='GET'&&attachment.test(path)&&has(actor,'finance.read'))return;
  if(method==='POST'&&/^\/api\/files\/[a-f0-9-]{36}\/recognize$/.test(path)&&every(actor,['finance.read','finance.write']))return;
  throw denied();

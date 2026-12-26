@@ -483,6 +483,12 @@ struct Drive {
           this.name = file.name; this.targetFolderId = file.folderId; this.targetProjectId = file.projectId; this.form = 'move';
         })
         if (this.form === 'move') { this.moveForm(file) }
+        if (file.originalName && file.originalName !== file.name && canUseDriveNaming()) {
+          this.action('恢复原名',() => {
+            this.confirm('恢复原名？','将恢复为「' + file.originalName + '」，同名时自动加序号。','恢复',
+              'restore-name',{'id':file.id},'已恢复原名。');
+          })
+        }
         if (!file.internal) {
           this.action('生成分享链接',() => { this.openShare(file); })
           this.sharePanel(file)

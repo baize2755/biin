@@ -1,3 +1,4 @@
+import { chinaToday } from '../core/ProjectDisplay';
 import { homeText } from '../core/Today';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
@@ -9,6 +10,7 @@ export struct TaxSummary {
   @Prop masked: boolean = false;
   @Prop @Watch('refresh') active: boolean = false;
   @Prop @Watch('refresh') refreshKey: number = 0;
+  @StorageLink('taxCalendarEpoch') private taxCalendarEpoch: number = 0;
   @StorageLink('locked') @Watch('refresh') private locked: boolean = true;
   @StorageLink('appVisible') @Watch('refresh') private visible: boolean = true;
   @State private label: string = '';
@@ -28,21 +30,34 @@ export struct TaxSummary {
     this.generation++;
   }
 
-  private async refresh(): Promise<void> {
-    const token = ++this.generation;
-    const scope = app.scope;
+  private resetTaxSummary(): void {
+    this.generation++;
     this.label = '';
     this.count = 0;
     this.urgent = false;
+  }
+
+  private async refresh(): Promise<void> {
+    this.resetTaxSummary();
+    const token = this.generation;
+    const scope = app.scope;
     if (!this.active || !this.visible || this.locked || !scope || !this.mounted) {
       return;
     }
     const client = app.client;
+    const ticket = app.sessionViews.begin(scope, 'taxSummary');
+    const taxEpoch = this.taxCalendarEpoch;
+    const previous = app.sessionViews.read(scope, 'taxSummary');
+    if (previous && previous['day'] === chinaToday() && previous['taxEpoch'] === this.taxCalendarEpoch) {
+      this.label = text(previous, 'label');
+      this.count = Number(previous['count']);
+      this.urgent = previous['urgent'] === true;
+    }
     const valid = (): boolean => token === this.generation && scope === app.scope && client === app.client &&
-      !this.locked && this.visible && this.active && this.mounted;
+      !this.locked && this.visible && this.active && this.mounted && taxEpoch === this.taxCalendarEpoch;
     try {
       const response = await client.workspaceGet(TAX_API);
-      if (!valid()) {
+      if (!valid() || !app.sessionViews.current(scope, 'taxSummary', ticket)) {
         return;
       }
       const data = checkedDashboard(response);
@@ -50,17 +65,21 @@ export struct TaxSummary {
       this.urgent = upcoming.some((event: DataRecord): boolean => ['today', 'overdue'].includes(text(event, 'status')));
       this.count = upcoming.length;
       this.label = taxTeaser(data);
+      const summary: DataRecord = { 'day':text(data, 'today'), 'taxEpoch':this.taxCalendarEpoch,
+        'count':this.count, 'urgent':this.urgent, 'label':this.label };
+      app.sessionViews.save(scope, 'taxSummary', ticket, summary);
     } catch (failure) {
-      if (!valid()) {
-        return;
-      }
+      if (!app.sessionViews.current(scope, 'taxSummary', ticket)) return;
       const status = (failure as LedgerError).status;
-      if (status === 401) {
-        app.lock();
-      } else if (status === 403 || status === 404) {
-        this.label = '请核对工作台版本及财务权限';
+      const denied = [401, 403, 404].includes(status);
+      if (denied) app.sessionViews.forget(scope, 'taxSummary');
+      if (!valid()) return;
+      if (denied) {
+        this.resetTaxSummary();
+        if (status === 401) app.lock();
+        else this.label = '请核对工作台版本及财务权限';
       } else {
-        this.label = '暂未读取，点此查看并重试';
+        this.label = this.label ? this.label + '（上次同步）' : '暂未读取，点此查看并重试';
       }
     }
   }

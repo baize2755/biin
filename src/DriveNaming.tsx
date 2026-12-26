@@ -6,7 +6,7 @@ import {date} from './DrivePreview';
 
 type Item={id:string;before:string;after:string;source:string;tags?:string[];tagSource?:string;status:'renamed'|'tagged'|'skipped'|'failed';note:string};
 type Job={id:string;title:string;status:'queued'|'running'|'done'|'failed'|'cancelled';total:number;processed:number;renamed:number;tagged?:number;skipped:number;failed:number;createdAt:number;updatedAt:number;items:Item[]};
-type State={enabled:boolean;configured:boolean;available:boolean;jobs:Job[];queued?:number};
+type State={enabled:boolean;configured:boolean;available:boolean;jobs:Job[];queued?:number;localFirst?:boolean;message?:string};
 type Folder={id:string;name:string};
 type Props={files:DriveFile[];projects:Folder[];folders:Folder[];project?:Folder;folder?:Folder;file?:DriveFile;refresh:()=>Promise<void>;recheck:number;inspect:(id:string)=>void};
 const running=(j:Job)=>j.status==='running'||j.status==='queued';
@@ -25,6 +25,7 @@ function target(scope:string){
 export default function DriveNaming({files,folder,project,projects,folders,file,refresh,recheck,inspect}:Props){
  const box=useRef<HTMLDialogElement>(null);
  const [shown,show]=useState(false),[status,setStatus]=useState<State>(),[scope,select]=useState('all'),[focus,look]=useState(''),[error,warn]=useState(''),[saving,busy]=useState(false),[message,setMessage]=useState('');
+ const [ai,useAi]=useState(false),[includePrivate,setPrivate]=useState(true),[includeAuto,setAuto]=useState(false);
  const previous=useRef<string|undefined>(undefined),order=useRef(0),acting=useRef(false),scrollTo=useRef('');
  const current=useRef({folder,project,refresh});
  current.current={folder,project,refresh};
@@ -45,7 +46,8 @@ export default function DriveNaming({files,folder,project,projects,folders,file,
     window.dispatchEvent(new Event('baice-tasks-change'));
     if(body.action==='start'){
      const latest=value.queued===0?'':(value.jobs[0]?.id||'');look(latest);scrollTo.current=latest;
-     setMessage(latest?'已开始整理，可以关闭窗口继续工作。':'当前范围没有可整理的文件。');
+     useAi(false);setAuto(false);
+     setMessage(value.message||(latest?'已开始整理，可以关闭窗口继续工作。':'没有新增任务。旧版会跳过仅内部、业务附件和已命名的文件。'));
     }else if(body.action==='settings')setMessage(value.enabled?'已开启，新上传的文件会自动整理。':'已关闭并停止自动整理，手动发起的任务不受影响。');
     else if(body.action==='remove'){look('');setMessage('已移除任务记录，保留现有文件名和标签。')}
    }
@@ -58,6 +60,7 @@ export default function DriveNaming({files,folder,project,projects,folders,file,
   delete w.BAICE_OPEN_NAMING;delete w.BAICE_OPEN_NAMING_ID;
   const src=current.current;
   select(src.project?'p:'+src.project.id:src.folder?'f:'+src.folder.id:'all');
+  useAi(false);setAuto(false);setPrivate(true);
   scrollTo.current=id;look(id);setMessage('');warn('');show(true);void update()
  },[update]);
  useEffect(()=>{
@@ -90,13 +93,15 @@ export default function DriveNaming({files,folder,project,projects,folders,file,
    if(row){row.scrollIntoView({block:'nearest'});scrollTo.current=''}
   }
  },[shown,status,focus]);
- const canOne=file&&!file.trash&&!file.legacy&&!file.private;
+ const modern=status?.localFirst===true;
+ const canOne=file&&!file.trash&&!file.legacy&&(!file.private||modern&&includePrivate&&!ai);
  const single=scope.startsWith('i:');
  const currentScope=scope==='all'||scope==='p:'+project?.id||scope==='f:'+folder?.id||single&&canOne&&scope==='i:'+file.id||projects.some(p=>scope==='p:'+p.id)||folders.some(f=>scope==='f:'+f.id);
  function submit(){
   if(!currentScope){warn('所选文件或文件夹已变更，请重新选择范围。');return}
   if(single&&!confirm('重新整理「'+file?.name+'」？这会替换它当前的文件名，包括手动编辑的名称。可在详情恢复最初原名。'))return;
-  void update({action:'start',...target(scope)})
+  if(!modern&&!confirm('当前工作台仍使用旧版整理。已连接豆包时会发送允许的名称、目录及文档摘录。继续整理？'))return;
+  void update({action:'start',...target(scope),...(modern?{mode:ai?'ai':'local',includePrivate:!ai&&includePrivate,includeAuto}:{})})
  }
  const openFile=(id:string)=>{show(false);inspect(id)};
  return <>
@@ -116,14 +121,13 @@ export default function DriveNaming({files,folder,project,projects,folders,file,
        <div><h3>自动整理新上传的文件</h3>
         <button role="switch" aria-label="自动整理新上传的文件" type="button" aria-checked={status.enabled} disabled={saving} onClick={()=>void update({action:'settings',enabled:!status.enabled})}><i/></button>
        </div>
-       <p>你在本工作室新上传的普通文件，按项目或文件夹、阶段、主题和版本自动命名，并添加检索标签。</p>
-       <div className="drv36-example"><span>IMG_3568.jpg</span><ChevronRight size={13}/><b>夏日气泡水_前期_棚拍参考.jpg</b></div>
-       <small>{status.configured?'豆包已连接。':'当前使用本地规则。连接豆包后，'}整理时会向豆包提供文件名、文件夹名、项目名和可读取的内容摘要。图片和视频不发送原件。仅内部、财务、合同和委托保护文件跳过。</small>
+       <p>{modern?'仅用工作台本地规则，处理你开启后上传的可分享文件。已有文件请在下方选择范围。':'旧版会跳过仅内部文件，豆包已连接时会发送名称、目录和文档摘录。'}</p>
+       {modern&&<div className="drv36-example"><span>VID_3568.mov</span><ChevronRight size={13}/><b>夏日气泡水_视频_VID-3568.mov</b></div>}
       </section>
       <section className="drv36-batch">
        <h3>整理已有文件</h3>
        <div>
-        <select value={scope} aria-label="整理范围" disabled={saving} onChange={e=>{select(e.target.value);setMessage('');warn('')}}>
+        <select value={scope} aria-label="整理范围" disabled={saving} onChange={e=>{select(e.target.value);useAi(false);setAuto(false);setMessage('');warn('')}}>
          <option value="all">整个工作台云盘</option>
          {canOne&&<option value={'i:'+file.id}>仅当前文件 · {file.name}</option>}
          {projects.length>0&&<optgroup label="项目文件夹">{projects.map(p=><option value={'p:'+p.id} key={p.id}>{p.name}</option>)}</optgroup>}
@@ -131,7 +135,15 @@ export default function DriveNaming({files,folder,project,projects,folders,file,
         </select>
         <button className="drv36-start" disabled={saving||!currentScope} type="button" onClick={submit}>{single?'重新整理':'开始整理'}</button>
        </div>
-       <small>{single?'选中单个文件会重新命名。':'按所选范围整理，不受搜索条件影响，保留已整理和手动修改的名称。'}同名自动加序号，原名仍可搜索。</small>
+       {modern&&<>
+        <div className="drv36-options">
+         {!single&&<label><input type="checkbox" disabled={saving||ai} checked={includePrivate&&!ai} onChange={e=>setPrivate(e.target.checked)}/>包含仅内部的普通文件</label>}
+         {!single&&<label><input type="checkbox" disabled={saving} checked={includeAuto} onChange={e=>setAuto(e.target.checked)}/>重新整理已自动命名的文件</label>}
+         {(!single||!file?.private)&&<label><input type="checkbox" disabled={saving} checked={ai} onChange={e=>useAi(e.target.checked)}/>本次使用豆包</label>}
+        </div>
+        <p>{ai?'跳过仅内部文件。只发送允许的文件名、项目、目录、阶段、标签及文档摘录（最多 520 字）。豆包不可用时改用本地规则。':'工作台本地整理，不调用豆包。仅内部文件、图片、视频和超过 8 MB 的文件只看名称、类型和目录等信息。'}</p>
+       </>}
+       <small>{single?'将重新整理这个文件。':'按整个范围整理，不受搜索影响。保留手动修改的名称。'}业务原件和敏感资料跳过。同名加序号，可在文件详情恢复原名。</small>
       </section></>:!status?(error?null:<p>正在读取整理进度…</p>):<p>仅工作室主账号可使用智能整理。</p>}
       <section className="drv36-jobs">
        <div><h3>整理记录</h3><button type="button" onClick={()=>void update()} disabled={saving} aria-label="刷新整理记录"><RefreshCw size={14}/></button></div>

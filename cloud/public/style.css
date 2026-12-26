@@ -162,6 +162,15 @@
 .reimburse-advance-receipt dt { overflow-wrap: anywhere; }
 .reimburse-advance-receipt dd { margin: 0; font-weight: 600; }
 
+.attachment-peek{display:inline-block;max-width:100%;vertical-align:middle;overflow-wrap:anywhere}
+.attachment-float{position:fixed;z-index:2147483646;pointer-events:none;box-sizing:border-box;overflow:hidden;padding:12px;background:#fff;border:1px solid #d6e3df;border-radius:16px;color:#203a39;box-shadow:0 14px 52px #102a3733,0 2px 6px #102a3712;font-size:13px;line-height:20px}
+.attachment-float>div{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:1px 4px 10px}
+.attachment-float strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+.attachment-float small{flex:none;color:#42706a;font-size:12px}
+.attachment-float img{display:block;width:100%;object-fit:contain;border-radius:6px}
+.attachment-float p{margin:0;padding:10px 12px;box-sizing:border-box;border-radius:8px;background:#f3f7f6;line-height:1.7;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere}
+@media print{.attachment-float{display:none}}
+
 /* The 2.2.2 forms and report layouts remain the originals. The cloud shell shares one brand with CRM. */
 .baice-shell { --ink:#183229; --line:#e6ebe4; --purple:#265b4b; --soft-purple:#e6f1eb; --bg:#f8f7f3; color:var(--ink); background:var(--bg); }
 .baice-shell .sidebar { background:#102d27; border-right:1px solid #2d5247; }
@@ -1893,6 +1902,11 @@ dialog.drv-dialog::backdrop {background:#14222c70;backdrop-filter:blur(3px)}
 .drv36-example b{color:#146957}
 .drv36-batch,.drv36-jobs{margin-top:18px}
 .drv36-batch>div{margin:8px 0}
+.drv36-batch .drv36-options{flex-wrap:wrap;gap:4px 18px;margin:10px 0}
+.drv36-options label{display:flex;align-items:center;gap:7px;min-height:28px;cursor:pointer;font-size:12px}
+.drv36-options input{accent-color:#106959;width:15px;height:15px;flex:none;margin:0}
+.drv36-options label:has(input:disabled){opacity:.6;cursor:default}
+.drv36-batch p{margin:8px 0 5px}
 .drv36-batch select{flex:1;height:36px;max-width:100%;text-overflow:ellipsis}
 .drv36-inner button.drv36-start{background:#106959;border-color:#106959;color:white;justify-content:center;height:36px;flex:none}
 .drv36-inner button.drv36-start:hover{background:#0a5448}

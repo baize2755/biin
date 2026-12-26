@@ -48,7 +48,7 @@ final class TodayHeader extends LinearLayout {
     private String city, details = "";
 
     TodayHeader(MainActivity host, JSONObject data, NativeBridge assistant, NativeBridge weather,
-                NearbyCity nearby, OverviewPrivacy privacy, Consumer<AlertDialog> open) {
+                NearbyCity nearby, OverviewPrivacy privacy, Consumer<AlertDialog> open, boolean stale) {
         super(host);
         this.host = host;
         this.assistant = assistant;
@@ -123,7 +123,11 @@ final class TodayHeader extends LinearLayout {
         brief.addView(askButton, new LayoutParams(-2, -2));
         bind(data);
         host.addBlock(this, brief, 14, -2);
-        if (follow) locate(false);
+        if (stale) {
+            askButton.setEnabled(false);
+            forecast.setEnabled(false);
+            display("", "天气", "");
+        } else if (follow) locate(false);
         else if (city.isEmpty()) display("", "添加天气", "");
         else loadCity(city, false);
     }

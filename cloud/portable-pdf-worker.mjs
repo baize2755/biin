@@ -30,7 +30,7 @@ async function raster(page,project,count){
  if(!Number.isFinite(span)||Math.min(w,h)<1||span>1e6)fail('PDF 页面尺寸无效，请重新导出后上传。');
  // Keep enough detail for small invoice numbers. Project/preview uses JPEG to
  // preserve seal color and to remain compatible with the existing HTTP limits.
- const sizes=project?[[type==='timeline'?2100:1800,76],[1450,64],[1150,55],[880,48]]:[[2050],[1680],[1300]];
+ const sizes=type==='thumbnail'&&mode==='preview'?[[880,78],[700,63],[520,50]]:project?[[type==='timeline'?2100:1800,76],[1450,64],[1150,55],[880,48]]:[[2050],[1680],[1300]];
  for(const [size,quality] of sizes){
   const width=Math.max(1,Math.round(w/span*size)),height=Math.max(1,Math.round(h/span*size));
   const bitmap=await page.render({width,height,colorSpace:project?'RGBA':'Gray'});

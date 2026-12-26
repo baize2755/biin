@@ -3,7 +3,7 @@ import Foundation
 /// Decode the same responses the Android view tests render, including dates over New Year.
 @main
 enum NativeReplyTests {
-    static func main() throws {
+    @MainActor static func main() throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
         let expected: Set<String> = [
@@ -27,6 +27,21 @@ enum NativeReplyTests {
         precondition(disabled?["kinds"] as? [String] == selection.kinds && disabled?["enabled"] as? Bool == false)
         precondition(disabled?["revision"] as? Int == 41)
         guard let home = pages["overview"] else { preconditionFailure("missing overview") }
+        var clock = 10.0
+        let cache = NativeSnapshots { clock }
+        cache.save(home, route: "overview", month: "2026-12", id: "", bytes: 128)
+        precondition(cache.read("overview:2026-12")?.title == home.title)
+        precondition(cache.read("overview:2027-01") == nil)
+        precondition(NativeSnapshots.key("createEvent", month: "", id: "") == nil)
+        clock += 181
+        precondition(cache.read("overview:2026-12") == nil)
+        cache.save(home, route: "calendar", month: "", id: "", bytes: 128)
+        precondition(cache.read("calendar")?.ok == true)
+        precondition(NativeSnapshots().read("calendar") == nil)
+        cache.clear()
+        precondition(cache.read("calendar") == nil)
+        cache.save(home, route: "project", month: "", id: "test", bytes: 900_000)
+        precondition(cache.read("project:test") == nil)
         precondition(home.dashboardAmounts.map(\.label) == [
             "本月客户实收", "本月供应商实付", "期末应收", "本月确认收入", "本月项目毛利", "期末银行账面"
         ])

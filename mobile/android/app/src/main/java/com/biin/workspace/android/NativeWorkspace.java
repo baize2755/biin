@@ -84,6 +84,10 @@ final class NativeWorkspace {
     private final MainActivity host;
     private final NativeBridge bridge, assistant, weather;
     private final NativeGuide guide;
+    private final NativeSnapshots snapshots = new NativeSnapshots();
+    private final NativeThumbnails thumbnails;
+    private TextView freshness;
+    private boolean stale, offline;
     private boolean openingProject;
     private final ArrayDeque<Page> history = new ArrayDeque<>();
     private Page page;
@@ -107,6 +111,7 @@ final class NativeWorkspace {
         weather = new NativeBridge(source, origin, trusted);
         guide = new NativeGuide(host, new NativeBridge(source, origin, trusted));
         nearby = new NearbyCity(host);
+        thumbnails = new NativeThumbnails(host, new NativeBridge(source, origin, trusted));
     }
 
     void help() {
@@ -130,7 +135,13 @@ final class NativeWorkspace {
 
     boolean showingWeb() { return inBrowser; }
 
+    private void forgetSavedPages() {
+        snapshots.clear();
+        thumbnails.clear();
+    }
+
     void webOpened() {
+        forgetSavedPages();
         bridge.cancel();
         rememberPosition();
         inBrowser = true;
@@ -165,6 +176,7 @@ final class NativeWorkspace {
     }
 
     void close() {
+        forgetSavedPages();
         bridge.cancel();
         if (editor != null) editor.dismiss();
         if (dialog != null) dialog.dismiss();
@@ -175,6 +187,7 @@ final class NativeWorkspace {
     void suspend() {
         if (inBrowser) return;
         suspended = true;
+        forgetSavedPages();
         guide.close();
         cancelHeader();
         if (editor != null) {
@@ -215,6 +228,9 @@ final class NativeWorkspace {
     }
 
     private void clearContent() {
+        thumbnails.cancel();
+        freshness = null;
+        stale = offline = false;
         guide.close();
         openingProject = false;
         cancelHeader();
@@ -244,19 +260,43 @@ final class NativeWorkspace {
         String top = history.isEmpty() ? page.route : history.getLast().route;
         host.updateSelected(top);
         host.setHeader(page.title(), !history.isEmpty(), true);
-        LinearLayout loading = host.panel();
-        loading.setGravity(Gravity.CENTER);
-        ProgressBar spinner = new ProgressBar(host);
-        spinner.setContentDescription("正在加载" + page.title());
-        loading.addView(spinner);
-        scroll = host.showPanel(loading);
+        String key = NativeSnapshots.key(page.route, YearMonth.from(page.date).toString(), page.id);
+        snapshot = snapshots.read(key);
+        if (snapshot != null) {
+            stale = true;
+            render();
+        } else {
+            LinearLayout loading = host.panel();
+            loading.setGravity(Gravity.CENTER);
+            ProgressBar spinner = new ProgressBar(host);
+            spinner.setContentDescription("正在加载" + page.title());
+            loading.addView(spinner);
+            scroll = host.showPanel(loading);
+        }
         Map<String, Object> query = new HashMap<>();
         if (page.monthly()) query.put("month", YearMonth.from(page.date).toString());
         if (page.route.equals("project")) query.put("id", page.id);
         bridge.send(page.route, query, result -> {
             if (result == null || !result.optBoolean("ok")) {
+                int status = result == null ? 0 : result.optInt("status");
+                if (stale && (status == 0 || status == 408 || status >= 500)) {
+                    offline = true;
+                    if (freshness != null) freshness.setText("更新失败 · 正在显示上次数据，请刷新");
+                    return;
+                }
+                forgetSavedPages();
+                clearContent();
+                if (dialog != null) dialog.dismiss();
                 showFailure(result);
                 return;
+            }
+            snapshots.save(key, result);
+            if (stale) {
+                rememberPosition();
+                cancelHeader();
+                todayHeader = null;
+                stale = false;
+                freshness = null;
             }
             snapshot = result;
             render();
@@ -305,6 +345,10 @@ final class NativeWorkspace {
         wide = useColumns();
         boolean overview = page.route.equals("overview");
         LinearLayout panel = host.panel(20);
+        if (stale) {
+            freshness = host.text(offline ? "更新失败 · 正在显示上次数据，请刷新" : "上次数据 · 正在更新", 13, host.muted, false);
+            add(panel, freshness, 0);
+        }
         if (page.route.equals("network")) {
             new NetworkDesk(host, this, snapshot, this::show, this::joinNetwork).draw(panel);
             boolean recover = snapshot.optBoolean("revoked") || snapshot.optBoolean("needsRecovery");
@@ -517,6 +561,7 @@ final class NativeWorkspace {
 
     private void projectAction(String operation) {
         if (openingProject || suspended || inBrowser || snapshot == null) return;
+        if (stale) { host.notice("请在数据更新后操作。"); return; }
         boolean list = page.route.equals("projects");
         boolean detail = page.route.equals("project") && !page.id.trim().isEmpty();
         boolean allowed = switch (operation) {
@@ -545,7 +590,7 @@ final class NativeWorkspace {
     private void overview(LinearLayout panel) {
         if (todayHeader == null) {
             privacy = new OverviewPrivacy(host, snapshot.optString("accountKey"));
-            todayHeader = new TodayHeader(host, snapshot, assistant, weather, nearby, privacy, this::show);
+            todayHeader = new TodayHeader(host, snapshot, assistant, weather, nearby, privacy, this::show, stale);
         } else {
             // Toggling visibility is local. Preserve the greeting, pending forecast and any generated brief.
             ((LinearLayout) todayHeader.getParent()).removeView(todayHeader);
@@ -934,6 +979,7 @@ final class NativeWorkspace {
         card.setMinimumHeight(host.dp(64));
         card.setFocusable(true);
         card.setOnClickListener(view -> detail(item));
+        thumbnails.bind(card, item.optString("previewId"), stale);
         LinearLayout description = host.column();
         String subtitle = shown(item.optString("subtitle"));
         String status = shown(item.optString("status"));
@@ -1056,6 +1102,13 @@ final class NativeWorkspace {
             add(details, host.text(field.optString("label"), 13, host.muted, true), 14);
             add(details, host.text(shown(field.optString("value")), 16, host.text, false), 2);
         }
+        JSONArray covers = item.optJSONArray("previewIds");
+        for (int i = 0; covers != null && i < covers.length(); i++) {
+            LinearLayout row = horizontal();
+            row.addView(host.text(covers.length() == 1 ? "附件" : "附件 " + (i + 1), 14, host.muted, false));
+            thumbnails.bind(row, covers.optString(i), stale);
+            add(details, row, 14);
+        }
         return details;
     }
 
@@ -1079,6 +1132,7 @@ final class NativeWorkspace {
 
     private void edit(String route, JSONObject reminder) {
         if (editor != null) return;
+        if (stale) { host.notice("请在数据更新后操作。"); return; }
         editor = new NativeEditor(host, this, bridge, snapshot.optLong("revision"), page.date);
         editor.show(route, reminder);
     }
@@ -1086,6 +1140,7 @@ final class NativeWorkspace {
     void editingEnded(boolean refresh, LocalDate day) {
         editor = null;
         if (refresh || resumeAfterEdit) {
+            forgetSavedPages();
             resumeAfterEdit = false;
             if (day != null) page.date = day;
             page.query = "";

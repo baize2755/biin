@@ -9,6 +9,7 @@ struct OverviewScreen: View {
     @Binding var amountsHidden: Bool
     let createLead: () -> Void
     let reload: () async -> Void
+    var stale = false
     @State private var expanded = false
     @State private var taxOnly = false
     @Environment(\.colorScheme) private var scheme
@@ -34,6 +35,7 @@ struct OverviewScreen: View {
                                     .font(.headline)
                                     .frame(maxWidth: .infinity, minHeight: 28)
                             }
+                            .disabled(stale)
                             .modifier(PrimarySaveStyle())
                             .tint(Color(red: 0.23, green: 0.31, blue: 0.67))
                             .accessibilityIdentifier("native-quick-lead")

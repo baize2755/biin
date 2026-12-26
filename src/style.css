@@ -161,3 +161,12 @@
 .reimburse-advance-receipt dl div { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .reimburse-advance-receipt dt { overflow-wrap: anywhere; }
 .reimburse-advance-receipt dd { margin: 0; font-weight: 600; }
+
+.attachment-peek{display:inline-block;max-width:100%;vertical-align:middle;overflow-wrap:anywhere}
+.attachment-float{position:fixed;z-index:2147483646;pointer-events:none;box-sizing:border-box;overflow:hidden;padding:12px;background:#fff;border:1px solid #d6e3df;border-radius:16px;color:#203a39;box-shadow:0 14px 52px #102a3733,0 2px 6px #102a3712;font-size:13px;line-height:20px}
+.attachment-float>div{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:1px 4px 10px}
+.attachment-float strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:600}
+.attachment-float small{flex:none;color:#42706a;font-size:12px}
+.attachment-float img{display:block;width:100%;object-fit:contain;border-radius:6px}
+.attachment-float p{margin:0;padding:10px 12px;box-sizing:border-box;border-radius:8px;background:#f3f7f6;line-height:1.7;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere}
+@media print{.attachment-float{display:none}}
