@@ -625,6 +625,61 @@ public class WorkspaceUITest {
         assertTrue(screen.texts().contains(PROJECT));
     }
 
+    @Test public void cachedCalendarSurvivesSlowNetworkAndExpiresOnPermissionLoss() throws Exception {
+        screen.click("日历");
+        screen.click("项目");
+        web.holdNext = "calendar";
+        screen.click("日历");
+        assertTrue(screen.texts().contains("客户提案沟通"));
+        assertTrue(screen.texts().contains("上次数据 · 正在更新"));
+        web.failNext(503, "连接超时");
+        web.holdNext = null;
+        idle();
+        assertTrue(screen.texts().contains("更新失败 · 正在显示上次数据，请刷新"));
+        assertTrue(screen.texts().contains("客户提案沟通"));
+        web.failNext(403, "已取消权限");
+        screen.click("刷新");
+        assertTrue(screen.texts().contains("当前账号无权查看"));
+        assertFalse(screen.texts().contains("客户提案沟通"));
+        web.holdNext = "calendar";
+        screen.click("刷新");
+        assertFalse(screen.texts().contains("客户提案沟通"));
+    }
+
+    @Test public void onlyVisibleRowsRequestCoverAndReuseItOnReturn() throws Exception {
+        String file = "87654321-1234-1234-1234-123456789012";
+        JSONObject row = web.fixture.getJSONObject("entries").getJSONArray("items").getJSONObject(0);
+        row.put("previewId", file);
+        web.fixture.put("thumbnail", new JSONObject().put("ok", true).put("previewKind", "text").put("text", "附件摘要"));
+        screen.click("流水");
+        var view = screen.first(ScrollView.class);
+        view.getViewTreeObserver().dispatchOnPreDraw();
+        idle();
+        assertEquals("thumbnail", web.action);
+        assertEquals(file, web.payload.getString("id"));
+        assertTrue(screen.texts().contains("附件摘要"));
+        screen.click("日历");
+        screen.click("流水");
+        screen.first(ScrollView.class).getViewTreeObserver().dispatchOnPreDraw();
+        idle();
+        assertEquals("entries", web.action);
+        assertTrue(screen.texts().contains("附件摘要"));
+        assertTrue(web.mutations.isEmpty());
+    }
+
+    @Test public void cachedOverviewIsReplacedOnSuccess() throws Exception {
+        screen.click("项目");
+        web.holdNext = "overview";
+        screen.click("总览");
+        assertTrue(screen.texts().contains("本月确认收入"));
+        assertTrue(screen.texts().contains("上次数据 · 正在更新"));
+        web.fixture.getJSONObject("overview").put("greeting", "更新后的问候");
+        web.holdNext = null;
+        idle();
+        assertTrue(screen.texts().contains("更新后的问候"));
+        assertFalse(screen.texts().contains("上次数据 · 正在更新"));
+    }
+
     @Test public void calendarMonthNavigation() {
         screen.click("日历");
         assertTrue(screen.texts().contains("客户提案沟通"));

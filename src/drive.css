@@ -175,6 +175,11 @@ dialog.drv-dialog::backdrop {background:#14222c70;backdrop-filter:blur(3px)}
 .drv36-example b{color:#146957}
 .drv36-batch,.drv36-jobs{margin-top:18px}
 .drv36-batch>div{margin:8px 0}
+.drv36-batch .drv36-options{flex-wrap:wrap;gap:4px 18px;margin:10px 0}
+.drv36-options label{display:flex;align-items:center;gap:7px;min-height:28px;cursor:pointer;font-size:12px}
+.drv36-options input{accent-color:#106959;width:15px;height:15px;flex:none;margin:0}
+.drv36-options label:has(input:disabled){opacity:.6;cursor:default}
+.drv36-batch p{margin:8px 0 5px}
 .drv36-batch select{flex:1;height:36px;max-width:100%;text-overflow:ellipsis}
 .drv36-inner button.drv36-start{background:#106959;border-color:#106959;color:white;justify-content:center;height:36px;flex:none}
 .drv36-inner button.drv36-start:hover{background:#0a5448}

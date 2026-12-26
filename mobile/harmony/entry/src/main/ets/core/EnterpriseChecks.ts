@@ -170,11 +170,119 @@ export function enterpriseAge(asOf: string, now: number = Date.now()): string {
   return (days ? '距查询 ' + days + ' 天' : '查询未满 1 天') + ' · ' + hint;
 }
 
+const RISK_TOPICS: Record<string, string[]> = {
+  '法律': ['失信被执行人', '被执行人', '限制高消费', '股权冻结', '司法拍卖', '破产重整'],
+  '经营': ['行政处罚', '经营异常', '动产抵押', '清算信息', '股权出质', '严重违法', '环保处罚', '公安通告'],
+  '税务': ['欠税公告', '税收违法', '税务非正常户', '税务催缴', '税务催报']
+};
+
 function sectionCategory(title: string): string {
-  if (['失信被执行人', '被执行人', '限制高消费', '股权冻结', '司法拍卖', '破产重整'].includes(title)) return '法律';
-  if (['行政处罚', '经营异常', '动产抵押', '清算信息', '股权出质', '严重违法', '环保处罚', '公安通告'].includes(title)) return '经营';
-  if (['纳税信用', '欠税公告', '税收违法', '税务非正常户', '税务催缴', '税务催报'].includes(title)) return '税务';
-  return '企业资料';
+  if (title === '纳税信用') return '税务';
+  return Object.keys(RISK_TOPICS).find((name: string) => RISK_TOPICS[name].includes(title)) || '企业资料';
+}
+
+export interface RiskGroup {
+  name: string;
+  status: string;
+  hint: string;
+  sections: EnterpriseSection[];
+  first: string;
+}
+
+export function riskEvidence(data: DataRecord): boolean {
+  const scene = text(data, 'scene');
+  if (scene) return scene === 'risk' || scene === 'report';
+  // Some older snapshots lack the query scene. Only actual risk sections identify the scope.
+  return recordList(data['sections']).some((section: DataRecord) => {
+    const title = reportText(section, 'title');
+    return title !== '纳税信用' && sectionCategory(title) !== '企业资料';
+  });
+}
+
+function sectionValue(row: EnterpriseSection, label: string): string {
+  const field = row.fields.find((item: DataRecord) => text(item, 'label') === label);
+  return field ? text(field, 'value') : '';
+}
+
+// Keep totals distinct from the returned rows. A tax credit rating is not a tax case.
+function riskTotal(row: EnterpriseSection): number {
+  const raw = sectionValue(row, '总条数');
+  return /^\d+( 条)?$/.test(raw) ? parseInt(raw, 10) : -1;
+}
+
+function hasAggregate(row: EnterpriseSection): boolean {
+  if (sectionValue(row, '清算资料') === '已返回清算组资料') return true;
+  return row.fields.some((field: DataRecord) => {
+    const value = text(field, 'value');
+    return /^\d+(\.\d+)? 万元$/.test(value) && parseFloat(value) > 0;
+  });
+}
+
+function conflictingTotal(row: EnterpriseSection): boolean {
+  const count = riskTotal(row);
+  return sectionValue(row, '明细说明').includes('不符') ||
+    (count >= 0 && count < row.records.length) || (count === 0 && hasAggregate(row));
+}
+
+function riskPriority(row: EnterpriseSection): number {
+  if (row.title === '纳税信用') return 0;
+  if (row.records.length) return 3;
+  if (riskTotal(row) > 0 || hasAggregate(row) || conflictingTotal(row)) return 2;
+  return riskTotal(row) === 0 ? 1 : 0;
+}
+
+function riskGroup(rows: EnterpriseSection[], name: string): RiskGroup {
+  const sections = rows.filter((row: EnterpriseSection) => sectionCategory(row.title) === name)
+    .sort((a: EnterpriseSection, b: EnterpriseSection) => riskPriority(b) - riskPriority(a));
+  const topics = RISK_TOPICS[name];
+  const items = sections.filter((row: EnterpriseSection) => topics.includes(row.title));
+  const notes: string[] = [];
+  let details = 0;
+  let partial = false;
+  let conflict = false;
+  for (const row of items) {
+    details += row.records.length;
+    if (conflictingTotal(row)) conflict = true;
+    else if (riskTotal(row) > row.records.length) partial = true;
+  }
+  const first = items.length && riskPriority(items[0]) > 1 ? items[0].title : '';
+  let status = details + ' 条明细';
+  const provided = topics.filter((title: string) => items.some((row: EnterpriseSection) =>
+    row.title === title && riskPriority(row) > 0)).length;
+  if (first) {
+    if (conflict) notes.push('总数与资料不符，请核对原公告。');
+    if (partial) notes.push(details ? '部分项目只返回了总数或部分明细。' : '仅有统计，未附逐条明细。');
+    if (provided < topics.length) notes.push('另有 ' + (topics.length - provided) + ' 项未提供。');
+    if (!details) status = conflict ? '待核对' : partial ? '仅有统计' : '有资料';
+  } else {
+    if (!items.length) {
+      status = '未提供';
+      notes.push('这份结果未附' + name + '风险分项，不能据此判断没有风险。');
+    } else if (!provided) {
+      status = '未提供';
+      notes.push(name + '风险的总数和明细均未提供，不能据此判断没有风险。');
+    } else if (provided === topics.length) {
+      status = '0 条';
+      notes.push(name + '类 ' + topics.length + ' 项均返回 0 条。');
+    } else {
+      status = '部分返回';
+      notes.push(provided + ' 项返回 0 条，其余项目未提供。');
+    }
+  }
+  return { name: name, status: status, hint: notes.join(''), sections: sections, first: first };
+}
+
+export function riskGroups(rows: EnterpriseSection[]): RiskGroup[] {
+  return ['法律', '经营', '税务'].map((name: string): RiskGroup => riskGroup(rows, name));
+}
+
+export function initialRisk(groups: RiskGroup[]): RiskGroup {
+  return groups.find((group: RiskGroup) => !!group.first && group.sections[0].records.length > 0) ||
+    groups.find((group: RiskGroup) => !!group.first) || groups[0];
+}
+
+export function profileRows(rows: EnterpriseSection[]): EnterpriseSection[] {
+  return rows.filter((row: EnterpriseSection) => sectionCategory(row.title) === '企业资料');
 }
 
 function hasEntries(section: EnterpriseSection): boolean {
@@ -206,6 +314,9 @@ export function categoryRows(rows: EnterpriseSection[], selected: string): Enter
 
 export function sectionSummary(section: EnterpriseSection): string {
   const count = section.fields.find((field: DataRecord) => text(field, 'label') === '总条数');
+  if (count && conflictingTotal(section)) {
+    return '统计待核对' + (section.records.length ? '  ·  可查看 ' + section.records.length + ' 条明细' : '');
+  }
   const known = count && text(count, 'value') !== '未提供';
   const unknown = section.fields.some((field: DataRecord) => text(field, 'label') === '清算资料') ?
     '已返回清算组资料' : '未提供总数';

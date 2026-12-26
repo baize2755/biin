@@ -53,7 +53,7 @@ function harness() {
       }
     }}
   });
-  const app={scope:'first',context:{applicationInfo:{accessTokenId:1}},
+  const app={sessionViews:new (core('SessionViews').SessionViews)(),scope:'first',context:{applicationInfo:{accessTokenId:1}},
     lock(){this.scope='';},
     vault:{async write(key,value){data.set(key,value);},async read(key){return data.get(key)||'';},async remove(key){data.delete(key);}},
     client:{
@@ -74,6 +74,7 @@ function harness() {
     '../services/HomePreferences':{weatherPreferenceKey:scope=>'key-'+scope},
     '../services/WeatherLocation':location
   },true);
+  app.sessionViews.reset(app.scope);
   const page=new TodayAssistant();
   Object.assign(page,{active:true,locked:false,visible:true});
   page.aboutToAppear();
@@ -105,6 +106,7 @@ test('AI 简报需主动请求，仅提交空对象，失败保留摘要，过�
   await page.loadBrief(true);
   assert.equal(posts.length,2);
   app.scope='another-account';
+  app.sessionViews.reset(app.scope);
   page.sync();
   finish({...brief,ai:true,summary:'旧账号'});
   await loading;
@@ -264,4 +266,24 @@ test('总览金额遮挡同时处理财务待办、排期标题、读屏和税�
   assert.match(history,/this\.maskHome\(\) \? HIDDEN_AMOUNT : '¥ ' \+ this\.recordMoney/);
   assert.match(read('ets/components/TaxSummary.ets'),/Text\(homeText\(this\.label/);
   assert.match(read('ets/components/WorkspaceCalendar.ets'),/accessibilityText\(homeText/);
+});
+
+test('简报仅复用当日同一会话的数据，后台更新不自动消耗 AI 额度，拒权即清空', async () => {
+  const {page,state,app,posts}=harness();
+  await tick();
+  page.active=false;
+  page.sync();
+  let finish;
+  state.brief=()=>new Promise(resolve=>{finish=resolve;});
+  page.active=true;
+  page.sync();
+  assert.equal(page.brief.summary,brief.summary);
+  finish({...brief,summary:'刷新后的简报'});
+  await tick();
+  assert.equal(page.brief.summary,'刷新后的简报');
+  assert.deepEqual(posts,[]);
+  state.brief=async()=>{throw new LedgerError('已停用',403);};
+  await page.loadBrief(false);
+  assert.equal(page.brief,undefined);
+  assert.equal(app.sessionViews.read(app.scope,'brief'),undefined);
 });

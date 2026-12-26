@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { DataRecord, Draft, Snapshot, SyncEngine, draftFor, LedgerError, pullSnapshot } from '../core/LedgerCore';
+import { SessionViews } from '../core/SessionViews';
 import { CloudClient } from './CloudClient';
 import { normalizeWorkspaceOrigin } from '../model/Workspace';
 import { NativeStore, SecureVault, Session, LocalPolicy } from './NativeStore';
@@ -13,6 +14,7 @@ const SESSION_ASSET: string = 'biin-workspace-session-v1';
 const POLICY_ASSET: string = 'biin-workspace-policy-v1';
 
 export class AppController {
+  readonly sessionViews: SessionViews = new SessionViews();
   originals: AttachmentFiles = new AttachmentFiles();
   client: CloudClient = new CloudClient();
   store: NativeStore = new NativeStore();
@@ -123,6 +125,7 @@ export class AppController {
     if (!snapshot) throw new LedgerError('本机没有可用的加密缓存，请联网登录。');
     if (client !== this.client || epoch !== this.epoch) throw new LedgerError('工作台状态已改变，请重新登录。');
     this.originals.clear();
+    this.sessionViews.reset(scope);
     this.scope = scope;
     this.offline = offline;
     await this.installSnapshot(scope, epoch, snapshot);
@@ -226,6 +229,7 @@ export class AppController {
     await this.vault.write(POLICY_ASSET, JSON.stringify(this.policy));
   }
   lock(): void {
+    this.sessionViews.reset('');
     this.originals.clear();
     this.epoch++; this.snapshot = { records: [], revision: 0, fetchedAt: 0 }; this.scope = ''; this.offline = false;
     const origin = this.client.origin;

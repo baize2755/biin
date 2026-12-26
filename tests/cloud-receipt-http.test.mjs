@@ -22,8 +22,14 @@ test('实际云端HTTP继承账号认证与同源检查，识别失败保留附�
   assert.equal((await fetch(base+'/api/receipts/status')).status,401);
   assert.equal((await fetch(base+'/api/receipts/recognize',{method:'POST',headers:{...headers,Origin:'https://other.example','Content-Type':'application/json'},body:'{}'})).status,403);
   const status=await fetch(base+'/api/receipts/status',{headers}).then(r=>r.json());assert.equal(status.configured,false);assert.equal(status.key,undefined);
-  const form=new FormData();form.append('file',new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')],'票据.png',{type:'image/png'}));
+  const form=new FormData();form.append('file',new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==','base64')],'票据.png',{type:'image/png'}));
   const upload=await fetch(base+'/api/files',{method:'POST',headers,body:form});assert.equal(upload.status,200);const attachment=await upload.json();
+  const preview=base+'/api/files/'+attachment.id+'/thumbnail';
+  assert.equal((await fetch(preview)).status,401);
+  const thumb=await fetch(preview,{headers});
+  assert.equal(thumb.status,200);
+  assert.match(thumb.headers.get('cache-control'),/no-store/);
+  assert.equal((await thumb.json()).mime,'image/jpeg');
   const recognize=await fetch(base+'/api/receipts/recognize',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({kind:'entry',fileId:attachment.id})});assert.equal(recognize.status,409);
   const download=await fetch(base+'/api/files/'+attachment.id,{headers});assert.equal(download.status,200);assert.equal(download.headers.get('Content-Type'),'image/png');assert.equal((await download.arrayBuffer()).byteLength,attachment.size);
   assert.equal((await fetch(base+'/api/info',{headers}).then(r=>r.json())).records,0);

@@ -1,7 +1,7 @@
 {
   "name": "filmledger-offline",
   "productName": "独立广告工作台",
-  "version": "3.6.4",
+  "version": "3.6.5",
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",
@@ -16,7 +16,7 @@
     "test:browser": "node tests/receipt-browser.cjs",
     "test:hub:browser": "node tests/hub-onboarding-browser.mjs",
     "test:setup:browser": "node tests/first-owner-setup-browser.mjs",
-    "build:workspace": "node build/build-ark.mjs && npm run build && node cloud/build-cloud.mjs && node build/guide.mjs",
+    "build:workspace": "node build/build-ark.mjs && node build/build-thumbnails.mjs && npm run build && node cloud/build-cloud.mjs && node build/guide.mjs",
     "guide:pdf": "node build/guide.mjs --pdf",
     "guide:check": "node build/guide.mjs --check",
     "test:guide": "node --test tests/guide-browser.mjs"
@@ -28,12 +28,15 @@
     "react-dom": "19.2.6"
   },
   "devDependencies": {
+    "@jsquash/webp": "1.5.0",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "electron": "45.2.1",
     "esbuild": "0.28.0",
+    "jpeg-js": "0.4.4",
     "playwright": "1.62.1",
+    "pngjs": "7.0.0",
     "typescript": "5.9.3"
   }
 }

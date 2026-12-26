@@ -1,7 +1,7 @@
 import { appController as app } from '../services/AppController';
 import { nearbyCity } from '../services/WeatherLocation';
 import { weatherPreferenceKey } from '../services/HomePreferences';
-import { LedgerError } from '../core/LedgerCore';
+import { DataRecord, LedgerError } from '../core/LedgerCore';
 import { chinaToday, scheduleDayLabel } from '../core/ProjectDisplay';
 import {
   homeText, BRIEF_API, WEATHER_API, DailyBrief, LocalWeather, cityName, dailyBrief, localGreeting, localWeather, weatherCities, WeatherPlace, weatherPlaces
@@ -15,6 +15,7 @@ export struct TodayAssistant {
   @Prop masked: boolean = false;
   @Prop @Watch('sync') active: boolean = false;
   @Prop @Watch('sync') refreshKey: number = 0;
+  @StorageLink('taxCalendarEpoch') private taxCalendarEpoch: number = 0;
   @StorageLink('locked') @Watch('sync') private locked: boolean = true;
   @StorageLink('appVisible') @Watch('sync') private visible: boolean = true;
   @State private today: string = chinaToday();
@@ -36,6 +37,7 @@ export struct TodayAssistant {
   private scope: string = '';
   private live: boolean = false;
   private briefRequest: number = 0;
+  private briefTaxEpoch: number = -1;
   private weatherRequest: number = 0;
   private pickerRequest: number = 0;
   private lastWeather: number = 0;
@@ -90,7 +92,10 @@ export struct TodayAssistant {
     if (!this.current()) {
       return;
     }
-    if (this.today !== chinaToday()) {
+    if (this.today !== chinaToday() || this.briefTaxEpoch !== this.taxCalendarEpoch) {
+      this.briefTaxEpoch = this.taxCalendarEpoch;
+      this.briefRequest++;
+      this.briefError = '';
       this.today = chinaToday();
       this.brief = undefined;
       this.asking = false;
@@ -109,12 +114,22 @@ export struct TodayAssistant {
     }
     const client = app.client;
     const ticket = ++this.briefRequest;
-    const valid = (): boolean => this.current() && ticket === this.briefRequest && client === app.client;
+    const scope = this.scope;
+    const request = app.sessionViews.begin(scope, 'brief');
+    const taxEpoch = this.taxCalendarEpoch;
+    const valid = (): boolean => this.current() && ticket === this.briefRequest && client === app.client &&
+      taxEpoch === this.taxCalendarEpoch;
     this.asking = ask;
     this.briefError = '';
     try {
+      if (!ask && !this.brief) {
+        const previous = app.sessionViews.read(scope, 'brief');
+        if (previous && previous['date'] === chinaToday() && previous['taxEpoch'] === this.taxCalendarEpoch) {
+          this.brief = dailyBrief(previous);
+        }
+      }
       const response = ask ? await client.workspacePost(BRIEF_API, {}) : await client.workspaceGet(BRIEF_API);
-      if (!valid()) {
+      if (!valid() || !app.sessionViews.current(scope, 'brief', request)) {
         return;
       }
       const value = dailyBrief(response);
@@ -124,20 +139,22 @@ export struct TodayAssistant {
       }
       this.today = value.date;
       this.brief = value;
+      const safe: DataRecord = { 'date':value.date, 'greeting':value.greeting, 'summary':value.summary,
+        'ai':value.ai, 'canAsk':value.canAsk, 'taxEpoch':this.taxCalendarEpoch };
+      app.sessionViews.save(scope, 'brief', request, safe);
     } catch (error) {
-      if (!valid()) {
-        return;
-      }
+      if (!app.sessionViews.current(scope, 'brief', request)) return;
       const status = (error as LedgerError).status;
+      const denied = [401, 403, 404].includes(status);
+      if (denied) app.sessionViews.forget(scope, 'brief');
+      if (!valid()) return;
+      if (denied) this.brief = undefined;
       if (status === 401) {
         app.lock();
         return;
       }
-      if (!ask || status === 403) {
-        this.brief = undefined;
-      }
       this.briefError = status === 403 || status === 404 ? '当前工作台暂未提供今日简报。' :
-        ask ? 'AI 暂未生成简报，可稍后重试。' : '今日简报暂未同步。';
+        ask ? 'AI 暂未生成简报，可稍后重试。' : this.brief ? '暂未同步，当前显示上次的简报。' : '今日简报暂未同步。';
     } finally {
       if (valid()) {
         this.asking = false;
@@ -443,6 +460,8 @@ export struct TodayAssistant {
         if (this.briefError) {
           Text(this.briefError).fontSize(13).fontColor($r('app.color.warning_text'))
         }
+      } else if (this.brief && this.briefError) {
+        Text(this.briefError).fontSize(13).fontColor($r('app.color.warning_text'))
       } else if (!this.brief && this.briefError) {
         Button('重新读取').constraintSize({ minHeight: 44 }).fontSize(14).fontColor($r('app.color.accent'))
           .backgroundColor(Color.Transparent).onClick(() => { this.loadBrief(false); })

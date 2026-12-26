@@ -56,8 +56,8 @@ export function analyzedTags({kind,text,tags,source}){
 const phases=/投标|创意|执行|筹备|后期|拍摄|客户|交付|素材|传媒|活动|宣传|品牌|制作|视觉|口播|产品|店|海报|广告|物料|短片|外景|现场|镜头|画面|预告|视频|参考|剪辑|直播|项目|电影|脚本|搭建/;
 const norm=x=>clean(x,184).replace(/[/\\:*?"<>|#，,;；]/g,' ').replace(/[._—\s-]+/g,' ').trim();
 const label=(s,n=32)=>clean(norm(s),n).replace(/ /g,'-');
-export function eligible(f){
- return !!f&&!f.legacy&&!f.private&&!f.trash&&f.stage!=='商务'&&!sensitive([f.name,f.originalName,f.projectName,f.folderName,...(f.tags||[])].join('\n'))
+export function eligible(f,includePrivate=false){
+ return !!f&&!f.legacy&&(!f.private||includePrivate&&f.allowContent===false)&&!f.trash&&f.stage!=='商务'&&!sensitive([f.name,f.originalName,f.projectName,f.folderName,...(f.tags||[])].join('\n'))
 }
 const asType=f=>formats[extname(f.name).slice(1).toLowerCase()]||'文件';
 function suffixes(name){
@@ -66,17 +66,29 @@ function suffixes(name){
  const media=(name.match(/(?:^|[^a-z\d])(\d{1,3}(?:s|秒)|竖版|横版|16[\sxX*]9|9[\sxX*]16)(?![a-z\d])/i)||[])[1];
  return uniq([media?.replace(/[ *]/,'x'),date?.replace(/[-_.]/g,''),version?.replace(/^v(?:er)?\s*/i,'V')]);
 }
+// Preserve the slate or clip identifier even if a broad theme is found.
+// For media and large files this needs only the stored metadata.
+function mediaId(f){
+ const name=f.originalName||f.name;
+ if(!/\.(?:jpg|jpeg|png|avif|webp|gif|tiff?|mov|mp4|m4v|webm|mp3|m4a|wav)$/i.test(name))return '';
+ const token=stem(name).match(/(?:^|[^a-z\d])((?:img|dscf?|dji|pict|vid|mv[il]|clip|rec|gx|gopr|pxl|c)[-_ ]?\d{3,8}(?:[-_ ]?\d{4,6})?|[a-z]\d{3,4}c\d{3,4})(?![a-z\d])/i)?.[1];
+ return token?label(token,26):''
+}
 function localSubject(f,text){
  const original=stem(f.originalName||f.name);
  const title=matches(original,purposes)[0]||matches(text,purposes)[0];
  if(title)return title;
  const line=text.split(/[\n。]/).map(l=>norm(l)).find(v=>v.length>=3&&v.length<=19&&phases.test(v)&&!identityWord.test(v)&&!sensitive(v));
  if(line)return line;
+ const clip=mediaId(f);
+ if(clip&&label(original)===clip)return asType(f);
+ const tag=tagsOf(f.tags,t=>!sensitive(t)&&!stages.has(t)&&t!==asType(f))[0];
+ if(tag&&(clip||stub.test(original)))return tag;
  const nice=label(original.replace(/(?:\(\d+\)|[-_ ](?:v\d{1,3}|final))$/i,''),26);
  return nice&&!stub.test(nice)&&!/\d{7,}/.test(nice)?nice:asType(f);
 }
-export async function prepareName(f,drive,parse=material){
- if(!eligible(f))return null;
+export async function prepareName(f,drive,parse=material,includePrivate=false){
+ if(!eligible(f,includePrivate))return null;
  let text='',privateText=false,read=false;
  const type=asType(f);
  if(f.allowContent!==false&&f.size<=8*1024*1024&&/\.(?:txt|srt|md|csv|docx|xlsx|pdf|pptx)$/i.test(f.name)){
@@ -122,6 +134,7 @@ function proposed(row,m){
  return {subject:valid(raw)&&grounded(raw)?raw:'',tags:ok}
 }
 export async function askNames(batch,ask){
+ if(batch.some(x=>x.f.private||x.f.allowContent===false||!eligible(x.f)))throw Error('文件未经授权。');
  const input=batch.map((x,n)=>({id:'F'+String(n+1).padStart(2,'0'),...x.context}));
  const answer=await ask({system,text:JSON.stringify({files:input}),images:[],max:4100,responseFormat});
  if(answer?.schemaVersion!==schemaVersion||!Array.isArray(answer?.items)||answer.items.length>batch.length||Object.keys(answer).some(k=>!['items','schemaVersion'].includes(k)))return new Map();
@@ -135,15 +148,32 @@ export async function askNames(batch,ask){
  }
  return result
 }
+function removeParts(title,parts){
+ for(const part of parts){
+  if(!part||part.length<2||title===part)continue;
+  if(/^\d{8}$/.test(part))title=title.replace(/(\d{4})-(\d{2})-(\d{2})/g,'$1$2$3');
+  const index=title.toLowerCase().indexOf(part.toLowerCase());
+  if(index>=0)title=title.slice(0,index)+title.slice(index+part.length)
+ }
+ return title.replace(/-+/g,'-').replace(/^-+|-+$/g,'')
+}
 export function composeName(m,answer){
  const {f,context,suffixes,local}=m;
  const first=label(context.project||context.folder,34),phase=context.stage;
- let subject=label(answer?.subject||local,32);
- for(const part of [first,phase,...suffixes])if(part&&part.length>=2&&subject!==part)subject=subject.replace(part,'');
- subject=subject.replace(/^-+|-+$/g,'');
+ let subject=removeParts(label(answer?.subject||local,32),[first,phase,...suffixes]);
  if(!subject||subject===first||subject===phase)subject=label(context.type);
- const sections=uniq([first,phase,subject,...suffixes]);
- const name=sections.join('_')+extname(f.name);
+ const clip=mediaId(f);
+ const parts=suffixes.filter(x=>!clip.includes(x));
+ if(clip&&subject.includes(clip))subject=subject.replace(clip,'').replace(/^-+|-+$/g,'')||context.type;
+ // Keep meaningful context (e.g. different deliverables with the same
+ // keyword) and do not replace an opaque filename with just "视频.mp4".
+ const original=stem(f.originalName||f.name);
+ if(!answer?.subject&&!m.read&&!clip&&matches(original,purposes).length&&!identityWord.test(original)){
+  const specific=removeParts(label(original),[first,phase,...parts]);
+  if(specific.length>subject.length)subject=specific
+ }
+ const sections=uniq([first,phase,subject,clip,...parts]);
+ const name=subject===context.type&&!first&&!phase&&!parts.length&&!clip?f.name:sections.join('_')+extname(f.name);
  const basis=tagsOf([phase,...matches(m.evidence,purposes).slice(0,2),...context.tags,context.type,local,'项目资料','制作素材'],t=>!sensitive(t));
  const ai=answer?.tags||[];
  const tags=uniq([phase,context.type,...ai,...basis]).slice(0,5);

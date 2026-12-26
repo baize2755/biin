@@ -213,3 +213,99 @@ test('优先显示有记录的分组，保留主动选择和资料缺失状态�
   assert.equal(core.sectionSummary(rows[3]),'未提供总数');
   assert.equal(core.activeCategory([],''),'');
 });
+
+test('2006 经过工作台查询和 JSON 传输，三个分类直接读到案号、决定机关、欠税明细，切换不重新计费', async () => {
+  const {queryQcc} = await import('../../../lib/qcc.mjs');
+  const {companyInput, companyQueries} = await import('../../../lib/company-queries.mjs');
+  const data = { Name:company.name, InsuredCount:39,
+    ZhiXing:{TotalCount:12, DataList:[{CaseNo:'演示案号',ExecuteCourt:'演示法院',BiaoDi:'123.40'}]},
+    Exception:{TotalCount:1, DataList:[{AddOffice:'演示决定机关',AddReason:'演示原因'}]},
+    TaxOweNotice:{TotalCount:'1',DataList:[{DataType:2,OweAmount:'98.70',PublishOffice:'演示公告机关'}]}
+  };
+  let upstream = 0;
+  const lookup = companyQueries(input => queryQcc(input, async url => {
+    upstream++;
+    assert.equal(new URL(url).pathname,'/RiskControl/Scan');
+    return Response.json({Status:'200',Result:{VerifyResult:1,Data:data}});
+  }));
+  const {app,page,calls,accept} = await pageFixture();
+  const original = app.client.workspacePost;
+  app.client.workspacePost = async (route, args) => {
+    if (route !== core.COMPANY_API || args.action) return original(route,args);
+    calls.push(args);
+    const result = await lookup({scope:'fixture', input:companyInput(args),
+      credentials:{key:'synthetic-app',secret:'synthetic-secret'}});
+    return JSON.parse(JSON.stringify(result));
+  };
+  page.contactId = '';
+  page.chooseScene('risk');
+  page.keyword = company.name;
+  accept(true);
+  await page.queryCompany();
+  assert.equal(page.feedback,'');
+  assert.equal(page.report.scene,'risk');
+  assert.equal(page.selectedCategory,'法律');
+  assert.equal(page.expanded,'被执行人');
+  const rows = core.enterpriseSections(page.report);
+  const groups = core.riskGroups(rows);
+  assert.deepEqual(groups.map(group=>group.name),['法律','经营','税务']);
+  assert.deepEqual(groups.map(group=>group.sections.length),[6,8,5]);
+  assert.match(groups[0].hint,/部分明细/);
+  assert.match(groups[0].hint,/另有 5 项未提供/);
+  assert.ok(core.profileRows(rows).every(row=>!groups.some(g=>g.sections.includes(row))));
+  const before = calls.length;
+  for (const [index,title,value] of [[0,'被执行人','演示案号'],[1,'经营异常','演示决定机关'],[2,'欠税公告','98.70']]) {
+    const group = groups[index];
+    page.selectRisk(group);
+    assert.equal(page.selectedCategory,group.name);
+    assert.equal(page.expanded,title);
+    assert.equal(group.status,'1 条明细');
+    assert.equal(group.sections[0].title,title);
+    assert.ok(group.sections[0].records[0].some(field=>field.value===value));
+  }
+  assert.equal(calls.length,before);
+  assert.equal(upstream,1);
+  page.locked = true;
+  page.privacyChanged();
+  assert.deepEqual([page.selectedCategory,page.expanded,page.report],['','',{}]);
+});
+
+test('区分未附分项、缺失、统计值、零条、汇总、矛盾和纳税信用，不把汇总或参保人数当成风险明细', () => {
+  const groups = sections => core.riskGroups(core.enterpriseSections({sections,insured:'52 人'}));
+  const item = (title,value) => ({title,fields:[{label:'总条数',value}]});
+  const absent = groups([{title:'工商信息'}, {title:'纳税信用',records:[[{label:'等级',value:'A'}]]}]);
+  assert.deepEqual(absent.map(g=>g.status),['未提供','未提供','未提供']);
+  assert.match(absent[0].hint,/未附法律风险分项/);
+  assert.equal(absent[2].sections[0].title,'纳税信用');
+  const all = groups([item('被执行人','未提供'),item('行政处罚','7 条'),item('税务催缴',0)]);
+  assert.deepEqual(all.map(g=>g.status),['未提供','仅有统计','部分返回']);
+  assert.equal(core.initialRisk(all).name,'经营');
+  assert.match(all[0].hint,/均未提供/);
+  assert.match(all[1].hint,/未附逐条明细/);
+  assert.match(all[2].hint,/1 项返回 0 条/);
+  const tax = ['欠税公告','税收违法','税务非正常户','税务催缴','税务催报'].map(t=>item(t,'0 条'));
+  assert.equal(groups(tax)[2].status,'0 条');
+  const inconsistent = groups([{...item('被执行人',0),records:[[{label:'案号',value:'模拟'}]]},
+    {title:'清算信息',fields:[{label:'清算资料',value:'已返回清算组资料'}]},
+    {title:'欠税公告',fields:[{label:'累计新发生欠税',value:'0.13 万元'}]}]);
+  assert.match(inconsistent[0].hint,/不符/);
+  assert.match(core.sectionSummary(inconsistent[0].sections[0]),/^统计待核对/);
+  assert.equal(core.riskEvidence({sections:[item('被执行人',1)]}),true);
+  assert.equal(core.riskEvidence({sections:[item('纳税信用','A')]}),false);
+  assert.equal(core.riskEvidence({summary:'原资料仅有摘要'}),false);
+  assert.deepEqual(inconsistent.map(g=>g.status),['1 条明细','有资料','有资料']);
+  const partial = groups([item('被执行人','10 条'),{title:'税务非正常户',records:[[{label:'列入机关',value:'合成机关'}]]}]);
+  assert.equal(core.initialRisk(partial).first,'税务非正常户');
+  assert.equal(core.riskEvidence({scene:'identity'}),false);
+  assert.equal(core.riskEvidence({scene:'verify'}),false);
+});
+
+test('已保存的综合调查与当次风险结果共用分项，优先展开首份有明细的记录，不需生成新报告', async () => {
+  const {page,calls} = await pageFixture(true,true);
+  assert.deepEqual([page.selectedCategory,page.expanded],['法律','被执行人']);
+  assert.equal(calls.length,2);
+  assert.equal(core.riskEvidence(page.archived.evidence),true);
+  assert.match(source,/this\.sourceSections\(objectRecord\(this\.archived\['evidence'\]\)\)/);
+  assert.match(source,/this\.sourceSections\(this\.report\)/);
+  assert.match(source,/this\.riskPanel\(riskGroups\(rows\)[\s\S]*this\.evidenceSummary\(data\)/);
+});

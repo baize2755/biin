@@ -1,3 +1,4 @@
+import { AttachmentThumbnail } from '../components/AttachmentThumbnail';
 import { HdsNavigation, HdsNavigationTitleMode, HdsNavDestination } from '@kit.UIDesignKit';
 import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
@@ -885,13 +886,16 @@ struct Contracts {
   @Builder
   attachmentRows(rows: DataRecord[]) {
     ForEach(rows,(file:DataRecord)=>{
+      Column() {
+        AttachmentThumbnail({fileId:text(file,'id'),fileName:text(file,'name')}).onClick(()=>{this.preview(text(file,'id'),text(file,'name'));})
       Button() {
         Row({space:10}) {
           SymbolGlyph($r('sys.symbol.doc_text')).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
           Text(text(file,'name')).fontSize(14).lineHeight(22).fontColor($r('app.color.accent')).layoutWeight(1).maxLines(2).textAlign(TextAlign.Start)
           SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         }.width('100%')
-      }.type(ButtonType.Normal).width('100%').constraintSize({minHeight:48}).padding(12).borderRadius(12).backgroundColor($r('app.color.input_surface')).onClick(()=>{this.preview(text(file,'id'),text(file,'name'));}).margin({top:8})
+      }.type(ButtonType.Normal).width('100%').constraintSize({minHeight:48}).padding(12).borderRadius(12).backgroundColor($r('app.color.input_surface')).onClick(()=>{this.preview(text(file,'id'),text(file,'name'));})
+      }.width('100%').margin({top:12})
     },(file:DataRecord)=>text(file,'id'))
   }
   @Builder
@@ -1025,6 +1029,7 @@ struct Contracts {
             Text(recordArray(this.template,'fields').length + ' 个填充字段 · 我方' + text(this.template,'role')).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
           }.layoutWeight(1)
         }.width('100%')
+        AttachmentThumbnail({fileId:text(this.template,'fileId'),fileName:text(this.template,'name')}).onClick(()=>{this.preview(text(this.template,'fileId'),text(this.template,'name')+'.docx');})
         Button(text(this.template,'originalFileId') ? '预览修订版模板' : '预览模板原件').height(44).width('100%').fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.preview(text(this.template,'fileId'),text(this.template,'name')+'.docx');})
         if (text(this.template,'originalFileId')) {
           Button('查看上传原件').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.preview(text(this.template,'originalFileId'),text(this.template,'name')+'.docx');})
@@ -1102,6 +1107,7 @@ struct Contracts {
       }
       ForEach(this.eventAttachments,(file:DataRecord)=>{
         Row({space:8}) {
+          AttachmentThumbnail({fileId:text(file,'id'),fileName:text(file,'name'),compact:true}).onClick(()=>{this.preview(text(file,'id'),text(file,'name'));})
           Button(text(file,'name')).fontSize(13).height(48).layoutWeight(1).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.preview(text(file,'id'),text(file,'name'));})
           if (!this.linkedInvoice()) {
             Button() {SymbolGlyph($r('sys.symbol.xmark')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')}.height(44).width(44)

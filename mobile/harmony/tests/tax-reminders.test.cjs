@@ -328,3 +328,36 @@ test('类别可全选或清空，空白启用时预选全部，关闭时保留�
   page.edit(false);
   assert.deepEqual(page.draft, {});
 });
+
+test('首页税务摘要刷新时保留上次提示，更新设置后旧提示不重现，缓存不含发票明细', async () => {
+  const app = {scope:'test',sessionViews:new (core('SessionViews').SessionViews)(),client:{}};
+  app.sessionViews.reset(app.scope);
+  const code = source('components/TaxSummary').split('  build()')[0]
+    .replace(/^[ \t]*(?:@\w+(?:\([^\n]*?\))?\s*)+/gm, '')
+    .replace('struct TaxSummary', 'class TaxSummary') + '\n}';
+  const result = ts.transpileModule(code, { reportDiagnostics:true,
+    compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS} });
+  assert.deepEqual(result.diagnostics, []);
+  const dep = id => id === '../services/AppController' ? {appController:app} :
+    id.startsWith('../core/') ? core(path.basename(id)) : {};
+  const exports = {};
+  new Function('require', 'exports', result.outputText)(dep,exports);
+  const page = new exports.TaxSummary();
+  Object.assign(page,{locked:false,visible:true,mounted:true,active:true});
+  app.client.workspaceGet = async () => ({...dashboard(),today:core('ProjectDisplay').chinaToday()});
+  await page.refresh();
+  assert.equal(page.count,2);
+  assert.deepEqual(Object.keys(app.sessionViews.read('test','taxSummary')).sort(),['count','day','label','taxEpoch','urgent']);
+  let finish;
+  app.client.workspaceGet = () => new Promise(resolve => {finish=resolve;});
+  const loading = page.refresh();
+  assert.match(page.label,/核对进项/);
+  assert.equal(page.urgent,true);
+  page.taxCalendarEpoch++;
+  app.client.workspaceGet = async () => {throw new Error('offline');};
+  await page.refresh();
+  finish(dashboard());
+  await loading;
+  assert.equal(page.count,0);
+  assert.doesNotMatch(page.label,/核对进项/);
+});

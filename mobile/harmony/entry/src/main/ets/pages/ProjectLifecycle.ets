@@ -46,6 +46,8 @@ struct ProjectLifecycle {
   @StorageLink('safeRight') safeRight: number = 0;
   @StorageLink('reducedMotion') reducedMotion: boolean = false;
   @State data: DataRecord = {};
+  @State private schedulePreview: DataRecord[] | undefined = undefined;
+  @State private schedulePending: boolean = false;
   @State preview: DataRecord = {};
   @State draft: DataRecord = {};
   @State reviewOptions: DataRecord = {};
@@ -66,6 +68,8 @@ struct ProjectLifecycle {
   private pollAgain: boolean = false;
   private uploading: boolean = false;
   private generation: number = 0;
+  private scheduleRequest: number = 0;
+  private loadError: string = '';
   private scope: string = '';
   private formBaseline: string = '';
   private mutationId: string = '';
@@ -109,15 +113,7 @@ struct ProjectLifecycle {
     if (!this.active()) {
       this.stopPolling();
       this.generation++;
-      this.data = {};
-      this.preview = {};
-      this.draft = {};
-      this.form = {};
-      this.reviewOptions = {};
-      this.selected = {};
-      this.jobs = [];
-      this.mode = 'overview';
-      this.sheet = false;
+      this.clearProject();
       this.busy = false;
       this.message = '';
     } else if (this.pageShown) {
@@ -142,21 +138,56 @@ struct ProjectLifecycle {
     }
   }
 
+  private clearProject(): void {
+    this.data = {};
+    this.schedulePreview = undefined;
+    this.schedulePending = false;
+    this.preview = {};
+    this.draft = {};
+    this.form = {};
+    this.reviewOptions = {};
+    this.selected = {};
+    this.jobs = [];
+    this.mode = 'overview';
+    this.sheet = false;
+  }
+
   async load(): Promise<void> {
+    if (!this.active() || !this.projectId) return;
     const generation = this.generation;
-    const input: DataRecord = { 'projectId':this.projectId };
+    const projectId = this.projectId;
+    const client = app.client;
+    const key = 'schedule:' + projectId;
+    const ticket = app.sessionViews.begin(this.scope, key);
+    this.scheduleRequest = ticket;
+    if (this.message === this.loadError) this.message = '';
+    this.loadError = '';
+    const input: DataRecord = { 'projectId':projectId };
+    const current = (): boolean => this.active() && generation === this.generation && client === app.client &&
+      projectId === this.projectId && ticket === this.scheduleRequest;
+    // A project assignment can change without a role change. Restricted users
+    // must wait for the per-project access decision on every open.
+    if (!Object.keys(this.data).length && !this.assigned()) {
+      const cached = app.sessionViews.read(this.scope, key);
+      this.schedulePreview = cached ? recordArray(cached, 'tasks') : undefined;
+    }
+    this.schedulePending = true;
     try {
-      const result = await app.client.projectAction('overview', input);
-      if (this.active() && generation === this.generation) this.installOverview(result);
+      const result = await client.projectAction('overview', input);
+      if (current() && app.sessionViews.current(this.scope, key, ticket)) this.installOverview(result, ticket);
     } catch (error) {
-      if (this.active() && generation === this.generation && this.assigned() && (error as LedgerError).status === 403) {
-        this.data = {};
-        this.selected = {};
-        this.form = {};
-        this.mode = 'overview';
-        this.sheet = false;
+      if (!app.sessionViews.current(this.scope, key, ticket)) return;
+      const denied = [401, 403, 404].includes((error as LedgerError).status);
+      if (denied) app.sessionViews.forget(this.scope, key);
+      if (!current()) return;
+      if (denied) {
+        this.stopPolling();
+        this.clearProject();
       }
+      this.loadError = (error as Error).message;
       throw error as Error;
+    } finally {
+      if (current()) this.schedulePending = false;
     }
   }
 
@@ -263,12 +294,30 @@ struct ProjectLifecycle {
     return text(this.data, 'scope') === 'assigned' || assignedScheduleAccess(app.client.session?.permissionKey || '').scoped;
   }
 
-  private installOverview(result: DataRecord): void {
-    if (this.assigned() && (text(result, 'scope') !== 'assigned' ||
-        text(objectAt(result, 'project'), 'id') !== this.projectId)) {
+  private installOverview(result: DataRecord, ticket: number = 0): void {
+    const id = text(objectAt(result, 'project'), 'id');
+    if ((id && id !== this.projectId) || (this.assigned() &&
+      (text(result, 'scope') !== 'assigned' || id !== this.projectId))) {
       throw new LedgerError('项目授权已改变，请返回项目列表重新核对。', 403);
     }
+    if (ticket && (!id || (text(result, 'scope') !== 'assigned' && !Array.isArray(objectAt(result, 'plan')['tasks'])))) {
+      throw new LedgerError('未取得完整项目排期，请刷新后核对。', 422);
+    }
     this.data = result;
+    this.schedulePreview = undefined;
+    const key = 'schedule:' + this.projectId;
+    if (ticket === 0) {
+      // A confirmed mutation supersedes any older read in another view.
+      app.sessionViews.forget(this.scope, 'calendar');
+      app.sessionViews.forget(this.scope, 'brief');
+    }
+    if (this.assigned() || id !== this.projectId || !Array.isArray(this.plan()['tasks'])) {
+      app.sessionViews.forget(this.scope, key);
+      return;
+    }
+    const safe: DataRecord = { 'tasks':this.tasks() };
+    const write = ticket || app.sessionViews.begin(this.scope, key);
+    app.sessionViews.save(this.scope, key, write, safe);
   }
 
   private canAssignedTask(permission: string): boolean {
@@ -422,7 +471,7 @@ struct ProjectLifecycle {
     if (this.active() && generation === this.generation) this.showSubmitted();
   }
 
-  async confirmImport():Promise<void>{await this.run(async():Promise<void>=>{if(this.reviewOptions['confirmed']!==true)throw new LedgerError('请核对原件并勾选确认');const body=copyRecord(this.reviewOptions);body['importId']=text(this.preview,'importId');body['revision']=numeric(this.preview,'revision');body['editedPayload']=this.draft;body['compact']=true;const generation=this.generation;const result=await app.client.projectAction('confirm',body);if(!this.active()||generation!==this.generation)return;this.data=result;this.mode='overview';this.tab=3;this.preview={};this.draft={};this.message='新版本已保存';this.pollJobs();await app.refresh();});}
+  async confirmImport():Promise<void>{await this.run(async():Promise<void>=>{if(this.reviewOptions['confirmed']!==true)throw new LedgerError('请核对原件并勾选确认');const body=copyRecord(this.reviewOptions);body['importId']=text(this.preview,'importId');body['revision']=numeric(this.preview,'revision');body['editedPayload']=this.draft;body['compact']=true;const generation=this.generation;const result=await app.client.projectAction('confirm',body);if(!this.active()||generation!==this.generation)return;this.installOverview(result);this.mode='overview';this.tab=3;this.preview={};this.draft={};this.message='新版本已保存';this.pollJobs();await app.refresh();});}
   editReview(kind:string,row:DataRecord):void{this.open(kind,row);}
   async saveForm():Promise<void>{await this.run(async():Promise<void>=>{const input=copyRecord(this.form),kind=this.sheetKind;
     if (kind === 'progress') {
@@ -469,9 +518,15 @@ struct ProjectLifecycle {
   mainMenu(){Menu(){MenuItem({content:'查看识别任务'}).onClick(()=>{this.mode='overview';this.tab=3;this.pollJobs();});MenuItem({content:'导入项目资料 · 豆包识别'}).onClick(()=>{this.open('import');});MenuItem({content:'记录实际交付 / 验收'}).onClick(()=>{this.open('anchor');});MenuItem({content:'提醒与工作日历'}).onClick(()=>{this.open('policy');});if(text(this.preview,'importId')){MenuItem({content:'继续核对识别草稿'}).onClick(()=>{this.mode='review';});}MenuItem({content:'刷新并保留填写'}).onClick(()=>{this.refresh();});}}
   @Builder
   production() {
-    if (this.tasks().length) {
-      ProjectSchedule({ tasks:this.tasks(), onTask:(row: DataRecord) => { this.showRecord('task', row); } })
-    } else {
+    if (this.tasks().length || this.schedulePreview !== undefined ||
+        (this.schedulePending && !Object.keys(this.data).length)) {
+      ProjectSchedule({ tasks:this.schedulePreview || this.tasks(), readOnly:!Object.keys(this.data).length,
+        pending:this.schedulePreview === undefined && this.schedulePending && !Object.keys(this.data).length,
+        onTask:(row: DataRecord) => { this.showRecord('task', row); } })
+      if (this.schedulePreview !== undefined && !this.schedulePending) {
+        Text('正在查看上次同步的排期').fontSize(13).fontColor($r('app.color.text_secondary'))
+      }
+    } else if (Object.keys(this.data).length) {
       LedgerEmpty({ title:'还没有制片排期', subtitle:'上传制片时间表，或手动添加节点。' })
     }
   }
@@ -636,6 +691,9 @@ struct ProjectLifecycle {
         }
         if (index === 0) {
           this.production()
+        } else if (!Object.keys(this.data).length) {
+          Text(this.schedulePending ? '正在同步项目资料…' : '请刷新后查看项目资料').fontSize(14)
+            .fontColor($r('app.color.text_secondary'))
         } else if (index === 1) {
           this.business()
         } else if (index === 2) {
@@ -727,7 +785,7 @@ struct ProjectLifecycle {
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       PageGuide({ glass: true, topic: 'lifecycle' })
-      if (this.assigned()) {
+      if (this.assigned() || !Object.keys(this.data).length) {
         Button({ type: ButtonType.Circle }) {
           SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(22)
             .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
@@ -808,10 +866,10 @@ struct ProjectLifecycle {
             }
             if (this.assigned()) {
               this.assignedActions()
-            } else {
+            } else if (Object.keys(this.data).length) {
               this.managementActions()
             }
-            if (this.busy) {
+            if (this.busy && !this.schedulePending) {
               Text('正在处理，请稍候；原件与已保存资料保留。').fontSize(12)
                 .fontColor($r('app.color.text_secondary')).margin({ bottom: 8 })
             }
