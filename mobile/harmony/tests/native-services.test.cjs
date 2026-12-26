@@ -300,7 +300,7 @@ test('logout sends the workbench cookie only to its selected origin and clears l
   assert.equal(h.client.session.cookie, '');
 });
 
-function controllerHarness() {
+function controllerHarness(authenticate = async () => true) {
   class FakeClient {
     session = new Session();
     constructor(address = '') { this.origin = address; }
@@ -311,7 +311,7 @@ function controllerHarness() {
     '@kit.ArkWeb': { webview: { WebCookieManager: { clearAllCookiesSync() {} } } },
     './AttachmentFiles': { AttachmentFiles: class { clear(){} initialize(){} } },
     './CloudClient': { CloudClient: FakeClient },
-    './HarmonyServices': { authenticate: async () => true }
+    './HarmonyServices': { authenticate }
   }, { setOrCreate: (k, v) => state.set(k, v), get: k => state.get(k) });
   const controller = new module.AppController();
   controller.connectWorkspace(origin);
@@ -390,7 +390,7 @@ test('expired server session is rejected on unlock without exposing a cached acc
 
 test('temporary network failure on unlock still opens only the matching encrypted snapshot', async () => {
   const { controller, state } = controllerHarness();
-  const snapshot = { records: [{ id: 'p1', kind: 'project' }], revision: 9, fetchedAt: 42 };
+  const snapshot = { records: [{ id: 'p1', kind: 'project' }], revision: 9, fetchedAt: Date.now() - 86400000 };
   controller.vault.read = async () => JSON.stringify(unlockedFixture());
   controller.client.status = async () => { throw new core.LedgerError('暂时断网'); };
   controller.store.snapshot = async scope => { assert.equal(scope, controllerScope); return snapshot; };
@@ -737,4 +737,192 @@ test('锁定清空日程缓存，同一账号重新解锁也拒收锁定前的�
   views.reset(controllerScope);
   views.save(controllerScope, 'calendar', ticket, {events:[{title:'旧日程'}]});
   assert.equal(views.read(controllerScope, 'calendar'), undefined);
+});
+
+test('offline-eligible resume bounds the session probe without shortening ordinary requests', async () => {
+  const h = clientHarness([authReply(), authReply()]);
+  await h.client.status(true);
+  await h.client.status();
+  assert.deepEqual(h.calls.map(c => [c.options.connectTimeout, c.options.readTimeout]), [[4000,5000],[12000,20000]]);
+});
+
+function retainedDisk() {
+  return { session: JSON.stringify({...unlockedFixture(), isWorkspaceOwner:true}), snapshots:new Map(), views:'', reads:[] };
+}
+function coldBoot(disk) {
+  const {controller:c,state}=controllerHarness();
+  c.vault.read = async () => disk.session;
+  c.vault.write = async (_, value) => { disk.session = value; };
+  c.vault.remove = async () => { disk.session = ''; };
+  c.store.snapshot = async scope => { disk.reads.push(scope); return structuredClone(disk.snapshots.get(scope)); };
+  c.store.saveSnapshot = async (scope,data) => disk.snapshots.set(scope, structuredClone(data));
+  c.store.clearSnapshot = async scope => disk.snapshots.delete(scope);
+  c.store.recentViews = async scope => scope === disk.viewsScope ? disk.views : '';
+  c.store.saveViews = async (scope,value) => { disk.viewsScope=scope;disk.views=value; };
+  c.store.clearViews = async () => { disk.views=''; };
+  c.client.logout = async () => {};
+  c.client.page = async () => ({records:[{id:'today'}], revision:2, next:null});
+  return {c,state};
+}
+const lastLedger = () => ({records:[{id:'last'}],revision:46,fetchedAt:Date.now()-86400000});
+function storeDay(c) {
+  c.sessionViews.save(c.scope,'calendar',c.sessionViews.begin(c.scope,'calendar'),{
+    events:[{id:'p',kind:'personal',start:'2026-12-26',end:'2026-12-26',title:'拍摄'}],
+    personalVersion:4,warning:'',taxEpoch:0
+  });
+}
+
+test('cold boot unblocks on the authorized previous ledger before full fetch, without draining drafts', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-25T07:00:00+08:00')});
+  const disk=retainedDisk();
+  const first=coldBoot(disk).c;
+  first.client.page=async()=>lastLedger();
+  await first.unlock();
+  storeDay(first);
+  await first.viewWrites;
+  assert.match(disk.views,/拍摄/);
+  first.lock();
+  t.mock.timers.tick(86400000);
+  const {c,state}=coldBoot(disk);
+  const response=Promise.withResolvers();
+  const identity=Promise.withResolvers();
+  c.client.status=()=>identity.promise;
+  c.client.page=()=>response.promise;
+  let syncs=0;
+  c.engine.sync=async()=>{syncs++;};
+  const opened=c.unlock();
+  await new Promise(setImmediate);
+  assert.equal(c.scope,'');
+  assert.equal(disk.reads.length,1);
+  identity.resolve();
+  await new Promise(setImmediate);
+  assert.equal(state.get('locked'),false);
+  await opened;
+  assert.equal(c.snapshot.records[0].id,'last');
+  assert.equal(c.showingSaved,true);
+  assert.equal(c.refreshingSaved,true);
+  assert.equal(c.sessionViews.read(c.scope,'calendar').events[0].title,'拍摄');
+  response.resolve({records:[{id:'today'}],revision:2,next:null});
+  await new Promise(setImmediate);
+  assert.equal(c.snapshot.records[0].id,'today');
+  assert.equal(c.showingSaved,false);
+  assert.equal(c.refreshingSaved,false);
+  assert.equal(disk.snapshots.get(controllerScope).revision,2);
+  assert.equal(syncs,0);
+});
+
+test('known rejection at login or during refresh invalidates even the next offline boot', async () => {
+  for(const stage of ['status','page']){
+    const disk=retainedDisk();
+    disk.snapshots.set(controllerScope,lastLedger());
+    const {c,state}=coldBoot(disk);
+    c.client[stage]=async()=>{throw new core.LedgerError('已撤销',401);};
+    if(stage==='status') await assert.rejects(c.unlock(),/已撤销/);
+    else await c.unlock();
+    await new Promise(setImmediate);
+    assert.equal(state.get('locked'),true);
+    assert.equal(disk.session,'');
+    assert.equal(disk.snapshots.size,0);
+    const next=coldBoot(disk).c;
+    next.client.status=async()=>{throw new core.LedgerError('断网');};
+    await assert.rejects(next.unlock(),/请登录/);
+  }
+});
+
+test('a changed grant bypasses saved data even if account id and role names match', async () => {
+  const disk=retainedDisk();
+  disk.snapshots.set(controllerScope,lastLedger());
+  const {c}=coldBoot(disk);
+  c.client.status=async()=>{c.client.session.isWorkspaceOwner=false;};
+  await c.unlock();
+  assert.equal(disk.reads.length,0);
+  assert.equal(c.snapshot.records[0].id,'today');
+  assert.equal(JSON.parse(disk.session).isWorkspaceOwner,false);
+  storeDay(c);
+  await c.viewWrites;
+  assert.equal(disk.views,'');
+});
+
+test('unusable snapshots never replace online data or unlock offline',async()=>{
+  for(const data of [{fetchedAt:Date.now()-72*3600000},{fetchedAt:Date.now()+60000},
+    {records:[null]},{records:[{id:'a'},{id:'a'}]},{revision:-2}]){
+    const disk=retainedDisk();
+    disk.snapshots.set(controllerScope,{...lastLedger(),...data});
+    const offline=coldBoot(disk).c;
+    offline.client.status=async()=>{throw new core.LedgerError('断网');};
+    await assert.rejects(offline.unlock(),/本机没有/);
+    const online=coldBoot(disk).c;
+    await online.unlock();
+    assert.equal(online.snapshot.records[0].id,'today');
+  }
+  const disk=retainedDisk();
+  disk.session=JSON.stringify({...unlockedFixture(),expiresAt:1});
+  await assert.rejects(coldBoot(disk).c.unlock(),/已失效/);
+  assert.equal(disk.reads.length,0);
+});
+
+test('sign out waits for outstanding cache saves and drops a late fetch without clearing drafts',async()=>{
+  const disk=retainedDisk();
+  disk.snapshots.set(controllerScope,lastLedger());
+  const {c}=coldBoot(disk);
+  const page=Promise.withResolvers();
+  const pending=Promise.withResolvers();
+  c.client.page=()=>page.promise;
+  await c.unlock();
+  c.store.saveViews=async(_,json)=>{await pending.promise;disk.views=json;};
+  storeDay(c);
+  const done=c.logout();
+  await new Promise(setImmediate);
+  pending.resolve();
+  await done;
+  page.resolve({records:[{id:'late'}],revision:79,next:null});
+  await new Promise(setImmediate);
+  assert.equal(c.scope,'');
+  assert.equal(c.snapshot.records.length,0);
+  assert.equal(disk.session,'');
+  assert.equal(disk.views,'');
+  assert.equal(disk.snapshots.size,0);
+});
+
+test('a failed cache write still displays online records and retires stale local rows',async()=>{
+  const disk=retainedDisk();
+  disk.snapshots.set(controllerScope,lastLedger());
+  const {c}=coldBoot(disk);
+  c.store.saveSnapshot=async()=>{throw new Error('disk full');};
+  await c.unlock();
+  await new Promise(setImmediate);
+  assert.equal(c.snapshot.records[0].id,'today');
+  assert.equal(c.showingSaved,false);
+  assert.equal(disk.snapshots.size,0);
+});
+
+test('denied application unlock reads neither the session secret nor cached business data', async () => {
+  const {controller:c,state}=controllerHarness(async()=>false);
+  c.policy.biometric=true;
+  let reads=0;
+  c.vault.read=c.store.snapshot=c.store.recentViews=async()=>{reads++;return '';};
+  await assert.rejects(c.unlock(),/未完成解锁/);
+  assert.equal(reads,0);
+  assert.equal(c.scope,'');
+  assert.equal(state.get('locked'),true);
+});
+
+test('lock protects a delayed successful refresh and preserves the last authorized offline copy',async()=>{
+  const disk=retainedDisk();
+  disk.snapshots.set(controllerScope,lastLedger());
+  const {c}=coldBoot(disk);
+  const page=Promise.withResolvers();
+  c.client.page=()=>page.promise;
+  await c.unlock();
+  c.lock();
+  page.resolve({records:[{id:'late'}],revision:79,next:null});
+  await new Promise(setImmediate);
+  assert.equal(c.scope,'');
+  assert.equal(c.snapshot.records.length,0);
+  assert.equal(disk.snapshots.get(controllerScope).revision,46);
+  const next=coldBoot(disk).c;
+  next.client.status=async()=>{throw new core.LedgerError('断网');};
+  await next.unlock();
+  assert.equal(next.snapshot.records[0].id,'last');
+  assert.equal(next.offline,true);
 });

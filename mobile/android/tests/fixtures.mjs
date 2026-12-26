@@ -24,7 +24,7 @@ const records = [
     lines: [{ amount: '860', purpose: '外景交通', category: '交通费', date }] }
 ];
 const samples = {
-  info: { localAccount: true, identity: { id: 'sim-user', roles: ['admin'], isWorkspaceOwner:true,
+  info: { localAccount: true, identity: { id: 'sim-user', source:'local', clientIds:[], supplierIds:[], roles: ['admin'], isWorkspaceOwner:true,
     permissions: ['finance.read', 'finance.write', 'project.read', 'project.write', 'sales.read', 'sales.write',
       'settings.manage','accounts.manage','procurement.approve'] } },
   'opc/state': {
@@ -99,6 +99,11 @@ const window = {
     return false;
   },
   async fetch(url, options) {
+    if (url === '/ledger/auth/me') {
+      assert.equal(options.cache, 'no-store');
+      assert.equal(options.credentials, 'same-origin');
+      return Response.json({ authenticated: true, actor: samples.info.identity });
+    }
     assert.ok(url.startsWith('/ledger/api/'));
     const route = url.slice('/ledger/api/'.length).split('?')[0];
     if (route.startsWith('files/')) {
@@ -167,10 +172,14 @@ async function request(action, payload = {}, status = 200) {
   }
 }
 
-const responses = {};
+const responses = { cacheIdentity:await request('cacheIdentity') };
 for (const action of ['overview', 'network', 'projects', 'project', 'calendar', 'entries', 'contacts', 'leads',
   'tax', 'contracts', 'drive', 'reimbursements']) {
   responses[action] = await request(action, { month, id: project.id });
+}
+assert.match(responses.cacheIdentity.cacheScope, /^[0-9a-f]{64}$/);
+for (const id of ['overview','calendar','projects','project','entries','contracts']) {
+  assert.equal(responses[id].cacheScope, responses.cacheIdentity.cacheScope);
 }
 assert.equal(responses.projects.canCreate, true);
 assert.equal(responses.network.items[0].note, 'pending');

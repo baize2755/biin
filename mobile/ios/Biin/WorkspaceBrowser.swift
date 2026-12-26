@@ -43,12 +43,14 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     private var activeShare: URL?
     @Published private(set) var presentationsProtected = false
     @Published private(set) var sessionEpoch = 0
-    let snapshots = NativeSnapshots()
+    let snapshots: NativeSnapshots
     private var nativeRequests: Set<String> = []
+    private var latestPageRequest = [String: String]()
     private var active = true
 
     init(address: WorkspaceAddress, bridge: String) {
         self.address = address
+        snapshots = NativeSnapshots(vault: ProtectedViewStore(origin: address.root))
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -82,11 +84,22 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         view.load(URLRequest(url: address.accessPage, cachePolicy: .reloadIgnoringLocalCacheData))
     }
 
-    func invalidateNativeRequests() {
-        snapshots.clear()
+    func invalidateNativeRequests(forget: Bool = false) {
+        snapshots.clear(forget: forget)
         sessionEpoch += 1
         for id in nativeRequests { cancelNativeRequest(id) }
         nativeRequests.removeAll()
+        latestPageRequest.removeAll()
+    }
+
+    func recentView(_ key: String) async -> RecentView? {
+        let epoch = sessionEpoch
+        guard active, isDashboard, !loading, !presentationsProtected else { return nil }
+        let recent = await snapshots.restore(key) {
+            try await self.request("cacheIdentity", payload: [:])
+        }
+        guard epoch == sessionEpoch, active, isDashboard, !loading, !presentationsProtected else { return nil }
+        return recent
     }
 
     private func cancelNativeRequest(_ id: String) {
@@ -106,7 +119,12 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         }
         try checkSession()
         nativeRequests.insert(id)
+        let month = payload["month"] as? String ?? ""
+        let item = payload["id"] as? String ?? ""
+        let page = NativeSnapshots.supportsDisk(action) ? NativeSnapshots.key(action, month: month, id: item) : nil
+        if let page { latestPageRequest[page] = id }
         defer {
+            if let page, latestPageRequest[page] == id { latestPageRequest[page] = nil }
             if nativeRequests.remove(id) != nil { cancelNativeRequest(id) }
         }
         let unavailable = WorkspaceLoadError(message: "连接中断，请检查网络并刷新。若刚才已提交，请先核对结果。")
@@ -121,7 +139,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
             }
             let deadline = ContinuousClock.now + .seconds(35)
             while ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(120))
+                try await Task.sleep(for: .milliseconds(action == "cacheIdentity" ? 50 : 120))
                 try checkSession()
                 let result = try await view.evaluateJavaScript("window.BiinMobile?.take('\(id)') ?? ''")
                 try checkSession()
@@ -129,7 +147,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
                 nativeRequests.remove(id)
                 let reply = try JSONDecoder().decode(WorkspaceReply.self, from: Data(raw.utf8))
                 if reply.status == 401 {
-                    invalidateNativeRequests()
+                    invalidateNativeRequests(forget: true)
                     isDashboard = false
                     view.load(URLRequest(url: address.accessPage, cachePolicy: .reloadIgnoringLocalCacheData))
                     notify("登录已过期，请重新登录工作室。")
@@ -138,8 +156,10 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
                 if reply.status == 403 || (reply.ok && ["createLead", "createEvent", "markTax", "taxCalendar"].contains(action)) {
                     snapshots.clear()
                 } else if generation == snapshots.generation && (reply.ok || reply.status == 404) {
-                    snapshots.save(reply, route: action, month: payload["month"] as? String ?? "",
-                                   id: payload["id"] as? String ?? "", bytes: raw.utf8.count)
+                    // A refresh or second open may have superseded a slow older request.
+                    if page.map({ latestPageRequest[$0] == id }) ?? true {
+                        snapshots.save(reply, route: action, month: month, id: item, bytes: raw.utf8.count)
+                    }
                 }
                 return reply
             }
@@ -246,7 +266,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
 
     func close() async {
         guard active else { return }
-        invalidateNativeRequests()
+        invalidateNativeRequests(forget: true)
         active = false
         resolveDialog(nil)
         if let current = view.url, address.allowsDocument(current) {
@@ -336,7 +356,9 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        invalidateNativeRequests()
+        // Keep the archive for the initial login, never after a signed-in
+        // document begins navigating away (including logout from the web UI).
+        invalidateNativeRequests(forget: isDashboard)
         isDashboard = false
         loading = true
     }

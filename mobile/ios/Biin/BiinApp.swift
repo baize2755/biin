@@ -176,6 +176,10 @@ private struct ConnectionRoot: View {
             defer { checking = false }
             do {
                 try await WorkspaceProbe.verify(target)
+                if !rememberedAddress.isEmpty && rememberedAddress != target.root.absoluteString {
+                    // Also cover switching from an unreachable remembered server.
+                    ProtectedViewStore(origin: target.root).erase()
+                }
                 rememberedAddress = target.root.absoluteString
                 address = rememberedAddress
                 let next = WorkspaceBrowser(address: target, bridge: bridge)
@@ -270,7 +274,7 @@ private struct WorkspaceShell: View {
                 guard browser.isDashboard, !browser.presentationsProtected, !closing else { return }
                 webTopic = .contacts
                 showingWeb = true
-            }, snapshots: browser.snapshots
+            }, snapshots: browser.snapshots, recentView: { key in await browser.recentView(key) }
         )
     }
 
@@ -303,7 +307,7 @@ private struct WorkspaceShell: View {
             Text("退出会结束当前会话。请先保存工作台中正在编辑的内容。")
         }
         .onChange(of: showingWeb) { _, active in
-            if active { browser.invalidateNativeRequests() }
+            if active { browser.invalidateNativeRequests(forget: true) }
         }
         .onChange(of: browser.isDashboard) { _, dashboard in
             if !dashboard { showingWeb = false }

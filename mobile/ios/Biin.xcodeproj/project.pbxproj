@@ -15,6 +15,7 @@
 		B10000000000000000000107 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000207 /* PrivacyInfo.xcprivacy */; };
 		B10000000000000000000108 /* workspace.js in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000208 /* workspace.js */; };
 		B10000000000000000000109 /* BiinUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000209 /* BiinUITests.swift */; };
+		B10000000000000000000123 /* ProtectedViewStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000223 /* ProtectedViewStore.swift */; };
 		B10000000000000000000114 /* NativeWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000214 /* NativeWorkspace.swift */; };
 		B10000000000000000000115 /* NativeScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000215 /* NativeScreen.swift */; };
 		B10000000000000000000116 /* NativeEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000216 /* NativeEditor.swift */; };
@@ -50,6 +51,7 @@
 		B10000000000000000000211 /* BiinUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BiinUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000212 /* Biin.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Biin.xcconfig; sourceTree = "<group>"; };
 		B10000000000000000000213 /* BiinUITests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BiinUITests.xcconfig; sourceTree = "<group>"; };
+		B10000000000000000000223 /* ProtectedViewStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProtectedViewStore.swift; sourceTree = "<group>"; };
 		B10000000000000000000214 /* NativeWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWorkspace.swift; sourceTree = "<group>"; };
 		B10000000000000000000215 /* NativeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeScreen.swift; sourceTree = "<group>"; };
 		B10000000000000000000216 /* NativeEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeEditor.swift; sourceTree = "<group>"; };
@@ -86,6 +88,7 @@
 				B10000000000000000000203 /* WorkspaceProbe.swift */,
 				B10000000000000000000204 /* WorkspaceBrowser.swift */,
 				B10000000000000000000205 /* WorkspaceModule.swift */,
+				B10000000000000000000223 /* ProtectedViewStore.swift */,
 				B10000000000000000000214 /* NativeWorkspace.swift */,
 				B10000000000000000000215 /* NativeScreen.swift */,
 				B10000000000000000000216 /* NativeEditor.swift */,
@@ -179,7 +182,7 @@
 		B10000000000000000000701 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (B10000000000000000000101 /* BiinApp.swift in Sources */, B10000000000000000000102 /* WorkspaceAddress.swift in Sources */, B10000000000000000000103 /* WorkspaceProbe.swift in Sources */, B10000000000000000000104 /* WorkspaceBrowser.swift in Sources */, B10000000000000000000105 /* WorkspaceModule.swift in Sources */, B10000000000000000000114 /* NativeWorkspace.swift in Sources */, B10000000000000000000115 /* NativeScreen.swift in Sources */, B10000000000000000000116 /* NativeEditor.swift in Sources */, B10000000000000000000118 /* OverviewScreen.swift in Sources */, B10000000000000000000119 /* TodayHeader.swift in Sources */, B10000000000000000000120 /* WorkspaceGuide.swift in Sources */, B10000000000000000000121 /* ProjectControls.swift in Sources */, B10000000000000000000122 /* CollaborationScreen.swift in Sources */, B10000000000000000000117 /* NativeTestWorkspace.swift in Sources */);
+			files = (B10000000000000000000101 /* BiinApp.swift in Sources */, B10000000000000000000102 /* WorkspaceAddress.swift in Sources */, B10000000000000000000103 /* WorkspaceProbe.swift in Sources */, B10000000000000000000104 /* WorkspaceBrowser.swift in Sources */, B10000000000000000000105 /* WorkspaceModule.swift in Sources */, B10000000000000000000114 /* NativeWorkspace.swift in Sources */, B10000000000000000000123 /* ProtectedViewStore.swift in Sources */, B10000000000000000000115 /* NativeScreen.swift in Sources */, B10000000000000000000116 /* NativeEditor.swift in Sources */, B10000000000000000000118 /* OverviewScreen.swift in Sources */, B10000000000000000000119 /* TodayHeader.swift in Sources */, B10000000000000000000120 /* WorkspaceGuide.swift in Sources */, B10000000000000000000121 /* ProjectControls.swift in Sources */, B10000000000000000000122 /* CollaborationScreen.swift in Sources */, B10000000000000000000117 /* NativeTestWorkspace.swift in Sources */);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B10000000000000000000704 /* Sources */ = {

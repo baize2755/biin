@@ -259,6 +259,9 @@ struct TaxReminders {
         throw new LedgerError('工作台未确认日历设置。请更新工作台后刷新核对。', 422);
       }
       this.data = saved;
+      app.sessionViews.forget(app.scope, 'calendar');
+      app.sessionViews.forget(app.scope, 'brief');
+      app.sessionViews.forget(app.scope, 'taxSummary');
       this.taxCalendarEpoch++;
       if (action === 'configure') {
         this.completed = false;

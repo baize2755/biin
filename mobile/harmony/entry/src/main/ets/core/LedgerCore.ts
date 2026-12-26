@@ -152,15 +152,15 @@ export function monthlyFlow(records: DataRecord[], month: string): number[] {
 }
 export async function pullSnapshot(gateway: Gateway): Promise<Snapshot> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    let cursor = ''; let revision = -1; let changed = false; const records: DataRecord[] = []; const cursors: string[] = []; const ids: string[] = [];
+    let cursor = ''; let revision = -1; let changed = false; const records: DataRecord[] = []; const cursors: string[] = []; const ids = new Set<string>();
     for (let pageNo = 0; pageNo < 1000; pageNo++) {
       const page = await gateway.page(cursor);
       if (!Number.isInteger(page.revision) || page.revision < 0 || !Array.isArray(page.records)) throw new LedgerError('云端账套响应无效');
       if (revision === -1) revision = page.revision;
       if (revision !== page.revision) { changed = true; break; }
       page.records.forEach((record: DataRecord) => {
-        const id = text(record, 'id'); if (!id || ids.includes(id)) throw new LedgerError('云端分页记录重复或缺少编号');
-        ids.push(id); records.push(record);
+        const id = text(record, 'id'); if (!id || ids.has(id)) throw new LedgerError('云端分页记录重复或缺少编号');
+        ids.add(id); records.push(record);
       });
       if (!page.next) return { records: records, revision: revision, fetchedAt: Date.now() };
       if (cursors.includes(page.next)) throw new LedgerError('云端分页游标重复');

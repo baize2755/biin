@@ -64,6 +64,7 @@ export class NativeStore implements DraftRepository {
     });
     await this.db.executeSql('CREATE TABLE IF NOT EXISTS drafts (scope TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(scope,id))');
     await this.db.executeSql('CREATE TABLE IF NOT EXISTS snapshots (scope TEXT PRIMARY KEY, payload TEXT NOT NULL)');
+    await this.db.executeSql('CREATE TABLE IF NOT EXISTS recent_views (slot INTEGER PRIMARY KEY, scope TEXT NOT NULL, payload TEXT NOT NULL)');
   }
   private database(): relationalStore.RdbStore {
     if (!this.db) throw new Error('本地加密账本尚未准备完成'); return this.db;
@@ -88,6 +89,20 @@ export class NativeStore implements DraftRepository {
     const result = await this.database().querySql('SELECT payload FROM snapshots WHERE scope=?', [scope]);
     try { return result.goToFirstRow() ? JSON.parse(result.getString(0)) as Snapshot : undefined; }
     finally { result.close(); }
+  }
+  // Single current account. These projections live in the same S3 encrypted
+  // database as the offline ledger. They never contain a cookie or a draft.
+  async recentViews(scope: string): Promise<string> {
+    const rows = await this.database().querySql('SELECT payload FROM recent_views WHERE slot=1 AND scope=?', [scope]);
+    try { return rows.goToFirstRow() ? rows.getString(0) : ''; }
+    finally { rows.close(); }
+  }
+  async saveViews(scope: string, json: string): Promise<void> {
+    if (!scope || json.length > 384 * 1024) return;
+    await this.database().executeSql('INSERT OR REPLACE INTO recent_views (slot,scope,payload) VALUES (1,?,?)', [scope, json]);
+  }
+  async clearViews(): Promise<void> {
+    await this.database().executeSql('DELETE FROM recent_views');
   }
   async clearSnapshot(scope: string): Promise<void> {
     await this.database().executeSql('DELETE FROM snapshots WHERE scope=?', [scope]);
