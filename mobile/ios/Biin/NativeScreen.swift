@@ -11,6 +11,7 @@ struct NativeScreen: View {
     @State private var displayed: WorkspaceReply?
     @State private var displayedKey: String?
     @State private var stale = false
+    @State private var previousDate: Date?
 
     private var cacheKey: String? {
         NativeSnapshots.key(section.id, month: month, id: projectID)
@@ -76,8 +77,13 @@ struct NativeScreen: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if stale && reply != nil {
                 HStack {
-                    Text(busy ? "上次数据 · 正在更新" : "更新失败 · 正在显示上次数据")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(busy ? "正在更新" : "暂时无法更新")
+                        if let previousDate {
+                            Text("上次同步 \(previousDate.formatted(.dateTime.month().day().hour().minute()))")
+                        }
+                    }
+                    .font(.footnote).foregroundStyle(.secondary)
                     Spacer()
                     if !busy { Button("刷新") { needsRefresh.toggle() }.font(.footnote) }
                 }
@@ -128,7 +134,7 @@ struct NativeScreen: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 WorkspaceGuide(topic: GuideTopic(rawValue: section.rawValue) ?? .general,
-                               client: client, ready: reply != nil)
+                               client: client, ready: reply != nil && !stale)
                     .disabled(operation != nil)
                 if let reply, reply.canWrite && (section == .leads || section == .calendar) {
                     Button { editorOpen = true } label: {
@@ -139,14 +145,14 @@ struct NativeScreen: View {
                 }
                 Menu {
                     Button { Task { await refresh() } } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                    if section == .overview && reply?.canRecord == true {
+                    if !stale && section == .overview && reply?.canRecord == true {
                         Button { client.open(.quickEntry) } label: {
                             Label("记一笔业务", systemImage: "square.and.pencil")
                         }
                     }
                     if section == .projects {
                         Button { client.open(.planner) } label: { Label("智能组队", systemImage: "person.3") }
-                        if reply?.canFinance == true {
+                        if !stale && reply?.canFinance == true {
                             Button { client.open(.finance) } label: { Label("资金与收益", systemImage: "banknote") }
                         }
                     }
@@ -356,7 +362,7 @@ struct NativeScreen: View {
                         NativeScreen(section: .tax, client: client, reminderID: item.ref, reminderDate: item.date)
                     } else {
                         NativeDetail(section: section, item: item, client: client,
-                                     month: month, revision: reply.revision, canWrite: reply.canWrite,
+                                     month: month, revision: reply.revision, canWrite: !stale && reply.canWrite,
                                      canReport: reply.canReport == true) {
                             needsRefresh.toggle()
                         }
@@ -437,10 +443,24 @@ struct NativeScreen: View {
         generation = token
         busy = true
         failure = nil
-        let previous = client.snapshots?.read(cacheKey)
+        let previous = client.snapshots?.recent(cacheKey)
         stale = previous != nil
-        if let previous { display(previous) } else { displayed = nil }
-        defer { if token == generation { busy = false } }
+        previousDate = previous?.savedAt
+        if let previous { display(previous.reply) } else { displayed = nil }
+        // Never wait for Keychain or the optional identity probe before starting
+        // a live read. A newer screen, login or live response always wins.
+        let restore = Task { @MainActor in
+            guard previous == nil, let key = cacheKey,
+                  let stored = await client.recentView(key), !Task.isCancelled,
+                  generation == token, busy, displayed == nil else { return }
+            previousDate = stored.savedAt
+            stale = true
+            display(stored.reply)
+        }
+        defer {
+            restore.cancel()
+            if token == generation { busy = false }
+        }
         var payload = [String: Any]()
         if section.hasMonth { payload["month"] = month }
         if section == .project { payload["id"] = projectID }

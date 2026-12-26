@@ -885,7 +885,13 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
   });
 
   await t.test('financial amounts, project detail, contracts, contacts, bills and files stay in their scopes', async () => {
+    const identity = await native(page, 'cacheIdentity');
+    assert.match(identity.cacheScope,/^[a-f0-9]{64}$/);
+    assert.equal(JSON.stringify(identity).includes(owner.username),false);
+    assert.deepEqual(identity.items,[]);
     const overview = await native(page, 'overview', { month });
+    assert.equal(overview.cacheScope,identity.cacheScope);
+    assert.equal((await native(page, 'calendar')).cacheScope,identity.cacheScope);
     assert.deepEqual(overview.metrics.slice(0,2),[
       {label:'本月客户实收',value:'¥5,200.36'},{label:'本月供应商实付',value:'¥0.00'}
     ]);
@@ -1009,6 +1015,8 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     const viewer = await signedIn(studio, phone, reader);
     const readOnly = await native(viewer.page, 'calendar');
     assert.equal(readOnly.canWrite, false);
+    assert.equal(readOnly.cacheScope,'');
+    assert.equal((await native(viewer.page,'cacheIdentity')).cacheScope,'');
     await native(viewer.page, 'createEvent', { revision: readOnly.revision, title: '无权排期' }, 403);
     await viewer.context.close();
     const sales = credentials('native-sales');
@@ -1045,6 +1053,7 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     await native(page, 'createEvent', { title: '禁止覆盖草稿', revision: 1 }, 409);
     await other.context.clearCookies();
     await native(other.page, 'leads', {}, 401);
+    await native(other.page, 'cacheIdentity', {}, 401);
     assert.deepEqual(errors, []);
   });
 });

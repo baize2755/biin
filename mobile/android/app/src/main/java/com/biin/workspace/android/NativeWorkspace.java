@@ -23,7 +23,10 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.YearMonth;
 import java.util.ArrayDeque;
 import java.util.HashMap;
@@ -82,7 +85,11 @@ final class NativeWorkspace {
     }
 
     private final MainActivity host;
-    private final NativeBridge bridge, assistant, weather;
+    private final NativeBridge bridge, assistant, weather, identity;
+    private final BooleanSupplier trusted;
+    private long viewTicket;
+    private String scope = "";
+    private String restoredAt = "";
     private final NativeGuide guide;
     private final NativeSnapshots snapshots = new NativeSnapshots();
     private final NativeThumbnails thumbnails;
@@ -106,6 +113,8 @@ final class NativeWorkspace {
 
     NativeWorkspace(MainActivity host, WebView source, WorkspaceOrigin origin, BooleanSupplier trusted) {
         this.host = host;
+        this.trusted = trusted;
+        identity = new NativeBridge(source, origin, trusted);
         bridge = new NativeBridge(source, origin, trusted);
         assistant = new NativeBridge(source, origin, trusted);
         weather = new NativeBridge(source, origin, trusted);
@@ -135,7 +144,14 @@ final class NativeWorkspace {
 
     boolean showingWeb() { return inBrowser; }
 
+    private void cancelRestore() {
+        viewTicket++;
+        identity.cancel();
+    }
+
     private void forgetSavedPages() {
+        cancelRestore();
+        scope = "";
         snapshots.clear();
         thumbnails.clear();
     }
@@ -231,6 +247,7 @@ final class NativeWorkspace {
         thumbnails.cancel();
         freshness = null;
         stale = offline = false;
+        restoredAt = "";
         guide.close();
         openingProject = false;
         cancelHeader();
@@ -248,7 +265,50 @@ final class NativeWorkspace {
         load();
     }
 
+    private boolean currentView(long ticket) {
+        return ticket == viewTicket && !suspended && !inBrowser && trusted.getAsBoolean();
+    }
+
+    private void restorePage(String key) {
+        long ticket = viewTicket;
+        host.previousPages.ifPresent(() -> {
+            if (!currentView(ticket)) return;
+            // Auth and the normal page read run independently. The cached copy
+            // can never delay or replace a newer successful response.
+            identity.send("cacheIdentity", new HashMap<>(), result -> {
+                if (!currentView(ticket)) return;
+                String confirmed = PreviousPages.scope(result);
+                if (confirmed.isEmpty()) {
+                    snapshots.clear();
+                    thumbnails.clear();
+                    scope = "";
+                    host.previousPages.erase();
+                    return;
+                }
+                if (!scope.isEmpty() && !scope.equals(confirmed)) {
+                    snapshots.clear();
+                    thumbnails.clear();
+                }
+                scope = confirmed;
+                host.previousPages.restore(confirmed, key, saved -> {
+                    if (!currentView(ticket) || snapshot != null || !scope.equals(confirmed)) return;
+                    restoredAt = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.CHINA)
+                            .format(Instant.ofEpochMilli(saved.time).atZone(ZoneId.of("Asia/Shanghai")));
+                    stale = true;
+                    snapshot = saved.data;
+                    render();
+                });
+            });
+        });
+    }
+
+    private String freshnessLabel() {
+        if (restoredAt.isEmpty()) return offline ? "更新失败 · 正在显示上次数据，请刷新" : "上次数据 · 正在更新";
+        return restoredAt + (offline ? " 的数据 · 更新失败，请刷新" : " 的数据 · 正在更新");
+    }
+
     private void load() {
+        cancelRestore();
         bridge.cancel();
         clearContent();
         inBrowser = false;
@@ -272,6 +332,7 @@ final class NativeWorkspace {
             spinner.setContentDescription("正在加载" + page.title());
             loading.addView(spinner);
             scroll = host.showPanel(loading);
+            if (key != null) restorePage(key);
         }
         Map<String, Object> query = new HashMap<>();
         if (page.monthly()) query.put("month", YearMonth.from(page.date).toString());
@@ -279,16 +340,32 @@ final class NativeWorkspace {
         bridge.send(page.route, query, result -> {
             if (result == null || !result.optBoolean("ok")) {
                 int status = result == null ? 0 : result.optInt("status");
-                if (stale && (status == 0 || status == 408 || status >= 500)) {
+                boolean temporary = status == 0 || status == 408 || status >= 500;
+                if (stale && temporary) {
                     offline = true;
-                    if (freshness != null) freshness.setText("更新失败 · 正在显示上次数据，请刷新");
+                    if (freshness != null) freshness.setText(freshnessLabel());
                     return;
                 }
-                forgetSavedPages();
+                if (!temporary) {
+                    forgetSavedPages();
+                    if (status == 401 || status == 403 || status == 404) host.previousPages.erase();
+                }
                 clearContent();
+                offline = temporary;
                 if (dialog != null) dialog.dismiss();
                 showFailure(result);
                 return;
+            }
+            cancelRestore();
+            if (key != null) {
+                String freshScope = PreviousPages.scope(result);
+                if (!scope.isEmpty() && !scope.equals(freshScope)) {
+                    snapshots.clear();
+                    thumbnails.clear();
+                    if (dialog != null) dialog.dismiss();
+                }
+                scope = freshScope;
+                host.previousPages.save(key, result);
             }
             snapshots.save(key, result);
             if (stale) {
@@ -346,7 +423,7 @@ final class NativeWorkspace {
         boolean overview = page.route.equals("overview");
         LinearLayout panel = host.panel(20);
         if (stale) {
-            freshness = host.text(offline ? "更新失败 · 正在显示上次数据，请刷新" : "上次数据 · 正在更新", 13, host.muted, false);
+            freshness = host.text(freshnessLabel(), 13, host.muted, false);
             add(panel, freshness, 0);
         }
         if (page.route.equals("network")) {
@@ -643,8 +720,9 @@ final class NativeWorkspace {
         }
         JSONArray agenda = snapshot.optJSONArray("agenda");
         if (agenda != null) {
-            section(panel, "工作排期", "全部排期", "calendar");
-            if (agenda.length() == 0) add(panel, host.text("今天暂无安排", 15, host.muted, false), 8);
+            boolean previousDay = stale && !WorkspaceDates.today().toString().equals(snapshot.optString("date"));
+            section(panel, previousDay ? "上次排期" : "工作排期", "全部排期", "calendar");
+            if (agenda.length() == 0) add(panel, host.text(previousDay ? "当日暂无安排" : "今天暂无安排", 15, host.muted, false), 8);
             for (int i = 0; i < Math.min(3, agenda.length()); i++) add(panel, row(agenda.optJSONObject(i)), 0);
         }
         String title = snapshot.optString("subtitle");
@@ -1140,6 +1218,7 @@ final class NativeWorkspace {
     void editingEnded(boolean refresh, LocalDate day) {
         editor = null;
         if (refresh || resumeAfterEdit) {
+            if (refresh) host.previousPages.erase();
             forgetSavedPages();
             resumeAfterEdit = false;
             if (day != null) page.date = day;

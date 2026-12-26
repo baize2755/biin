@@ -30,7 +30,9 @@ final class SyntheticWebView extends WebView {
     boolean draft;
     int moduleOpens, generated;
     boolean guideAvailable = true;
-    private String lastId;
+    private String lastId, identityId;
+    boolean holdIdentity;
+    int identityCalls;
     private boolean firstPoll;
     private JSONObject failure;
 
@@ -65,6 +67,11 @@ final class SyntheticWebView extends WebView {
         String args = source.substring(source.indexOf(REQUEST) + REQUEST.length());
         int start = args.indexOf(PAYLOAD);
         JSONArray header = new JSONArray("[" + args.substring(0, start) + "]");
+        if (header.getString(1).equals("cacheIdentity")) {
+            identityId = header.getString(0);
+            identityCalls++;
+            return;
+        }
         lastId = header.getString(0);
         action = header.getString(1);
         firstPoll = true;
@@ -77,6 +84,9 @@ final class SyntheticWebView extends WebView {
     }
 
     private String take(String source) throws JSONException {
+        if (identityId != null && source.contains(identityId)) {
+            return JSONObject.quote(holdIdentity ? "" : fixture.getJSONObject("cacheIdentity").toString());
+        }
         assertTrue(source.contains(lastId));
         if (firstPoll || action.equals(holdNext)) {
             firstPoll = false;

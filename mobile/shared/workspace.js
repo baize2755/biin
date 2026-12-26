@@ -279,7 +279,7 @@
   const writes = new Set(['createLead', 'createEvent', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
   let documentActor, projectOpening = false;
@@ -657,6 +657,40 @@
     return {};
   }
 
+  // Cold starts use the small same-origin session response. No account
+  // identifier, grants, credential or unfiltered record leaves the document.
+  const retained = new Set(['overview', 'projects', 'project', 'entries', 'calendar', 'contracts']);
+  function checkActor(actor) {
+    if (actor?.source !== 'local' || typeof actor.id !== 'string' || !actor.id ||
+        (documentActor && documentActor !== actor.id)) throw failure(401, '账号已变化，请重新登录。');
+    documentActor = actor.id;
+  }
+
+  async function localViewScope(actor) {
+    const grants = [actor.roles, actor.permissions, actor.clientIds, actor.supplierIds];
+    if (actor.isWorkspaceOwner !== true || !grants.every(list => Array.isArray(list) &&
+        list.every(item => typeof item === 'string')) || !actor.roles.includes('admin') ||
+        actor.roles.some(role => role === 'employee' || role === 'contractor') ||
+        !['finance.read', 'settings.manage', 'accounts.manage', 'procurement.approve']
+          .every(right => actor.permissions.includes(right)) ||
+        !window.location.origin.startsWith('https://')) return '';
+    try {
+      return await cityScope(['biin-native-view-v1',actor.id,actor.userId,actor.username,
+        actor.isWorkspaceOwner,...grants.map(list => [...list].sort())]);
+    } catch { return ''; }
+  }
+
+  async function cacheIdentity(signal) {
+    const send = window.filmledger?.workspaceFetch || window.fetch.bind(window);
+    const response = await send('/ledger/auth/me', {
+      method:'GET', credentials:'same-origin', mode:'same-origin', cache:'no-store', redirect:'error', signal
+    });
+    if (!response.ok) throw failure(response.status, '暂时无法核对工作室。');
+    const value = await response.json();
+    checkActor(value.authenticated === true && value.actor);
+    return { cacheScope:await localViewScope(value.actor) };
+  }
+
   async function loadNative(signal, action, input) {
     const { month, revision } = input;
     if (['overview', 'entries', 'tax', 'markTax', 'taxCalendar'].includes(action) && !/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)) {
@@ -671,6 +705,14 @@
       throw failure(401, '账号已变化，请重新登录。');
     }
     documentActor = actor.id;
+    const result = await readAction(signal, action, input, actor);
+    if (!retained.has(action)) return result;
+    const cacheScope = actor.source === 'local' ? await localViewScope(actor) : '';
+    return { ...result, cacheScope };
+  }
+
+  async function readAction(signal, action, input, actor) {
+    const { month, revision } = input;
     const has = permission => actor.permissions.includes(permission);
     const admin = Array.isArray(actor.roles) && actor.roles.includes('admin') &&
       ['settings.manage', 'accounts.manage', 'finance.read', 'procurement.approve'].every(has);
@@ -873,11 +915,13 @@
     const { signal } = job.controller;
     const timeout = setTimeout(() => job.controller.abort(), 28000);
     try {
-      for (let i = 0; i < 80 && !workspace() && !signal.aborted; i++) {
-        await new Promise(resolve => setTimeout(resolve, 100));
+      if (action !== 'cacheIdentity') {
+        for (let i = 0; i < 80 && !workspace() && !signal.aborted; i++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (!workspace() || signal.aborted) throw failure(503, '工作台仍在加载，请刷新。');
       }
-      if (!workspace() || signal.aborted) throw failure(503, '工作台仍在加载，请刷新。');
-      const result = await loadNative(signal, action, input);
+      const result = action === 'cacheIdentity' ? await cacheIdentity(signal) : await loadNative(signal, action, input);
       if (signal.aborted) throw failure(408, '请求已超时，请刷新核对。');
       if (writes.has(action)) window.dispatchEvent(new CustomEvent('biin-mobile-saved', { detail: action }));
       job.result = JSON.stringify(reply({ title: titles[action] || '', ...result }));
