@@ -12,7 +12,7 @@ const pending = () => ({paid:false});
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const seconds = () => Math.floor(Date.now() / 1000);
 const nonce = () => randomBytes(16).toString('hex');
-const subject = '柏应协作网络会员服务';
+const subject = order => order.kind === 'credits' ? '柏应企业服务点' : '柏应协作网络会员服务';
 const matches = (value, expression) => typeof value === 'string' && expression.test(value);
 const publicPem = /^-----BEGIN (?:RSA )?PUBLIC KEY-----/;
 const privatePem = /^-----BEGIN (?:(?:EC|RSA) )?PRIVATE KEY-----/;
@@ -140,7 +140,7 @@ function aliForm(config, keys, method, content) {
 function aliCreate(order, config, keys) {
   const app = order.platform === 'android';
   const form = aliForm(config, keys, app ? 'alipay.trade.app.pay' : 'alipay.trade.page.pay', {
-    subject, out_trade_no:order.id, product_code:app ? 'QUICK_MSECURITY_PAY' : 'FAST_INSTANT_TRADE_PAY',
+    subject:subject(order), out_trade_no:order.id, product_code:app ? 'QUICK_MSECURITY_PAY' : 'FAST_INSTANT_TRADE_PAY',
     ...(app ? {seller_id:config.sellerId} : {}),
     total_amount:Math.floor(order.amountCents/100) + '.' + String(order.amountCents % 100).padStart(2,'0'),
     time_expire:chinaTime(expiry(order)).replace('T',' '), passback_params:aliBinding(order, config)
@@ -196,7 +196,7 @@ async function wxCall(config, keys, path, data) {
 async function wxCreate(order, config, keys) {
   const app = order.platform === 'android';
   const prepay = await wxCall(config, keys, '/v3/pay/transactions/' + (app ? 'app' : 'native'), {
-    appid:config.appId, mchid:config.mchId, out_trade_no:order.id, description:subject, notify_url:config.notifyUrl,
+    appid:config.appId, mchid:config.mchId, out_trade_no:order.id, description:subject(order), notify_url:config.notifyUrl,
     amount:{total:order.amountCents,currency:'CNY'}, time_expire:chinaTime(expiry(order)) + '+08:00'
   });
   if (!app) {
@@ -297,7 +297,7 @@ async function appleCheck(order, config, keys, proof) {
   const response = await request(origin + '/inApps/v1/transactions/' + proof.transactionId,
     {headers:{Authorization:bearer(config, keys)}});
   const tx = verifiedReceipt(JSON.parse(response.body).signedTransactionInfo, keys.root, true);
-  requireMatch(tx.environment === (storeSandbox ? 'Sandbox' : 'Production') && tx.type === 'Non-Renewing Subscription'
+  requireMatch(tx.environment === (storeSandbox ? 'Sandbox' : 'Production') && tx.type === (order.kind === 'credits' ? 'Consumable' : 'Non-Renewing Subscription')
     && tx.bundleId === config.bundleId && tx.productId === order.productId && tx.transactionId === proof.transactionId
     && tx.appAccountToken?.toLowerCase() === accountToken(order.id)
     && tx.currency === 'CNY' && tx.price === order.amountCents*10 && tx.quantity === 1
@@ -315,7 +315,7 @@ async function huaweiCheck(order, config, keys, proof) {
   const result = JSON.parse(response.body);
   requireMatch(result.responseCode === '0');
   const tx = verifiedReceipt(result.jwsPurchaseOrder, keys.root, false);
-  requireMatch(tx.environment === (storeSandbox ? 'SANDBOX' : 'NORMAL') && tx.productType === '3'
+  requireMatch(tx.environment === (storeSandbox ? 'SANDBOX' : 'NORMAL') && tx.productType === (order.kind === 'credits' ? '0' : '3')
     && tx.applicationId === config.appId && tx.productId === order.productId && tx.developerPayload === order.id
     && tx.purchaseOrderId === proof.purchaseOrderId && tx.purchaseToken === proof.purchaseToken
     && tx.currency === 'CNY' && tx.price === order.amountCents && (tx.quantity === undefined || tx.quantity === 1)

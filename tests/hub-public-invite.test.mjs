@@ -17,6 +17,9 @@ import {createEdge} from '../deploy/cloud/front.mjs';
 for(const promote of [false,true])test((promote?'旧本机中台绑定协作域':'双域中台')+'，预留、重发和恢复邀请均可由独立工作台通过签名域接入',async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'biin-join-'));
   const signed=new URL('https://network.example.test:9443'),admin=new URL('https://admin.example.test:9443');
+  const oldEnv=process.env;
+  process.env={...oldEnv,BIIN_ENROLLMENT_ORIGIN:signed.origin};
+  t.after(()=>{process.env=oldEnv});
   const env={BAOYING_ORIGIN:signed.origin,BAOYING_ADMIN_ORIGIN:admin.origin,BAOYING_PRIVATE_ADMIN:'1',
     BAOYING_DATA_DIR:path.join(dir,'network'),BAOYING_PORT:'8790'};
   let hub,backend,edge;

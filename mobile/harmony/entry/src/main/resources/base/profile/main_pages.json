@@ -13,6 +13,7 @@
     "pages/Drive",
     "pages/OpcNetwork",
     "pages/NetworkEnrollment",
+    "pages/ServiceBilling",
     "pages/Partnerships",
     "pages/JointFinance",
     "pages/TaxReminders",

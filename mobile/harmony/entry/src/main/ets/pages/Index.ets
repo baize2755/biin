@@ -2248,6 +2248,8 @@ struct Index {
       if (this.canUseWorkspaceSettings()) { this.WorkbenchModule('settings', '公司资料', '品牌与账套偏好') }
       if (this.canUseCollaboration() && app.client.session.isWorkspaceOwner) {
         EnterpriseEntry({ scene: 'settings' })
+        LedgerMenuRow({ title: '服务点与订单', subtitle: '余额、计费标准与开票记录',
+          onChoose: () => { this.openNative('pages/ServiceBilling'); } })
       }
       if (this.permissions.includes('accounts.manage')) { this.WorkbenchModule('accounts', '账号与权限', '角色与授权范围') }
       if (this.canUseCollaboration()) { this.WorkbenchModule('website', '门户网站', '设置工作室主页') }

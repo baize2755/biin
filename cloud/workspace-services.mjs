@@ -76,7 +76,7 @@ export function workspaceServices({store,root,safe,opc,query,canReport=()=>false
     const recovery=affected.length&&binding?.revision?
       {origin:binding.origin,code:binding.code,revision:binding.revision,providers:affected}:null;
     return {qcc:{...service('qcc',!!data.credentials),prices:data.prices??{local:{},hub:{}}},
-      doubao:service('doubao',localAIConfigured()),...(grants?{grants}:{}),
+      doubao:service('doubao',localAIConfigured()),...(grants?{grants}:{}),...(grants?.billing?{billing:grants.billing}:{}),
       ...(notice?{notice}:{}),...(recovery?{recovery}:{})};
   }
   function aiProblem(){

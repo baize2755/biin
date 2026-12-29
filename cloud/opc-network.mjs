@@ -47,7 +47,7 @@ async function hubRequest(origin,route,op,envelope){
  const probe=route==='/health';
  // Timeouts bound a single attempt. Never replay a chargeable or mutating operation.
  const large=['cost','costFile','finance'].includes(op)||op==='providers'&&envelope?.data?.action==='use';
- const timeout=op==='enroll'?50000:large?240000:op==='releases/file'?60000:12500;
+ const timeout=op==='enroll'||op==='providers'&&envelope?.data?.action==='billing'?50000:large?240000:op==='releases/file'?60000:12500;
  const options={agent:false,method:probe?'GET':'POST',headers:probe?{}:{'content-type':'application/json'},signal:AbortSignal.timeout(timeout)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
  if(!local){
@@ -97,6 +97,17 @@ export async function recoveryOrigin(previous,invitation,check=origin=>hubReques
 const empty=()=>({connected:false,origin:'',me:null,members:[],orders:[],canInvite:false});
 export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,exclusive}){
  const file=path.join(root,'opc-connection.bin');
+ // The official client only opens a new trust relationship with an installed
+ // origin. Keep both deployed TLS ports. A URL in an invitation is not a trust root.
+ function trusted(origin){
+   const site=validateOrigin(origin);
+   const configured=process.env.BIIN_ENROLLMENT_ORIGIN;
+   const allowed=configured?[validateOrigin(configured)]:['https://hub-biin.bzhome.site:9443','https://hub-biin.bzhome.site'];
+   const local=!process.env.BAICE_PUBLIC_ORIGIN||/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(process.env.BAICE_PUBLIC_ORIGIN);
+   if(site.startsWith('http:')&&local)return site;
+   if(!allowed.includes(site)||site.startsWith('http:'))fail('此地址不属于工作台信任的协作中台，未发送资料。请核对官方邀请。',403);
+   return site;
+ }
  const seal=cloudSecretStorage(bridgeToken);
  const personal=()=>store.sqlite?personalCalendar(store):[];
  // Re-publishing a profile must not briefly erase previously accepted work days.
@@ -206,7 +217,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
  async function handle({method,path:route,body,actor},background=false){
   const support=route==='/opc/enroll'&&body?.action==='support';
   if(actor?.source!=='local'||(!support&&!actor.roles?.includes('admin')))fail('仅限工作台管理员。',403);
-  const match=route.match(/^\/opc\/(state|partners|connection|enroll|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
+  const match=route.match(/^\/opc\/(state|partners|connection|enroll|billing|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
   if(!match)fail('无此协作入口。',404);
   const routeName=match[1],compact=routeName==='partners',restoring=routeName==='restore';
   const op=compact?'state':restoring||routeName==='replace'?'join':routeName;
@@ -214,10 +225,16 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   let c=read(),data;
   const active=c?.code&&!c.revoked;
   if(op==='connection')return active?summary(c):null;
+  if(op==='billing'){
+   if(!active)fail('请先接入协作网络。',409);
+   if(!['status','accept','order','verify','invoice'].includes(body?.action))fail('请核对服务点操作。');
+   if(body.action!=='status'&&body.expectedCode!==c.code)fail('工作室已变化，请刷新账单后核对柏应号。',409);
+   return callProvider({action:'billing',request:body},providerKey(c));
+  }
   if(op==='enroll'){
    if(!body||typeof body.action!=='string')fail('请核对开通步骤。');
    if(active&&!['support','catalog','activate'].includes(body.action))fail('工作台已加入，无需再次开通。',409);
-   const origin=validateOrigin(active?c.origin:process.env.BIIN_ENROLLMENT_ORIGIN||'https://hub-biin.bzhome.site:9443');
+   const origin=trusted(active?c.origin:process.env.BIIN_ENROLLMENT_ORIGIN||'https://hub-biin.bzhome.site:9443');
    const prior=c?.code?c:c?.old||oldBudget();
    if(!active&&prior?.code&&!['support','catalog'].includes(body.action))fail('已有柏应号，请恢复原号，无需再次开通。',409);
    // Persist before sending. A lost reply or interrupted device must never lose
@@ -259,7 +276,8 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
    if(routeName!=='join')confirmIdentity(body,previous);
    else if(active)fail('工作台已接入，请刷新。',409);
    const {ticket,origin:invited}=readInvite(body.invitation);
-   const origin=restoring?await recoveryOrigin(previous.origin,invited):invited;
+   if(!restoring)trusted(invited);
+   const origin=restoring?await recoveryOrigin(trusted(previous.origin),invited):invited;
    data=clean('join',restoring?{ticket,restore:previous.code}:{ticket,name:body.name,city:body.city});
    c=prepareJoin(c,previous?.code?archive(previous):null,origin,ticket);
    // Only an explicit restore can carry the previous membership's opt-in.
@@ -502,11 +520,13 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
  async function callProvider(data,identity){
    const c=read();
    if(!identity||identity!==providerIdentity())fail('请使用主账号打开「公司与设置 → 企业核验与服务来源」，核对柏应号并恢复授权。',403);
+   trusted(c.origin);
    const envelope=memberPacket(c,'providers',data);
    if(Buffer.byteLength(JSON.stringify(envelope))>12*1024*1024)fail('中台单次传输上限为 12 MB，请分批选择。',413);
    try{
      const result=await remote(c.origin,'providers',envelope);
-     if(identity!==providerIdentity()||(data.action==='grants'&&result?.grants?.code!==c.code))
+     if(identity!==providerIdentity()||(data.action==='grants'&&result?.grants?.code!==c.code)||
+        (data.action==='billing'&&['status','invoice','accept'].includes(data.request.action)&&result?.code!==c.code))
        fail('柏应号与当前授权不一致，请重新核对接入身份。',403);
      return result;
    }catch(error){

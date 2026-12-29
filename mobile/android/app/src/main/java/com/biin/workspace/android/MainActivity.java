@@ -636,7 +636,7 @@ public final class MainActivity extends Activity {
         group(panel, "账务与设置", new String[][]{
                 {"accounts", "账号与权限"}, {"invoices", "发票"}, {"people", "人员"},
                 {"assets", "资产"}, {"reports", "财报"}, {"tax-desk", "税务与月结"}, {"settings", "设置"},
-                {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"},
+                {"billing", "服务点与订单"}, {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"},
                 {"updates", "版本更新"}, {"guide", "使用指南"}});
         Button support = button("帮助与反馈", false);
         support.setOnClickListener(v -> { if (screens != null) screens.support(); });

@@ -219,6 +219,7 @@ test('旧工作台只向已保存的协作域核实端口变更，接回原号�
  const hub=open();
  const {address,request}=await serve(t,hub);
  const {default:dns}=await import('node:dns/promises');
+ process.env.BIIN_ENROLLMENT_ORIGIN=previous;
  const {createOpcNetwork}=await import('../cloud/opc-network.mjs');
  const {cloudSecretStorage}=await import('../cloud/secrets.mjs');
  const seen=[];

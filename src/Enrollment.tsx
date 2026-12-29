@@ -36,11 +36,11 @@ async function documentPhoto(file:File){
   throw Error('请裁剪证件区域后重试。');
  }finally{image.close()}
 }
-function isNative(){
+export function isNative(){
  const ua=navigator.userAgent;
  return 'BiinMobile' in window||/BIINMobile\/|BIIN-Harmony|ArkWeb|; wv\)/i.test(ua)||(/iPhone|iPad|iPod/.test(ua)&&/AppleWebKit/.test(ua)&&!/Safari\//.test(ua));
 }
-function Receipt({order}:{order:Order}){
+export function Receipt({order}:{order:Order}){
  const code=order.payload?.codeUrl,url=order.payload?.url;
  if(code&&/^weixin:\/\/wxpay\/bizpayurl\?[A-Za-z0-9_.~%=&+-]{1,512}$/.test(code)){
   const qr=QRCode(0,'M');qr.addData(code);qr.make();

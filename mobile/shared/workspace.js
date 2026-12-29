@@ -279,7 +279,7 @@
   const writes = new Set(['createLead', 'createEvent', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
   let documentActor, projectOpening = false;
@@ -685,6 +685,95 @@
     }
   }
 
+  // Project only the owning workspace's on-screen fields. Never cache these replies,
+  // move merchant secrets into the bridge or infer settlement from a client callback.
+  let billingWrite = false;
+  async function billing(signal, input, owner) {
+    if (!owner) throw failure(403);
+    const { action, platform, revision, confirmed, orderId, channel, planId, requestId, page = 0 } = input;
+    const invalid = () => failure(400);
+    const string = x => typeof x === 'string' ? x : '';
+    const positive = x => Number.isSafeInteger(x) && x > 0;
+    const channels = platform === 'ios' ? ['apple'] : platform === 'android' ? ['wechat', 'alipay'] : [];
+    if (!channels.length) throw invalid();
+    const body = { action, platform };
+    const write = action !== 'status';
+    if (write) {
+      if (!/^[1-9][0-9]{5}$/.test(string(input.expectedCode))) throw invalid();
+      body.expectedCode = input.expectedCode;
+    }
+    if (write && (billingWrite || joining || !canLeave() || signal.aborted)) throw failure(409);
+    switch (action) {
+      case 'status':
+        if (!Number.isSafeInteger(page) || page < 0) throw invalid();
+        body.page = page;
+        break;
+      case 'order':
+      case 'accept':
+        if (confirmed !== true || !Number.isSafeInteger(revision)) throw invalid();
+        Object.assign(body, { revision, confirmed });
+        if (action === 'order') {
+          if (!channels.includes(channel) || !string(planId) || !uuid.test(string(requestId))) throw invalid();
+          Object.assign(body, { planId, channel, requestId });
+        }
+        break;
+      case 'verify':
+        if (!/^[a-f0-9]{32}$/.test(string(orderId))) throw invalid();
+        body.orderId = orderId;
+        if (platform === 'ios') {
+          if (!/^\d{1,30}$/.test(string(input.proof?.transactionId))) throw invalid();
+          body.proof = {transactionId:input.proof.transactionId};
+        }
+        break;
+      case 'invoice': {
+        const {title, taxId, email} = input;
+        if (confirmed !== true || platform !== 'android' || !string(orderId) || !string(title).trim() ||
+            !string(email).trim() || typeof taxId !== 'string' || (taxId && !/^[0-9A-Z]{18}$/.test(taxId))) throw invalid();
+        Object.assign(body, {orderId,title,taxId,email,confirmed});
+        break;
+      }
+      default: throw invalid();
+    }
+    function order(x, includePayload = false) {
+      const result = {id:string(x.id), channel:string(x.channel), platform:string(x.platform), planId:string(x.planId),
+        productId:string(x.productId), amountCents:x.amountCents, points:x.points, revision:x.revision,
+        appAccountToken:string(x.appAccountToken || x.payload?.appAccountToken), sandbox:x.sandbox === true || x.payload?.sandbox === true};
+      if (includePayload) {
+        if (result.platform !== platform || result.channel !== channel || result.planId !== planId ||
+            !/^[a-f0-9]{32}$/.test(result.id) || !positive(result.amountCents) || !positive(result.points)) throw failure(409);
+        const keys = channel === 'apple' ? ['productId','appAccountToken'] : channel === 'alipay' ? ['orderInfo'] :
+          ['appId','partnerId','prepayId','packageValue','nonceStr','timeStamp','sign'];
+        result.payload = Object.fromEntries(keys.map(k => [k,string(x.payload?.[k])]));
+      }
+      return result;
+    }
+    if (write) billingWrite = true;
+    try {
+      const data = await call(signal, 'opc/billing', body);
+      if (signal.aborted) throw failure(408);
+      if (action === 'verify') return {paid:data.paid === true, closed:data.closed === true};
+      if (action === 'order') return {billingOrder:order(data.order, true)};
+      if (!Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.balance) ||
+          !Number.isSafeInteger(data.held) || typeof data.free !== 'boolean' || typeof data.accepted !== 'boolean' ||
+          !/^[1-9][0-9]{5}$/.test(string(data.code))) throw failure(409);
+      const names = {doubao:'豆包',search:'工商信息',fuzzy:'模糊搜索',identity:'客户身份识别',verify:'企业核验',risk:'风险排查'};
+      const rates = Object.entries(names).map(([key,label]) => ({label,value:data.free ? '免费' :
+        positive(data.rates?.[key]) ? data.rates[key] + ' 点 / 次' : '暂不可用'}));
+      const orders = data.orders.map(row => ({ ...order(row), title:string(row.title), kind:string(row.kind),
+        date:localDate(row.created), amount:fen(row.amountCents), status:string(row.status),
+        invoiceStatus:string(row.invoice?.status), invoiceNumber:string(row.invoice?.number), invoiceNote:string(row.invoice?.note) }));
+      const ledger = data.ledger.filter(item => Number.isSafeInteger(item?.delta)).map(item =>
+        ({id:string(item.id), date:localDate(item.created), description:string(item.description), delta:item.delta}));
+      return {billing:{ code:data.code, enabled:data.enabled === true, free:data.free, accepted:data.accepted, balance:data.balance, held:data.held,
+        revision:data.revision, channels:channels.filter(c => data.channels?.includes(c)), rates, orders, ledger,
+        plans:data.plans.filter(x => string(x?.id) && positive(x.points) && positive(x.amountCents))
+          .map(x => ({id:x.id, title:string(x.title), points:x.points, amountCents:x.amountCents, productId:string(x.productId)})),
+        pending:data.pending ? order(data.pending) : undefined, hasMore:data.hasMore === true }};
+    } finally {
+      if (write) billingWrite = false;
+    }
+  }
+
   function joinFields(input) {
     const value = key => typeof input[key] === 'string' ? input[key].trim() : '';
     const invitation = value('invitation'), name = value('name'), city = value('city');
@@ -852,6 +941,7 @@
         try { return await reportDraft(signal, input.id); }
         finally { projectOpening = false; }
       }
+      case 'billing': return billing(signal, input, canReport);
       case 'enroll': return enrollment(signal, input, admin);
       case 'network': {
         if (!admin) throw failure(403, '请由工作室管理员查看协作网络。');
@@ -1014,7 +1104,7 @@
 
   async function runRequest(job, action, input) {
     const { signal } = job.controller;
-    const timeout = setTimeout(() => job.controller.abort(), action === 'enroll' ? 56000 : 28000);
+    const timeout = setTimeout(() => job.controller.abort(), ['billing','enroll'].includes(action) ? 56000 : 28000);
     try {
       if (action !== 'cacheIdentity') {
         for (let i = 0; i < 80 && !workspace() && !signal.aborted; i++) {
@@ -1027,6 +1117,15 @@
       if (writes.has(action)) window.dispatchEvent(new CustomEvent('biin-mobile-saved', { detail: action }));
       job.result = JSON.stringify(reply({ title: titles[action] || '', ...result }));
     } catch (error) {
+      if (action === 'billing') {
+        const status = error.status || 503;
+        const message = status === 401 ? '请重新登录工作台。' : status === 403 ? '请使用工作室主账号，核对协作网络授权。' :
+          status === 404 ? '请确认工作台与中台已升级并支持服务点。' : status === 400 ? '请核对资料与订单后重试。' :
+          status === 409 ? '请刷新服务点与订单，确认工作室、价格与未完成订单。' :
+          '暂时无法核对，请检查协作网络连接。已付款请勿重复支付。';
+        job.result = JSON.stringify(reply({ok:false, status, error:message}));
+        return;
+      }
       if (action === 'enroll') {
         const status = error.status || 503;
         const message = status === 404 ? '当前工作台尚未开放自助开通，请联系管理员。' :
@@ -1058,7 +1157,7 @@
   function request(id, action, input) {
     if (!uuid.test(id) || requests.has(id) || requests.size >= 12 || !input || typeof input !== 'object' ||
         (!Object.hasOwn(titles, action) && !writes.has(action))) return 0;
-    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), action === 'enroll' ? 70000 : 45000) };
+    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), ['billing','enroll'].includes(action) ? 70000 : 45000) };
     requests.set(id, job);
     runRequest(job, action, input);
     return 1;

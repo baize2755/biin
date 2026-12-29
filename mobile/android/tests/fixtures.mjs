@@ -123,6 +123,38 @@ const window = {
       return Response.json({ summary: '核对拍摄主题和交付时间。', canAsk: true, ai });
     }
     if (options.method === 'POST') {
+      if (route === 'opc/billing') {
+        assert.equal(options.cache, 'no-store');
+        assert.equal(options.credentials, 'same-origin');
+        const input = JSON.parse(options.body);
+        if (input.action !== 'status') assert.equal(input.expectedCode,'100001');
+        const id = 'a'.repeat(32);
+        const plan = {id:'credit',points:1000,amountCents:1800,title:'1000 服务点',productId:'biin.studio.credits'};
+        const order = {...plan,id,planId:plan.id,platform:input.platform,channel:input.channel,revision:8,
+          appAccountToken:'abababab-abab-abab-abab-abababababab',private:'secret',
+          payload:{appAccountToken:'abababab-abab-abab-abab-abababababab',productId:plan.productId,signature:'secret'}};
+        if (input.action === 'invoice') {
+          assert.equal(input.platform,'android');
+          assert.equal(input.confirmed,true);
+          assert.equal(input.taxId,'');
+          assert.equal(input.private,undefined);
+        }
+        if (input.action === 'verify') {
+          assert.equal(input.paid,undefined);
+          if (input.platform === 'ios') assert.deepEqual(input.proof,{transactionId:'100'});
+          else assert.equal(input.proof,undefined);
+          return Response.json({paid:false});
+        }
+        if (input.action === 'order') {
+          assert.equal(input.confirmed,true);
+          assert.equal(input.amountCents,undefined);
+          return Response.json({order});
+        }
+        return Response.json({code:'100001',enabled:true,free:false,revision:8,accepted:false,balance:1256,held:24,
+          rates:{doubao:10,verify:120},channels:['wechat','alipay','apple','huawei'],plans:[plan],hasMore:false,
+          orders:[{...order,channel:'wechat',platform:'android',status:'paid',kind:'credits',created:Date.parse(date),
+            invoice:{status:'none',private:'secret'}}],ledger:[{id:'row',delta:-10,description:'豆包助手',created:Date.parse(date)}]});
+      }
       if (route === 'opc/enroll') {
         assert.equal(options.cache, 'no-store');
         assert.equal(options.credentials, 'same-origin');
@@ -212,6 +244,36 @@ for (const old of [{ previous: { origin: 'https://former.example.org' } }, { rev
   assert.ok(!JSON.stringify(state).includes('former.example.org'));
   await request('joinNetwork', { confirmed: true }, 409);
 }
+const bill = (action, fields = {}, status = 200) => request('billing', {platform:'ios', expectedCode:'100001', action, ...fields}, status);
+responses.billing = await bill('status',{platform:'android'});
+assert.equal(responses.billing.cacheScope,undefined);
+assert.equal(responses.billing.billing.ledger[0].delta,-10);
+assert.equal(JSON.stringify(responses.billing).includes('secret'),false);
+assert.deepEqual(responses.billing.billing.channels,['wechat','alipay']);
+assert.deepEqual((await bill('status')).billing.channels,['apple']);
+const selection = {revision:8,planId:'credit',requestId:randomUUID(),confirmed:true,channel:'apple',amountCents:1};
+await bill('order',{...selection,expectedCode:''},400);
+await bill('order',{...selection,confirmed:false},400);
+await bill('order',{...selection,channel:'wechat'},400);
+await bill('order',{...selection,platform:'android'},400);
+const issued = await bill('order',selection);
+assert.equal(issued.billingOrder.amountCents,1800);
+assert.equal(JSON.stringify(issued).includes('secret'),false);
+const check = {orderId:issued.billingOrder.id,paid:true,proof:{transactionId:'100',ignored:true}};
+assert.equal((await bill('verify',check)).paid,false);
+assert.equal((await bill('verify',{...check,platform:'android'})).paid,false);
+await bill('verify',{orderId:issued.billingOrder.id},400);
+const invoiceApplication = {orderId:issued.billingOrder.id,title:'示例',taxId:'',email:'test@example.org',confirmed:true};
+await bill('invoice',invoiceApplication,400);
+await bill('invoice',{...invoiceApplication,platform:'android',taxId:'invalid'},400);
+await bill('invoice',{...invoiceApplication,platform:'android',confirmed:false},400);
+await bill('invoice',{...invoiceApplication,platform:'android',private:'secret'});
+await bill('accept',{confirmed:false,revision:8},400);
+await bill('accept',{confirmed:true,revision:8});
+samples.info.identity.isWorkspaceOwner = false;
+await bill('status',{},403);
+await bill('order',selection,403);
+samples.info.identity.isWorkspaceOwner = true;
 const enrollment = (action, fields = {}, status = 200) => request('enroll', {platform:'ios', action, ...fields}, status);
 await enrollment('catalog', {}, 409);
 await enrollment('delivered', {}, 403);

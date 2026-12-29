@@ -24,6 +24,29 @@ enum EnrollmentChecks {
             let candidate = try order(patch)
             precondition(!candidate.matches(plan))
         }
+        let offer = CreditPlan(id:"credits", title:"服务点", productId:"biin.credits", amountCents:1800, points:1000)
+        func credit(_ patch: [String:Any]) throws -> CreditOrder {
+            let fields: [String:Any] = [
+                "platform":"ios","channel":"apple","id":String(repeating:"b",count:32),
+                "planId":offer.id,"points":1000,"amountCents":1800,"productId":offer.productId,
+                "sandbox":false,"status":"paid","appAccountToken":token,
+                "payload":["productId":offer.productId, "appAccountToken":token]
+            ]
+            let json = try JSONSerialization.data(withJSONObject: fields.merging(patch) { _, new in new })
+            return try JSONDecoder().decode(CreditOrder.self,from:json)
+        }
+        let prior = try credit([:])
+        precondition(prior.permitsPurchase(offer,prior:nil) && prior.permitsPurchase(offer,prior:prior))
+        precondition(prior.invoiceDescription?.contains("Apple") == true)
+        for patch: [String:Any] in [
+            ["platform":"harmony"], ["channel":"wechat"], ["amountCents":1801], ["planId":"monthly"],
+            ["points":1001], ["productId":"biin.year"], ["sandbox":true], ["id":String(repeating:"f",count:32)],
+            ["payload":["appAccountToken":"bad","productId":offer.productId]]
+        ] {
+            let other = try credit(patch)
+            precondition(!other.permitsPurchase(offer,prior:prior))
+        }
+        precondition(NativeSnapshots.key("billing",month:"",id:"") == nil)
         let support = ContactChannels(email:"help@example.org", feishu:"https://example.feishu.cn/contact")
         precondition(support.mailURL?.scheme == "mailto" && support.feishuURL?.host == "example.feishu.cn")
         for bad in ["http://feishu.cn/", "https://feishu.cn.example.org", "https://foo@feishu.cn/", "javascript:alert(1)"] {

@@ -5,8 +5,9 @@ const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigit
 const roles={owner:'主管理员',manager:'成员管理员',observer:'只读管理员'};
 const states={invited:'待接单',accepted:'执行中',revision:'修改中',delivered:'待验收',approved:'待付款',paid:'待确认收款',settled:'已结清',declined:'已谢绝',cancelled:'已撤回'};
 const logNames={'bind-public':'绑定公网协作域名','hub.update.upload':'中台升级包验签通过','hub.update.cancel':'移除中台升级包','hub.update.apply':'确认中台升级','release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
-const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',admission:'入网与支付',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
+const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',admission:'入网与支付',billing:'账单与开票',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
 const icons={
+ billing:'M4 3h16v18l-4-2-4 2-4-2-4 2z M8 8h8 M8 13h6',
  admission:'M2 5h20v14H2z M2 10h20 M6 15h4',
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  members:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M8.5 3a4 4 0 1 0 .01 0 M16 4a4 4 0 0 1 0 7.5 M18 14a5 5 0 0 1 4 5v2',
@@ -29,7 +30,8 @@ let accessGeneration=0,managementOrigin=location.origin;
 const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='manager';
 // The operations console only uses local, fixed copy. No account, field or record is included.
 const tips={
- admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
+ billing:['账单与开票','按柏应号、订单号或渠道交易号查单。先在「服务定价」核对资质、单价和方案，再按需为工作室设置免扣点。','服务授权和费用是两项独立设置。开票、退款应先在原支付渠道办妥，再回中台登记。'],
+ admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有付费订单经支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
  link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
  setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
  activate:['开通运营账号','核对已指定的账号，连续两次输入同一个密码。密码用 12–128 位，包含英文字母和数字。','账号不属于你时，请联系签发人核对，不要继续激活。'],
@@ -251,9 +253,9 @@ async function begin(session){
  if(!session?.admin)return login();
  csrf=session.csrf;admin=session.admin;
  document.title='柏应 · 运营中台';
- root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services','admission'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
+ root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services','admission','billing'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>协作金额来自委托约定或成员登记。收款与开票请核对原渠道凭据。时间按北京时间显示。</footer></main></div>';
  byId('by-exit').onclick=async()=>{try{await api('/logout',{});login()}catch(e){toast(e.message,true)}};
- byId('by-refresh').onclick=refresh;
+ byId('by-refresh').onclick=()=>{if(!busy&&canLeaveTariff())void refresh()};
  await refresh();
 }
 async function refresh(){
@@ -261,7 +263,10 @@ async function refresh(){
  starting=true;const ticket=++generation;
  try{const result=await api('/state');if(ticket!==generation)return;data=result;render()}catch(e){if(ticket===generation)toast(e.message,true)}finally{if(ticket===generation)starting=false}
 }
-function nav(k){if(!(k in links)||!data)return;page=k;filter=search='';offset=0;render();window.scrollTo(0,0)}
+function canLeaveTariff(){
+ return !byId('by-tariff')?.hasAttribute('data-dirty')||confirm('服务定价尚未保存，要放弃修改吗？');
+}
+function nav(k){if(!(k in links)||!data||!canLeaveTariff())return;page=k;filter=search='';offset=0;render();window.scrollTo(0,0)}
 function btn(label,action,id='',kind=''){return '<button type="button" class="by-btn '+kind+'" data-act="'+action+'" data-id="'+html(id)+'">'+label+'</button>'}
 function table(labels,rows){
  if(!rows.length)return blank('暂无匹配记录');
@@ -324,6 +329,8 @@ function updateList(){
 const providerNames={doubao:'豆包',qcc:'企查查'};
 const sceneNames={search:'工商基础查询',fuzzy:'企业模糊搜索',verify:'企业信息核验',identity:'客户身份识别（KYC）',risk:'合作风险排查',report:'综合调查报告'};
 const serviceLogs={
+ 'billing.pricing':'更新服务定价','billing.free':'调整工作室计费','billing.refund':'登记服务点退款','billing.order':'创建充值订单','billing.paid':'充值已核验','billing.accept':'确认服务单价',
+ 'invoice.request':'申请开票','invoice.view':'查看开票信息','invoice.returned':'退回开票申请','invoice.issued':'登记已开票','service.debit':'服务扣点','service.release':'退回预留服务点',
  'provider-grant':'调整服务授权','provider-use-doubao':'使用中台豆包','provider-use-qcc':'使用中台企查查',
  'provider-qcc-save':'配置企查查','provider-qcc-clear':'停用企查查','provider-doubao-save':'配置豆包','provider-doubao-clear':'停用豆包'
 };
@@ -443,6 +450,7 @@ async function render(){
  byId('by-time').textContent='更新于 '+datestr(data.now);
  if(page==='overview')el.innerHTML=overview();
  else if(page==='accounts')el.innerHTML=accounts();
+ else if(page==='billing')await billingSettings(el);
  else if(page==='admission')await admissionSettings(el);
  else if(page==='services')await serviceSettings(el);
  else if(page==='releases'){
@@ -582,7 +590,8 @@ async function admissionSettings(el){
  const plan=p=>'<fieldset data-plan="'+html(p.id)+'">'+field('title','方案',p.title,'maxlength="20" required')+field('months','月数',p.months,'type="number" min="1" max="60" required')+
   field('price','原价（元）',(p.priceCents/100).toFixed(2),'type="number" step=".01" min=".01" max="99999.99" required')+
   field('discount','实付 %',p.discount,'type="number" step="1" min="1" max="100" required')+
-  field('apple','Apple 商品 ID',p.apple)+field('huawei','华为商品 ID',p.huawei)+'<output></output><button class="by-btn danger" type="button" data-remove>移除</button></fieldset>';
+  field('apple','Apple 商品 ID',p.apple)+field('appleCents','Apple 价（元）',p.appleCents?(p.appleCents/100).toFixed(2):'','type="number" min=".01" step=".01"')+
+  field('huawei','华为商品 ID',p.huawei)+field('huaweiCents','华为价（元）',p.huaweiCents?(p.huaweiCents/100).toFixed(2):'','type="number" min=".01" step=".01"')+'<output></output><button class="by-btn danger" type="button" data-remove>移除</button></fieldset>';
  function merchant(key){
   const existing=state.channels.find(r=>r.channel===key);
   modal('admission',titles[key],'<form class="by-admit" autocomplete="off"><p>只填写服务端凭据。保存后加密存放，页面不回显。更换凭据须填写整组。'+
@@ -634,7 +643,7 @@ async function admissionSettings(el){
     return '<button type="button" class="by-btn" data-gate="'+key+'">'+title+badge(!row?'配置':row.enabled?'已启用':'已停用',row?.enabled?'done':'quiet')+'</button>';
    }).join('')+'</div><p>仅保存凭据不会扣款。请先完成平台签约、商品配置与验收。停用后仍可核验原订单。</p>'+
    '<form id="ad-settings"><h3>开通方式</h3><div class="ad-options">'+[['invite','仅限邀请'],['free','免费开通'],['paid','按方案收费']].map(([mode,text])=>'<label class="ad-check"><input type="radio" name="mode" value="'+mode+'" '+(state.mode===mode?'checked':'')+'>'+text+'</label>').join('')+'</div>'+
-   '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。商店商品留空则该端不展示此方案，折后价格须与商店一致。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
+   '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。网页按折后价收费。启用服务计费后，移动端在折后价上增加 20% 并计入渠道佣金。请核对「账单与开票 → 服务定价」的佣金。商店实价须与对应商品一致，不会自动修改。未绑定商品或未填写实价时，该商店的加价方案不可用。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
    '<h3>资料识别与支持</h3><label class="ad-check"><input type="checkbox" name="ocr" '+(state.ocr?'checked':'')+'>允许用户单独同意后，用中台豆包提取证件名称</label><p>每天最多 100 次，每份工作台身份最多 3 次。请先配置豆包并核准资料处理范围。</p><div class="ad-contact">'+field('email','反馈邮箱',state.support.email,'type="email" required')+field('feishu','飞书联系链接（选填）',state.support.feishu,'type="url"')+'</div><button class="by-btn main">保存开通设置</button></form>'+
    '<h3>最近订单</h3><p>遇到异常请凭订单号到对应商户平台核实。不要让用户再次付款。这里只展示最近 100 笔。</p><div class="by-actions"><input id="ad-lookup" aria-label="入网订单号" placeholder="粘贴完整订单号" maxlength="32"><button class="by-btn" data-look="">核对订单</button></div>'+table(['订单号','名称 / 柏应号','渠道','周期','金额','时间','状态'],state.orders.map(r=>['<button class="by-btn" data-look="'+html(r.id)+'">'+html(r.id)+'</button>',pair(r.name,r.code),titles[r.channel],r.months+' 个月',money(r.amountCents),datestr(r.created),badge(rows[r.status],r.status==='paid'?'done':'wait')]));
   for(const b of panel.querySelectorAll('[data-look]'))b.onclick=()=>lookup(b.dataset.look||byId('ad-lookup').value.trim());
@@ -657,9 +666,207 @@ async function admissionSettings(el){
    if(mode!==state.mode&&!confirm(mode==='invite'?'关闭新申请？未结订单仍可继续核对。':'启用自助开通后，普通邀请将停用，原号恢复不受影响。确认保存？'))return;
    void send({action:'settings',revision:state.revision,mode,ocr:f.elements.ocr.checked,support:{email:f.elements.email.value,feishu:f.elements.feishu.value},plans:boxes().map(box=>{
     const val=k=>box.querySelector('[name="'+k+'"]').value.trim();
-    return {id:box.dataset.plan,title:val('title'),months:Number(val('months')),priceCents:Math.round(Number(val('price'))*100),discount:Number(val('discount')),apple:val('apple'),huawei:val('huawei')};
+    return {id:box.dataset.plan,title:val('title'),months:Number(val('months')),priceCents:Math.round(Number(val('price'))*100),discount:Number(val('discount')),apple:val('apple'),huawei:val('huawei'),appleCents:Math.round(Number(val('appleCents'))*100),huaweiCents:Math.round(Number(val('huaweiCents'))*100)};
    })});
   };
  }
  try{state=await api('/admission',{action:'status'},true);if(live())draw()}catch(e){if(live())panel.textContent=e.message}
+}
+
+// Same owner-only admission API, separate views for service billing and collaboration settlements.
+async function billingSettings(el){
+ if(!isOwner())return;
+ el.innerHTML='<section class="by-block by-billing"><p role="status">正在核对服务账单…</p></section>';
+ const panel=el.firstChild,who=admin;
+ const live=()=>panel.isConnected&&who===admin&&isOwner();
+ const title={apple:'Apple 内购',huawei:'华为应用内支付',wechat:'微信支付',alipay:'支付宝'};
+ const channels={wechat:'https://pay.wechatpay.cn/',alipay:'https://channelinvoice.alipay.com/'};
+ const statuses={ordered:'待核验',paid:'已支付',refunded:'已退款',closed:'已关闭'};
+ const invoiceStates={none:'未申请',requested:'待开票',returned:'已退回',issued:'已开票',store:'平台开票'};
+ const tabs={orders:'订单记录',studios:'工作室计费',settings:'服务定价'};
+ let current,tab='orders',query={filter:'',invoiceOnly:false,page:0},studioFilter='';
+ const points=n=>n.toLocaleString('zh-CN')+' 点';
+ const field=(name,label,value='',attrs='')=>'<label>'+label+'<input name="'+name+'" value="'+html(value)+'" '+attrs+'></label>';
+ const button=(key,value,text,primary=false)=>'<button type="button" class="by-btn'+(primary?' main':'')+'" data-'+key+'="'+html(value)+'">'+text+'</button>';
+ const type=o=>o.kind==='credits'?'服务点充值':'协作入网';
+ async function send(body,success=''){
+  if(!live()||busy)return;
+  busy=true;
+  panel.setAttribute('aria-busy','true');
+  try{
+   const result=await api('/admission',body,true);
+   if(!live())return;
+   if(body.action==='invoiceDetail')return result;
+   if(body.action==='billing')query={filter:body.filter,invoiceOnly:body.invoiceOnly,page:body.page};
+   else{query={filter:'',invoiceOnly:false,page:0};dlg.close()}
+   current=result;draw();
+   if(success)toast(success);
+  }catch(e){
+   if(!live())return;
+   if(!current)panel.textContent='账单暂不可用。'+e.message;
+   else error(e);
+  }finally{busy=false;panel.removeAttribute('aria-busy')}
+ }
+ function get(q){return send({action:'billing',...q})}
+ function draw(){
+  const on=current.settings.enabled;
+  panel.innerHTML='<div class="bb-head"><div class="bb-tabs">'+Object.entries(tabs).map(([t,label])=>
+   '<button class="by-btn" aria-pressed="'+(t===tab)+'" data-section="'+t+'">'+label+'</button>').join('')+'</div>'+
+   badge(on?'按量计费已启用':'按量计费已暂停',on?'done':'quiet')+'</div><div class="bb-view"></div>';
+  for(const b of panel.querySelectorAll('[data-section]'))b.onclick=()=>{
+   if(busy||b.dataset.section===tab||!canLeaveTariff())return;
+   tab=b.dataset.section;draw();
+  };
+  const view=panel.querySelector('.bb-view');
+  if(tab==='orders')orders(view);
+  else if(tab==='studios')studios(view);
+  else tariff(view);
+ }
+ function orders(view){
+  view.innerHTML='<form class="bb-search"><input aria-label="订单查询" name="term" placeholder="完整订单号、渠道交易号或柏应号" maxlength="256" value="'+html(query.filter)+'">'+
+   checkbox('pending','只看待开票',query.invoiceOnly)+'<button class="by-btn main">查询订单</button>'+button('clear','','清除')+'</form>'+
+   table(['订单号 / 时间','工作室','项目','支付渠道','金额','支付状态','发票','操作'],current.orders.map(r=>[
+    pair(r.id,datestr(r.created)),pair(r.name||'待接入',r.code),pair(type(r),r.kind==='credits'?points(r.points):r.title),
+    html(title[r.channel]),'<b class="bb-money">'+money(r.amountCents)+'</b>',badge(statuses[r.status],r.status==='paid'?'done':'quiet'),
+    r.status==='paid'?badge(invoiceStates[r.invoice.status],r.invoice.status==='requested'?'wait':'quiet'):'—',
+    button('bill',r.id,r.invoice.status==='requested'?'办理开票':'详情',r.invoice.status==='requested')
+   ]))+'<div class="by-pages"><small>第 '+(query.page+1)+' 页 · 入网费与服务点充值，交易以原渠道记录为准。</small>'+
+   (query.page?button('page',query.page-1,'上一页'):'')+(current.hasMore?button('page',query.page+1,'下一页'):'')+'</div>';
+  const form=view.querySelector('form');
+  form.onsubmit=e=>{e.preventDefault();void get({filter:form.elements.term.value.trim(),invoiceOnly:form.elements.pending.checked,page:0})};
+  form.querySelector('[data-clear]').onclick=()=>get({filter:'',invoiceOnly:false,page:0});
+  for(const b of view.querySelectorAll('[data-page]'))b.onclick=()=>get({...query,page:Number(b.dataset.page)});
+  for(const b of view.querySelectorAll('[data-bill]'))b.onclick=()=>detail(current.orders.find(r=>r.id===b.dataset.bill));
+ }
+ async function detail(o){
+  if(busy||!o||!live())return;
+  const fields=[['工作室',o.name||'待接入'],['柏应号',o.code||'—'],['订单号',o.id],['下单时间',datestr(o.created)],
+   ['交易渠道',title[o.channel]],['渠道交易号',o.transaction||'待核验'],['金额',money(o.amountCents)],['支付状态',statuses[o.status]]];
+  const invoice=o.invoice,requested=o.status==='paid'&&invoice.status==='requested'&&Object.hasOwn(channels,o.channel);
+  if(requested){
+   const info=await send({action:'invoiceDetail',id:o.id});
+   if(!info||!live())return;
+   fields.push(['发票抬头',info.title],['纳税人识别号',info.taxId||'个人'],['收票邮箱',info.email]);
+  }else if(o.status==='paid'){
+   fields.push(['开票状态',invoiceStates[invoice.status]]);
+   if(invoice.number)fields.push(['发票号码',invoice.number]);
+   if(invoice.note)fields.push(['说明',invoice.note]);
+  }
+  const refund=o.kind==='credits'&&o.status==='paid'&&!['requested','issued'].includes(invoice.status);
+  modal('billing',requested?'办理开票':type(o)+' · 订单详情','<div class="bb-detail"><dl>'+
+   fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+html(value)+'</dd>').join('')+'</dl>'+
+   (requested?'<a class="by-btn" target="_blank" rel="noopener noreferrer" href="'+channels[o.channel]+'">前往'+title[o.channel]+'商户平台 ↗</a>'+
+    '<p>先核对原交易，按渠道要求完成开票和交付。这里仅登记结果，不会自动开票。</p>'+
+    '<form>'+field('number','发票号码','','maxlength="40"')+field('note','说明或退回原因（用户可见）','','maxlength="100"')+
+    '<button class="by-btn main">登记已开票</button><button class="by-btn" type="button" data-return>退回补充</button></form>':'')+
+   (refund?'<details><summary>登记全额退款</summary><p>只登记已完成的渠道退款，并收回 '+points(o.points)+'。不会向用户转账。余额不足时请联系财务。</p>'+
+    '<form>'+field('transaction','输入原渠道交易号核对','','required maxlength="256" autocomplete="off"')+'<button class="by-btn danger">登记已全额退款</button></form></details>':'')+
+   (o.kind==='membership'&&o.status==='paid'?'<p>入网售后请在「入网与支付」凭订单号办理。</p>':'')+'</div>');
+  const form=dlg.querySelector('form');
+  if(requested){
+   const finish=issued=>{
+    const number=form.elements.number.value.trim(),note=form.elements.note.value.trim();
+    if(issued?!number:!note)return error(Error(issued?'请填入原渠道已开具的发票号码。':'请填写退回原因。'));
+    if(!confirm(issued?'确认发票已经开具并交付？':'确认退回工作室补充资料？'))return;
+    void send({action:'invoiceResult',id:o.id,number:issued?number:'',issued,note,confirmed:true},issued?'已登记开票结果':'已退回补充');
+   };
+   form.onsubmit=e=>{e.preventDefault();finish(true)};
+   form.querySelector('[data-return]').onclick=()=>finish(false);
+  }
+  if(refund)form.onsubmit=e=>{
+   e.preventDefault();
+   const transaction=form.elements.transaction.value.trim();
+   if(transaction!==o.transaction)return error(Error('与原渠道交易号不一致。'));
+   if(confirm('请确认原渠道已经全额退款。登记后将收回对应服务点。'))
+    void send({action:'billingRefund',id:o.id,transaction,confirmed:true},'已登记全额退款');
+  };
+ }
+ function studios(view){
+  view.innerHTML='<div class="by-sub"><h2>工作室服务点</h2><input type="search" aria-label="筛选计费工作室" value="'+html(studioFilter)+'" placeholder="工作室名称或柏应号"></div>'+
+   '<p>默认按量扣点。免扣点仅用于中台提供的豆包和企查查，不改变入网费、已有余额和「服务授权」中的每日限额。</p><div class="bb-members"></div>';
+  const search=view.querySelector('input'),list=view.querySelector('.bb-members');
+  function drawMembers(){
+   studioFilter=search.value;
+   const term=studioFilter.trim().toLowerCase();
+   const members=current.studios.filter(s=>(s.name+' '+s.code).toLowerCase().includes(term));
+   list.innerHTML=table(['工作室 / 柏应号','计费方式','可用服务点','预留服务点','操作'],members.map(s=>[
+    pair(s.name,s.code),badge(s.free?'免扣点':'按量扣点',s.free?'quiet':'done'),points(s.balance),points(s.held),
+    button('free',s.code,s.free?'恢复按量扣点':'设为免扣点')]));
+   for(const b of list.querySelectorAll('[data-free]'))b.onclick=()=>{
+    const studio=members.find(m=>m.code===b.dataset.free);
+    if(!studio||busy)return;
+    const {name,code,revision,free}=studio;
+    if(confirm('确认将「'+name+'」('+code+') '+(free?'恢复为按量扣点？请提醒主账号核对单价。':'设为免扣点？调用费用将由中台承担。')))
+      void send({action:'billingFree',code,revision,free:!free},'工作室计费方式已更新');
+   };
+  }
+  search.oninput=drawMembers;drawMembers();
+ }
+ function tariff(view){
+  const settings=current.settings;
+  const places={android:'安卓',ios:'Apple',harmony:'华为'};
+  const stores={apple:'Apple',huawei:'华为'};
+  const scaled=(v,scale)=>v==null?'':v/scale;
+  const input=(name,label,v,attrs)=>field(name,label,v,'type="number" inputmode="decimal" '+attrs);
+  const costs=['search','fuzzy','verify','identity','risk'];
+  const plan=p=>'<fieldset data-pack="'+html(p.id)+'"><div class="bb-plan">'+
+   field('title','套餐名称',p.title,'required maxlength="20"')+
+   input('points','服务点',p.points,'required min="100" max="1000000" step="100"')+
+   '<output></output>'+button('remove','','移除')+'</div><div class="bb-grid">'+
+   Object.entries(stores).map(([id,name])=>field(id,name+' 商品 ID',p[id],'maxlength="128"')+
+    input(id+'Cents',name+' 商店实价（元）',p[id+'Cents']?p[id+'Cents']/100:'','min=".01" step=".01"')).join('')+'</div></fieldset>';
+  view.innerHTML='<form id="by-tariff"><section><h2>服务用量定价</h2><p>网页充值 1 元兑换 100 点，服务点不过期。启用前须核实官方价格和跨工作室商用许可，未获授权的服务不可勾选。</p>'+
+   '<h3>企查查</h3><p>填写实际套餐的人民币单价，留空暂停该项。按成本加 20% 后向上取整到 1 点。风险排查和报告共用查询结果。</p>'+
+   '<div class="bb-costs">'+costs.map(k=>'<div>'+input(k,sceneNames[k]+'（元/'+(k==='fuzzy'?'页':'次')+'）',scaled(settings.costs[k],10000),'step=".0001" min=".0001" max="1000"')+'<output></output></div>').join('')+'</div>'+
+   checkbox('qccAuthorized','已核对企查查价格，已获跨工作室有偿服务许可',settings.qccAuthorized)+
+   '<h3>豆包</h3><p>按每次成功调用计费。任务可能多次调用。持有 Agent Plan 订阅不等于获准对外提供收费服务。</p>'+
+   input('doubao','每次扣点',settings.doubao,'required min="1" max="1000000" step="1"')+
+   checkbox('doubaoAuthorized','已取得豆包跨工作室有偿服务许可',settings.doubaoAuthorized)+'</section>'+
+   '<section><h2>移动端佣金与加价</h2><p>同时影响充值和入网。移动价 = 网页价 × 1.2 ÷（1 − 佣金率），向上取整到分。根据实际渠道协议填写，留空关闭该端，0 表示无佣金。只显示参考下限，不会更改商店商品。</p>'+
+   '<div class="bb-grid">'+Object.entries(places).map(([id,name])=>input(id,name+' 佣金（%）',scaled(settings.fees[id],100),'min="0" max="60" step=".01"')).join('')+'</div></section>'+
+   '<section><div class="by-sub"><h2>充值方案</h2>'+button('add','','＋ 添加方案')+'</div>'+
+   '<p>每次充值按订单单独核验。Apple 和华为请绑定对应消耗型商品，实价需达到下限并与商店一致，未提供的商品不会展示。</p>'+
+   '<div id="bb-packs">'+settings.plans.map(plan).join('')+'</div></section>'+
+   '<div class="bb-save">'+checkbox('enabled','启用按量扣点和充值',settings.enabled)+'<button class="by-btn main">保存服务定价</button></div></form>';
+  const form=byId('by-tariff'),list=byId('bb-packs');
+  const value=(name,box=form)=>box.querySelector('[name="'+name+'"]').value.trim();
+  const price=(name,scale,box)=>value(name,box)===''?null:Math.round(Number(value(name,box))*scale);
+  const fees=()=>Object.fromEntries(Object.keys(places).map(k=>[k,price(k,100)]));
+  const plans=()=>[...list.querySelectorAll('[data-pack]')];
+  function preview(){
+   for(const k of costs){
+    const field=form.elements[k],cost=price(k,10000);
+    field.parentNode.nextElementSibling.textContent=cost==null?'暂未定价':points(Math.ceil(cost*12/1000))+' / '+(k==='fuzzy'?'页':'次');
+   }
+   for(const box of plans()){
+    const amount=Number(value('points',box));
+    box.querySelector('output').textContent=['网页 '+money(amount),...Object.entries(fees()).map(([k,v])=>
+     places[k]+(v==null?' 未开通':' ≥ '+money(Math.ceil(amount*12000/(10000-v)))))].join('　');
+   }
+  }
+  function dirty(){form.dataset.dirty='';preview()}
+  form.oninput=dirty;
+  form.querySelector('[data-add]').onclick=()=>{
+   if(plans().length>=12)return toast('最多可保存 12 个方案。',true);
+   list.insertAdjacentHTML('beforeend',plan({id:'p'+crypto.randomUUID().slice(0,16),title:'服务点充值',points:1000}));
+   dirty();list.lastElementChild.querySelector('input').focus();
+  };
+  list.onclick=e=>{
+   if(!e.target.matches('[data-remove]'))return;
+   if(plans().length===1)return toast('至少保留一个方案。',true);
+   e.target.closest('[data-pack]').remove();dirty();
+  };
+  form.onsubmit=e=>{
+   e.preventDefault();
+   const enabled=form.elements.enabled.checked;
+   if(!confirm(enabled?'确认已核对授权、计费规则和商店实价？保存后将按新设置开放收费，并更新移动端报价。':'确认保存定价并暂停计费服务？已付款订单仍保留。'))return;
+   void send({action:'billingSettings',revision:settings.revision,enabled,qccAuthorized:form.elements.qccAuthorized.checked,doubaoAuthorized:form.elements.doubaoAuthorized.checked,
+    costs:Object.fromEntries(costs.map(k=>[k,price(k,10000)])),doubao:Number(value('doubao')),fees:fees(),
+    plans:plans().map(box=>({id:box.dataset.pack,title:value('title',box),points:Number(value('points',box)),
+      apple:value('apple',box),appleCents:price('appleCents',100,box)||0,huawei:value('huawei',box),huaweiCents:price('huaweiCents',100,box)||0}))
+   },'服务定价已保存');
+  };
+  preview();
+ }
+ await get(query);
 }

@@ -2,6 +2,7 @@ import {cloneElement,createContext,useContext,useEffect,useId,useRef,useState,ty
 import {createPortal} from 'react-dom';
 import {SearchCheck,ChevronRight,Search,ShieldCheck,X} from 'lucide-react';
 import {CreateCompanyReport,EvidenceSections,QueryAge,ReportHistory,validExtras,dateText,type ReportExtras} from './CompanyReports';
+import ServiceBilling,{type ServiceRates} from './ServiceBilling';
 export const CompanyAccess=createContext(false);
 
 const scenarios={
@@ -16,6 +17,14 @@ type Scene=keyof typeof scenarios;
 const billedScenes=['search','fuzzy','verify','identity','risk'] as const;
 type Prices=Partial<Record<Source,Partial<Record<typeof billedScenes[number],number>>>>;
 function priceText(status:Service,scene:Scene){
+ const tariff=status.source==='hub'&&status.billing;
+ if(tariff){
+  const points=tariff.rates[scene==='report'?'risk':scene];
+  if(points==null)return '此项暂未开放，请联系中台运营方。';
+  if(tariff.free)return '本工作室使用中台服务免扣点';
+  if(!tariff.enabled)return '计费服务已暂停，请联系中台运营方。';
+  return points+' 点 / '+(scene==='fuzzy'?'页':'次')+' · '+(tariff.accepted?'可用 '+tariff.balance+' 点':'请主账号在「服务点与订单」确认单价');
+ }
  const price=status.prices?.[status.source]?.[scene==='report'?'risk':scene];
  const unit=scene==='fuzzy'?'页':'次';
  return typeof price==='number'&&Number.isFinite(price)&&price>=0?
@@ -38,9 +47,9 @@ type Report=ReportExtras&{
 };
 type Source='hub'|'local';
 type Provider='qcc'|'doubao';
-type Service={configured:boolean;source:Source;prices?:Prices;problem?:string};
+type Service={billing?:{enabled:boolean;free:boolean;accepted:boolean;balance:number;rates:ServiceRates};configured:boolean;source:Source;prices?:Prices;problem?:string};
 type Status={
- qcc:Service;doubao:Service;notice?:string;
+ qcc:Service;doubao:Service;notice?:string;billing?:Service['billing'];
  recovery?:{origin:string;code:string;revision:string;providers:Provider[]};
  grants?:{qcc:number;doubao:number;usedQcc:number;usedDoubao:number;scenes:Scene[];readiness?:Partial<Record<Provider,string>>};
 };
@@ -134,7 +143,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
   const node=dialog.current!;
   node.showModal();
   let active=true;
-  providers({action:'status'}).then(s=>{if(active){setStatus(s.qcc);setAiViaHub(s.doubao.source==='hub')}}).catch(e=>{if(active)fail(errorText(e))});
+  providers({action:'status'}).then(s=>{if(active){setStatus({...s.qcc,billing:s.billing});setAiViaHub(s.doubao.source==='hub')}}).catch(e=>{if(active)fail(errorText(e))});
   return()=>{active=false;node.close()};
  },[]);
  function invalidate(){confirmQuery(false);setResult(undefined);requestPage(undefined);if(status)fail('')}
@@ -195,7 +204,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
     {scene==='verify'&&<label>统一社会信用代码<input required maxLength={18} pattern="[0-9A-HJ-NPQRTUWXY]{18}" value={code} placeholder="18 位字母和数字" onChange={e=>{invalidate();setCode(e.target.value.trim().toUpperCase())}}/></label>}
     {status&&configured?<div className="qcc-confirm">
      <label><input type="checkbox" checked={confirmed} onChange={e=>confirmQuery(e.target.checked)}/>
-      <span>{fuzzy?'同意'+via+'向企查查提交搜索词，查询第 1 页':'已核对企业全称，同意'+via+'调用企查查'}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，本次查询可能收费。</span>
+      <span>{fuzzy?'同意'+via+'向企查查提交搜索词，查询第 1 页':'已核对企业全称，同意'+via+'调用企查查'}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，{status.source==='hub'&&status.billing?.free?'本工作室免扣点。':'本次查询可能收费。'}</span>
      </label>
      <small>优先复用 24 小时内的有效结果，最多调用一次。</small>
     </div>:status?<p>{status.problem||'请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。'}</p>:!error&&<p>正在读取服务来源…</p>}
@@ -203,7 +212,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
    </fieldset>
   </form>
   {error&&<p role="alert">{error}</p>}
-  {result&&<QueryResult result={result} preferred={preferred} aiViaHub={aiViaHub} onPick={onPick?c=>{onPick(c);close()}:undefined} select={select}/>}
+  {result&&<QueryResult result={result} preferred={preferred} aiViaHub={aiViaHub} billing={status?.billing} onPick={onPick?c=>{onPick(c);close()}:undefined} select={select}/>}
   {fuzzy&&result&&(page>1||result.hasNext)&&<nav className="qcc-pages" aria-label="企业搜索翻页">
    {requestedPage?<div className="qcc-confirm">
     <p>{via}查询「{query}」第 {requestedPage} 页，可能另行收费。</p><small>{status&&priceText(status,scene)}</small>
@@ -217,7 +226,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
  </dialog>;
 }
 
-function QueryResult({result:r,onPick,select,aiViaHub,preferred}:{result:Report;aiViaHub:boolean;preferred?:string;onPick?:LookupProps['onPick'];select:(c:Company)=>void}){
+function QueryResult({result:r,onPick,select,aiViaHub,billing,preferred}:{result:Report;billing?:Service['billing'];aiViaHub:boolean;preferred?:string;onPick?:LookupProps['onPick'];select:(c:Company)=>void}){
  const heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{heading.current?.focus();heading.current?.scrollIntoView({block:'start'})},[]);
  const when=dateText(r.asOf);
@@ -242,7 +251,7 @@ function QueryResult({result:r,onPick,select,aiViaHub,preferred}:{result:Report;
     {['search','fuzzy'].includes(r.scene)&&<button type="button" onClick={()=>select(candidate(c))}>填写核验资料</button>}
    </div>
   </article>)}
-  {r.scene!=='fuzzy'&&<CreateCompanyReport result={r} viaHub={aiViaHub} preferred={preferred}/>}
+  {r.scene!=='fuzzy'&&<CreateCompanyReport result={r} viaHub={aiViaHub} preferred={preferred} charge={aiViaHub&&billing?(billing.rates.doubao==null?'此服务暂未开放':billing.free?'本工作室免扣点':'每次成功调用扣 '+billing.rates.doubao+' 点'):undefined}/>}
   {!['search','fuzzy'].includes(r.scene)&&<dl>
    <dt>参保人数</dt><dd>{r.insured||'未提供'}</dd>
    {(report||r.taxRisk&&r.taxRisk!=='未提供')&&<><dt>税务风险</dt><dd>{r.taxRisk||'未提供'}</dd></>}
@@ -259,10 +268,10 @@ export default function CompanyServices({localNames=[]}:{localNames?:string[]}){
  const [open,setOpen]=useState(false);
  const allowed=useContext(CompanyAccess);
  if(!allowed)return null;
- return <details className="w31-entry company-services" id="company-services" onToggle={e=>setOpen(e.currentTarget.open)}>
+ return <><ServiceBilling/><details className="w31-entry company-services" id="company-services" onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary><span><ShieldCheck size={17}/>企业核验与服务来源</span><small>企查查 · 豆包 · 中台授权</small><ChevronRight size={16}/></summary>
   {open&&<ServiceEditor localNames={localNames}/>}
- </details>;
+ </details></>;
 }
 
 function PriceEditor({prices,busy,save}:{prices:Prices;busy:boolean;save:(value:Prices)=>void}){
@@ -280,10 +289,10 @@ function PriceEditor({prices,busy,save}:{prices:Prices;busy:boolean;save:(value:
  }
  return <details className="qcc-price-editor">
   <summary>设置查询参考价</summary>
-  <p>按自己的套餐填写人民币单价。留空表示未知，填 0 表示免费。仅供查询前参考，不改变服务商计费。</p>
+  <p>按自己的套餐填写参考价。留空表示未知，填 0 表示免费。新版中台的扣点以「服务点与订单」为准，此处无法修改。</p>
   <form onSubmit={submit}>
    <fieldset disabled={busy}>
-    <span>查询用途</span><span>工作台自有</span><span>柏应中台</span>
+    <span>查询用途</span><span>工作台自有</span><span>旧版中台参考</span>
     {billedScenes.map(scene=>{
      const name=scene==='risk'?'风险排查与报告':scenarios[scene][0];
      const unit=scene==='fuzzy'?'元/页':'元/次';
@@ -369,6 +378,7 @@ function ServiceEditor({localNames}:{localNames:string[]}){
     {granted&&limit!==undefined&&used!==undefined?<div className="qcc-allowance">
      <span>中台今日已用 {used} 次</span><strong>剩余 {Math.max(0,limit-used)} 次</strong>
     </div>:hub&&!grants&&<small>中台用量暂不可用，请刷新授权。</small>}
+     {hub&&granted&&status.billing&&<small>{status.billing.free?'已设置服务免扣点':!status.billing.enabled?'中台暂未开放计费服务':id==='doubao'&&status.billing.rates.doubao!=null?'豆包每次成功调用扣 '+status.billing.rates.doubao+' 点，自动识别可能多次调用':'查看「服务点与订单」核对单价和余额'}</small>}
     {granted&&grants&&<small>中台授权用途 · {id==='qcc'?grants.scenes.map(v=>scenarios[v][0]).join('、'):'工作台助手与报告分析'}</small>}
     {active&&<div className="qcc-options">
     <label>使用来源
@@ -379,7 +389,7 @@ function ServiceEditor({localNames}:{localNames:string[]}){
     {pendingSource?.provider===id&&<div className="qcc-change">
      <label className="qcc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
       <span>{pendingSource.source==='hub'?
-       id==='doubao'?'我有权共享这些资料，同意豆包助手和项目自动评估经柏应中台调用。后台自动识别可能不会逐次询问，材料中的文字、图片、合同、票据等也会经过中台发送给豆包。':
+       id==='doubao'?'我有权共享这些资料，同意豆包助手和项目自动评估经柏应中台调用。按量计费时，后台自动识别按成功调用次数扣点，可能不会逐次询问，材料中的文字、图片、合同、票据等也会经过中台发送给豆包。':
         '我有权查询相关企业，同意已确认的搜索词、企业名称及核验所需的信用代码由柏应中台处理。':
        '确认切换到本工作台的自有凭据。若尚未配置，请在切换后补充。'}调用失败时不会自动切换来源。</span>
      </label>

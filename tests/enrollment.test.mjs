@@ -359,3 +359,31 @@ test('独立进程拒绝用沙盒打开正式中台库，也拒绝把审核库�
     assert.equal(boot(variant,yes),variant);
   }
 });
+
+test('网页付费开通协作权益后，三端用同一工作室取会员订单，独立的服务点账户不重复收费',async t=>{
+  const f=await fixture(t),a=f.client();
+  f.enable();f.enable('apple');f.enable('huawei');
+  assert.throws(()=>f.configure('free',{ocr:true}),conflict);
+  const tariff=f.admin('billing').settings;
+  f.admin('billingSettings',{...tariff,enabled:true,qccAuthorized:true,fees:{android:0,ios:2500,harmony:3000}});
+  f.configure('paid',{plans:[{...plan,appleCents:25500,huaweiCents:28000}]});
+  await a.approve();
+  for(const [platform,cents] of Object.entries({web:15920,ios:25500,harmony:28000,android:19104})){
+    const offer=await a.send('catalog',{},platform);
+    assert.equal(offer.plans[0].amountCents,cents);
+  }
+  const {order}=await a.buy();
+  f.gateway.result={paid:true,amountCents:order.amountCents,transactionId:'synthetic-membership'};
+  await a.send('verify',{orderId:order.id});
+  const {me}=await a.send('activate');
+  for(const platform of ['ios','harmony','android','web']){
+    const status=await f.hub.providers.serve(me.code,{action:'billing',request:{action:'status',platform}});
+    assert.equal(status.balance,0);
+    assert.equal(status.orders.length,1);
+    assert.equal(status.orders[0].kind,'membership');
+    assert.equal(status.orders[0].id,order.id);
+    await assert.rejects(a.send('order',{planId:plan.id},platform),conflict);
+  }
+  assert.equal(f.admin('billing',{filter:me.code}).orders[0].id,order.id);
+  assert.equal(f.gateway.created.length,1);
+});

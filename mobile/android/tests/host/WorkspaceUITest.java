@@ -288,6 +288,21 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void billingReadOnlyUntilConfirmed() {
+        screen.click("我的");
+        screen.click("服务点与订单");
+        checkScreen("billing", "订单与开票");
+        assertEquals("status", web.payload.optString("action"));
+        assertEquals("android", web.payload.optString("platform"));
+        assertTrue(screen.texts().contains("1000 服务点   ¥18.00"));
+        assertTrue(screen.texts().contains("点数明细"));
+        assertTrue(NativeSnapshots.key("billing", "", "") == null);
+        screen.click("申请开票");
+        assertTrue(dialog().isShowing());
+        dialog().dismiss();
+        assertTrue(web.writes.isEmpty());
+    }
+
     @Test public void profileRoutes() {
         String[][] routes = {
             {"线索池", "leads", "新品视频拍摄"}, {"往来", "contacts", "云岚文化"},

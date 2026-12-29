@@ -1,4 +1,5 @@
 // Only the hub sets prices, approves identities, verifies transactions and issues codes.
+import {createBilling,mobilePrice} from './billing.mjs';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,6 +33,7 @@ function settings(body){
   if(!amountCents)fail('折后价至少为 0.01 元。');
   const plan={id,title:str(p.title,'方案名称',20),months,priceCents,amountCents,discount};
   for(const store of stores){
+   plan[store+'Cents']=number(p[store+'Cents']??0,'商店实价',0,9999999);
    plan[store]=str(p[store]??'','商店商品编号',128,false);
    if(plan[store]&&!/^[a-zA-Z0-9._-]+$/.test(plan[store]))fail('请核对商店商品编号。');
   }
@@ -72,7 +74,8 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
  const end=code=>get('SELECT until_ms FROM by_term WHERE code=?',code)?.until_ms;
  const available=()=>all('SELECT channel FROM by_channel WHERE enabled=1').map(r=>r.channel);
  const exposed=row=>{const {id,planId,amountCents,channel,productId,appAccountToken,developerPayload,platform,expiresAt}=JSON.parse(row.metadata);
-  return {id,planId,amountCents,channel,productId,appAccountToken,developerPayload,platform,expiresAt,payload:{productId,appAccountToken,developerPayload,sandbox}}};
+  const {points,title,revision}=JSON.parse(row.metadata);
+  return {id,planId,amountCents,channel,productId,...(points?{points,title,revision}:{}),appAccountToken,developerPayload,platform,expiresAt,payload:{productId,appAccountToken,developerPayload,sandbox}}};
  function vault(){
   const file=path.join(directory,'admission.secret');
   if(!fs.existsSync(file)&&!get('SELECT 1 FROM by_channel LIMIT 1')&&!get('SELECT 1 FROM by_enrollment WHERE evidence IS NOT NULL LIMIT 1'))
@@ -82,6 +85,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
  }
  const seal=x=>vault().encryptString(JSON.stringify(x));
  function read(x){try{return JSON.parse(vault().decryptString(Buffer.from(x)))}catch{fail('中台无法读取受保护的资料，请核对备份。',409)}}
+ const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,gateway,policies,available,checkout,exposed});
  function purge(){
   run("DELETE FROM by_enrollment WHERE status='review' AND created<?",Date.now()-7*dayMs);
   run("DELETE FROM by_enrollment WHERE status IN ('approved','rejected') AND created<?",Date.now()-30*dayMs);
@@ -90,12 +94,15 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
  const timer=setInterval(()=>{try{purge()}catch{console.error('入网审核材料定时清理失败，请检查中台数据库。')}},60000);timer.unref();purge();
  function admin(body,user){
   purge();
+  if(['billing','billingFree','billingSettings','billingRefund','invoiceDetail','invoiceResult'].includes(body.action))return billing.admin(body,user);
   const actor='ops:'+user,log=(event,detail)=>audit(actor,'admission.'+event,detail);
   const cfg=config();
   switch(body.action){
    case 'settings':{
     if(body.revision!==cfg.revision)fail('设置已更新，请刷新。',409);
     const next=settings(body);
+    billing.validatePlans(next.plans);
+    if(next.ocr&&!billing.settings().doubaoAuthorized)fail('请先在账单与开票核实豆包授权，或关闭自动识别。',409);
     next.revision=cfg.revision+1;
     if(next.mode==='paid'&&!available().length)fail('请先配置并启用至少一种支付渠道。');
     run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify(next));
@@ -123,7 +130,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
    case 'lookup':
    case 'aftercare':{
     const id=str(body.id,'订单号',32),order=checkout(id);
-    if(!order)fail('未找到该笔入网订单。',404);
+    if(!order||get('SELECT 1 FROM by_credit WHERE id=?',id))fail('未找到该笔入网订单。',404);
     const row=find(order.pub),code=row?.code||'';
     const term=code?end(code):null;
     if(body.action==='lookup'){
@@ -138,6 +145,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
     const refund=body.kind==='refunded';
     if(!refund&&body.kind!=='extend')fail('未知的售后类型。');
     if(refund){
+     if(get("SELECT 1 FROM by_invoice WHERE id=? AND status IN ('requested','issued')",id))fail('请先核对原渠道开票与冲红记录。',409);
      if(str(body.transaction,'渠道交易号',256)!==order.txn)fail('渠道交易号不一致。',409);
      run("UPDATE by_checkout SET status='refunded' WHERE id=?",id);
     }
@@ -150,15 +158,27 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
   }
   return {...config(),sandbox,channels:all('SELECT channel,enabled FROM by_channel'),
    pending:all("SELECT id,name,kind,created FROM by_enrollment WHERE status='review' ORDER BY created LIMIT 100"),
-   orders:all('SELECT o.id,o.created,o.channel,o.status,o.metadata,a.name,a.code FROM by_checkout o LEFT JOIN by_enrollment a ON a.pub=o.pub ORDER BY o.created DESC LIMIT 100')
+   orders:all('SELECT o.id,o.created,o.channel,o.status,o.metadata,a.name,a.code FROM by_checkout o LEFT JOIN by_enrollment a ON a.pub=o.pub WHERE NOT EXISTS(SELECT 1 FROM by_credit b WHERE b.id=o.id) ORDER BY o.created DESC LIMIT 100')
     .map(({metadata,...r})=>({...r,amountCents:JSON.parse(metadata).amountCents,months:JSON.parse(metadata).months}))};
  }
  function catalog(pub,platform){
   const cfg=config(),row=find(pub),enabled=available();
   const usable=policies[platform].filter(c=>enabled.includes(c));
   const store=policies[platform].find(c=>stores.includes(c));
-  const plans=cfg.mode!=='paid'?[]:cfg.plans.filter(p=>!store||p[store]).map(({id,title,months,priceCents,amountCents,...rest})=>({id,title,months,priceCents,amountCents,productId:store?rest[store]:''}));
-  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr,support:cfg.support,plans,channels:usable,
+  const tariff=billing.settings();
+  const plans=cfg.mode!=='paid'?[]:cfg.plans.flatMap(p=>{
+   if(store&&!p[store])return [];
+   const {id,title,months}=p;
+   let {priceCents,amountCents}=p;
+   if(tariff.revision>0&&platform!=='web'){
+    const fee=tariff.fees[platform],minimum=mobilePrice(amountCents,fee);
+    if(!minimum||store&&!(p[store+'Cents']>=minimum))return [];
+    amountCents=store?p[store+'Cents']:minimum;
+    priceCents=store?amountCents:mobilePrice(priceCents,fee);
+   }
+   return [{id,title,months,priceCents,amountCents,productId:store?p[store]:''}];
+  });
+  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&tariff.doubaoAuthorized,support:cfg.support,plans,channels:usable,
    ...(row?{application:{status:row.status,identityType:row.kind,name:row.name,city:row.city,reason:row.reason,order:row.order_id?exposed(checkout(row.order_id)):undefined}}:{})};
  }
  async function order(pub,body){
@@ -175,7 +195,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
    if(row?.status!=='approved'||offer.mode!=='paid'||!plan||offer.revision!==revision||!offer.channels.includes(channel))fail('请核对审核状态及最新方案。',409);
    const credentials=get('SELECT sealed FROM by_channel WHERE channel=? AND enabled=1',channel).sealed;
    const createdAt=Date.now();
-   const order={id:id(),channel,platform,planId,productId:plan.productId,amountCents:plan.amountCents,months:plan.months,createdAt,expiresAt:createdAt+1800000};
+   const order={id:id(),channel,platform,planId,title:plan.title,productId:plan.productId,amountCents:plan.amountCents,months:plan.months,createdAt,expiresAt:createdAt+1800000};
    run("INSERT INTO by_checkout VALUES(?,?,?,?,?,NULL,'ordered',?)",order.id,pub,channel,JSON.stringify(order),credentials,createdAt);
    run("UPDATE by_enrollment SET status='ordered',order_id=? WHERE pub=?",order.id,pub);
    audit('enroll','checkout',{id:order.id,amountCents:order.amountCents,channel});return {order,credentials};
@@ -188,7 +208,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
  }
  async function verify(pub,body){
   const old=checkout(str(body.orderId,'订单号',32));
-  if(!old||old.pub!==pub)fail('订单不存在。',404);
+  if(!old||old.pub!==pub||get('SELECT 1 FROM by_credit WHERE id=?',old.id))fail('订单不存在。',404);
   if(old.status==='paid')return {paid:true};
   if(old.status!=='ordered'||find(pub)?.order_id!==old.id)fail('订单已结束。',409);
   const proof=obj(body.proof||{}),order=JSON.parse(old.metadata);
@@ -248,7 +268,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
    run("INSERT OR REPLACE INTO by_enrollment VALUES(?,?,?,?,?,'review',?,?,'',NULL,NULL)",pub,id(),name,city,body.identityType,Date.now(),seal({legalName,image}));
    return catalog(pub,platform);
   }
-  if(action==='recognize'&&cfg.ocr){
+  if(action==='recognize'&&cfg.ocr&&billing.settings().doubaoAuthorized){
    const image=document(body),day=Math.floor(Date.now()/dayMs);
    if(get('SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?',day).n>=100||
     !run('INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3',day,pub).changes)fail('识别次数已用完，请手动填写。',429);
@@ -256,5 +276,5 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
   }
   fail('当前未开放自动识别，请手动填写。',409);
  }
- return {serve,admin,end,mode:()=>config().mode,close:()=>clearInterval(timer)};
+ return {serve,admin,billing,end,mode:()=>config().mode,close:()=>clearInterval(timer)};
 }

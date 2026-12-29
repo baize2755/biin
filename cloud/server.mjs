@@ -861,10 +861,22 @@ async function route(req,res){
     requireLocalOrigin(req);
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);
    }
+   const billing=p==='/api/opc/billing';
+   if((billing||p==='/api/opc/enroll'||p==='/api/opc/providers')&&
+     (req.headers['sec-fetch-site']==='cross-site'||u.search))throw fail('请从原工作台操作。',403);
    const joint=p==='/api/opc/finance';
    if(joint&&(!has(actor,'finance.write')||!has(actor,'project.read')))throw fail('需项目查看和财务记账权限。',403);
-   const body=req.method==='GET'?{}:await bodyJSON(req,joint?6*1024*1024:p.endsWith('/enroll')?2300000:p.endsWith('/profile')?1048576:65536);
+   const body=req.method==='GET'?{}:await bodyJSON(req,billing?16384:joint?6*1024*1024:p.endsWith('/enroll')?2300000:p.endsWith('/profile')?1048576:65536);
    try{
+    if(billing){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      if(!accounts.isWorkspaceOwner(actor.id))throw fail('仅限工作室主账号查看服务点和订单。',403);
+      const result=await opc.handle({method:'POST',path:'/opc/billing',body,actor});
+      const current=await requestActor(req);
+      if(current.id!==actor.id||!current.isWorkspaceOwner||!studioAdmin(current)||scopedStaff(current))
+        throw fail('账号已变化，请重新登录。',403);
+      return send(res,result);
+    }
     if(p==='/api/opc/assessment'){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);
       if(!assessments)throw fail('请在独立工作台使用项目评估。',403);

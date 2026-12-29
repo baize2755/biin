@@ -270,6 +270,12 @@ for (const apple of [true,false]) {
       await assert.rejects(verifyPayment(current,config,proof),mismatch);
       responseCode = '0';
     }
+    const credits = {...current,kind:'credits'};
+    await assert.rejects(verifyPayment(credits,config,proof),mismatch);
+    receipt=chain.jws({...tx,...(apple?{type:'Consumable'}:{productType:'0'})});
+    assert.deepEqual(await verifyPayment(credits,config,proof),accepted(proof.transactionId||proof.purchaseOrderId));
+    await assert.rejects(verifyPayment(current,config,proof),mismatch);
+    receipt=chain.jws(tx);
     const sandbox = {...tx, environment:apple?'Sandbox':'SANDBOX'};
     assert.equal((await review.createPayment(current,config)).sandbox,true);
     // Even an authentic production receipt is invalid on the review hub.

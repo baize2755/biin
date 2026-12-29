@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {test} from 'node:test';
 import {chromium} from 'playwright';
 import {firstOwnerFixture, firstOwnerForm} from './first-owner-https-fixture.mjs';
-test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
+test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   const out=new URL('../cloud/public/guide/',import.meta.url);
   const app=await firstOwnerFixture(t,{managed:true});
   if(!app)return;
@@ -13,7 +13,7 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   const browser=await chromium.launch({headless:true,executablePath,args:['--ignore-certificate-errors-spki-list='+app.spki]});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1180,height:970},deviceScaleFactor:1.5,locale:'zh-CN'});
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(20000);
   await page.route('**/*',route=>new URL(route.request().url()).origin===app.origin ? route.continue():route.abort());
   const btn=(name,root=page)=>root.getByRole('button',{name,exact:true}).first();
   const nav=name=>btn(name,page.locator('.sidebar')).click();
@@ -31,7 +31,7 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   }
 
   const info={};
-  const clip=(y,height,x=224,width=936)=>({x,y,width,height});
+  const clip=(y,height,x=248,width=912)=>({x,y,width,height});
   const text=name=>page.getByText(name,{exact:true}).first();
   const center=locator=>locator.evaluate(el=>el.scrollIntoView({block:'center'}));
   async function capture(id,target,label,caption,bounds){
@@ -76,6 +76,7 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await page.setViewportSize({width:1180,height:970});
   await page.goto('about:blank');
   await setup();
+  await capture('navigation',btn('收起侧栏'),'收起侧栏','点这里切换图标模式，也可以拖动侧栏右侧边缘。',clip(0,288,0,904));
   await capture('first',btn('记线索'),'记线索','客户刚发来需求，在首页就能记下来。',clip(76,370));
   await capture('morning',btn('隐藏首页金额'),'小眼睛','点小眼睛隐藏金额，点右上方天气可选择城市或使用当前位置。',clip(76,390));
   await capture('star',btn('小星星操作提示'),'小星星','点右上角的小星星，查看当前页面的填写提示和注意事项。',clip(0,288));
@@ -192,6 +193,7 @@ test('独立工作台 · 使用指南界面', {timeout:120000},async t=>{
   await capture('assets',btn('记录设备购置'),'记录设备购置','首次录入设备时，从购置业务开始。',clip(164,360));
 
   await nav('公司与设置');
+  await near('billing',text('服务点与订单'),'服务点与订单','用主账号核对收费标准和余额，可按原订单申请开票。',300);
   await near('settings',text('旧账启用'),'旧账启用','在录入第一笔业务前接续已有余额。',314);
   await near('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',326);
   await text('高级维护').click();

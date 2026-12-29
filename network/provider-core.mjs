@@ -58,7 +58,7 @@ async function upstream(provider,invoke,input){
   }
 }
 
-export function createProviders({db,directory,commit,audit,member,allowed,query=queryQcc,chat=arkChat}){
+export function createProviders({db,directory,commit,audit,member,allowed,billing,query=queryQcc,chat=arkChat}){
   db.exec(schema);
   const lookup=companyQueries(input=>upstream('qcc',query,input)),active=new Map();
   const get=(sql,...args)=>db.prepare(sql).get(...args);
@@ -123,43 +123,62 @@ export function createProviders({db,directory,commit,audit,member,allowed,query=
   }
   async function serve(code,body){
     const {provider}=obj(body);
+    const currentKey=member(code)?.pub;
+    function stillMember(){
+      allowed(code);
+      if(!currentKey||member(code)?.pub!==currentKey||member(code)?.revoked)fail('该工作室连接已变更。',403);
+    }
+    stillMember();
+    if(body.action==='billing')return billing().serve(code,body.request,stillMember);
     const g=grant(code);
-    if(body.action==='grants')return {grants:{...g,readiness:readiness(g)}};
+    if(body.action==='grants')return {grants:{...g,readiness:readiness(g),billing:billing().summary(code)}};
     if(!['qcc','doubao'].includes(provider)||body.action!=='use')fail('未知服务。');
     const record=row(provider);
     const check=()=>{
       const latest=grant(code);
-      allowed(code);
+      stillMember();
+      const cfg=billing().settings();
+      if(!(provider==='doubao'?cfg.doubaoAuthorized:cfg.qccAuthorized))
+        fail('该项服务暂未开放，请联系运营方核对服务商授权和价格。',409);
       if(!record||!latest[provider]||member(code)?.revoked||latest.revision!==g.revision||
           (provider==='qcc'&&!latest.scenes.includes(body.input?.scene))||
           !Buffer.from(record.sealed).equals(Buffer.from(row(provider)?.sealed||[])))fail('中台未授权本次调用，或授权已变更。',403);
     };
     check();
+    let hold;
     function reserve(){
       commit(()=>{
         check();
         const result=run('INSERT INTO by_provider_usage VALUES(?,?,?,1) ON CONFLICT(code,date,provider) DO UPDATE SET used=used+1 WHERE used<?',code,day(),provider,g[provider]);
         if(!result.changes)fail('今日中台额度已用完，请联系管理员。',429);
+        hold=billing().reserve(code,provider==='qcc'?body.input.scene:'doubao');
         audit(code,'provider-use-'+provider,{scene:provider==='qcc'?body.input.scene:'chat'});
       });
     }
     const credentials=credentialsFor(provider,record);
     let result;
-    if(provider==='qcc'){
-      const input=companyInput(body.input);
-      result=await lookup({scope:[code,g.revision,digest(record.sealed)],input,credentials,reserve,allowProfile:g.scenes.includes('identity')});
-    }else{
-      const request=validateChat(body.input);
-      if((active.get(code)||0)>=3)fail('正在处理多份材料，请稍后重试。',429);
-      reserve();
-      active.set(code,(active.get(code)||0)+1);
-      try{
-        const {text,usage}=await upstream('doubao',chat,{...request,key:credentials.key,timeout:110000,retries:0});
-        result={text,usage};
-      }finally{active.set(code,active.get(code)-1)}
+    try{
+      if(provider==='qcc'){
+        const input=companyInput(body.input);
+        result=await lookup({scope:[code,g.revision,digest(record.sealed)],input,credentials,reserve,allowProfile:g.scenes.includes('identity')});
+      }else{
+        const request=validateChat(body.input);
+        if((active.get(code)||0)>=3)fail('正在处理多份材料，请稍后重试。',429);
+        reserve();
+        active.set(code,(active.get(code)||0)+1);
+        try{
+          const {text,usage}=await upstream('doubao',chat,{...request,key:credentials.key,timeout:110000,retries:0});
+          if(typeof text!=='string'||!text.trim())fail('未收到可用回复，本次未扣点。',422);
+          result={text,usage};
+        }finally{active.set(code,active.get(code)-1)}
+      }
+      check();
+      billing().settle(hold,true);
+      return result;
+    }catch(error){
+      billing().settle(hold,false);
+      throw error;
     }
-    check();
-    return result;
   }
   async function recognize(identityType,image){
     const credential=credentialsFor('doubao',row('doubao'));

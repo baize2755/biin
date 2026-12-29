@@ -191,3 +191,64 @@ section.by-admit{padding:clamp(16px,3vw,34px)}
 .by-admit .ad-proof{width:100%;height:min(320px,42vh);object-fit:contain;background:#f5f8fc}
 #ad-settings>button{justify-self:start;margin-top:6px}
 @media(max-width:880px){.by-admit fieldset{grid-template-columns:1fr 1fr}}
+
+/* Service order operations. A separate navigation target keeps costs away from collaborator payouts. */
+#ad-plans fieldset{grid-template-columns:repeat(4,minmax(0,1fr))}
+#ad-plans fieldset output{grid-column:span 2}
+.by-billing,.bb-detail{--ink:#192d47;--muted:#51637c;--line:#e2e7f4;--brand:#354da4;min-width:0;color:var(--ink)}
+.by-billing{padding:0;border:1px solid var(--line)}
+.by-billing .bb-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:18px 24px;background:linear-gradient(116deg,#eeeeff,#edf6fc 59%,#e1f6f0);border-radius:16px 16px 0 0}
+.by-billing .bb-tabs{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.by-billing .by-btn,.bb-detail .by-btn:not(.danger){color:var(--brand);border-color:#d5dbec;border-radius:20px;min-height:40px;text-decoration:none}
+.by-billing .by-btn:hover,.bb-detail .by-btn:hover{background:#eff1ff}
+.by-billing .by-btn.main,.bb-detail .by-btn.main{color:white;background:linear-gradient(110deg,#354da4,#5853c2);border-color:transparent}
+.by-billing .by-btn.main:hover,.bb-detail .by-btn.main:hover{background:#283e91}
+.by-billing .bb-tabs .by-btn{border:none;min-height:44px;background:none;padding-inline:18px;font-weight:600;color:#445875}
+.by-billing .bb-tabs [aria-pressed=true]{background:white;box-shadow:0 1px 6px #23366311;color:var(--brand)}
+.by-billing .bb-view{padding:24px;min-width:0}
+.bb-view .bb-search,.bb-view .bb-save,.bb-view .by-check{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bb-view .bb-search,.bb-view .bb-members{margin-bottom:18px}
+.bb-view .bb-members{margin-top:16px}
+.bb-view .by-check{cursor:pointer;flex-wrap:nowrap;gap:8px}
+.bb-view .by-check input{margin:0;width:18px;height:18px;flex:none;accent-color:#354da4}
+.bb-view .bb-save{justify-content:space-between}
+.bb-search input[type=text],.bb-search input[name=term]{flex:1 1 250px}
+.bb-view label{font-size:14px;color:#384e69}
+.bb-view .by-table th{background:#f4f6fc;color:#445875}
+.bb-view .by-table td{min-width:84px;border-color:#eef0f8}
+.bb-view .by-table td:first-child{min-width:185px;max-width:240px}
+.bb-view .bb-money{white-space:nowrap}
+.bb-detail p,.bb-detail summary{margin-top:14px}
+.bb-detail summary{cursor:pointer;color:#9f392b}
+.bb-detail a{display:inline-flex}
+.bb-detail dd{min-width:0;overflow-wrap:anywhere}
+.bb-detail input{min-width:0;width:100%}
+#by-tariff,#by-tariff section,#bb-packs{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+#by-tariff section{padding-bottom:24px;border-bottom:1px solid var(--line);gap:14px}
+#by-tariff section h3{margin:10px 0 0;color:#354da4;font-size:15px}
+#by-tariff section .by-sub{margin-bottom:0}
+#by-tariff .bb-costs,#by-tariff .bb-grid,#by-tariff .bb-plan{display:grid;gap:14px;min-width:0}
+#by-tariff .bb-grid{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+#by-tariff .bb-costs{grid-template-columns:repeat(auto-fit,minmax(min(172px,100%),1fr))}
+#by-tariff .bb-plan{grid-template-columns:1fr 1fr 2fr auto;align-items:end}
+#by-tariff label:not(.by-check){display:grid;gap:6px;min-width:0}
+#by-tariff input:not([type=checkbox]){min-width:0;width:100%;border-color:#cdd6e7}
+#by-tariff input[name=doubao]{max-width:180px}
+#by-tariff fieldset{display:grid;gap:15px;border:0;background:#f5f7fd;border-radius:14px;padding:18px;margin:0;min-width:0}
+#by-tariff output{display:block;color:#354da4;font-weight:600;font-size:14px;font-variant-numeric:tabular-nums;margin-top:5px}
+#by-tariff .bb-plan output{font-size:13px}
+@media(max-width:850px){
+ #by-tariff .bb-plan,#ad-plans fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .by-billing .bb-view,.by-billing .bb-head{padding:14px}
+ .by-billing .bb-tabs .by-btn{font-size:13px;padding-inline:9px}
+ #by-tariff .bb-plan output{grid-column:1/-1}
+ .bb-view .bb-search input[name=term]{flex-basis:100%}
+}
+@media(max-width:460px){
+ .by-billing .bb-tabs{gap:0}
+ .by-billing .bb-tabs .by-btn{padding-inline:6px}
+ .bb-view .bb-search{gap:8px}
+ .bb-view .bb-search .by-btn{padding-inline:10px}
+ #by-tariff .bb-plan,#ad-plans fieldset{grid-template-columns:minmax(0,1fr)}
+ #ad-plans fieldset output{grid-column:auto}
+}

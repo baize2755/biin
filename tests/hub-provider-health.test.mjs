@@ -1,3 +1,4 @@
+import {freeTestStudio} from './free-services-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ function fixture(t,options={}){
     time:Date.now(),nonce:random(),data:{ticket:readInvite(hub.invite()).ticket,name:'合成工作室'}};
   request.signature=sign(null,signedBytes(origin,'join',request),pair.privateKey).toString('base64url');
   const {me:{code}}=hub.process('join',request);
+  freeTestStudio(hub,code);
   const admin=body=>hub.providers.admin(body,'admin');
   const grants=async()=>(await hub.providers.serve(code,{action:'grants'})).grants;
   const grant=(revision,amount=8)=>admin({action:'grant',code,qcc:amount,doubao:amount,scenes:['search'],revision});

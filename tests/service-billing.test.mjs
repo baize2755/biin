@@ -1,0 +1,251 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {openHub,hubServer} from '../network/hub.mjs';
+import {createOpcNetwork} from '../cloud/opc-network.mjs';
+const key=()=>randomBytes(24).toString('hex');
+const invalid={status:400},blocked={status:403},conflict={status:409};
+const plan={id:'starter',points:100,title:'100 服务点',apple:'demo.credits',huawei:'demo.points',appleCents:160,huaweiCents:180};
+const prices={enabled:true,qccAuthorized:true,doubaoAuthorized:true,fees:{android:60,ios:2500,harmony:3000},plans:[plan]};
+const invoice={title:'合成片场',email:'invoice@example.invalid',taxId:'A12345678912345678',confirmed:true};
+async function fixture(t,options={}){
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'biin-billing-'));
+ const gateway={
+  validateGateway(){},calls:[],async createPayment(o){
+    this.calls.push(o);
+    return o.channel==='apple'?{productId:o.productId,appAccountToken:o.id}:
+     o.channel==='huawei'?{productId:o.productId,developerPayload:o.id}:{codeUrl:'mock'};
+  },
+  async verifyPayment(order){
+   return {paid:true,amountCents:order.amountCents,transactionId:order.channel==='apple'?'1234567':'demo-'+order.id,...this.result};
+  }
+ };
+ let hub;
+ const server=hubServer(new Proxy({}, {get:(_,k)=>hub[k]})).listen(0,'127.0.0.1');
+ await once(server,'listening');
+ const origin='http://127.0.0.1:'+server.address().port;
+ function restart(){
+  hub?.close();
+  hub=openHub(path.join(temp,'hub'),{origin,gateway,chat:async()=>({text:'synthetic'}),query:async()=>({companies:[]}),...options});
+ }
+ restart();
+ t.after(async()=>{server.closeAllConnections();await new Promise(done=>server.close(done));hub.close();fs.rmSync(temp,{recursive:true,force:true})});
+ const admin=(action,args={})=>hub.enrollment.admin({...args,action},'owner');
+ const cfg=()=>admin('billing').settings;
+ const set=(fields={})=>admin('billingSettings',{...cfg(),...fields});
+ const grant=body=>hub.providers.admin(body,'owner');
+ for(const channel of ['wechat','alipay','apple','huawei'])admin('channel',{channel,enabled:true,credentials:{test:key()}});
+ grant({action:'save',provider:'doubao',key:key()});grant({action:'save',provider:'qcc',key:key(),secret:key()});
+ async function studio(){
+   const root=fs.mkdtempSync(path.join(temp,'workspace-'));
+   const opc=createOpcNetwork({root,bridgeToken:key(),store:{snapshot:()=>({records:[]})}});
+   const call=(name,body,actor={source:'local',roles:['admin']})=>opc.handle({path:'/opc/'+name,actor,body,method:body?'POST':'GET'});
+   const {me:{code}}=await call('join',{name:'虚构影像',invitation:hub.invite()});
+   const authorize=(revision=0)=>grant({action:'grant',code,revision,qcc:25,doubao:25,scenes:['search','report','risk','fuzzy']});
+   authorize();
+   const bill=(action='status',data={},platform='web')=>call('billing',{action,platform,expectedCode:code,...data});
+   const buy=(extra={},platform='web')=>bill('order',{revision:cfg().revision,confirmed:true,channel:'wechat',planId:plan.id,requestId:randomUUID(),...extra},platform);
+   const verify=(order,proof={})=>bill('verify',{orderId:order.id,proof},order.platform);
+   const use=(provider='qcc',keyword='虚构公司',scene='search')=>opc.callProvider({action:'use',provider,input:provider==='qcc'?{scene,keyword,confirmed:true}:
+      {messages:[{role:'user',content:'仅合成测试'}]}},opc.providerIdentity());
+   return {code,bill,buy,verify,use,call,authorize};
+ }
+ return {get hub(){return hub},studio,gateway,admin,cfg,set,restart};
+}
+
+test('授权和单价分别校验，会员与点数不同商品。免费模式明确启用，原号恢复后不自动确认收费',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ const first=await a.bill();
+ assert.equal(first.free,false);assert.equal(first.enabled,false);assert.equal(first.balance,0);
+ assert.equal(first.rates.risk,null);
+ await assert.rejects(a.use(),conflict);
+ assert.throws(()=>f.set({enabled:true}),invalid);
+ assert.throws(()=>f.set({...prices,plans:[{...plan,appleCents:159}]}),invalid);
+ assert.throws(()=>f.set({...prices,fees:{...prices.fees,ios:1.5}}),invalid);
+ f.set(prices);
+ const data=await a.bill();
+ assert.deepEqual(data.rates,{search:24,fuzzy:12,verify:120,identity:360,risk:720,doubao:10});
+ await assert.rejects(a.use(),conflict);
+ await assert.rejects(a.bill('accept',{confirmed:true,revision:first.revision}),conflict);
+ await a.bill('accept',{confirmed:true,revision:data.revision});
+ await assert.rejects(a.use(),{status:402});
+ assert.equal(f.hub.providers.admin({action:'status'},'test').grants[0].usedQcc,0);
+ const body={code:a.code,revision:0,free:true};
+ f.admin('billingFree',body);
+ assert.throws(()=>f.admin('billingFree',body),conflict);
+ await a.use();
+ await a.use('doubao');
+ assert.equal((await a.bill()).ledger.length,0);
+ await assert.rejects(a.buy(),conflict);
+ f.admin('billingFree',{...body,revision:1,free:false});
+ await assert.rejects(a.use('doubao'),conflict);
+ const {order}=await a.buy();
+ await a.verify(order);
+ f.hub.revoke(a.code);
+ await assert.rejects(a.bill(),blocked);
+ const prev=await a.call('connection');
+ await a.call('restore',{invitation:f.hub.invite({restore:a.code}),revision:prev.revision,confirm:true});
+ const restored=await a.bill();
+ assert.equal(restored.balance,100);assert.equal(restored.orders[0].id,order.id);assert.equal(restored.accepted,false);
+});
+
+test('共享充值只入账一次，按服务端定价，隔离租户、订单类型与交易号，跨端可见、重启不丢失',async t=>{
+ const f=await fixture(t),a=await f.studio(),b=await f.studio();
+ f.set(prices);
+ await assert.rejects(a.call('billing',{action:'status',platform:'web'},{source:'local',roles:[]}),blocked);
+ await assert.rejects(a.buy({expectedCode:b.code}),conflict);
+ await assert.rejects(a.buy({channel:'apple'}),conflict);
+ await assert.rejects(a.buy({},'ios'),conflict);
+ await assert.rejects(a.buy({},'harmony'),conflict);
+ const requestId=randomUUID();
+ const {order}=await a.buy({requestId,amountCents:1,points:90000,code:b.code});
+ assert.equal(order.amountCents,100);assert.equal(order.points,100);
+ assert.equal((await a.buy({requestId})).order.id,order.id);
+ const resumed=randomUUID();
+ assert.equal((await a.buy({requestId:resumed})).order.id,order.id);
+ assert.throws(()=>f.admin('lookup',{id:order.id}),{status:404});
+ await assert.rejects(b.verify(order),{status:404});
+ assert.equal((await b.bill()).orders.length,0);
+ f.gateway.result={amountCents:1};
+ await assert.rejects(a.verify(order),conflict);
+ assert.equal((await a.bill()).balance,0);
+ f.gateway.result={paid:false};
+ assert.equal((await a.verify(order,{paid:true})).paid,false);
+ f.gateway.result={transactionId:'test-origin-txn'};
+ f.restart();
+ assert.equal((await a.bill()).pending.id,order.id);
+ const results=await Promise.all([a.verify(order),a.verify(order)]);
+ assert(results.every(r=>r.paid));
+ await assert.rejects(a.buy({requestId}),conflict);
+ await assert.rejects(a.buy({requestId:resumed}),conflict);
+ for(const platform of ['ios','android','harmony','web']){
+  const snapshot=await a.bill('status',{},platform);
+  assert.equal(snapshot.balance,100);
+  assert.equal(snapshot.ledger.length,1);
+  assert.equal(snapshot.plans[0].amountCents,{ios:160,android:121,harmony:180,web:100}[platform]);
+  assert(!JSON.stringify(snapshot).includes('test-origin-txn'));
+ }
+ const second=await b.buy();
+ await assert.rejects(b.verify(second.order),conflict);
+ assert.equal((await b.bill()).balance,0);
+ assert.equal(f.admin('billing',{filter:'test-origin-txn'}).orders[0].code,a.code);
+ assert.equal(f.admin('status').orders.length,0);
+});
+
+test('Apple 与华为只能用对应内购，旧交易号不能当新凭证，发票由商店处理',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ f.set(prices);
+ for(const [platform,channel] of [['ios','apple'],['harmony','huawei']]){
+  const {order}=await a.buy({channel},platform);
+  assert.equal(order.productId,plan[channel]);
+  const proof=platform==='ios'?{transactionId:'1234567'}:{purchaseOrderId:'demo-'+order.id,purchaseToken:'demo-proof'};
+  await assert.rejects(a.verify(order),invalid);
+  await a.verify(order,proof);
+  await assert.rejects(a.verify(order,{transactionId:'11111',purchaseOrderId:'different',purchaseToken:'demo-proof'}),conflict);
+  await assert.rejects(a.bill('invoice',{...invoice,orderId:order.id}),blocked);
+  assert.equal((await a.bill()).orders[0].invoice.status,'store');
+ }
+ assert.equal((await a.bill()).balance,200);
+});
+
+test('风险和报告复用同一缓存，调用失败、未完成的调用和变价不会重复扣费',async t=>{
+ let calls=0;
+ const f=await fixture(t,{query:async({keyword})=>{
+   calls++;
+   if(keyword==='异常')throw Error('not sent to member');
+   return {companies:[{name:keyword}]};
+ },chat:async()=>({text:''})});
+ const a=await f.studio();
+ f.set({...prices,costs:{...f.cfg().costs,risk:102}});
+ const {order}=await a.buy();
+ await a.verify(order);
+ assert.equal((await a.bill()).rates.risk,2);
+ await a.use('qcc','虚构工作室','risk');
+ assert((await a.use('qcc','虚构工作室','report')).cached);
+ assert.equal(calls,1);
+ await assert.rejects(a.use('qcc','异常'),{status:422});
+ await assert.rejects(a.use('doubao'),{status:422});
+ let s=await a.bill();
+ assert.equal(s.balance,98);assert.equal(s.held,0);assert.equal(s.ledger.length,2);
+ f.set({doubao:11});
+ await assert.rejects(a.use('qcc','重新核对单价'),conflict);
+ assert.equal(calls,2);
+ assert(!JSON.stringify(f.hub.db.prepare('SELECT * FROM by_movement').all()).includes('虚构工作室'));
+});
+
+test('并发使用最后的余额只允许一次，退款校验可用点数，撤权不交付也不记账',async t=>{
+ let resolve,notify;
+ const started=new Promise(done=>notify=done),wait=new Promise(done=>resolve=done);
+ const f=await fixture(t,{chat:async()=>{notify();await wait;return {text:'synthetic'}}});
+ const a=await f.studio();f.set({...prices,doubao:100});
+ const {order}=await a.buy();await a.verify(order);
+ const task=a.use('doubao');await started;
+ const s=await a.bill();
+ assert.equal(s.held,100);assert.equal(s.balance,0);
+ await assert.rejects(a.use('doubao'),{status:402});
+ const refund={id:order.id,transaction:'demo-'+order.id,confirmed:true};
+ assert.throws(()=>f.admin('billingRefund',refund),conflict);
+ a.authorize(1);
+ resolve();await assert.rejects(task,blocked);
+ assert.equal((await a.bill()).balance,100);
+ f.admin('billingRefund',refund);
+ assert.throws(()=>f.admin('billingRefund',refund),conflict);
+ assert.equal((await a.bill()).balance,0);
+ assert.equal((await a.bill()).orders[0].status,'refunded');
+});
+
+test('发票按已验单渠道办理，开票资料加密、驳回重提、处理后清除敏感字段',async t=>{
+ const f=await fixture(t),a=await f.studio(),b=await f.studio();f.set(prices);
+ const {order}=await a.buy({channel:'alipay'});
+ const data={...invoice,orderId:order.id,channel:'wechat'};
+ await assert.rejects(a.bill('invoice',data),blocked);
+ await a.verify(order);
+ await assert.rejects(b.bill('invoice',data),blocked);
+ await assert.rejects(a.bill('invoice',{...data,email:'invalid'}),invalid);
+ await a.bill('invoice',data);
+ await assert.rejects(a.bill('invoice',data),conflict);
+ const queue=f.admin('billing',{invoiceOnly:true});
+ assert.equal(queue.orders.length,1);assert.equal(queue.orders[0].channel,'alipay');
+ assert(!JSON.stringify(queue).includes(invoice.email));
+ const stored=()=>f.hub.db.prepare('SELECT details FROM by_invoice WHERE id=?').get(order.id).details;
+ assert(!Buffer.from(stored()).includes(invoice.email));
+ assert.equal(f.admin('invoiceDetail',{id:order.id}).email,invoice.email);
+ f.admin('invoiceResult',{id:order.id,issued:false,note:'请核对抬头',confirmed:true});
+ assert.equal(stored(),null);
+ await a.bill('invoice',data);
+ f.admin('invoiceResult',{id:order.id,issued:true,number:'12345678',confirmed:true});
+ assert.equal((await a.bill()).orders[0].invoice.number,'12345678');
+ assert.equal(stored(),null);
+ assert.throws(()=>f.admin('invoiceDetail',{id:order.id}),conflict);
+ await assert.rejects(a.bill('invoice',data),conflict);
+});
+
+test('工作台不接受第三方中台替换，外网部署拒绝回环邀请',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ const {revision}=await a.call('connection');
+ const invite=f.hub.invite();
+ const replace=invitation=>a.call('replace',{invitation,confirm:true,revision,name:'合成工作室'});
+ await assert.rejects(replace('https://untrusted.example.invalid/'+invite.slice(invite.indexOf('#'))),blocked);
+ const prior=process.env.BAICE_PUBLIC_ORIGIN;
+ try{
+   process.env.BAICE_PUBLIC_ORIGIN='https://workspace.example.invalid';
+   await assert.rejects(replace(invite),blocked);
+ }finally{if(prior===undefined)delete process.env.BAICE_PUBLIC_ORIGIN;else process.env.BAICE_PUBLIC_ORIGIN=prior}
+ assert.equal((await a.call('connection')).code,a.code);
+});
+
+test('运营撤销上游授权后停止提供缓存，付费和免扣点工作室都要核对授权',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ f.set(prices);
+ f.admin('billingFree',{code:a.code,free:true,revision:0});
+ await a.use();
+ f.set({qccAuthorized:false});
+ await assert.rejects(a.use(),conflict);
+ f.set({enabled:false,doubaoAuthorized:false});
+ await assert.rejects(a.use('doubao'),conflict);
+ assert.equal((await a.bill()).ledger.length,0);
+});

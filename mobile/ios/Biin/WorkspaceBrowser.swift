@@ -139,7 +139,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
             guard (accepted as? NSNumber)?.intValue == 1 else {
                 throw WorkspaceLoadError(message: "工作台尚未就绪，请稍后刷新或打开完整工作台。")
             }
-            let deadline = ContinuousClock.now + .seconds(action == "enroll" ? 65 : 35)
+            let deadline = ContinuousClock.now + .seconds(["enroll", "billing"].contains(action) ? 65 : 35)
             while ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(action == "cacheIdentity" ? 50 : 120))
                 try checkSession()

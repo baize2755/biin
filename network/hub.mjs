@@ -272,6 +272,7 @@ export function openHub(directory,config={}) {
       if(!member(code)?.revoked)fail('该号码已恢复，请联系运营方。',409);
       // Keep the archived identity. Only the installation key changes.
       run('UPDATE members SET pub=?,revoked=0 WHERE code=?',pub,code);
+      run('UPDATE by_wallet SET accepted=-1 WHERE code=?',code);
     }else{
       for(let i=0;i<64;i++){
         const candidate=reserved||String(randomInt(100000,1000000));
@@ -466,7 +467,7 @@ export function openHub(directory,config={}) {
   const hub={
     origin,legacyOrigin,requestOrigin,db,process,directory,authenticate,
     isPublicAlias,
-    providers:createProviders({db,directory,commit,audit,member,allowed,query:config.query,chat:config.chat}),
+    providers:createProviders({db,directory,commit,audit,member,allowed,billing:()=>hub.enrollment.billing,query:config.query,chat:config.chat}),
     invite:options=>commit(()=>invitation(options)),
     revoke:code=>commit(()=>disable(code)),
     cancelInvites:()=>commit(()=>{
@@ -559,6 +560,7 @@ export function hubServer(hub) {
       if(op==='join'&&length>65536)fail('邀请内容过大。',413);
       if(op==='providers'){
         const code=hub.authenticate(op,body,req);
+        if(body.data?.action==='billing'&&length>16384)fail('账单请求过大。',413);
         return reply(res,200,await hub.providers.serve(code,body.data));
       }
       reply(res,200,hub.process(op,body,req));

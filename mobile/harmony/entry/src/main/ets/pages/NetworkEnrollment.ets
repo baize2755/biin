@@ -239,13 +239,13 @@ struct NetworkEnrollment {
       if (order['channel'] !== 'huawei' || !order['id'] || !order['productId']) {
         throw new LedgerError('请在原付款渠道完成核对，勿重复支付。');
       }
-      this.busy = '正在查询华为订单…';
+      this.busy = '正在查询待确认订单…';
       const host = this.host();
       let proof = await pendingPurchase(host, order, (): boolean => this.active());
       if (!this.active()) return;
       if (!proof && restore) throw new LedgerError('当前华为账号没有匹配的待确认订单。若已扣款，请核对账号或联系柏应。');
       if (!proof) {
-        this.busy = '等待华为支付确认…';
+        this.busy = '等待确认购买…';
         proof = await buyMembership(host, order, (): boolean => this.active() && this.visible);
       }
       this.busy = '正在由柏应中台核验购买…';
@@ -404,9 +404,9 @@ struct NetworkEnrollment {
         .onClick(() => { this.choice = text(plan, 'id'); })
     }, (row: DataRecord) => text(row, 'id') + '-' + text(this.catalog, 'revision') + '-' + this.choice)
     if (this.chargeable()) {
-      this.smallNote('华为应用内支付 · 一次购买，到期不自动续费。价格已包含当前优惠。')
+      this.smallNote('按所选期限一次付清，到期不自动续费。')
     } else {
-      this.smallNote('华为支付或对应商品尚未开通。你仍可正常使用自己的工作台。')
+      this.smallNote('协作服务暂不可购买。你的工作台仍可正常使用。')
     }
   }
 
@@ -422,7 +422,7 @@ struct NetworkEnrollment {
       Button(this.stage() === 'joined' ? '同步柏应号' : '领取柏应号').constraintSize({ minHeight: 50 }).width('100%').fontColor($r('app.color.contract_on_action'))
         .backgroundColor($r('app.color.contract_action')).onClick(() => { this.activateGranted(); })
     } else if (this.stage() === 'ordered' && this.pending()['channel'] !== 'huawei') {
-      this.smallNote('已有其他渠道的订单，请回到原付款渠道继续。付款完成后在这里刷新，无需重复购买。')
+      this.smallNote('已有待确认订单。请核对原订单，付款后刷新即可，无需重复购买。')
     } else if (this.catalog['mode'] === 'invite' && this.stage() !== 'ordered') {
       LedgerHeading({ title: '当前仅限邀请加入', subtitle: '返回协作网络，使用运营方签发的完整邀请链接即可加入。' })
       Button('返回协作网络').width('100%').height(48).onClick(() => { router.back(); })

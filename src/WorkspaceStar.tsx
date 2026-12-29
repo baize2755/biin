@@ -45,6 +45,7 @@ function contextual(anchor:HTMLElement|null,fallback:string){
  const calendar=anchor?.closest('.ac-dlg');
  if(calendar)return calendar.querySelector('input[type="date"]')?'eventForm':'calendar';
  for(const [selector,topic] of dialogTopics)if(anchor?.closest(selector))return topic;
+ if(fallback==='settings'&&document.querySelector('#service-billing[open]'))return 'billing';
  if(fallback==='settings'&&document.querySelector('.bkp .ws-wizard, .bkp .ws-move, .bkp details[open]'))return 'backup';
  if(fallback==='network'&&document.querySelector('[data-biin-panel="partnerships"]'))return 'partnerships';
  return isGuideTopic(fallback)?fallback:'general';
@@ -79,13 +80,13 @@ export default function WorkspaceStar({page,form,remote}:Props){
     setTopic(contextual(host,contextTopic(page,form)));
   }}>{starIcon()}</button>;
  return <>{host?createPortal(trigger,host):trigger}
-  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote&&topic!=='networkRecovery'} close={close}/>,document.body)}
+  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote&&topic!=='networkRecovery'&&topic!=='billing'} close={close}/>,document.body)}
  </>;
 }
 
 function GuidePanel({topic,remote,close}:{topic:string,remote:boolean,close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);
- const [title,step,check]=pageGuide(topic);
+ const [title,step,check]=topic==='billing'?['服务点与订单','先核对柏应号和服务单价。充值后可在「我的订单」核对付款和申请开票。','支付后暂未到账时请查询原订单。中台核验成功后自动入账，切勿重复付款。']:pageGuide(topic);
  const [canAsk,enable]=useState(false),[busy,wait]=useState(false),[example,setExample]=useState(''),[error,note]=useState('');
  const request=useRef<AbortController|null>(null);
  async function read(generate=false){

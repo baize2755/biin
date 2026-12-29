@@ -48,6 +48,7 @@ final class NativeWorkspace {
         boolean taxOnly;
         int scrollY;
         int limit;
+        int billingPage;
 
         Page(String route) {
             this.route = route;
@@ -66,6 +67,7 @@ final class NativeWorkspace {
                 case "tax" -> "税务提醒";
                 case "contacts" -> "往来";
                 case "network" -> "协作网络";
+                case "billing" -> "服务点与订单";
                 case "leads" -> "线索池";
                 case "drive" -> "工作云盘";
                 case "contracts" -> "合同";
@@ -104,6 +106,7 @@ final class NativeWorkspace {
     private AlertDialog dialog;
     private NativeEditor editor;
     private Enrollment enrollment;
+    private ServiceBilling billing;
 
     void picked(android.net.Uri uri) {
         if (enrollment != null && trusted.getAsBoolean()) enrollment.picked(uri);
@@ -186,7 +189,7 @@ final class NativeWorkspace {
 
     void open(String route) {
         switch (route) {
-            case "leads", "tax", "contacts", "drive", "contracts", "reimbursements" ->
+            case "leads", "tax", "contacts", "drive", "contracts", "reimbursements", "billing" ->
                     push(new Page(route));
             case "tax-desk" -> host.shortcut("tax");
             case "opc-network" -> push(new Page("network"));
@@ -262,6 +265,7 @@ final class NativeWorkspace {
     private void clearContent() {
         if (enrollment != null) enrollment.close();
         enrollment = null;
+        billing = null;
         thumbnails.cancel();
         freshness = null;
         stale = offline = false;
@@ -353,6 +357,11 @@ final class NativeWorkspace {
             if (key != null) restorePage(key);
         }
         Map<String, Object> query = new HashMap<>();
+        if (page.route.equals("billing")) {
+            query.put("action", "status");
+            query.put("platform", "android");
+            query.put("page", page.billingPage);
+        }
         if (page.monthly()) query.put("month", YearMonth.from(page.date).toString());
         if (page.route.equals("project")) query.put("id", page.id);
         bridge.send(page.route, query, result -> {
@@ -413,7 +422,7 @@ final class NativeWorkspace {
         if (status != 403 && page.route.equals("network")) {
             add(panel, host.text("中台已解除接入？请在「管理连接」选择「恢复原号」，使用运营方提供的恢复邀请。", 14, host.muted, false), 18);
             add(panel, action("管理连接", false, () -> host.shortcut("opc-network")), 12);
-        } else if (status != 403) webButton(panel);
+        } else if (status != 403 && !page.route.equals("billing")) webButton(panel);
         scroll = host.showPanel(panel);
     }
 
@@ -443,6 +452,20 @@ final class NativeWorkspace {
         if (stale) {
             freshness = host.text(freshnessLabel(), 13, host.muted, false);
             add(panel, freshness, 0);
+        }
+        if (page.route.equals("billing")) {
+            if (billing == null) {
+                long ticket = viewTicket;
+                billing = new ServiceBilling(host, bridge, this::show, index -> {
+                    page.billingPage = index;
+                    page.scrollY = 0;
+                    load();
+                }, () -> currentView(ticket) && snapshot != null
+                        && page.route.equals("billing") && billing != null);
+            }
+            billing.draw(panel, snapshot.optJSONObject("billing"), page.billingPage);
+            scroll = host.showPanel(panel);
+            return;
         }
         if (page.route.equals("network")) {
             if (enrollment != null) enrollment.close();

@@ -161,3 +161,32 @@ test('开通响应丢失时可从已加入状态同步原号码，不重复支�
   assert.deepEqual(events,['activate']);
   assert.equal(page.enrolled,'123456');
 });
+
+test('service credits use Huawei consumables, bind the studio order and keep invoices in the original store', () => {
+  const billing = core('ServiceBilling');
+  const credit = {...plan, points:1000};
+  const pending = {...order, platform:'harmony', points:1000};
+  const wallet = {code:'123456', balance:20, held:0, revision:1, enabled:true, free:false, accepted:true,
+    channels:['huawei'], plans:[credit], pending, orders:[], ledger:[]};
+  assert.deepEqual(billing.creditPlans(billing.checkedWallet(wallet)),[credit]);
+  for (const patch of [{enabled:false}, {free:true}, {channels:['wechat']}, {pending:{...pending,points:9}}]) {
+    assert.deepEqual(billing.creditPlans({...wallet,...patch}),[]);
+  }
+  assert.throws(() => billing.checkedWallet({...wallet,code:'001'}));
+  billing.checkCreditOrder(pending,credit,pending);
+  for (const patch of [{platform:'ios'}, {points:2}, {amountCents:3}, {channel:'wechat'}]) {
+    assert.throws(() => billing.checkCreditOrder({...pending,...patch},credit,pending));
+  }
+  assert.match(billing.invoiceInfo({...pending,status:'paid'}), /购买记录/);
+  assert.equal(billing.invoiceInfo({...pending,status:'ordered'}),'');
+});
+
+test('协作入网与服务点购前说明不展示支付方式，已购订单保留开票与恢复指引', () => {
+  const credits = read('pages/ServiceBilling');
+  for (const source of [pageSource, credits]) {
+    assert.doesNotMatch(source, /华为支付|鸿蒙支付|应用内支付|微信支付|支付宝|Apple Pay|支付方式|付款方式/);
+  }
+  assert.match(pageSource, /按所选期限一次付清，到期不自动续费/);
+  assert.match(pageSource, /恢复购买/);
+  assert.match(credits, /invoiceInfo\(row\)/);
+});

@@ -409,6 +409,9 @@ private struct WorkspaceShell: View {
                 }
                 Section("AI 与企业核验") {
                     rows([.aiTasks, .aiSettings, .companySettings])
+                    NavigationLink {
+                        ServiceBillingView(client: client).id(client.session)
+                    } label: { Label("服务点与订单", systemImage: "creditcard") }
                 }
                 Section("公司与账号") {
                     rows([.accounts, .settings, .updates, .guide])
