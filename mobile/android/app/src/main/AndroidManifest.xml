@@ -16,6 +16,7 @@
             android:launchMode="singleTop" android:excludeFromRecents="true"
             android:taskAffinity="com.biin.workspace.android" />
         <activity android:name=".MainActivity" android:exported="true"
+            android:theme="@style/LaunchTheme"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
