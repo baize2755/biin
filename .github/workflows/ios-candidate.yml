@@ -1,4 +1,4 @@
-name: Verify iOS workspace candidate
+name: Capture BIIN iPad simulator samples
 on:
   push:
     branches: [test/BIIN-059-ios-verify]
@@ -11,7 +11,7 @@ permissions:
 jobs:
   simulator:
     runs-on: macos-15-intel
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -25,12 +25,13 @@ jobs:
           if [[ -n "$xcode" ]]; then export DEVELOPER_DIR="$xcode/Contents/Developer"; fi
           xcodebuild -version
           echo "DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_ENV"
-      - name: Boot the iPhone simulator
+      - name: Boot the iPad simulator
         run: |
           set -eu
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for rt,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS-26-" in rt for d in devices if d["name"] == "iPhone 17 Pro"))')
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for rt,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS-26-" in rt for d in devices if "iPad Pro" in d["name"] and "13-inch" in d["name"]))')
           echo "DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_ENV"
           echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$device"
           xcrun simctl boot "$device"
       - name: Build simulator targets
         run: |
@@ -39,7 +40,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" \
             -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO build-for-testing
 
-      - name: Capture native iPhone pages with synthetic local fixtures
+      - name: Capture native iPad pages with synthetic local fixtures
         shell: bash
         run: |
           set -eu
@@ -51,22 +52,24 @@ jobs:
           container=$(xcrun simctl get_app_container "$device" com.biin.workspace data)
           marker="$container/Documents/biin-ready"
           xcrun simctl ui "$device" appearance light
-          for screen in overview network calendar entries join; do
+          for screen in overview projects project calendar network join entries guide privacy; do
             echo "Preparing $screen"
             rm -f "$marker"
             extra=(--native-sample "--$screen-sample")
             if [[ "$screen" = join ]]; then extra+=(--unjoined); fi
             xcrun simctl launch --terminate-running-process "$device" com.biin.workspace "${extra[@]}" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
             case "$screen" in
-              network|join) sleep 20 ;;
+              network|join) sleep 22 ;;
               *)
                 for attempt in {1..150}; do
                   if [ -f "$marker" ] && [ "$(cat "$marker")" = "$screen" ]; then break; fi
                   sleep 1
                 done
-                sleep 7 ;;
+                sleep 9 ;;
             esac
-            for style in light dark; do
+            styles=(light)
+            if [[ "$screen" = overview || "$screen" = network || "$screen" = calendar ]]; then styles+=(dark); fi
+            for style in "${styles[@]}"; do
               xcrun simctl ui "$device" appearance "$style"
               sleep 7
               fname="$screen"
@@ -82,10 +85,11 @@ jobs:
             xcrun simctl ui "$device" appearance light
           done
           xcrun simctl terminate "$device" com.biin.workspace || true
+          sips -g pixelWidth -g pixelHeight "$photos"/*.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
         with:
-          name: BIIN-iPhone-more
+          name: BIIN-iPad-13-native
           path: ${{ runner.temp }}/photos/*.png
           retention-days: 3
           if-no-files-found: error
