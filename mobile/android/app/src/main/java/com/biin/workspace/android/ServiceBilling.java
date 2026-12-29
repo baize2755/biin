@@ -69,6 +69,7 @@ final class ServiceBilling {
         LinearLayout balance = card(panel);
         hint(balance, "柏应号 " + wallet.optString("code") + "   ·   可用服务点");
         add(balance, host.text(String.format(Locale.CHINA, "%,d", wallet.optLong("balance")), 30, host.accent, true), 6);
+        boolean chargeable = wallet.optBoolean("paidAccess");
         if (wallet.optBoolean("free")) {
             hint(balance, "工作室已获免费授权，无需充值。");
         } else {
@@ -76,11 +77,10 @@ final class ServiceBilling {
             for (JSONObject row : rows(wallet, "rates")) {
                 add(balance, host.text(row.optString("label") + "    " + row.optString("value"), 15, host.text, false), 10);
             }
-            hint(balance, "仅中台服务按成功调用扣点，一个任务可能调用多次。读取缓存与使用自有凭据不扣服务点。");
-            if (!wallet.optBoolean("enabled")) hint(balance, "中台尚未开放付费服务。");
-            else if (!wallet.optBoolean("accepted")) button(balance, "确认计费标准", false, () -> {
+            if (chargeable) hint(balance, "免费服务可直接使用。收费项目按成功调用扣点，一个任务可能调用多次。缓存与自有凭据不扣点。");
+            if (chargeable && !wallet.optBoolean("accepted")) button(balance, "确认计费标准", false, () -> {
                 present.accept(new AlertDialog.Builder(host).setTitle("确认工作室计费标准？")
-                    .setMessage("团队将按本页单价使用中台服务。确认本身不会扣点。")
+                    .setMessage("团队使用付费项目时按本页单价扣点。确认本身不会扣点。")
                     .setNegativeButton("取消", null).setPositiveButton("确认", (d, which) -> {
                         var fields = new HashMap<String, Object>();
                         fields.put("revision", wallet.optLong("revision"));
@@ -97,11 +97,11 @@ final class ServiceBilling {
             hint(pending, prior.optString("id"));
             if ("android".equals(prior.optString("platform"))) {
                 button(pending, "核对付款结果", true, () -> verify(prior));
-                if (NetworkPayment.configured(prior.optString("channel"))) {
+                if (chargeable && NetworkPayment.configured(prior.optString("channel"))) {
                     button(pending, "继续原订单", false, () -> confirm(wallet, prior, prior.optString("channel"), true));
                 }
             } else hint(pending, "请在原渠道核对订单。");
-        } else if (!wallet.optBoolean("free")) {
+        } else if (chargeable) {
             ArrayList<String> channels = new ArrayList<>();
             JSONArray available = wallet.optJSONArray("channels");
             for (int i = 0; available != null && i < available.length(); i++) {

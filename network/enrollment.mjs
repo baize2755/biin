@@ -85,6 +85,8 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
  }
  const seal=x=>vault().encryptString(JSON.stringify(x));
  function read(x){try{return JSON.parse(vault().decryptString(Buffer.from(x)))}catch{fail('中台无法读取受保护的资料，请核对备份。',409)}}
+ // Identity OCR is independently opt-in and never debits a studio wallet.
+ const canRecognize=()=>!!get("SELECT 1 FROM by_providers WHERE name='doubao'");
  const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,gateway,policies,available,checkout,exposed});
  function purge(){
   run("DELETE FROM by_enrollment WHERE status='review' AND created<?",Date.now()-7*dayMs);
@@ -102,7 +104,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
     if(body.revision!==cfg.revision)fail('设置已更新，请刷新。',409);
     const next=settings(body);
     billing.validatePlans(next.plans);
-    if(next.ocr&&!billing.settings().doubaoAuthorized)fail('请先在账单与开票核实豆包授权，或关闭自动识别。',409);
+    if(next.ocr&&!canRecognize())fail('请先在服务授权配置豆包并核实使用许可，或关闭自动识别。',409);
     next.revision=cfg.revision+1;
     if(next.mode==='paid'&&!available().length)fail('请先配置并启用至少一种支付渠道。');
     run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify(next));
@@ -178,7 +180,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
    }
    return [{id,title,months,priceCents,amountCents,productId:store?p[store]:''}];
   });
-  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&tariff.doubaoAuthorized,support:cfg.support,plans,channels:usable,
+  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&canRecognize(),support:cfg.support,plans,channels:usable,
    ...(row?{application:{status:row.status,identityType:row.kind,name:row.name,city:row.city,reason:row.reason,order:row.order_id?exposed(checkout(row.order_id)):undefined}}:{})};
  }
  async function order(pub,body){
@@ -268,7 +270,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
    run("INSERT OR REPLACE INTO by_enrollment VALUES(?,?,?,?,?,'review',?,?,'',NULL,NULL)",pub,id(),name,city,body.identityType,Date.now(),seal({legalName,image}));
    return catalog(pub,platform);
   }
-  if(action==='recognize'&&cfg.ocr&&billing.settings().doubaoAuthorized){
+  if(action==='recognize'&&cfg.ocr&&canRecognize()){
    const image=document(body),day=Math.floor(Date.now()/dayMs);
    if(get('SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?',day).n>=100||
     !run('INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3',day,pub).changes)fail('识别次数已用完，请手动填写。',429);

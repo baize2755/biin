@@ -105,7 +105,7 @@ const SCREENS: ScreenTip[] = [
   { screen: 'intake', guide: { key: 'reimbursements', title: '外部报销', start: '检查填写范围、项目、垫付人和原始凭证，再核对是否已有报销单。',
     check: '仅向指定对象提供填写链接。采纳前逐笔核对金额和票据。' } },
   { screen: 'billing', guide: { key: 'settings', title: '服务点与订单', start: '先核对柏应号、余额与单价，再按需购买。已付款请先核对订单。',
-    check: '同工作室共享服务点。使用中台的豆包或企查查按成功调用计费，任务可能调用多次。' } },
+    check: '获授权的豆包默认免费。仅付费项目按成功调用扣点，一个任务可能调用多次。' } },
   { screen: 'updates', guide: { key: 'settings', title: '鸿蒙版本与升级', start: '先核对当前安装版本，再检查工作台提供的更新。',
     check: '升级前先同步本机草稿。请确认安装来源与签名，不要为覆盖安装而删除本机数据。' } },
   { screen: 'planner', guide: { key: 'network', title: '项目总览与智能组队', start: '核对项目需求与预算范围，再看候选团队和对应报价。',

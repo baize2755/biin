@@ -15,7 +15,7 @@ type AccountOrder={
  status:keyof typeof paymentState;invoice:{status:keyof typeof invoiceState;number?:string;note?:string};
 };
 type Bill={
- code:string;balance:number;held:number;free:boolean;accepted:boolean;enabled:boolean;revision:number;
+ code:string;balance:number;held:number;free:boolean;accepted:boolean;enabled:boolean;paidAccess?:boolean;revision:number;
  rates:ServiceRates;orders:AccountOrder[];plans:Plan[];pending?:Order;channels:string[];hasMore:boolean;
  ledger:{id:string;created:number;description:string;delta:number;orderId:string}[];
 };
@@ -35,7 +35,7 @@ function Tariff({rates}:{rates:ServiceRates}){
  return <div className="sb-rates">
   {(Object.keys(serviceNames) as (keyof ServiceRates)[]).map(id=>{
    const cost=rates[id];
-   return <div key={id}><span>{serviceNames[id]}</span><b>{cost==null?'暂未定价':points(cost)+' / '+(id==='fuzzy'?'页':'次')}</b></div>;
+   return <div key={id}><span>{serviceNames[id]}</span><b>{cost==null?'暂未开放':cost===0?'免费':points(cost)+' / '+(id==='fuzzy'?'页':'次')}</b></div>;
   })}
  </div>;
 }
@@ -49,6 +49,7 @@ function InvoiceForm({order,submit,cancel}:{order:AccountOrder;submit:(body:Reco
  }
  return <form className="sb-invoice" autoComplete="off" onSubmit={send}>
   <h3>{channels[order.channel]} · 申请开票　{amount(order.amountCents)}</h3>
+  <small>按原订单实付金额申请，开票不另收费用。</small>
   <div className="sb-actions">{['企业','个人'].map((s,i)=><button key={s} type="button" aria-pressed={company===(i===0)} onClick={()=>changeType(i===0)}>{s}</button>)}</div>
   <label>发票抬头<input name="title" key={company?'company':'personal'} placeholder={company?'公司全称':'姓名'} maxLength={100} required/></label>
   {company&&<label>统一社会信用代码<input name="taxId" pattern="[A-Za-z0-9]{18}" maxLength={18} placeholder="18 位字母和数字" required/></label>}
@@ -85,7 +86,8 @@ function ServiceAccount(){
   if(page)void run(()=>read());
  }
  const pending=bill?.pending,chosen=bill?.plans.find(p=>p.id===plan);
- const paidService=bill&&!bill.free&&bill.enabled;
+ const paidService=bill&&!bill.free&&bill.enabled&&
+   (bill.paidAccess??Object.values(bill.rates).some(n=>n!=null&&n>0));
  const canBuy=paidService&&chosen&&channel;
  const buy=()=>run(async()=>{
   if(!bill||isNative()||(!pending&&(!consent||!canBuy)))return;
@@ -109,7 +111,7 @@ function ServiceAccount(){
  });
  const confirm=()=>run(async()=>{
   load(await request('accept',{expectedCode:bill?.code,confirmed:true,revision:bill?.revision}));
-  say('已确认当前单价，中台服务按成功调用扣点。');
+  say('已确认当前单价，仅收费服务按成功调用扣点。');
  });
  const submitInvoice=(body:Record<string,string>)=>run(async()=>{
   load(await request('invoice',{expectedCode:bill?.code,orderId:invoice,confirmed:true,...body}));
@@ -119,14 +121,19 @@ function ServiceAccount(){
  const rows=bill?.orders.filter(o=>!invoice||o.id===invoice);
  const notice=<>{error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}</>;
  if(!bill)return <div className="sb">{notice}{busy?<p role="status">正在核对余额与订单…</p>:<button onClick={refresh}>重新读取</button>}</div>;
- const tariff=<><Tariff rates={bill.rates}/><p>可用服务以「企业核验与服务来源」中的授权为准。中台每次成功调用单独计费，自动识别和同一任务可能调用多次。复用缓存或使用自有凭据不扣点。</p></>;
+ const freeAI=bill.rates.doubao===0;
+ const mode=bill.free?'服务免扣点':paidService?(bill.accepted?'按使用量扣点':'待确认收费项目单价'):
+   !bill.enabled&&Object.values(bill.rates).some(n=>n!=null&&n>0)?'付费服务暂停':freeAI?'':'暂无收费项目';
+ const tariff=<><Tariff rates={bill.rates}/><p>服务范围和每日限额见「企业核验与服务来源」。
+  {paidService&&(bill.rates.doubao?'收费服务按成功调用次数扣点，同一任务可能多次调用。':'仅收费查询按成功调用扣点。')}
+  复用缓存或使用自有凭据不扣点。</p></>;
  return <fieldset className="sb" disabled={busy} aria-busy={busy}>
   {!invoice&&<>
    <div className="sb-hero">
     <div className="sb-wallet">
      <div>可用服务点<button aria-label={hidden?'显示服务点余额':'隐藏服务点余额'} onClick={()=>hide(!hidden)}>{hidden?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>
      <strong>{hidden?'••••':bill.balance.toLocaleString('zh-CN')}</strong>
-     <small>柏应号 {bill.code}　·　{bill.free?'服务免扣点':!bill.enabled?'计费服务暂停':!bill.accepted?'待确认单价':'按使用量扣点'}
+     <small>柏应号 {bill.code}{!bill.free&&freeAI&&'　·　豆包免费'}{mode&&'　·　'+mode}
       {bill.held>0&&<>　·　预留 {hidden?'••••':points(bill.held)}</>}</small>
     </div>
     <div className="sb-actions">
@@ -152,12 +159,13 @@ function ServiceAccount(){
     <div className="sb-actions">{bill.channels.filter(v=>['wechat','alipay'].includes(v)).map(c=>
      <button key={c} aria-pressed={channel===c} onClick={()=>{payVia(c);agree(false);key.current=''}}>{channel===c&&<Check size={15}/>}{channels[c]}</button>)}</div>
     {tariff}
-    <label className="sb-consent"><input type="checkbox" checked={consent} onChange={e=>agree(e.target.checked)}/>我确认以上单价，同意下单后按使用量从本工作室余额扣点。服务点不过期，不可提现。</label>
+    <label className="sb-consent"><input type="checkbox" checked={consent} onChange={e=>agree(e.target.checked)}/>我确认以上单价，同意下单后仅对收费项目按使用量扣点。服务点不过期，不可提现。</label>
     <div><button className="sb-main" disabled={!consent} onClick={buy}>确认支付　{amount(chosen.amountCents)}</button></div>
    </div>:paidService&&!bill.accepted?<div className="sb-pay">
     <h3>确认后才会扣点</h3>{tariff}<div className="sb-actions"><button className={canBuy?'':'sb-main'} onClick={confirm}>同意以上单价并启用扣点</button></div>
    </div>:null}
-   {!pending&&!canBuy&&!bill.free&&<p>{bill.enabled?'当前暂无可用充值方案。':'中台尚未开放计费服务。'} 请联系运营方确认服务授权、价格与可用渠道。</p>}
+   {!pending&&!canBuy&&paidService&&<p>当前暂无可用充值方案。请联系运营方核对支付渠道。</p>}
+   {!pending&&!bill.free&&!paidService&&freeAI&&<p>豆包在每日授权额度内免费使用，无需充值或确认单价。</p>}
   </>}
   {!invoice&&notice}
   {!charge&&<>

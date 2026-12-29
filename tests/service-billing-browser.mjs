@@ -14,7 +14,7 @@ const click=(scope,name)=>button(scope,name).click();
 const shot=async(page,id)=>{
  if(process.env.BIIN_BILLING_SHOTS)await page.screenshot({path:join(process.env.BIIN_BILLING_SHOTS,id+'.png'),animations:'disabled'});
 };
-test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout:110000},async t=>{
+test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout:180000},async t=>{
  const app=await firstOwnerFixture(t);
  if(!app)return;
  const dir=mkdtempSync(join(tmpdir(),'biin-wallet-test-'));
@@ -37,7 +37,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  const errors=[];
  const createPage=async()=>{
   const page=await browser.newPage({viewport:{width:1440,height:960},locale:'zh-CN'});
-  page.setDefaultTimeout(16000);
+  page.setDefaultTimeout(25000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>[origin,app.origin].includes(new URL(r.request().url()).origin)?r.continue():r.abort());
   page.on('dialog',d=>d.accept());
@@ -58,18 +58,8 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await click(work,'公司与设置');
  const code=hub.list()[0].code;
  hub.providers.admin({action:'save',provider:'qcc',key:randomBytes(20).toString('hex'),secret:randomBytes(20).toString('hex')},'test');
- hub.providers.admin({action:'grant',code,qcc:10,doubao:0,scenes:['search'],revision:0},'test');
- await click(ops,'账单与开票');
- await click(ops,'服务定价');
- const form=ops.locator('#by-tariff');
- await form.locator('[name=qccAuthorized]').check();
- await form.locator('[name=android]').fill('0');
- await form.locator('[name=ios]').fill('30');
- await form.locator('[name=enabled]').check();
- await form.locator('output').filter({hasText:'24 点 / 次'}).waitFor();
- assert.ok((await form.locator('#bb-packs output').first().textContent()).includes('17.15'));
- await click(form,'保存服务定价');
- await ops.getByText('按量计费已启用').waitFor();
+ hub.providers.admin({action:'save',provider:'doubao',key:randomBytes(20).toString('hex')},'test');
+ hub.providers.admin({action:'grant',code,qcc:0,doubao:10,scenes:[],revision:0},'test');
  const wallet=work.locator('#service-billing');
  const open=async()=>{
   await wallet.locator('summary').click();
@@ -78,6 +68,42 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
   await work.waitForTimeout(150);
  };
  await open();
+ await wallet.getByText(/豆包在每日授权额度内免费使用/).waitFor();
+ assert.equal(await button(wallet,'充值服务点').count(),0);
+ assert.equal(await button(wallet,'同意以上单价并启用扣点').count(),0);
+ await click(wallet,'服务单价');
+ await wallet.locator('.sb-rates').getByText('免费').waitFor();
+ assert.equal(await wallet.locator('.sb-rates').getByText('暂未开放').count(),5);
+ await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+ await shot(work,'web-doubao-free');
+ await click(ops,'账单与开票');
+ await click(ops,'服务定价');
+ const form=ops.locator('#by-tariff');
+ const paid=form.locator('[name=doubaoPaid]'),permission=form.locator('[name=doubaoAuthorized]');
+ assert.equal(await paid.isChecked(),false);
+ assert.equal(await permission.isVisible(),false);
+ assert.equal(await permission.isDisabled(),true);
+ await form.locator('.bb-choice').getByText('免费').waitFor();
+ if(process.env.BIIN_BILLING_SHOTS)await ops.locator('#by-toast').waitFor({state:'hidden'});
+ await shot(ops,'hub-doubao-free');
+ await form.locator('[name=qccAuthorized]').check();
+ await form.locator('[name=android]').fill('0');
+ await form.locator('[name=ios]').fill('30');
+ await form.locator('[name=enabled]').check();
+ await form.locator('output').filter({hasText:'24 点 / 次'}).waitFor();
+ assert.ok((await form.locator('#bb-packs output').first().textContent()).includes('17.15'));
+ await click(form,'保存服务定价');
+ await ops.getByText('按量计费已启用').waitFor();
+ await click(wallet,'刷新账单');
+ await wallet.locator('fieldset[aria-busy=false]').waitFor();
+ await wallet.getByText(/豆包在每日授权额度内免费使用/).waitFor();
+ assert.equal(await button(wallet,'充值服务点').count(),0);
+ assert.equal(await button(wallet,'同意以上单价并启用扣点').count(),0);
+ hub.providers.admin({action:'grant',code,qcc:10,doubao:10,scenes:['search'],revision:1},'test');
+ await click(wallet,'刷新账单');
+ await wallet.locator('.sb-rates').getByText('24 点 / 次').waitFor();
+ await wallet.locator('.sb-rates').getByText('免费').waitFor();
+ await click(wallet,'我的订单');
  const narrow=async(page,width)=>{
   await page.setViewportSize({width,height:910});
   await page.waitForTimeout(200);
@@ -118,6 +144,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await narrow(work,390);await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));await shot(work,'web-orders-mobile');
  await click(wallet,'申请开票');
  await narrow(work,320);
+ await wallet.getByText(/开票不另收费用/).waitFor();
  await wallet.getByLabel('发票抬头').fill('演示影像工作室');
  await wallet.getByLabel('统一社会信用代码').fill('910000000000000000');
  await wallet.getByLabel('收票邮箱').fill('test@example.invalid');
@@ -133,6 +160,13 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  const dialog=ops.locator('#by-dialog');
  await dialog.getByText('test@example.invalid').waitFor();
  assert.equal(await dialog.getByRole('link').getAttribute('href'),'https://pay.wechatpay.cn/');
+ assert.equal(await dialog.locator('.bb-vat').count(),0);
+ await dialog.getByText(/预收款/).waitFor();
+ if(process.env.BIIN_BILLING_SHOTS){
+  await ops.setViewportSize({width:1440,height:1120});
+  await shot(ops,'hub-invoice-prepay');
+  await ops.setViewportSize({width:1440,height:960});
+ }
  await dialog.getByLabel('发票号码').fill('DEMO-12345678');
  await click(dialog,'登记已开票');await dialog.waitFor({state:'hidden'});
  await click(wallet,'刷新账单');await wallet.getByText('发票号码 DEMO-12345678').waitFor();
@@ -151,12 +185,51 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await dialog.getByLabel('输入原渠道交易号核对').fill('demo'+charges.at(-1).id);
  await click(dialog,'登记已全额退款');await dialog.waitFor({state:'hidden'});
  await click(wallet,'刷新账单');await wallet.getByText('1,000',{exact:true}).waitFor();
- await click(ops,'工作室计费');await click(ops,'设为免扣点');await button(ops,'恢复按量扣点').waitFor();
+ await click(ops,'工作室计费');await click(ops,'设为免扣点');await button(ops,'按服务定价').waitFor();
  await click(wallet,'刷新账单');await wallet.getByText(/服务免扣点/).waitFor();
  assert.equal(await button(wallet,'充值服务点').count(),0);
- await click(ops,'服务定价');await ops.locator('#by-toast').waitFor({state:'hidden'});
+ await click(ops,'按服务定价');await button(ops,'设为免扣点').waitFor();
+ await click(ops,'服务定价');
+ const savePrice=async()=>{
+  const old=await form.elementHandle();
+  await click(form,'保存服务定价');
+  await old.waitForElementState('hidden');
+ };
+ await paid.check();
+ await permission.waitFor();
+ assert.ok(await permission.evaluate(e=>e.required&&!e.validity.valid));
+ await permission.check();
+ await form.locator('[name=doubao]').fill('15');
+ await savePrice();
+ assert.equal(await paid.isChecked(),true);
+ await click(wallet,'刷新账单');
+ await wallet.locator('.sb-rates').getByText('15 点 / 次').waitFor();
+ await button(wallet,'同意以上单价并启用扣点').waitFor();
+ await paid.uncheck();await savePrice();
+ assert.equal(await permission.isChecked(),false);
+ assert.equal(await form.locator('[name=enabled]').isChecked(),true);
+ await click(wallet,'刷新账单');
+ await wallet.locator('.sb-rates').getByText('免费').waitFor();
+ await wallet.locator('.sb-rates').getByText('24 点 / 次').waitFor();
+ await ops.locator('#by-toast').waitFor({state:'hidden'});
+ await ops.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
  await shot(ops,'hub-pricing');await narrow(ops,320);
  await click(ops,'订单记录');await narrow(ops,390);
+ // Synthetic membership fixture isolates the read-only inclusive VAT preview.
+ await ops.setViewportSize({width:1440,height:960});
+ await ops.route(origin+'/admin/admission',async route=>{
+  assert.equal(route.request().postDataJSON().action,'billing');
+  const data=hub.enrollment.admin({action:'billing'},'test');
+  const membership={...data.orders.find(o=>o.status==='paid'),id:'DEMO-MEMBERSHIP-106',channel:'wechat',title:'会员年费',
+    kind:'membership',amountCents:10600,invoice:{status:'none'},transaction:'demo-membership'};
+  await route.fulfill({json:{...data,orders:[membership]}});
+ },{times:1});
+ await ops.getByLabel('订单查询').fill('DEMO-MEMBERSHIP-106');
+ await click(ops,'查询订单');await ops.getByText('DEMO-MEMBERSHIP-106',{exact:true}).waitFor();
+ await click(ops.locator('.by-billing'),'详情');
+ await dialog.getByText('不含税金额 ¥100.00').waitFor();
+ await dialog.getByText('税额 ¥6.00',{exact:true}).waitFor();
+ await shot(ops,'hub-invoice-member');
  // An embedded mobile browser must never present web checkout.
  await wallet.locator('summary').click();
  await work.evaluate(()=>Object.defineProperty(window,'BiinMobile',{value:{}}));

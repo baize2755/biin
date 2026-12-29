@@ -303,6 +303,20 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void freeDoubaoNoPurchaseOrConsent() throws Exception {
+        JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("paidAccess", false);
+        wallet.getJSONArray("rates").getJSONObject(4).put("value", "暂不可用");
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertEquals("billing", web.action);
+        screen.capture("billing-free");
+        assertTrue(screen.texts().contains("豆包    免费"));
+        assertFalse(screen.texts().contains("购买服务点"));
+        assertFalse(screen.texts().contains("确认计费标准"));
+        assertTrue(web.writes.isEmpty());
+    }
+
     @Test public void profileRoutes() {
         String[][] routes = {
             {"线索池", "leads", "新品视频拍摄"}, {"往来", "contacts", "云岚文化"},

@@ -10,7 +10,7 @@ import { appController as app } from '../services/AppController';
 import { buyProduct, pendingPurchase, finishProduct } from '../services/HuaweiEnrollment';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { objectRecord, amountText, recordList } from '../core/Collaboration';
-import { BILLING_API, checkedWallet, creditPlans, checkCreditOrder, rateLines,
+import { BILLING_API, checkedWallet, creditPlans, checkCreditOrder, rateLines, hasPaidService,
   billingDate, billState, invoiceInfo } from '../core/ServiceBilling';
 
 @Entry
@@ -126,7 +126,7 @@ struct ServiceBilling {
 
   private accept(): void {
     this.execute(async (): Promise<void> => {
-      if (await this.confirm('确认工作室计费标准？', '团队调用中台服务将按本页单价扣点。确认本身不会扣点。', '确认')) {
+      if (await this.confirm('确认工作室计费标准？', '团队使用付费项目时按本页单价扣点。确认本身不会扣点。', '确认')) {
         this.wallet = checkedWallet(await this.request('accept', { 'confirmed': true, 'revision': this.wallet['revision'] }));
         this.page = 0;
         this.notice = '已确认计费标准。';
@@ -196,10 +196,10 @@ struct ServiceBilling {
         ForEach(rateLines(this.wallet), (line: string) => {
           Text(line).fontSize(15).width('100%').fontColor($r('app.color.text_primary'))
         }, (line: string) => line)
-        this.note('仅中台授权的服务按成功调用计费。一个任务可能调用多次。读取缓存和使用自有凭据不扣服务点。')
-        if (this.wallet['enabled'] !== true) {
-          this.note('中台尚未开放付费服务。')
-        } else if (this.wallet['accepted'] !== true) {
+        if (hasPaidService(this.wallet)) {
+          this.note('免费服务可直接使用。收费项目按成功调用扣点，一个任务可能调用多次。缓存与自有凭据不扣点。')
+        }
+        if (hasPaidService(this.wallet) && this.wallet['accepted'] !== true) {
           Button('确认计费标准').width('100%').constraintSize({ minHeight: 46 }).fontColor($r('app.color.accent'))
             .backgroundColor($r('app.color.accent_container')).onClick(() => { this.accept(); })
         }
@@ -238,7 +238,7 @@ struct ServiceBilling {
           .width('100%').constraintSize({ minHeight: 50 }).fontColor($r('app.color.contract_on_action'))
           .backgroundColor($r('app.color.contract_action')).onClick(() => { this.settle(this.pending(), false); })
       }.width('100%')
-    } else if (this.wallet['free'] === false && !this.pending()['id']) {
+    } else if (hasPaidService(this.wallet) && !this.pending()['id']) {
       this.note('暂无可购买方案。')
     }
   }

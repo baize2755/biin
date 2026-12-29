@@ -55,6 +55,14 @@ type Status={
 };
 const services:Record<Provider,string>={qcc:'企查查',doubao:'豆包'};
 const sourceNames={hub:'柏应中台',local:'工作台自有'};
+function aiCharge(billing:NonNullable<Service['billing']>){
+ const n=billing.rates.doubao;
+ if(n==null)return '豆包暂未开放';
+ if(billing.free)return '本工作室免扣点';
+ if(n===0)return '豆包免费使用，受每日授权额度限制';
+ if(!billing.enabled)return '豆包计费服务已暂停';
+ return '豆包每次成功调用扣 '+n+' 点，自动识别可能多次调用';
+}
 async function providers(body:Record<string,unknown>):Promise<Status>{
  const s:Status=await window.filmledger.opc('/providers',body);
  const options=[s?.qcc,s?.doubao],g=s?.grants;
@@ -251,7 +259,7 @@ function QueryResult({result:r,onPick,select,aiViaHub,billing,preferred}:{result
     {['search','fuzzy'].includes(r.scene)&&<button type="button" onClick={()=>select(candidate(c))}>填写核验资料</button>}
    </div>
   </article>)}
-  {r.scene!=='fuzzy'&&<CreateCompanyReport result={r} viaHub={aiViaHub} preferred={preferred} charge={aiViaHub&&billing?(billing.rates.doubao==null?'此服务暂未开放':billing.free?'本工作室免扣点':'每次成功调用扣 '+billing.rates.doubao+' 点'):undefined}/>}
+  {r.scene!=='fuzzy'&&<CreateCompanyReport result={r} viaHub={aiViaHub} preferred={preferred} charge={aiViaHub&&billing?aiCharge(billing):undefined}/>}
   {!['search','fuzzy'].includes(r.scene)&&<dl>
    <dt>参保人数</dt><dd>{r.insured||'未提供'}</dd>
    {(report||r.taxRisk&&r.taxRisk!=='未提供')&&<><dt>税务风险</dt><dd>{r.taxRisk||'未提供'}</dd></>}
@@ -378,7 +386,7 @@ function ServiceEditor({localNames}:{localNames:string[]}){
     {granted&&limit!==undefined&&used!==undefined?<div className="qcc-allowance">
      <span>中台今日已用 {used} 次</span><strong>剩余 {Math.max(0,limit-used)} 次</strong>
     </div>:hub&&!grants&&<small>中台用量暂不可用，请刷新授权。</small>}
-     {hub&&granted&&status.billing&&<small>{status.billing.free?'已设置服务免扣点':!status.billing.enabled?'中台暂未开放计费服务':id==='doubao'&&status.billing.rates.doubao!=null?'豆包每次成功调用扣 '+status.billing.rates.doubao+' 点，自动识别可能多次调用':'查看「服务点与订单」核对单价和余额'}</small>}
+     {hub&&granted&&status.billing&&<small>{id==='doubao'?aiCharge(status.billing):status.billing.free?'已设置服务免扣点':!status.billing.enabled?'中台暂未开放计费服务':'查看「服务点与订单」核对单价和余额'}</small>}
     {granted&&grants&&<small>中台授权用途 · {id==='qcc'?grants.scenes.map(v=>scenarios[v][0]).join('、'):'工作台助手与报告分析'}</small>}
     {active&&<div className="qcc-options">
     <label>使用来源
@@ -389,7 +397,9 @@ function ServiceEditor({localNames}:{localNames:string[]}){
     {pendingSource?.provider===id&&<div className="qcc-change">
      <label className="qcc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>
       <span>{pendingSource.source==='hub'?
-       id==='doubao'?'我有权共享这些资料，同意豆包助手和项目自动评估经柏应中台调用。按量计费时，后台自动识别按成功调用次数扣点，可能不会逐次询问，材料中的文字、图片、合同、票据等也会经过中台发送给豆包。':
+       id==='doubao'?'我有权共享这些资料，同意豆包助手和项目自动评估经柏应中台调用。'+
+        (status.billing?aiCharge(status.billing)+'。':'按量计费时，后台自动识别按成功调用次数扣点。')+
+        '自动识别可能不会逐次询问，材料中的文字、图片、合同、票据等也会经过中台发送给豆包。':
         '我有权查询相关企业，同意已确认的搜索词、企业名称及核验所需的信用代码由柏应中台处理。':
        '确认切换到本工作台的自有凭据。若尚未配置，请在切换后补充。'}调用失败时不会自动切换来源。</span>
      </label>

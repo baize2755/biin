@@ -121,6 +121,7 @@ enum NativeReplyTests {
         ]
         precondition(Set(pages.keys) == expected)
         guard let wallet = pages["billing"]?.billing else { preconditionFailure("missing service wallet") }
+        precondition(wallet.paidAccess && wallet.rates.first?.value == "免费")
         precondition(wallet.balance == 1256 && wallet.ledger.first?.delta == -10)
         precondition(wallet.orders.first?.invoiceDescription == "请在原渠道申请开票。")
         precondition(wallet.choices.isEmpty && !NativeSnapshots.supportsDisk("billing"))

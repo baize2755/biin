@@ -14,8 +14,14 @@ export function checkedWallet(wallet: DataRecord): DataRecord {
   return wallet;
 }
 
+export function hasPaidService(wallet: DataRecord): boolean {
+  const rates = objectRecord(wallet['rates']);
+  return wallet['enabled'] === true && wallet['paidAccess'] === true && wallet['free'] === false &&
+    Object.keys(rates).some((key: string): boolean => cloudCents(rates[key]) > 0);
+}
+
 export function creditPlans(wallet: DataRecord): DataRecord[] {
-  if (wallet['enabled'] !== true || wallet['free'] !== false || !stringList(wallet['channels']).includes('huawei')) {
+  if (!hasPaidService(wallet) || !stringList(wallet['channels']).includes('huawei')) {
     return [];
   }
   const pending = objectRecord(wallet['pending']);
@@ -41,8 +47,14 @@ export function rateLines(wallet: DataRecord): string[] {
     'verify': '企业核验', 'risk': '风险排查'
   };
   const rates = objectRecord(wallet['rates']);
-  return Object.keys(names).map((key: string): string => names[key] + '    ' +
-    (wallet['free'] === true ? '免费' : cloudCents(rates[key]) > 0 ? text(rates, key) + ' 点 / 次' : '暂不可用'));
+  return Object.keys(names).map((key: string): string => {
+    const label = names[key] + '    ';
+    const paid = cloudCents(rates[key]) > 0;
+    if (rates[key] === 0 || (paid && wallet['free'] === true)) {
+      return label + '免费';
+    }
+    return label + (paid ? text(rates, key) + (key === 'fuzzy' ? ' 点 / 页' : ' 点 / 次') : '暂不可用');
+  });
 }
 
 export function billingDate(row: DataRecord): string {

@@ -252,3 +252,11 @@ section.by-admit{padding:clamp(16px,3vw,34px)}
  #by-tariff .bb-plan,#ad-plans fieldset{grid-template-columns:minmax(0,1fr)}
  #ad-plans fieldset output{grid-column:auto}
 }
+#by-tariff .bb-doubao,.bb-detail .bb-prepay,.bb-detail .bb-vat{display:grid;gap:8px;padding:14px 18px;border-radius:16px;background:#f4f6fc;min-width:0}
+#by-tariff .bb-choice,.bb-detail .bb-vat>div{display:flex;align-items:center;justify-content:space-between;gap:6px 16px;flex-wrap:wrap}
+#by-tariff .bb-choice .by-check{min-height:44px;color:var(--ink);font-size:16px;font-weight:600}
+#by-tariff .bb-choice [role=status]{background:white;border-radius:18px;padding:6px 12px;color:#354da4;font-weight:600;font-size:14px}
+#by-tariff .bb-paid-fields:not([hidden]){display:grid;gap:12px;margin-top:6px;padding-top:16px;border-top:1px solid #dce2f3}
+.bb-detail .bb-prepay,.bb-detail .bb-vat{margin:16px 0}
+.bb-detail .bb-vat>div span{font-variant-numeric:tabular-nums;white-space:nowrap}
+.bb-detail .bb-prepay,.bb-detail .bb-vat small,#by-tariff .bb-doubao small{font-size:13px;color:#445875;line-height:1.6}

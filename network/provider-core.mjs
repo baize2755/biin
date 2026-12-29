@@ -138,7 +138,7 @@ export function createProviders({db,directory,commit,audit,member,allowed,billin
       const latest=grant(code);
       stillMember();
       const cfg=billing().settings();
-      if(!(provider==='doubao'?cfg.doubaoAuthorized:cfg.qccAuthorized))
+      if(provider==='doubao'?cfg.doubaoPaid&&!cfg.doubaoAuthorized:!cfg.qccAuthorized)
         fail('该项服务暂未开放，请联系运营方核对服务商授权和价格。',409);
       if(!record||!latest[provider]||member(code)?.revoked||latest.revision!==g.revision||
           (provider==='qcc'&&!latest.scenes.includes(body.input?.scene))||

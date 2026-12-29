@@ -77,9 +77,8 @@ struct ServiceBillingView: View {
                 if data.held > 0 { Text("调用中预留 \(data.held) 点").font(.footnote) }
             }.padding(.vertical, 6)
             if data.free { Text("工作室已获免费授权") }
-            else if !data.enabled { Text("中台尚未开放付费服务。") }
-            else {
-                Text("仅中台服务按成功调用扣点。一个任务可能调用多次，读取缓存与使用自有凭据不扣点。")
+            else if data.paidAccess {
+                Text("免费服务可直接使用。收费项目按成功调用扣点，一个任务可能调用多次。缓存与自有凭据不扣点。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -87,14 +86,14 @@ struct ServiceBillingView: View {
             ForEach(data.rates, id:\.label) { row in
                 LabeledContent(row.label, value: row.value)
             }
-            if data.enabled && !data.free && !data.accepted {
+            if data.paidAccess && !data.accepted {
                 Button("确认计费标准") { accept = true }
             }
         }
     }
 
     @ViewBuilder private func purchaseOptions(_ data: CreditWallet) -> some View {
-        if data.pending != nil || (data.enabled && !data.free) {
+        if data.pending != nil || data.paidAccess {
             Section(data.pending == nil ? "购买服务点" : "待确认订单") {
                 if let pending = data.pending {
                     Text(pending.id).font(.caption).textSelection(.enabled)

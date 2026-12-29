@@ -145,7 +145,7 @@ function createProviders({ db, directory, commit, audit, member, allowed, billin
       const latest = grant(code);
       stillMember();
       const cfg = billing().settings();
-      if (!(provider === "doubao" ? cfg.doubaoAuthorized : cfg.qccAuthorized))
+      if (provider === "doubao" ? cfg.doubaoPaid && !cfg.doubaoAuthorized : !cfg.qccAuthorized)
         fail("该项服务暂未开放，请联系运营方核对服务商授权和价格。", 409);
       if (!record || !latest[provider] || member(code)?.revoked || latest.revision !== g.revision || provider === "qcc" && !latest.scenes.includes(body.input?.scene) || !Buffer.from(record.sealed).equals(Buffer.from(row(provider)?.sealed || []))) fail("中台未授权本次调用，或授权已变更。", 403);
     };
@@ -223,6 +223,7 @@ var initial = {
   enabled: false,
   qccAuthorized: false,
   doubaoAuthorized: false,
+  doubaoPaid: false,
   costs: { search: 2e3, fuzzy: 1e3, identity: 3e4, verify: 1e4, risk: 6e4 },
   doubao: 10,
   fees: { android: null, ios: null, harmony: null },
@@ -233,7 +234,7 @@ var conflict = (message) => fail2(message, 409);
 var ceiling = (a, b) => Math.ceil(a / b);
 var sandbox = process.env.BIIN_STORE_SANDBOX === "1";
 function rates(cfg) {
-  const value = { doubao: cfg.doubaoAuthorized ? cfg.doubao : null };
+  const value = { doubao: !cfg.doubaoPaid ? 0 : cfg.doubaoAuthorized ? cfg.doubao : null };
   for (const k of prices) value[k] = cfg.qccAuthorized && cfg.costs[k] != null ? ceiling(cfg.costs[k] * 12, 1e3) : null;
   return value;
 }
@@ -242,7 +243,8 @@ function mobilePrice(cents, fee) {
 }
 function parse(body, previous) {
   if (body.revision !== previous.revision) conflict("服务单价已更新，请刷新后核对。");
-  const { enabled, qccAuthorized, doubaoAuthorized } = body;
+  const { enabled, qccAuthorized, doubaoAuthorized, doubaoPaid = previous.doubaoPaid } = body;
+  if (typeof doubaoPaid !== "boolean") fail2("请核对豆包收费方式。");
   if ([enabled, qccAuthorized, doubaoAuthorized].some((x) => typeof x !== "boolean")) fail2("请核对收费方式与服务商授权。");
   const costs = {}, fees = {};
   for (const k of prices) costs[k] = obj2(body.costs)[k] === null ? null : number2(body.costs[k], labels[k] + "成本", 1, 1e7);
@@ -264,8 +266,9 @@ function parse(body, previous) {
     }
     return plan;
   });
-  if (enabled && !doubaoAuthorized && !(qccAuthorized && Object.values(costs).some(Boolean))) fail2("请先核实可用于对外服务的供应商授权与定价。");
-  return { enabled, revision: previous.revision + 1, qccAuthorized, doubaoAuthorized, costs, fees, plans, doubao: number2(body.doubao, "单次豆包点数", 1, 1e6) };
+  if (enabled && doubaoPaid && !doubaoAuthorized) fail2("开启豆包扣点前，请核对并确认商用许可。");
+  if (enabled && !doubaoPaid && !(qccAuthorized && Object.values(costs).some(Boolean))) fail2("请先核实可用于对外服务的供应商授权与定价。");
+  return { enabled, revision: previous.revision + 1, qccAuthorized, doubaoAuthorized, doubaoPaid, costs, fees, plans, doubao: number2(body.doubao, "单次豆包点数", 1, 1e6) };
 }
 function validateIds(a, b) {
   for (const k of stores) {
@@ -303,7 +306,10 @@ var pageIndex = (x) => number2(x ?? 0, "页码", 0, 1e7);
 var pageSize = 20;
 function createBilling({ db, run, get, all, commit, audit, config, read, seal, gateway, policies: policies2, available, checkout, exposed }) {
   db.exec(schema2);
-  const settings2 = () => JSON.parse(get("SELECT value FROM config WHERE key='service-billing'")?.value || "null") || initial;
+  const settings2 = () => {
+    const saved = get("SELECT value FROM config WHERE key='service-billing'");
+    return saved ? { doubaoPaid: false, ...JSON.parse(saved.value) } : initial;
+  };
   const wallet = (code) => get("SELECT * FROM by_wallet WHERE code=?", code) || { total: 0, revision: 0, free: 0, accepted: -1 };
   const ensure = (code) => run("INSERT OR IGNORE INTO by_wallet(code) VALUES(?)", code);
   const held = (code) => get("SELECT coalesce(sum(points),0) n FROM by_hold WHERE code=?", code).n;
@@ -314,16 +320,24 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
   }
   cleanup();
   function summary(code, cfg = settings2()) {
-    const w = wallet(code), h = held(code);
+    const w = wallet(code), h = held(code), pricing = rates(cfg);
+    const grants = get("SELECT qcc,doubao,scenes FROM by_grants WHERE code=?", code);
+    if (!grants?.doubao) pricing.doubao = null;
+    const scenes2 = grants?.qcc ? JSON.parse(grants.scenes) : [];
+    for (const k of prices) if (!scenes2.includes(k) && !(k === "risk" && scenes2.includes("report"))) pricing[k] = null;
+    const scope = ["doubao", ...prices].reduce((mask, k, i) => pricing[k] > 0 ? mask + 2 ** i : mask, 0);
+    const revision = cfg.revision * 64 + scope;
+    const paidAccess = cfg.enabled && !w.free && scope !== 0;
     return {
       code,
       enabled: cfg.enabled,
+      paidAccess,
       free: !!w.free,
       balance: w.total - h,
       held: h,
-      revision: cfg.revision,
-      accepted: w.accepted === cfg.revision,
-      rates: rates(cfg)
+      revision,
+      accepted: w.accepted === revision,
+      rates: pricing
     };
   }
   function move(code, id2, delta, description, revision, orderId = null) {
@@ -336,8 +350,8 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     cleanup();
     const k = scene === "report" ? "risk" : scene;
     const s = summary(code);
-    if (!Object.hasOwn(s.rates, k) || !s.rates[k]) conflict("该项服务暂未开放，请联系运营方核对服务商授权和价格。");
-    if (s.free) return null;
+    if (!Object.hasOwn(s.rates, k) || s.rates[k] == null) conflict("该项服务暂未开放，请联系运营方核对服务商授权和价格。");
+    if (s.free || s.rates[k] === 0) return null;
     if (!s.enabled) conflict("企业服务计费尚未启用，请联系运营方。");
     if (!s.accepted) conflict("请主账号在「公司与设置 → 服务点与订单」确认当前服务单价。");
     const points = s.rates[k];
@@ -398,9 +412,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
   }
   function offer(code, platform) {
     const cfg = settings2(), s = summary(code, cfg), enabled = available();
-    const grants = get("SELECT qcc,doubao,scenes FROM by_grants WHERE code=?", code);
-    const access = grants && (grants.doubao && s.rates.doubao || grants.qcc && JSON.parse(grants.scenes).some((k) => s.rates[k === "report" ? "risk" : k]));
-    const channels2 = cfg.enabled && !s.free && access ? policies2[platform].filter((k) => enabled.includes(k)) : [];
+    const channels2 = s.paidAccess ? policies2[platform].filter((k) => enabled.includes(k)) : [];
     const plans = channels2.length ? cfg.plans.map((p) => planFor(p, platform, cfg)).filter(Boolean) : [];
     return { ...s, channels: plans.length ? channels2 : [], plans };
   }
@@ -418,11 +430,11 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     };
   }
   function accept(code, body) {
-    const cfg = settings2();
-    if (body.confirmed !== true || body.revision !== cfg.revision || !cfg.enabled || wallet(code).free) conflict("请刷新并确认最新单价。");
+    const { revision, paidAccess } = summary(code);
+    if (body.confirmed !== true || body.revision !== revision || !paidAccess) conflict("请刷新并确认最新单价。");
     ensure(code);
-    run("UPDATE by_wallet SET accepted=? WHERE code=?", cfg.revision, code);
-    audit(code, "billing.accept", { revision: cfg.revision });
+    run("UPDATE by_wallet SET accepted=? WHERE code=?", revision, code);
+    audit(code, "billing.accept", { revision });
   }
   function invoice(code, body) {
     const id2 = str(body.orderId, "订单号", 32), r = get(orderSelect + " WHERE o.id=? AND m.code=?", id2, code);
@@ -565,7 +577,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
       run("INSERT OR REPLACE INTO config VALUES('service-billing',?)", JSON.stringify(next));
       const admission = config();
       run("INSERT OR REPLACE INTO config VALUES('admission',?)", JSON.stringify({ ...admission, revision: admission.revision + 1 }));
-      log("billing.pricing", { revision: next.revision, enabled: next.enabled, qcc: next.qccAuthorized, doubao: next.doubaoAuthorized, rates: rates(next), fees: next.fees });
+      log("billing.pricing", { revision: next.revision, enabled: next.enabled, qcc: next.qccAuthorized, doubao: next.doubaoAuthorized, doubaoPaid: next.doubaoPaid, rates: rates(next), fees: next.fees });
     } else if (body.action === "billingFree") {
       const code = memberCode2(body.code);
       if (!member(code) || typeof body.free !== "boolean" || wallet(code).revision !== body.revision) conflict("请刷新工作室及计费模式。");
@@ -1030,6 +1042,7 @@ function createEnrollment({ db, run, get, all, directory, commit, audit, provide
       fail3("中台无法读取受保护的资料，请核对备份。", 409);
     }
   }
+  const canRecognize = () => !!get("SELECT 1 FROM by_providers WHERE name='doubao'");
   const billing = createBilling({ db, run, get, all, commit, audit, config, read, seal, gateway, policies, available, checkout, exposed });
   function purge() {
     run("DELETE FROM by_enrollment WHERE status='review' AND created<?", Date.now() - 7 * dayMs);
@@ -1055,7 +1068,7 @@ function createEnrollment({ db, run, get, all, directory, commit, audit, provide
         if (body.revision !== cfg.revision) fail3("设置已更新，请刷新。", 409);
         const next = settings(body);
         billing.validatePlans(next.plans);
-        if (next.ocr && !billing.settings().doubaoAuthorized) fail3("请先在账单与开票核实豆包授权，或关闭自动识别。", 409);
+        if (next.ocr && !canRecognize()) fail3("请先在服务授权配置豆包并核实使用许可，或关闭自动识别。", 409);
         next.revision = cfg.revision + 1;
         if (next.mode === "paid" && !available().length) fail3("请先配置并启用至少一种支付渠道。");
         run("INSERT OR REPLACE INTO config VALUES('admission',?)", JSON.stringify(next));
@@ -1153,7 +1166,7 @@ function createEnrollment({ db, run, get, all, directory, commit, audit, provide
     return {
       mode: cfg.mode,
       revision: cfg.revision,
-      ocr: cfg.ocr && tariff.doubaoAuthorized,
+      ocr: cfg.ocr && canRecognize(),
       support: cfg.support,
       plans,
       channels: usable,
@@ -1250,7 +1263,7 @@ function createEnrollment({ db, run, get, all, directory, commit, audit, provide
       run("INSERT OR REPLACE INTO by_enrollment VALUES(?,?,?,?,?,'review',?,?,'',NULL,NULL)", pub, id(), name, city, body.identityType, Date.now(), seal({ legalName, image }));
       return catalog(pub, platform);
     }
-    if (action === "recognize" && cfg.ocr && billing.settings().doubaoAuthorized) {
+    if (action === "recognize" && cfg.ocr && canRecognize()) {
       const image = document(body), day2 = Math.floor(Date.now() / dayMs);
       if (get("SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?", day2).n >= 100 || !run("INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3", day2, pub).changes) fail3("识别次数已用完，请手动填写。", 429);
       return providers.recognize(body.identityType, image);

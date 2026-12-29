@@ -757,14 +757,19 @@
           !Number.isSafeInteger(data.held) || typeof data.free !== 'boolean' || typeof data.accepted !== 'boolean' ||
           !/^[1-9][0-9]{5}$/.test(string(data.code))) throw failure(409);
       const names = {doubao:'豆包',search:'工商信息',fuzzy:'模糊搜索',identity:'客户身份识别',verify:'企业核验',risk:'风险排查'};
-      const rates = Object.entries(names).map(([key,label]) => ({label,value:data.free ? '免费' :
-        positive(data.rates?.[key]) ? data.rates[key] + ' 点 / 次' : '暂不可用'}));
+      const rates = Object.entries(names).map(([key,label]) => {
+        const cost = data.rates?.[key];
+        if (cost === 0 || (data.free && positive(cost))) return {label,value:'免费'};
+        return {label,value:positive(cost) ? cost + (key === 'fuzzy' ? ' 点 / 页' : ' 点 / 次') : '暂不可用'};
+      });
+      const paidAccess = data.paidAccess === true && data.enabled === true && !data.free &&
+        Object.keys(names).some(key => positive(data.rates?.[key]));
       const orders = data.orders.map(row => ({ ...order(row), title:string(row.title), kind:string(row.kind),
         date:localDate(row.created), amount:fen(row.amountCents), status:string(row.status),
         invoiceStatus:string(row.invoice?.status), invoiceNumber:string(row.invoice?.number), invoiceNote:string(row.invoice?.note) }));
       const ledger = data.ledger.filter(item => Number.isSafeInteger(item?.delta)).map(item =>
         ({id:string(item.id), date:localDate(item.created), description:string(item.description), delta:item.delta}));
-      return {billing:{ code:data.code, enabled:data.enabled === true, free:data.free, accepted:data.accepted, balance:data.balance, held:data.held,
+      return {billing:{ code:data.code, paidAccess, enabled:data.enabled === true, free:data.free, accepted:data.accepted, balance:data.balance, held:data.held,
         revision:data.revision, channels:channels.filter(c => data.channels?.includes(c)), rates, orders, ledger,
         plans:data.plans.filter(x => string(x?.id) && positive(x.points) && positive(x.amountCents))
           .map(x => ({id:x.id, title:string(x.title), points:x.points, amountCents:x.amountCents, productId:string(x.productId)})),

@@ -167,9 +167,15 @@ test('service credits use Huawei consumables, bind the studio order and keep inv
   const credit = {...plan, points:1000};
   const pending = {...order, platform:'harmony', points:1000};
   const wallet = {code:'123456', balance:20, held:0, revision:1, enabled:true, free:false, accepted:true,
-    channels:['huawei'], plans:[credit], pending, orders:[], ledger:[]};
+    paidAccess:true,rates:{doubao:0,verify:120},channels:['huawei'], plans:[credit], pending, orders:[], ledger:[]};
+  assert.equal(billing.rateLines(wallet)[0],'豆包    免费');
+  assert.equal(billing.rateLines(wallet)[1],'工商信息    暂不可用');
+  assert.equal(billing.rateLines({...wallet,rates:{doubao:10}})[0],'豆包    10 点 / 次');
+  assert.ok(billing.hasPaidService(wallet));
+  assert.ok(!billing.hasPaidService({...wallet,paidAccess:false}));
+  assert.ok(!billing.hasPaidService({...wallet,rates:{doubao:0}}));
   assert.deepEqual(billing.creditPlans(billing.checkedWallet(wallet)),[credit]);
-  for (const patch of [{enabled:false}, {free:true}, {channels:['wechat']}, {pending:{...pending,points:9}}]) {
+  for (const patch of [{enabled:false}, {free:true}, {paidAccess:false}, {rates:{doubao:0}}, {channels:['wechat']}, {pending:{...pending,points:9}}]) {
     assert.deepEqual(billing.creditPlans({...wallet,...patch}),[]);
   }
   assert.throws(() => billing.checkedWallet({...wallet,code:'001'}));

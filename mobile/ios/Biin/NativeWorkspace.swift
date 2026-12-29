@@ -179,7 +179,7 @@ struct CreditWallet: Decodable {
         let delta: Int
     }
     let code: String
-    let enabled, free, accepted, hasMore: Bool
+    let enabled, free, paidAccess, accepted, hasMore: Bool
     let balance, held, revision: Int
     let channels: [String]
     let rates: [WorkspaceField]
@@ -189,7 +189,7 @@ struct CreditWallet: Decodable {
     let ledger: [Movement]
 
     var choices: [CreditPlan] {
-        guard enabled, !free, channels.contains("apple") else { return [] }
+        guard paidAccess, enabled, !free, channels.contains("apple") else { return [] }
         return plans.filter { !$0.productId.isEmpty && $0.points > 0 && $0.amountCents > 0 &&
             (pending == nil || pending?.matches($0) == true) }
     }
@@ -645,7 +645,7 @@ enum GuideTopic: String, CaseIterable {
         case .profile:
             ("我的", "切换工作台或退出前先保存当前表单。", "按业务分类查找功能。在「本机」核对当前工作台，按需开启设备锁。")
         case .billing:
-            ("服务点与订单", "中台服务按成功调用计费，一个任务可能调用多次。", "核对工作室的余额和单价，按需购买。已付款请先核对订单，无需重复购买。")
+            ("服务点与订单", "获授权的豆包默认免费。仅付费项目按成功调用扣点，一个任务可能调用多次。", "核对工作室的余额和单价，按需购买。已付款请先核对订单，无需重复购买。")
         case .settings:
             ("工作台设置", "只连接工作室确认的 HTTPS 地址。不要向他人提供密码或密钥。", "核对域名和端口。连接异常时先向管理员确认地址与证书。")
         case .general:

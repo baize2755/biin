@@ -7,7 +7,7 @@ const stores=['apple','huawei'];
 const prices=['search','fuzzy','identity','verify','risk'];
 const labels={search:'企业工商信息',fuzzy:'企业模糊搜索',identity:'客户身份识别',verify:'企业信息核验',risk:'综合风险排查',doubao:'豆包助手'};
 const initial={
-  revision:0,enabled:false,qccAuthorized:false,doubaoAuthorized:false,
+  revision:0,enabled:false,qccAuthorized:false,doubaoAuthorized:false,doubaoPaid:false,
   costs:{search:2000,fuzzy:1000,identity:30000,verify:10000,risk:60000},doubao:10,
   fees:{android:null,ios:null,harmony:null},
   plans:[1000,5000,10000].map(points=>({id:'points-'+points,title:points+' 服务点',points,apple:'',huawei:'',appleCents:0,huaweiCents:0}))
@@ -17,7 +17,7 @@ const conflict=message=>fail(message,409);
 const ceiling=(a,b)=>Math.ceil(a/b);
 const sandbox=process.env.BIIN_STORE_SANDBOX==='1';
 function rates(cfg){
-  const value={doubao:cfg.doubaoAuthorized?cfg.doubao:null};
+  const value={doubao:!cfg.doubaoPaid?0:cfg.doubaoAuthorized?cfg.doubao:null};
   for(const k of prices)value[k]=cfg.qccAuthorized&&cfg.costs[k]!=null?ceiling(cfg.costs[k]*12,1000):null;
   return value;
 }
@@ -26,7 +26,8 @@ export function mobilePrice(cents,fee){
 }
 function parse(body,previous){
   if(body.revision!==previous.revision)conflict('服务单价已更新，请刷新后核对。');
-  const {enabled,qccAuthorized,doubaoAuthorized}=body;
+  const {enabled,qccAuthorized,doubaoAuthorized,doubaoPaid=previous.doubaoPaid}=body;
+  if(typeof doubaoPaid!=='boolean')fail('请核对豆包收费方式。');
   if([enabled,qccAuthorized,doubaoAuthorized].some(x=>typeof x!=='boolean'))fail('请核对收费方式与服务商授权。');
   const costs={},fees={};
   for(const k of prices)costs[k]=obj(body.costs)[k]===null?null:number(body.costs[k],labels[k]+'成本',1,10000000);
@@ -47,8 +48,9 @@ function parse(body,previous){
     }
     return plan;
   });
-  if(enabled&&!doubaoAuthorized&&!(qccAuthorized&&Object.values(costs).some(Boolean)))fail('请先核实可用于对外服务的供应商授权与定价。');
-  return {enabled,revision:previous.revision+1,qccAuthorized,doubaoAuthorized,costs,fees,plans,doubao:number(body.doubao,'单次豆包点数',1,1000000)};
+  if(enabled&&doubaoPaid&&!doubaoAuthorized)fail('开启豆包扣点前，请核对并确认商用许可。');
+  if(enabled&&!doubaoPaid&&!(qccAuthorized&&Object.values(costs).some(Boolean)))fail('请先核实可用于对外服务的供应商授权与定价。');
+  return {enabled,revision:previous.revision+1,qccAuthorized,doubaoAuthorized,doubaoPaid,costs,fees,plans,doubao:number(body.doubao,'单次豆包点数',1,1000000)};
 }
 function validateIds(a,b){
   for(const k of stores){
@@ -89,7 +91,11 @@ const pageSize=20;
 
 export function createBilling({db,run,get,all,commit,audit,config,read,seal,gateway,policies,available,checkout,exposed}){
   db.exec(schema);
-  const settings=()=>JSON.parse(get("SELECT value FROM config WHERE key='service-billing'")?.value||'null')||initial;
+  // No old supplier or wallet flag implies consent to charge for Doubao.
+  const settings=()=>{
+    const saved=get("SELECT value FROM config WHERE key='service-billing'");
+    return saved?{doubaoPaid:false,...JSON.parse(saved.value)}:initial;
+  };
   const wallet=code=>get('SELECT * FROM by_wallet WHERE code=?',code)||{total:0,revision:0,free:0,accepted:-1};
   const ensure=code=>run('INSERT OR IGNORE INTO by_wallet(code) VALUES(?)',code);
   const held=code=>get('SELECT coalesce(sum(points),0) n FROM by_hold WHERE code=?',code).n;
@@ -102,9 +108,19 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
   }
   cleanup();
   function summary(code,cfg=settings()){
-    const w=wallet(code),h=held(code);
-    return {code,enabled:cfg.enabled,free:!!w.free,balance:w.total-h,held:h,revision:cfg.revision,
-      accepted:w.accepted===cfg.revision,rates:rates(cfg)};
+    const w=wallet(code),h=held(code),pricing=rates(cfg);
+    const grants=get('SELECT qcc,doubao,scenes FROM by_grants WHERE code=?',code);
+    if(!grants?.doubao)pricing.doubao=null;
+    const scenes=grants?.qcc?JSON.parse(grants.scenes):[];
+    for(const k of prices)if(!scenes.includes(k)&&!(k==='risk'&&scenes.includes('report')))pricing[k]=null;
+    // Bind approval to the six priced services shown in this workspace's quote.
+    // Granting a new paid service invalidates both acceptance and outstanding quotes.
+    // Changing daily limits or adding free Doubao does not change the paid scope.
+    const scope=['doubao',...prices].reduce((mask,k,i)=>pricing[k]>0?mask+2**i:mask,0);
+    const revision=cfg.revision*64+scope;
+    const paidAccess=cfg.enabled&&!w.free&&scope!==0;
+    return {code,enabled:cfg.enabled,paidAccess,free:!!w.free,balance:w.total-h,held:h,revision,
+      accepted:w.accepted===revision,rates:pricing};
   }
   function move(code,id,delta,description,revision,orderId=null){
     ensure(code);
@@ -117,8 +133,9 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     cleanup();
     const k=scene==='report'?'risk':scene;
     const s=summary(code);
-    if(!Object.hasOwn(s.rates,k)||!s.rates[k])conflict('该项服务暂未开放，请联系运营方核对服务商授权和价格。');
-    if(s.free)return null;
+    if(!Object.hasOwn(s.rates,k)||s.rates[k]==null)conflict('该项服务暂未开放，请联系运营方核对服务商授权和价格。');
+    // Only an explicit zero is free. Missing rates and missing grants stay blocked.
+    if(s.free||s.rates[k]===0)return null;
     if(!s.enabled)conflict('企业服务计费尚未启用，请联系运营方。');
     if(!s.accepted)conflict('请主账号在「公司与设置 → 服务点与订单」确认当前服务单价。');
     const points=s.rates[k];
@@ -166,9 +183,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
   }
   function offer(code,platform){
     const cfg=settings(),s=summary(code,cfg),enabled=available();
-    const grants=get('SELECT qcc,doubao,scenes FROM by_grants WHERE code=?',code);
-    const access=grants&&(grants.doubao&&s.rates.doubao||grants.qcc&&JSON.parse(grants.scenes).some(k=>s.rates[k==='report'?'risk':k]));
-    const channels=cfg.enabled&&!s.free&&access?policies[platform].filter(k=>enabled.includes(k)):[];
+    const channels=s.paidAccess?policies[platform].filter(k=>enabled.includes(k)):[];
     const plans=channels.length?cfg.plans.map(p=>planFor(p,platform,cfg)).filter(Boolean):[];
     return {...s,channels:plans.length?channels:[],plans};
   }
@@ -181,11 +196,11 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       ...(row?{pending:exposed(row)}:{})};
   }
   function accept(code,body){
-    const cfg=settings();
-    if(body.confirmed!==true||body.revision!==cfg.revision||!cfg.enabled||wallet(code).free)conflict('请刷新并确认最新单价。');
+    const {revision,paidAccess}=summary(code);
+    if(body.confirmed!==true||body.revision!==revision||!paidAccess)conflict('请刷新并确认最新单价。');
     ensure(code);
-    run('UPDATE by_wallet SET accepted=? WHERE code=?',cfg.revision,code);
-    audit(code,'billing.accept',{revision:cfg.revision});
+    run('UPDATE by_wallet SET accepted=? WHERE code=?',revision,code);
+    audit(code,'billing.accept',{revision});
   }
   function invoice(code,body){
     const id=str(body.orderId,'订单号',32),r=get(orderSelect+' WHERE o.id=? AND m.code=?',id,code);
@@ -311,7 +326,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       // Old membership checkout quotes must be reloaded when a commission changes.
       const admission=config();
       run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify({...admission,revision:admission.revision+1}));
-      log('billing.pricing',{revision:next.revision,enabled:next.enabled,qcc:next.qccAuthorized,doubao:next.doubaoAuthorized,rates:rates(next),fees:next.fees});
+      log('billing.pricing',{revision:next.revision,enabled:next.enabled,qcc:next.qccAuthorized,doubao:next.doubaoAuthorized,doubaoPaid:next.doubaoPaid,rates:rates(next),fees:next.fees});
     }else if(body.action==='billingFree'){
       const code=memberCode(body.code);
       if(!member(code)||typeof body.free!=='boolean'||wallet(code).revision!==body.revision)conflict('请刷新工作室及计费模式。');

@@ -150,8 +150,9 @@ const window = {
           assert.equal(input.amountCents,undefined);
           return Response.json({order});
         }
-        return Response.json({code:'100001',enabled:true,free:false,revision:8,accepted:false,balance:1256,held:24,
-          rates:{doubao:10,verify:120},channels:['wechat','alipay','apple','huawei'],plans:[plan],hasMore:false,
+        const freeOnly = input.page === 4;
+        return Response.json({code:'100001',paidAccess:!freeOnly,enabled:true,free:false,revision:8,accepted:false,balance:1256,held:24,
+          rates:{doubao:0,verify:freeOnly ? null : 120},channels:['wechat','alipay','apple','huawei'],plans:[plan],hasMore:false,
           orders:[{...order,channel:'wechat',platform:'android',status:'paid',kind:'credits',created:Date.parse(date),
             invoice:{status:'none',private:'secret'}}],ledger:[{id:'row',delta:-10,description:'豆包助手',created:Date.parse(date)}]});
       }
@@ -247,6 +248,12 @@ for (const old of [{ previous: { origin: 'https://former.example.org' } }, { rev
 const bill = (action, fields = {}, status = 200) => request('billing', {platform:'ios', expectedCode:'100001', action, ...fields}, status);
 responses.billing = await bill('status',{platform:'android'});
 assert.equal(responses.billing.cacheScope,undefined);
+assert.equal(responses.billing.billing.paidAccess,true);
+assert.equal(responses.billing.billing.rates[0].value,'免费');
+const only = (await bill('status',{page:4})).billing;
+assert.equal(only.paidAccess,false);
+assert.equal(only.rates[0].value,'免费');
+assert.equal(only.rates[1].value,'暂不可用');
 assert.equal(responses.billing.billing.ledger[0].delta,-10);
 assert.equal(JSON.stringify(responses.billing).includes('secret'),false);
 assert.deepEqual(responses.billing.billing.channels,['wechat','alipay']);

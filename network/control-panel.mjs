@@ -30,7 +30,7 @@ let accessGeneration=0,managementOrigin=location.origin;
 const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='manager';
 // The operations console only uses local, fixed copy. No account, field or record is included.
 const tips={
- billing:['账单与开票','按柏应号、订单号或渠道交易号查单。先在「服务定价」核对资质、单价和方案，再按需为工作室设置免扣点。','服务授权和费用是两项独立设置。开票、退款应先在原支付渠道办妥，再回中台登记。'],
+ billing:['账单与开票','用柏应号、订单号或渠道交易号查单。豆包默认免费。要按次扣点，请在「服务定价」中核对授权和单价，勾选豆包收费并启用计费。','服务授权和费用是两项独立设置。开票、退款应先在原支付渠道办妥，再回中台登记。'],
  admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有付费订单经支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
  link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
  setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
@@ -743,6 +743,17 @@ async function billingSettings(el){
   const fields=[['工作室',o.name||'待接入'],['柏应号',o.code||'—'],['订单号',o.id],['下单时间',datestr(o.created)],
    ['交易渠道',title[o.channel]],['渠道交易号',o.transaction||'待核验'],['金额',money(o.amountCents)],['支付状态',statuses[o.status]]];
   const invoice=o.invoice,requested=o.status==='paid'&&invoice.status==='requested'&&Object.hasOwn(channels,o.channel);
+  // Illustrative split of an inclusive price, in fen. Never sent to a payment or invoicing service.
+  let invoiceInfo='';
+  if(o.status==='paid'&&Object.hasOwn(channels,o.channel)){
+   if(o.kind==='membership'){
+    const tax=Math.round(o.amountCents*6/106);
+    invoiceInfo='<div class="bb-vat"><strong>含税价试算 · 如适用一般计税 6%</strong><div><span>不含税金额 '+money(o.amountCents-tax)+'</span><span>税额 '+money(tax)+'</span></div>'+
+     '<small>仅供核对，开票不另收费用。请按实际业务确认适用税率。</small></div>';
+   }else if(requested){
+    invoiceInfo='<div class="bb-prepay">服务点充值涉及预收款。请先核对开票时点和适用税目，开票不另收费用。</div>';
+   }
+  }
   if(requested){
    const info=await send({action:'invoiceDetail',id:o.id});
    if(!info||!live())return;
@@ -755,7 +766,7 @@ async function billingSettings(el){
   const refund=o.kind==='credits'&&o.status==='paid'&&!['requested','issued'].includes(invoice.status);
   modal('billing',requested?'办理开票':type(o)+' · 订单详情','<div class="bb-detail"><dl>'+
    fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+html(value)+'</dd>').join('')+'</dl>'+
-   (requested?'<a class="by-btn" target="_blank" rel="noopener noreferrer" href="'+channels[o.channel]+'">前往'+title[o.channel]+'商户平台 ↗</a>'+
+   invoiceInfo+(requested?'<a class="by-btn" target="_blank" rel="noopener noreferrer" href="'+channels[o.channel]+'">前往'+title[o.channel]+'商户平台 ↗</a>'+
     '<p>先核对原交易，按渠道要求完成开票和交付。这里仅登记结果，不会自动开票。</p>'+
     '<form>'+field('number','发票号码','','maxlength="40"')+field('note','说明或退回原因（用户可见）','','maxlength="100"')+
     '<button class="by-btn main">登记已开票</button><button class="by-btn" type="button" data-return>退回补充</button></form>':'')+
@@ -783,20 +794,20 @@ async function billingSettings(el){
  }
  function studios(view){
   view.innerHTML='<div class="by-sub"><h2>工作室服务点</h2><input type="search" aria-label="筛选计费工作室" value="'+html(studioFilter)+'" placeholder="工作室名称或柏应号"></div>'+
-   '<p>默认按量扣点。免扣点仅用于中台提供的豆包和企查查，不改变入网费、已有余额和「服务授权」中的每日限额。</p><div class="bb-members"></div>';
+   '<p>工作室默认遵循「服务定价」。设为免扣点后，已授权的豆包、企查查都不扣点。入网费、已有余额和每日限额保持不变。</p><div class="bb-members"></div>';
   const search=view.querySelector('input'),list=view.querySelector('.bb-members');
   function drawMembers(){
    studioFilter=search.value;
    const term=studioFilter.trim().toLowerCase();
    const members=current.studios.filter(s=>(s.name+' '+s.code).toLowerCase().includes(term));
    list.innerHTML=table(['工作室 / 柏应号','计费方式','可用服务点','预留服务点','操作'],members.map(s=>[
-    pair(s.name,s.code),badge(s.free?'免扣点':'按量扣点',s.free?'quiet':'done'),points(s.balance),points(s.held),
-    button('free',s.code,s.free?'恢复按量扣点':'设为免扣点')]));
+    pair(s.name,s.code),badge(s.free?'免扣点':'按服务定价',s.free?'quiet':'done'),points(s.balance),points(s.held),
+    button('free',s.code,s.free?'按服务定价':'设为免扣点')]));
    for(const b of list.querySelectorAll('[data-free]'))b.onclick=()=>{
     const studio=members.find(m=>m.code===b.dataset.free);
     if(!studio||busy)return;
     const {name,code,revision,free}=studio;
-    if(confirm('确认将「'+name+'」('+code+') '+(free?'恢复为按量扣点？请提醒主账号核对单价。':'设为免扣点？调用费用将由中台承担。')))
+    if(confirm('确认将「'+name+'」('+code+') '+(free?'改为按服务定价？收费项目需主账号确认单价后才扣点。':'设为免扣点？调用费用将由中台承担。')))
       void send({action:'billingFree',code,revision,free:!free},'工作室计费方式已更新');
    };
   }
@@ -816,12 +827,15 @@ async function billingSettings(el){
    Object.entries(stores).map(([id,name])=>field(id,name+' 商品 ID',p[id],'maxlength="128"')+
     input(id+'Cents',name+' 商店实价（元）',p[id+'Cents']?p[id+'Cents']/100:'','min=".01" step=".01"')).join('')+'</div></fieldset>';
   view.innerHTML='<form id="by-tariff"><section><h2>服务用量定价</h2><p>网页充值 1 元兑换 100 点，服务点不过期。启用前须核实官方价格和跨工作室商用许可，未获授权的服务不可勾选。</p>'+
+   '<div class="bb-doubao"><div class="bb-choice">'+checkbox('doubaoPaid','豆包按次扣点',settings.doubaoPaid===true)+'<span role="status"></span></div>'+
+   '<p>默认免费，已获授权的工作室可直接使用，仍受每日额度限制。收费与否都需遵守服务商的授权范围。</p>'+
+   '<div class="bb-paid-fields">'+input('doubao','每次成功调用扣点',settings.doubao,'required min="1" max="1000000" step="1"')+
+   checkbox('doubaoAuthorized','已取得豆包跨工作室有偿服务许可',settings.doubaoAuthorized)+
+   '<small>确认有偿许可后再开启收费。任务可能多次调用，工作室主账号确认单价后才会扣点。</small></div></div>'+
    '<h3>企查查</h3><p>填写实际套餐的人民币单价，留空暂停该项。按成本加 20% 后向上取整到 1 点。风险排查和报告共用查询结果。</p>'+
    '<div class="bb-costs">'+costs.map(k=>'<div>'+input(k,sceneNames[k]+'（元/'+(k==='fuzzy'?'页':'次')+'）',scaled(settings.costs[k],10000),'step=".0001" min=".0001" max="1000"')+'<output></output></div>').join('')+'</div>'+
    checkbox('qccAuthorized','已核对企查查价格，已获跨工作室有偿服务许可',settings.qccAuthorized)+
-   '<h3>豆包</h3><p>按每次成功调用计费。任务可能多次调用。持有 Agent Plan 订阅不等于获准对外提供收费服务。</p>'+
-   input('doubao','每次扣点',settings.doubao,'required min="1" max="1000000" step="1"')+
-   checkbox('doubaoAuthorized','已取得豆包跨工作室有偿服务许可',settings.doubaoAuthorized)+'</section>'+
+   '</section>'+
    '<section><h2>移动端佣金与加价</h2><p>同时影响充值和入网。移动价 = 网页价 × 1.2 ÷（1 − 佣金率），向上取整到分。根据实际渠道协议填写，留空关闭该端，0 表示无佣金。只显示参考下限，不会更改商店商品。</p>'+
    '<div class="bb-grid">'+Object.entries(places).map(([id,name])=>input(id,name+' 佣金（%）',scaled(settings.fees[id],100),'min="0" max="60" step=".01"')).join('')+'</div></section>'+
    '<section><div class="by-sub"><h2>充值方案</h2>'+button('add','','＋ 添加方案')+'</div>'+
@@ -834,6 +848,12 @@ async function billingSettings(el){
   const fees=()=>Object.fromEntries(Object.keys(places).map(k=>[k,price(k,100)]));
   const plans=()=>[...list.querySelectorAll('[data-pack]')];
   function preview(){
+   const paid=form.elements.doubaoPaid.checked;
+   form.querySelector('.bb-paid-fields').hidden=!paid;
+   form.elements.doubao.disabled=!paid;
+   form.elements.doubaoAuthorized.disabled=!paid;
+   form.elements.doubaoAuthorized.required=paid;
+   form.querySelector('.bb-choice [role=status]').textContent=!paid?'免费':form.elements.enabled.checked?'按次收费':'计费暂停';
    for(const k of costs){
     const field=form.elements[k],cost=price(k,10000);
     field.parentNode.nextElementSibling.textContent=cost==null?'暂未定价':points(Math.ceil(cost*12/1000))+' / '+(k==='fuzzy'?'页':'次');
@@ -858,10 +878,15 @@ async function billingSettings(el){
   };
   form.onsubmit=e=>{
    e.preventDefault();
-   const enabled=form.elements.enabled.checked;
-   if(!confirm(enabled?'确认已核对授权、计费规则和商店实价？保存后将按新设置开放收费，并更新移动端报价。':'确认保存定价并暂停计费服务？已付款订单仍保留。'))return;
-   void send({action:'billingSettings',revision:settings.revision,enabled,qccAuthorized:form.elements.qccAuthorized.checked,doubaoAuthorized:form.elements.doubaoAuthorized.checked,
-    costs:Object.fromEntries(costs.map(k=>[k,price(k,10000)])),doubao:Number(value('doubao')),fees:fees(),
+   const doubaoPaid=form.elements.doubaoPaid.checked,qccAuthorized=form.elements.qccAuthorized.checked;
+   const hasPaid=doubaoPaid||qccAuthorized&&costs.some(k=>price(k,10000)!=null);
+   const enabled=form.elements.enabled.checked&&hasPaid;
+   const doubao=doubaoPaid?Number(value('doubao')):settings.doubao;
+   const notice=!doubaoPaid?'豆包免费。':enabled?'豆包每次成功调用扣 '+points(doubao)+'。':'豆包收费已选，计费暂停期间普通工作室无法调用。';
+   const effect=enabled?'保存后收费项目需主账号确认单价。':!hasPaid?'没有收费项目，将暂停计费和充值。':'暂停计费和充值，保留已付款订单。';
+   if(!confirm(notice+effect+'确认保存定价并更新移动端报价？'))return;
+   void send({action:'billingSettings',revision:settings.revision,enabled,qccAuthorized,doubaoPaid,doubaoAuthorized:doubaoPaid&&form.elements.doubaoAuthorized.checked,
+    costs:Object.fromEntries(costs.map(k=>[k,price(k,10000)])),doubao,fees:fees(),
     plans:plans().map(box=>({id:box.dataset.pack,title:value('title',box),points:Number(value('points',box)),
       apple:value('apple',box),appleCents:price('appleCents',100,box)||0,huawei:value('huawei',box),huaweiCents:price('huaweiCents',100,box)||0}))
    },'服务定价已保存');
