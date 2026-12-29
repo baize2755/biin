@@ -103,6 +103,20 @@ final class NativeWorkspace {
     private LinearLayout rows;
     private AlertDialog dialog;
     private NativeEditor editor;
+    private Enrollment enrollment;
+
+    void picked(android.net.Uri uri) {
+        if (enrollment != null && trusted.getAsBoolean()) enrollment.picked(uri);
+    }
+
+    void support() {
+        if (!inBrowser && !suspended && page.route.equals("more")) {
+            bridge.send("enroll", Enrollment.request("support"), response -> {
+                if (response == null || !response.optBoolean("ok")) host.notice("暂时无法读取反馈渠道，请稍后重试。");
+                else Enrollment.support(host, response.optJSONObject("support"), this::show);
+            });
+        }
+    }
     private boolean inBrowser;
     private boolean suspended;
     private boolean wide;
@@ -202,6 +216,8 @@ final class NativeWorkspace {
 
     void suspend() {
         if (inBrowser) return;
+        if (enrollment != null && enrollment.picking) return; // Secure dialog awaits the system file picker.
+        if (enrollment != null) enrollment.close();
         suspended = true;
         forgetSavedPages();
         guide.close();
@@ -244,6 +260,8 @@ final class NativeWorkspace {
     }
 
     private void clearContent() {
+        if (enrollment != null) enrollment.close();
+        enrollment = null;
         thumbnails.cancel();
         freshness = null;
         stale = offline = false;
@@ -427,7 +445,9 @@ final class NativeWorkspace {
             add(panel, freshness, 0);
         }
         if (page.route.equals("network")) {
-            new NetworkDesk(host, this, snapshot, this::show, this::joinNetwork).draw(panel);
+            if (enrollment != null) enrollment.close();
+            enrollment = new Enrollment(host, bridge, this::show, this::reload);
+            new NetworkDesk(host, this, snapshot, this::show, this::joinNetwork).draw(panel, enrollment);
             boolean recover = snapshot.optBoolean("revoked") || snapshot.optBoolean("needsRecovery");
             add(panel, action(recover ? "管理连接" : "打开完整协作工作台", recover, () -> host.shortcut("opc-network")), 24);
             scroll = host.showPanel(panel);

@@ -70,6 +70,57 @@ struct WeatherPlace: Decodable {
     }
 }
 
+struct ContactChannels: Decodable {
+    let email, feishu: String
+    var mailURL: URL? {
+        guard email.range(of: #"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"#, options: .regularExpression) != nil else { return nil }
+        return URL(string: "mailto:" + email)
+    }
+    var feishuURL: URL? {
+        guard let url = URL(string: feishu), url.scheme == "https", let host = url.host,
+              host == "feishu.cn" || host.hasSuffix(".feishu.cn"),
+              url.user == nil, url.password == nil, url.port == nil else { return nil }
+        return url
+    }
+}
+
+struct EnrollmentPlan: Identifiable, Decodable {
+    let id, title, productId: String
+    let months, priceCents, amountCents: Int
+}
+
+struct EnrollmentOrder: Decodable {
+    let id, channel, productId, planId, platform, appAccountToken: String
+    let amountCents: Int
+    let payload: [String:String]?
+    let sandbox: Bool?
+
+    var account: UUID? {
+        guard channel == "apple", platform == "ios", !id.isEmpty, amountCents > 0, !productId.isEmpty else { return nil }
+        return UUID(uuidString: appAccountToken)
+    }
+
+    func matches(_ plan: EnrollmentPlan) -> Bool {
+        account != nil && planId == plan.id && amountCents == plan.amountCents &&
+        productId == plan.productId && productId == payload?["productId"] &&
+        appAccountToken == payload?["appAccountToken"]
+    }
+}
+
+struct EnrollmentCatalog: Decodable {
+    struct Application: Decodable {
+        let status, identityType, name, city, reason: String
+        let order: EnrollmentOrder?
+    }
+    let revision: Int
+    let mode: String
+    let ocr: Bool
+    let plans: [EnrollmentPlan]
+    let channels: [String]
+    let support: ContactChannels
+    let application: Application?
+}
+
 struct WorkspaceReply: Decodable {
     let ok: Bool
     let status: Int
@@ -87,7 +138,12 @@ struct WorkspaceReply: Decodable {
     var canAsk, ai: Bool?
     var agenda, projects, recentEntries: [WorkspaceItem]?
     var connected, revoked, needsRecovery, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
-    var myCode, myName, myCity, myHeadline: String?
+    var myCode, myName, myCity, myHeadline, myContact, myIdentity: String?
+    var enrollment: EnrollmentCatalog?
+    var support: ContactChannels?
+    var recognizedName: String?
+    var enrollmentOrder: EnrollmentOrder?
+    var paid: Bool?
     var members: [WorkspaceItem]?
 
     var collaborationOrders: [WorkspaceItem] {

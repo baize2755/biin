@@ -47,7 +47,7 @@ async function hubRequest(origin,route,op,envelope){
  const probe=route==='/health';
  // Timeouts bound a single attempt. Never replay a chargeable or mutating operation.
  const large=['cost','costFile','finance'].includes(op)||op==='providers'&&envelope?.data?.action==='use';
- const timeout=large?240000:op==='releases/file'?60000:12500;
+ const timeout=op==='enroll'?50000:large?240000:op==='releases/file'?60000:12500;
  const options={agent:false,method:probe?'GET':'POST',headers:probe?{}:{'content-type':'application/json'},signal:AbortSignal.timeout(timeout)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
  if(!local){
@@ -179,7 +179,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   if(!retry){
    const pending={origin,inviteHash,key};
    const recoveryKey=original?key:c?.recoveryKey;
-   save(c?.code?{...c,pending,recoveryKey}:{...pending,recoveryKey,old:prior,links:{}});
+   save(c?.code?{...c,pending,recoveryKey}:{...pending,recoveryKey,old:prior,links:{},enrollment:c?.enrollment});
   }
   return {origin,key,links:{},old:prior};
  }
@@ -204,8 +204,9 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
    })};
  }
  async function handle({method,path:route,body,actor},background=false){
-  if(actor?.source!=='local'||!actor.roles?.includes('admin'))fail('仅限工作台管理员。',403);
-  const match=route.match(/^\/opc\/(state|partners|connection|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
+  const support=route==='/opc/enroll'&&body?.action==='support';
+  if(actor?.source!=='local'||(!support&&!actor.roles?.includes('admin')))fail('仅限工作台管理员。',403);
+  const match=route.match(/^\/opc\/(state|partners|connection|enroll|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
   if(!match)fail('无此协作入口。',404);
   const routeName=match[1],compact=routeName==='partners',restoring=routeName==='restore';
   const op=compact?'state':restoring||routeName==='replace'?'join':routeName;
@@ -213,11 +214,47 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   let c=read(),data;
   const active=c?.code&&!c.revoked;
   if(op==='connection')return active?summary(c):null;
+  if(op==='enroll'){
+   if(!body||typeof body.action!=='string')fail('请核对开通步骤。');
+   if(active&&!['support','catalog','activate'].includes(body.action))fail('工作台已加入，无需再次开通。',409);
+   const origin=validateOrigin(active?c.origin:process.env.BIIN_ENROLLMENT_ORIGIN||'https://hub-biin.bzhome.site:9443');
+   const prior=c?.code?c:c?.old||oldBudget();
+   if(!active&&prior?.code&&!['support','catalog'].includes(body.action))fail('已有柏应号，请恢复原号，无需再次开通。',409);
+   // Persist before sending. A lost reply or interrupted device must never lose
+   // the key bound to the receipt. A catalog read must not erase a recovery key.
+   const draft=c?.enrollment;
+   const candidate=active?c:draft?.origin===origin?draft:{origin,
+    key:crypto.generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'})};
+   if(!active&&draft!==candidate&&body.action!=='support'){
+    if(draft)fail('中台地址已变化，请先联系运营方核对原申请。',409);
+    save({...c,enrollment:candidate});
+   }
+   const packet=memberPacket(candidate,'enroll',{...body,enrollment:1});
+   // Freeze the identity before an irreversible checkout request, even on timeout.
+   if(body.action==='order'&&!candidate.checkout){
+    candidate.checkout=true;
+    save({...c,enrollment:candidate});
+   }
+   const result=await hubRequest(origin,'/v1/join','enroll',packet);
+   if(!active&&candidate.checkout&&body.action==='catalog'&&!['paid','ordered','joined'].includes(result?.application?.status)){
+    delete candidate.checkout;
+    save({...c,enrollment:candidate});
+   }
+   if(body.action!=='activate')return result;
+   if(!validOpcSnapshot(result)||!result.connected||result.origin!==origin||active&&result.me.code!==c.code)fail('请刷新核对开通结果。',409);
+   const code=memberCode(result.me.code);
+   if(!active){
+    c={...candidate,code,links:{},budgets:{}};
+    save(c);cacheCalendar(null);
+   }
+   return {...result,revision:summary(c).revision};
+  }
   if(op==='forget'){
    confirmIdentity(body,active?c:null);
    return detach(c);
   }
   if(op==='join'){
+   if(c?.enrollment?.checkout)fail('请先核对未完成的入网订单，避免丢失支付凭据。',409);
    const previous=c?.code?c:c?.old||oldBudget();
    if(routeName!=='join')confirmIdentity(body,previous);
    else if(active)fail('工作台已接入，请刷新。',409);

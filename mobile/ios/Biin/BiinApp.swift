@@ -1,5 +1,6 @@
 import LocalAuthentication
 import QuickLook
+import SafariServices
 import SwiftUI
 import UIKit
 import WebKit
@@ -94,9 +95,9 @@ private struct ConnectionRoot: View {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack(spacing: 14) {
                         Image("WorkspaceMark").resizable().scaledToFit()
-                            .frame(width: 56, height: 56)
+                            .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 14))
                             .accessibilityHidden(true)
-                        Text("柏应工作台")
+                        Text("柏应")
                             .font(.largeTitle.bold())
                             .accessibilityAddTraits(.isHeader)
                     }
@@ -129,6 +130,8 @@ private struct ConnectionRoot: View {
                     .controlSize(.large)
                     .disabled(checking || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("workspace-connect")
+                    Divider()
+                    SetupGuide()
                 }
                 .frame(maxWidth: 480, alignment: .leading)
                 .padding(24)
@@ -151,7 +154,7 @@ private struct ConnectionRoot: View {
                     .font(.system(size: 40))
                     .foregroundStyle(Color.accentColor)
                     .accessibilityHidden(true)
-                Text("柏应工作台").font(.headline)
+                Text("柏应").font(.headline)
                 controls()
             }
         }
@@ -217,7 +220,7 @@ private struct ConnectionRoot: View {
     }
 
     private func unlock() {
-        authenticate(reason: "解锁柏应工作台") {
+        authenticate(reason: "解锁柏应") {
             locked = false
             browser?.protectPresentations(false)
         }
@@ -316,7 +319,7 @@ private struct WorkspaceShell: View {
             if case let .input(initial)? = browser.dialog?.kind { promptValue = initial }
             showWebDialog = browser.dialog != nil
         }
-        .alert("柏应工作台", isPresented: $showWebDialog, presenting: browser.dialog) { dialog in
+        .alert("柏应", isPresented: $showWebDialog, presenting: browser.dialog) { dialog in
             switch dialog.kind {
             case .message:
                 Button("确定") { browser.resolveDialog("") }
@@ -409,6 +412,9 @@ private struct WorkspaceShell: View {
                 }
                 Section("公司与账号") {
                     rows([.accounts, .settings, .updates, .guide])
+                    NavigationLink {
+                        SupportChannels(client: client)
+                    } label: { Label("帮助与反馈", systemImage: "bubble.left.and.bubble.right") }
                     Button { showingWeb = true } label: {
                         Label("返回工作台当前页面", systemImage: "rectangle.on.rectangle")
                     }
@@ -557,4 +563,39 @@ private struct PreviewFile: UIViewControllerRepresentable {
 
         func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { file }
     }
+}
+
+private struct SetupGuide: View {
+    private static let address = URL(string: "https://biin-setup.bzhome.site/")!
+    @State private var visible = false
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("第一次使用柏应？").font(.headline)
+            Text("请先在自己的服务器部署工作台。已有工作台可直接连接。")
+                .foregroundStyle(.secondary).font(.subheadline)
+            Button { visible = true } label: {
+                Label("查看部署教程", systemImage: "book").frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            HStack {
+                Button(copied ? "已复制网址" : "复制网址") {
+                    UIPasteboard.general.string = Self.address.absoluteString
+                    copied = true
+                }
+                Spacer()
+                Link("用浏览器打开", destination: Self.address)
+            }.font(.subheadline).frame(minHeight: 44)
+        }
+        .sheet(isPresented: $visible) { SetupBrowser(url: Self.address).ignoresSafeArea() }
+    }
+}
+
+private struct SetupBrowser: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

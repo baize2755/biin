@@ -91,8 +91,8 @@ def prepare(name, code):
     text = re.sub(r"(?m)^([ \t]*versionCode[ \t]+)[0-9]+[ \t]*$", rf"\g<1>{code}", text)
     GRADLE.write_text(text, encoding="utf-8")
     intro = README.read_text(encoding="utf-8")
-    intro = re.sub(r"\A# 柏应工作台 · Android [0-9.]+（[0-9]+）",
-                   f"# 柏应工作台 · Android {name}（{code}）", intro)
+    intro = re.sub(r"\A# 柏应(?:工作台)? · Android [0-9.]+（[0-9]+）",
+                   f"# 柏应 · Android {name}（{code}）", intro)
     README.write_text(intro, encoding="utf-8")
 
 

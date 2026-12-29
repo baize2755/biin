@@ -171,3 +171,23 @@ button:disabled{opacity:.55;cursor:wait}
 #by-dialog .by-check[hidden]{display:none}
 #by-dialog [type=checkbox]{flex-shrink:0}
 @media(max-width:650px){.by-service-pair{grid-template-columns:minmax(0,1fr)}}
+.by-brand>span{background:linear-gradient(145deg,#4988ef,#6954d8)}
+.by-brand i:last-child{background:#dae2ff}
+.by-admit{display:grid;gap:16px;min-width:0}
+section.by-admit{padding:clamp(16px,3vw,34px)}
+.by-admit :is(h3,p){margin:0}
+.by-admit h3{padding-top:16px;font-size:17px}
+.by-admit p{font-size:14px;color:var(--muted);line-height:1.75}
+.by-admit summary{cursor:pointer;color:var(--brand);padding:12px 0;font-weight:600}
+.by-admit :is(.ad-head,.ad-options,.ad-gates,.ad-check){display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.by-admit .ad-check input{width:18px;height:18px;accent-color:var(--brand);margin:0}
+.by-admit :is(.ad-gates,.ad-options){gap:14px}
+.by-admit .ad-gates button{flex:auto;padding:16px 12px;border-radius:14px}
+.by-admit :is(#ad-settings,.ad-contact,label:not(.ad-check)){display:grid;gap:12px;min-width:0;color:#435770;font-size:14px}
+.by-admit .ad-contact{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.by-admit fieldset{display:grid;grid-template-columns:1.2fr .7fr 1fr .8fr 1.5fr 1.5fr auto auto;align-items:end;gap:12px;border:0;padding:16px;margin:10px 0;min-width:0;background:#f4f7fb;border-radius:16px}
+.by-admit output{padding-bottom:9px;font-weight:650;color:#056b67}
+.by-admit :is(input:not([type=radio],[type=checkbox]),textarea){font:inherit;width:100%;min-width:0;padding:9px;border:1px solid #c8d8d1;background:white;border-radius:9px;color:var(--ink)}
+.by-admit .ad-proof{width:100%;height:min(320px,42vh);object-fit:contain;background:#f5f8fc}
+#ad-settings>button{justify-self:start;margin-top:6px}
+@media(max-width:880px){.by-admit fieldset{grid-template-columns:1fr 1fr}}

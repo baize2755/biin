@@ -24,7 +24,7 @@ final class SyntheticWebView extends WebView {
     final JSONObject fixture;
     final List<String> mutations = new ArrayList<>();
     final List<JSONObject> writes = new ArrayList<>();
-    String action;
+    String action, previousAction;
     JSONObject payload;
     String holdNext;
     boolean draft;
@@ -40,6 +40,7 @@ final class SyntheticWebView extends WebView {
         super(app);
         Path data = Path.of(System.getProperty("biin.fixtures"));
         fixture = new JSONObject(new String(Files.readAllBytes(data), StandardCharsets.UTF_8));
+        fixture.put("enroll", new JSONObject().put("ok", true).put("enrollment", new JSONObject().put("mode", "invite")));
         // Enter the verified-document path without configuring an address or contacting a server.
         set(app, "web", this);
         set(app, "origin", WorkspaceOrigin.parse("studio.example.org"));
@@ -73,11 +74,13 @@ final class SyntheticWebView extends WebView {
             return;
         }
         lastId = header.getString(0);
+        previousAction = action;
         action = header.getString(1);
         firstPoll = true;
         String encoded = args.substring(start + PAYLOAD.length(), args.length() - 2);
         payload = new JSONObject(new JSONArray("[" + encoded + "]").getString(0));
-        if (List.of("createLead", "createEvent", "markTax", "taxCalendar", "joinNetwork").contains(action)) {
+        if (List.of("createLead", "createEvent", "markTax", "taxCalendar", "joinNetwork").contains(action)
+                || action.equals("enroll") && !List.of("catalog", "support").contains(payload.optString("action"))) {
             mutations.add(action);
             writes.add(payload);
         }

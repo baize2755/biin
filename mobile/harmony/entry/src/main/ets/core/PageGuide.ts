@@ -83,7 +83,7 @@ const TOPICS: GuideTopic[] = [
 ];
 
 export const SIGN_IN_GUIDE: GuideTopic = {
-  key: 'general', title: '连接工作台', start: '填写管理员提供的工作台 HTTPS 地址，再输入工作室账号和密码。',
+  key: 'general', title: '连接工作台', start: '还没有工作台时，点「自建部署教程」。已有工作台可直接输入 HTTPS 地址、账号和密码。',
   check: '首次登录需要联网。遇到证书或地址错误请先和管理员核对。请勿分享密码。'
 };
 

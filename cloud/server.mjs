@@ -835,6 +835,14 @@ async function route(req,res){
     grossProfit:result.pl.grossProfit,bank:result.balance.bank},items:[...receivable,...issues,...taxTodoItems(taxTimeline(snapshot.records))]});
   }
   if(p==='/api/project-planner'||/^\/api\/(assistant|drive|website|opening|calendar|leads|updates)\//.test(p))return workspaceAPI(req,res,p,u,actor);
+  if(p==='/api/opc/enroll'&&req.method==='POST'&&localActor(actor)&&!studioAdmin(actor)){
+   requireLocalOrigin(req);
+   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);
+   const input=await bodyJSON(req,2048);
+   if(input?.action!=='support')throw fail('仅限本工作室的公司管理员',403);
+   try{return send(res,await opc.handle({method:'POST',path:'/opc/enroll',body:{action:'support',platform:input.platform},actor}))}
+   catch(e){return send(res,{error:opcProblem(e)},503)}
+  }
   if(p.startsWith('/api/opc/')){
    if(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'settings.manage')||!has(actor,'accounts.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'))throw fail('仅限本工作室的公司管理员',403);
    if(!['GET','POST'].includes(req.method))throw fail('不支持此请求',405);
@@ -855,7 +863,7 @@ async function route(req,res){
    }
    const joint=p==='/api/opc/finance';
    if(joint&&(!has(actor,'finance.write')||!has(actor,'project.read')))throw fail('需项目查看和财务记账权限。',403);
-   const body=req.method==='GET'?{}:await bodyJSON(req,joint?6*1024*1024:p.endsWith('/profile')?1048576:65536);
+   const body=req.method==='GET'?{}:await bodyJSON(req,joint?6*1024*1024:p.endsWith('/enroll')?2300000:p.endsWith('/profile')?1048576:65536);
    try{
     if(p==='/api/opc/assessment'){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);

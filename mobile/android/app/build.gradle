@@ -2,7 +2,15 @@ plugins {
     id 'com.android.application' version '8.9.2'
 }
 
+// Public identifiers only. Reject malformed input before generating Java source.
+def paymentId = { key, pattern ->
+    def value = providers.gradleProperty(key).orElse(providers.environmentVariable(key)).getOrElse('')
+    if (value && !(value ==~ pattern)) throw new GradleException("Invalid ${key}")
+    return '"' + value + '"'
+}
+
 android {
+    buildFeatures { buildConfig = true }
     namespace 'com.biin.workspace.android'
     compileSdk 35
 
@@ -10,8 +18,11 @@ android {
         applicationId 'com.biin.workspace.android'
         minSdk 26
         targetSdk 35
-        versionCode 306
-        versionName '0.3.6'
+        versionCode 400
+        versionName '0.4.0'
+        buildConfigField 'String', 'WECHAT_APP_ID', paymentId('BIIN_WECHAT_APP_ID', /wx[a-zA-Z0-9]{16}/)
+        buildConfigField 'String', 'WECHAT_MERCHANT_ID', paymentId('BIIN_WECHAT_MERCHANT_ID', /[0-9]{8,20}/)
+        buildConfigField 'String', 'ALIPAY_APP_ID', paymentId('BIIN_ALIPAY_APP_ID', /[0-9]{16}/)
     }
 
     compileOptions {
@@ -20,4 +31,9 @@ android {
     }
 
     sourceSets.main.assets.srcDir('../../shared')
+}
+
+dependencies {
+    implementation 'com.tencent.mm.opensdk:wechat-sdk-android:6.8.44'
+    implementation 'com.alipay.sdk:alipaysdk-android:15.8.43'
 }

@@ -108,6 +108,16 @@ struct Workbench {
   private onAttached(): void {
     if (!this.active()) return;
     this.attached = true;
+    // Restrict web checkout inside the native workspace. This hint grants no
+    // privileges and is never a substitute for hub-side payment verification.
+    try {
+      const agent = webview.WebviewController.getDefaultUserAgent();
+      this.controller.setCustomUserAgent(agent + ' BIIN-Harmony');
+    } catch (_) {
+      try { this.controller.stop(); } catch (_) {}
+      this.fail('无法确认应用内浏览器身份，请刷新后重试。');
+      return;
+    }
     try {
       const downloadLimitMessage = this.section === 'drive' ?
         '文件超过 64 MB。请通过右上角菜单在浏览器中打开云盘。' : undefined;
@@ -300,7 +310,7 @@ struct Workbench {
                 .onAlert((event) => {
                   if (!event || !this.active()) return false;
                   const run: number = this.generation;
-                  this.getUIContext().getPromptAction().showDialog({ title: '柏应工作台', message: event.message.slice(0, 1600),
+                  this.getUIContext().getPromptAction().showDialog({ title: '柏应', message: event.message.slice(0, 1600),
                     buttons: [{ text: '知道了', color: $r('app.color.accent') }] }).then(() => {
                       if (run === this.generation && this.active()) event.result.handleConfirm();
                       else event.result.handleCancel();
@@ -330,7 +340,7 @@ struct Workbench {
             if (this.locked || !this.visible) {
               Column({ space: 16 }) {
                 Image($r('app.media.app_icon')).width(64).height(64)
-                Text(this.locked ? '工作台已锁定，请返回解锁' : '柏应工作台').fontColor($r('app.color.text_primary'))
+                Text(this.locked ? '工作台已锁定，请返回解锁' : '柏应').fontColor($r('app.color.text_primary'))
                 if (this.locked) { Button('返回账本').onClick(() => { router.back(); }) }
               }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
             } else if (this.loadError) {

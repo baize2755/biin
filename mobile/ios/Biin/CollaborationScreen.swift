@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Only the initial join writes from this page. Existing order and settlement
+/// Enrollment and invitation flows are independent. Existing order and settlement
 /// editors stay in the active workspace, with their permission and review steps.
 @MainActor
 struct CollaborationScreen: View {
@@ -18,6 +18,7 @@ struct CollaborationScreen: View {
     @State private var name = ""
     @State private var city = ""
     @State private var reviewing = false
+    @State private var invited = false
     @State private var confirming = false
     @State private var submitting = false
     @State private var issue: String?
@@ -45,7 +46,16 @@ struct CollaborationScreen: View {
                         Text("请向运营方领取原号恢复邀请，再到「管理连接」选择「恢复原号」。普通新邀请无法保留原号的协作记录。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else if page.mayJoinNetwork {
-                        onboarding(page)
+                        if !invited {
+                            EnrollmentView(client: client) {
+                                section = .profile
+                                // Refresh outlives the enrollment view, including during interrupted purchase recovery.
+                                Task { await refresh() }
+                            }.id(requestID)
+                        }
+                        DisclosureGroup("已有邀请链接", isExpanded: $invited) {
+                            onboarding(page)
+                        }.onChange(of: invited) { _, value in if !value { clearInvitation() } }
                     } else {
                         Text("尚未接入协作网络")
                             .font(.title2.weight(.semibold))
@@ -218,6 +228,7 @@ struct CollaborationScreen: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
+        .task(id: page.myCode) { await DeliveredPurchase.reconcile(client) }
         Picker("协作功能", selection: $section) {
             ForEach(SectionChoice.allCases, id: \.self) { selection in
                 Text(selection.rawValue).tag(selection)
@@ -315,10 +326,11 @@ struct CollaborationScreen: View {
         ForEach(matches) { member in
             VStack(alignment: .leading, spacing: 8) {
                 Text(member.title).font(.headline)
-                Text([member.id, member.subtitle, member.status].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([member.id, kind(member.kind), member.subtitle, member.status].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(.secondary)
                     .textSelection(.enabled)
                 if !member.detail.isEmpty { Text(member.detail).font(.subheadline) }
+                if !member.note.isEmpty { Text(member.note).font(.subheadline).textSelection(.enabled) }
                 Button("前往伙伴列表，按柏应号查找") {
                     client.open(.networkFind)
                 }
@@ -330,10 +342,22 @@ struct CollaborationScreen: View {
         }
     }
 
+    private func kind(_ identity: String) -> String {
+        switch identity { case "personal": "个人"; case "company": "企业"; default: "" }
+    }
+
     @ViewBuilder
     private func profile(_ page: WorkspaceReply) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("对外介绍").font(.headline)
+            if let identity = page.myIdentity, !kind(identity).isEmpty {
+                Label(kind(identity), systemImage: identity == "company" ? "building.2" : "person")
+            }
+            if let contact = page.myContact, !contact.isEmpty {
+                Text(contact).textSelection(.enabled)
+            } else {
+                Text("补充擅长的服务、报价与公开联系方式，方便伙伴发出委托。").font(.subheadline)
+            }
             Text(page.myHeadline.flatMap { $0.isEmpty ? nil : $0 } ?? "尚未填写服务介绍")
                 .foregroundStyle(.secondary)
             if let canReceive = page.canReceive, let canOrder = page.canOrder {

@@ -14,7 +14,7 @@ export async function authenticate(): Promise<boolean> {
     try { userAuth.getAvailableStatus(type, userAuth.AuthTrustLevel.ATL1); types.push(type); } catch (_) {}
   }
   if (!types.length) throw new Error('设备未配置可用的指纹或面容，请使用账号密码登录');
-  const instance = userAuth.getUserAuthInstance({ challenge: cryptoFramework.createRandom().generateRandomSync(16).data, authType: types, authTrustLevel: userAuth.AuthTrustLevel.ATL1 }, { title: '解锁柏应工作台', navigationButtonText: '使用账号密码' });
+  const instance = userAuth.getUserAuthInstance({ challenge: cryptoFramework.createRandom().generateRandomSync(16).data, authType: types, authTrustLevel: userAuth.AuthTrustLevel.ATL1 }, { title: '解锁柏应', navigationButtonText: '使用账号密码' });
   return await new Promise<boolean>((resolve: (value: boolean) => void) => {
     const callback: userAuth.IAuthCallback = {
       onResult: (result: userAuth.UserAuthResult): void => {
@@ -98,7 +98,7 @@ export async function saveCsv(context: common.UIAbilityContext, name: string, va
   return true;
 }
 // The share panel is opened only by an explicit tap. Never export account/session details.
-export async function shareText(context: common.UIAbilityContext, content: string, title: string = '柏应工作台 · 项目摘要'): Promise<void> {
+export async function shareText(context: common.UIAbilityContext, content: string, title: string = '柏应 · 项目摘要'): Promise<void> {
   const record: systemShare.SharedRecord = {
     utd: uniformTypeDescriptor.UniformDataType.TEXT,
     content: content,

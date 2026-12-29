@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
+    "pages/SetupGuide",
     "pages/Leads",
     "pages/Workbench",
     "pages/Contracts",
@@ -11,6 +12,7 @@
     "pages/ExternalIntake",
     "pages/Drive",
     "pages/OpcNetwork",
+    "pages/NetworkEnrollment",
     "pages/Partnerships",
     "pages/JointFinance",
     "pages/TaxReminders",

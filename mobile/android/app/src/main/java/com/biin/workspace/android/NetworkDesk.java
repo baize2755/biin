@@ -50,9 +50,9 @@ final class NetworkDesk {
         tabs = line();
     }
 
-    void draw(LinearLayout panel) {
+    void draw(LinearLayout panel, Enrollment enrollment) {
         if (!data.optBoolean("connected")) {
-            disconnected(panel);
+            disconnected(panel, enrollment);
             return;
         }
         LinearLayout identity = line();
@@ -158,6 +158,10 @@ final class NetworkDesk {
                 .setNegativeButton("关闭", null).setPositiveButton("进入协作单", (d, which) -> host.shortcut("network-jobs")).create());
     }
 
+    private String identity(String type) {
+        return switch (type) { case "company" -> "企业"; case "personal" -> "个人"; default -> ""; };
+    }
+
     private void partners() {
         JSONArray members = data.optJSONArray("members");
         int count = members == null ? 0 : members.length();
@@ -170,10 +174,12 @@ final class NetworkDesk {
             JSONObject item = members.optJSONObject(i);
             if (item == null) continue;
             String city = item.optString("subtitle");
-            String label = item.optString("id") + (city.isEmpty() ? "" : " · " + city);
+            String kind = identity(item.optString("kind"));
+            String label = item.optString("id") + (kind.isEmpty() ? "" : " · " + kind) + (city.isEmpty() ? "" : " · " + city);
             LinearLayout tile = row(item.optString("title"), label, item.optString("status"));
             tile.setOnClickListener(v -> present.accept(new AlertDialog.Builder(host)
                     .setTitle(item.optString("title")).setMessage(label + "\n" + item.optString("detail")
+                            + (item.optString("note").isEmpty() ? "" : "\n" + item.optString("note"))
                             + "\n\n进入伙伴列表后，可按上方柏应号搜索并查看报价。")
                     .setNegativeButton("关闭", null)
                     .setPositiveButton("打开伙伴列表", (d, which) -> host.shortcut("network-find")).create()));
@@ -190,6 +196,9 @@ final class NetworkDesk {
         LinearLayout profile = card();
         add(profile, host.text("公开主页", 14, host.accent, true), 0);
         add(profile, host.text(data.optString("myName"), 20, host.text, true), 8);
+        if (!identity(data.optString("myIdentity")).isEmpty()) add(profile, hint(identity(data.optString("myIdentity"))), 6);
+        if (!data.optString("myContact").isEmpty()) add(profile, hint(data.optString("myContact")), 6);
+        if (data.optString("myHeadline").isEmpty()) add(profile, hint("补充擅长的服务、报价与公开联系方式，方便伙伴向你发出委托。"), 10);
         if (!data.optString("myCity").isEmpty()) add(profile, hint(data.optString("myCity")), 6);
         if (!data.optString("myHeadline").isEmpty()) add(profile, hint(data.optString("myHeadline")), 6);
         if (!data.optBoolean("canReceive")) add(profile, hint("当前接单权限已暂停。"), 10);
@@ -199,7 +208,7 @@ final class NetworkDesk {
         add(body, link(data.optBoolean("canInvite") ? "邀请伙伴与连接管理" : "连接管理", "network-settings"), 20);
     }
 
-    private void disconnected(LinearLayout panel) {
+    private void disconnected(LinearLayout panel, Enrollment enrollment) {
         LinearLayout focus = card();
         boolean revoked = data.optBoolean("revoked");
         if (revoked || data.optBoolean("needsRecovery")) {
@@ -208,15 +217,10 @@ final class NetworkDesk {
             add(panel, focus, 14);
             return;
         }
-        add(focus, host.text("尚未加入协作网络", 21, host.text, true), 0);
-        add(focus, hint("向运营方或合作伙伴索取一次性邀请链接。"), 8);
-        add(focus, host.text("1  核对邀请来源", 16, host.text, true), 22);
-        add(focus, hint("在本机检查链接中的服务地址。"), 4);
-        add(focus, host.text("2  确认公开资料", 16, host.text, true), 16);
-        add(focus, hint("确认加入后，成员可看到你的公开名称和柏应号。"), 4);
-        if (data.optBoolean("canJoin")) add(focus, action("核对邀请", true, this::startJoin), 22);
-        add(panel, focus, 14);
-        add(panel, hint("客户、私有账本和其他项目留在原工作台。"), 16);
+        if (data.optBoolean("canJoin")) {
+            enrollment.draw(panel);
+            add(panel, action("核对邀请", false, this::startJoin), 14);
+        } else add(panel, hint("请联系工作室管理员开通协作网络。"), 12);
     }
 
     static String inviteOrigin(String invitation) {

@@ -51,7 +51,7 @@ export function workbenchCookie(value: string): string {
 }
 export function safeDownloadName(value: string): string {
   const name: string = value.replace(/[\\/:*?"<>|\u0000-\u001F]/g, '_').replace(/^\.+/, '').trim().slice(0, 120);
-  return name || '柏应工作台附件';
+  return name || '柏应附件';
 }
 export function webLoadError(code: number): string {
   if (code === 401 || code === 403) return '工作台未取得有效登录，请返回账本重新登录后再打开';

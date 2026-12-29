@@ -2,11 +2,11 @@
   "string": [
     {
       "name": "app_name",
-      "value": "柏应工作台"
+      "value": "柏应"
     },
     {
       "name": "module_desc",
-      "value": "柏应工作台鸿蒙客户端"
+      "value": "柏应鸿蒙客户端"
     },
     {
       "name": "form_name",

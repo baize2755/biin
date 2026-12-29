@@ -65,3 +65,4 @@ footer a{gap:8px}
 .lesson.compact aside{padding:9px 15px}
 .lesson.compact .gm-example figcaption{padding:6px 12px}
 .lesson.compact h1{font-size:27px}
+#network.lesson .gm-frame,#network .lesson .gm-frame{max-width:112mm}

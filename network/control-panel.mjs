@@ -5,8 +5,9 @@ const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigit
 const roles={owner:'主管理员',manager:'成员管理员',observer:'只读管理员'};
 const states={invited:'待接单',accepted:'执行中',revision:'修改中',delivered:'待验收',approved:'待付款',paid:'待确认收款',settled:'已结清',declined:'已谢绝',cancelled:'已撤回'};
 const logNames={'bind-public':'绑定公网协作域名','hub.update.upload':'中台升级包验签通过','hub.update.cancel':'移除中台升级包','hub.update.apply':'确认中台升级','release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
-const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
+const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',admission:'入网与支付',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
 const icons={
+ admission:'M2 5h20v14H2z M2 10h20 M6 15h4',
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  members:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M8.5 3a4 4 0 1 0 .01 0 M16 4a4 4 0 0 1 0 7.5 M18 14a5 5 0 0 1 4 5v2',
  orders:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',
@@ -28,6 +29,7 @@ let accessGeneration=0,managementOrigin=location.origin;
 const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='manager';
 // The operations console only uses local, fixed copy. No account, field or record is included.
 const tips={
+ admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
  link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
  setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
  activate:['开通运营账号','核对已指定的账号，连续两次输入同一个密码。密码用 12–128 位，包含英文字母和数字。','账号不属于你时，请联系签发人核对，不要继续激活。'],
@@ -249,7 +251,7 @@ async function begin(session){
  if(!session?.admin)return login();
  csrf=session.csrf;admin=session.admin;
  document.title='柏应 · 运营中台';
- root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
+ root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services','admission'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>本中台仅汇总经柏应发生的协作，金额为委托约定或成员登记。交易和实际结算以双方凭据为准。时间按北京时间显示。</footer></main></div>';
  byId('by-exit').onclick=async()=>{try{await api('/logout',{});login()}catch(e){toast(e.message,true)}};
  byId('by-refresh').onclick=refresh;
  await refresh();
@@ -441,6 +443,7 @@ async function render(){
  byId('by-time').textContent='更新于 '+datestr(data.now);
  if(page==='overview')el.innerHTML=overview();
  else if(page==='accounts')el.innerHTML=accounts();
+ else if(page==='admission')await admissionSettings(el);
  else if(page==='services')await serviceSettings(el);
  else if(page==='releases'){
   if(!isOwner())return;
@@ -553,3 +556,110 @@ async function updateActive(){
 }
 setInterval(updateActive,60000);
 document.addEventListener('visibilitychange',updateActive);
+
+async function admissionSettings(el){
+ if(!isOwner())return;
+ el.innerHTML='<section class="by-block by-admit"><p role="status">正在核对开通设置…</p></section>';
+ const panel=el.firstChild,who=admin;
+ const live=()=>panel.isConnected&&admin===who&&isOwner();
+ const titles={apple:'Apple 内购',huawei:'华为应用内支付',wechat:'微信支付',alipay:'支付宝'};
+ const keys={apple:['bundleId','issuerId','keyId','privateKey','rootCert'],huawei:['appId','issuerId','keyId','privateKey','rootCert'],
+ wechat:['appId','mchId','serialNo','publicKeyId','notifyUrl','privateKey','publicKey'],alipay:['appId','sellerId','privateKey','publicKey']};
+ const names={bundleId:'应用 Bundle ID',appId:'应用 App ID',issuerId:'签发者 Issuer ID',keyId:'密钥 Key ID',privateKey:'服务端签名私钥 PEM',rootCert:'平台根证书 PEM',publicKey:'支付平台公钥 PEM',mchId:'商户号',serialNo:'商户证书序列号',publicKeyId:'微信支付公钥 ID',notifyUrl:'商户通知地址 HTTPS',sellerId:'收款方 PID'};
+ const rows={refunded:'已登记退款',paid:'已核验',ordered:'待核验',closed:'已关闭'};
+ let state;
+ const send=async(body,dialog=false)=>{
+  if(busy||!live())return;
+  busy=true;
+  try{
+   const next=await api('/admission',body,true);
+   if(!live())return;
+   if(dialog)dlg.close();
+   state=next;draw();toast('已更新入网设置');
+  }catch(e){if(live())error(e)}finally{busy=false}
+ };
+ const field=(key,title,value='',extra='')=>'<label>'+title+'<input name="'+key+'" value="'+html(value)+'" '+extra+'></label>';
+ const plan=p=>'<fieldset data-plan="'+html(p.id)+'">'+field('title','方案',p.title,'maxlength="20" required')+field('months','月数',p.months,'type="number" min="1" max="60" required')+
+  field('price','原价（元）',(p.priceCents/100).toFixed(2),'type="number" step=".01" min=".01" max="99999.99" required')+
+  field('discount','实付 %',p.discount,'type="number" step="1" min="1" max="100" required')+
+  field('apple','Apple 商品 ID',p.apple)+field('huawei','华为商品 ID',p.huawei)+'<output></output><button class="by-btn danger" type="button" data-remove>移除</button></fieldset>';
+ function merchant(key){
+  const existing=state.channels.find(r=>r.channel===key);
+  modal('admission',titles[key],'<form class="by-admit" autocomplete="off"><p>只填写服务端凭据。保存后加密存放，页面不回显。更换凭据须填写整组。'+
+   (['apple','huawei'].includes(key)?'请先在应用商店创建非自动续期商品，并核对人民币价格。':'请先开通对应的应用及网页支付产品。')+'</p>'+
+   keys[key].map(k=>['privateKey','publicKey','rootCert'].includes(k)?'<label>'+names[k]+'<textarea name="'+k+'" rows="3" spellcheck="false" autocomplete="off"></textarea></label>':field(k,names[k],'','autocomplete="off"')).join('')+
+   '<label class="ad-check"><input name="enabled" type="checkbox" '+(existing?.enabled?'checked':'')+'>启用此渠道，可接受真实付款</label><button class="by-btn main">保存渠道</button></form>');
+  const f=dlg.querySelector('form');
+  f.onsubmit=e=>{
+   e.preventDefault();
+   const pairs=keys[key].map(k=>[k,f.elements[k].value.trim()]);
+   const enabled=f.elements.enabled.checked;
+   if(enabled&&!confirm('请确认已完成商户审核、实机验单和退款演练。开启收费模式后可发起真实交易。'))return;
+   const credentials=pairs.some(([,v])=>v)?Object.fromEntries(pairs):undefined;
+   for(const k of keys[key])f.elements[k].value='';
+   void send({action:'channel',channel:key,enabled,credentials},true);
+  };
+ }
+ async function lookup(id){
+  try{
+   const r=await api('/admission',{action:'lookup',id},true);
+   if(!live())return;
+   const care=r.until&&r.status==='paid';
+   modal('admission','核对入网订单','<div class="by-admit"><b>'+html(r.name)+'　'+html(r.code)+'</b><p>'+html(titles[r.channel])+' · '+money(r.amountCents)+' · '+html(rows[r.status])+'</p><small>订单号　'+html(r.id)+'</small><small>渠道交易号　'+html(r.transaction||'待支付平台核对')+'</small>'+
+    (r.until?'<p>服务期至 '+datestr(r.until)+'</p>':'')+(care?'<details><summary>延长服务期或登记已完成的全额退款</summary><p>仅用于售后。补偿月份不会扣款。退款须先在支付渠道完成，登记后停止新业务，已有项目仍可履约。</p>'+
+    field('months','补偿月数','1','type="number" min="1" max="12"')+'<button class="by-btn" data-service="extend">免费延长</button>'+
+    field('txn','全额退款完成后，填入原渠道交易号')+'<button class="by-btn danger" data-service="refunded">登记已全额退款</button></details>':'')+'</div>');
+   for(const b of dlg.querySelectorAll('[data-service]'))b.onclick=()=>{
+    const kind=b.dataset.service,months=Number(dlg.querySelector('[name=months]').value);
+    if(!confirm(kind==='extend'?'确认免费延长 '+months+' 个月？':'已在支付平台核实全额退款成功？本操作只登记并停止新业务，不能发起退款。'))return;
+    void send({action:'aftercare',id:r.id,until:r.until,kind,confirm:true,months,transaction:dlg.querySelector('[name=txn]').value},true);
+   };
+  }catch(e){if(live())error(e)}
+ }
+ async function inspect(id){
+  try{
+   const data=await api('/admission',{action:'inspect',id},true);
+   if(!live())return;
+   modal('admission','核对'+(data.identityType==='personal'?'身份证':'营业执照'),'<div class="by-admit"><b>'+html(data.legalName)+'</b><p>公开名称 · '+html(data.name)+'</p><img alt="待核对证件" class="ad-proof"><p>核对主体与证件，勿保存或转发。处理后系统删除本次审核材料。</p>'+field('reason','退回原因（请勿填写证件号码）','','maxlength="100"')+'<div class="by-actions"><button class="by-btn" data-review="no">退回补充</button><button class="by-btn main" data-review="yes">审核通过</button></div></div>');
+   dlg.querySelector('.ad-proof').src=data.image;
+   for(const b of dlg.querySelectorAll('[data-review]'))b.onclick=()=>send({action:'decide',id,approve:b.dataset.review==='yes',reason:dlg.querySelector('[name=reason]').value},true);
+  }catch(e){if(live())error(e)}
+ }
+ function draw(){
+  panel.innerHTML='<div class="ad-head"><h2>协作网络</h2>'+(state.sandbox?badge('隔离测试环境','wait'):'')+badge(({free:'免费开通',invite:'仅限邀请',paid:'按方案收费'})[state.mode],'done')+'</div>'+
+   '<p>已有成员保持原有权限。自助模式下，新成员先审核再开通，原号恢复不收费。独立工作台始终可用。</p>'+
+   '<h3>身份审核 · '+state.pending.length+'</h3>'+ (state.pending.length?table(['公开名称','类型','提交时间','操作'],state.pending.map(r=>[html(r.name),r.kind==='personal'?'个人':'企业 / 组织',datestr(r.created),'<button class="by-btn" data-inspect="'+r.id+'">查看材料</button>'])):'<p>没有待审申请</p>')+
+   '<h3>收款渠道</h3><div class="ad-gates">'+Object.entries(titles).map(([key,title])=>{
+    const row=state.channels.find(c=>c.channel===key);
+    return '<button type="button" class="by-btn" data-gate="'+key+'">'+title+badge(!row?'配置':row.enabled?'已启用':'已停用',row?.enabled?'done':'quiet')+'</button>';
+   }).join('')+'</div><p>仅保存凭据不会扣款。请先完成平台签约、商品配置与验收。停用后仍可核验原订单。</p>'+
+   '<form id="ad-settings"><h3>开通方式</h3><div class="ad-options">'+[['invite','仅限邀请'],['free','免费开通'],['paid','按方案收费']].map(([mode,text])=>'<label class="ad-check"><input type="radio" name="mode" value="'+mode+'" '+(state.mode===mode?'checked':'')+'>'+text+'</label>').join('')+'</div>'+
+   '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。商店商品留空则该端不展示此方案，折后价格须与商店一致。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
+   '<h3>资料识别与支持</h3><label class="ad-check"><input type="checkbox" name="ocr" '+(state.ocr?'checked':'')+'>允许用户单独同意后，用中台豆包提取证件名称</label><p>每天最多 100 次，每份工作台身份最多 3 次。请先配置豆包并核准资料处理范围。</p><div class="ad-contact">'+field('email','反馈邮箱',state.support.email,'type="email" required')+field('feishu','飞书联系链接（选填）',state.support.feishu,'type="url"')+'</div><button class="by-btn main">保存开通设置</button></form>'+
+   '<h3>最近订单</h3><p>遇到异常请凭订单号到对应商户平台核实。不要让用户再次付款。这里只展示最近 100 笔。</p><div class="by-actions"><input id="ad-lookup" aria-label="入网订单号" placeholder="粘贴完整订单号" maxlength="32"><button class="by-btn" data-look="">核对订单</button></div>'+table(['订单号','名称 / 柏应号','渠道','周期','金额','时间','状态'],state.orders.map(r=>['<button class="by-btn" data-look="'+html(r.id)+'">'+html(r.id)+'</button>',pair(r.name,r.code),titles[r.channel],r.months+' 个月',money(r.amountCents),datestr(r.created),badge(rows[r.status],r.status==='paid'?'done':'wait')]));
+  for(const b of panel.querySelectorAll('[data-look]'))b.onclick=()=>lookup(b.dataset.look||byId('ad-lookup').value.trim());
+  for(const b of panel.querySelectorAll('[data-gate]'))b.onclick=()=>merchant(b.dataset.gate);
+  for(const b of panel.querySelectorAll('[data-inspect]'))b.onclick=()=>inspect(b.dataset.inspect);
+  const f=panel.querySelector('form'),plans=byId('ad-plans');
+  const boxes=()=>[...plans.querySelectorAll('fieldset')];
+  function prices(){
+   for(const box of boxes()){
+    const val=k=>box.querySelector('[name="'+k+'"]').value;
+    box.querySelector('output').textContent=money(Math.round(Math.round(Number(val('price'))*100)*Number(val('discount'))/100));
+   }
+  }
+  prices();plans.oninput=prices;
+  plans.onclick=e=>{if(e.target.matches('[data-remove]'))e.target.closest('fieldset').remove()};
+  byId('ad-add').onclick=()=>{if(boxes().length<12){plans.insertAdjacentHTML('beforeend',plan({id:'p'+Date.now(),title:'半年',months:6,priceCents:10800,discount:100}));prices()}};
+  f.onsubmit=e=>{
+   e.preventDefault();
+   const mode=f.elements.mode.value;
+   if(mode!==state.mode&&!confirm(mode==='invite'?'关闭新申请？未结订单仍可继续核对。':'启用自助开通后，普通邀请将停用，原号恢复不受影响。确认保存？'))return;
+   void send({action:'settings',revision:state.revision,mode,ocr:f.elements.ocr.checked,support:{email:f.elements.email.value,feishu:f.elements.feishu.value},plans:boxes().map(box=>{
+    const val=k=>box.querySelector('[name="'+k+'"]').value.trim();
+    return {id:box.dataset.plan,title:val('title'),months:Number(val('months')),priceCents:Math.round(Number(val('price'))*100),discount:Number(val('discount')),apple:val('apple'),huawei:val('huawei')};
+   })});
+  };
+ }
+ try{state=await api('/admission',{action:'status'},true);if(live())draw()}catch(e){if(live())panel.textContent=e.message}
+}
