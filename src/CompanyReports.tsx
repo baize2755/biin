@@ -146,7 +146,7 @@ function ReportPage({report:r}:{report:SavedReport}){
  </>;
 }
 
-export function CreateCompanyReport({result,viaHub,preferred}:{result:ReportExtras;viaHub:boolean;preferred?:string}){
+export function CreateCompanyReport({result,viaHub,preferred,charge}:{result:ReportExtras;charge?:string;viaHub:boolean;preferred?:string}){
  const matches=result.matches||[];
  const [open,setOpen]=useState(false),[contactId,choose]=useState(matches.length===1?matches[0].id:matches.find(m=>m.id===preferred)?.id||'');
  const [pending,busy]=useState(false),[error,fail]=useState(''),[saved,show]=useState<SavedReport>();
@@ -169,7 +169,7 @@ export function CreateCompanyReport({result,viaHub,preferred}:{result:ReportExtr
     <option value="">请选择本次核查的企业</option>
     {matches.map(m=><option key={m.id} value={m.id}>{m.name}{m.role?' · '+m.role:''} · 编号尾号 {m.id.slice(-6)}</option>)}
    </select></label>}
-   <small>点击即同意将脱敏企业资料{viaHub?'经柏应中台':''}发给豆包，可能收费。报告保存到{matches.length===1?'「'+matches[0].name+'」':'所选往来方'}，仅主账号可见。</small>
+   <small>点击即同意将脱敏企业资料{viaHub?'经柏应中台':''}发给豆包，{charge||'可能收费'}。报告保存到{matches.length===1?'「'+matches[0].name+'」':'所选往来方'}，仅主账号可见。</small>
   </>}
   <button type="button" className="qcc-query" disabled={pending||!contactId} onClick={()=>{if(saved)setOpen(true);else void generate()}}>
    <Sparkles size={17}/>{saved?'查看已保存的信息报告':pending?'正在生成并保存…':'生成并保存报告'}

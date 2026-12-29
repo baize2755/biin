@@ -18,6 +18,8 @@ public class FirstRunTest {
     @Test public void firstLaunch() {
         var screen = new Screen(Robolectric.buildActivity(MainActivity.class).setup().get());
         assertEquals("", screen.first(EditText.class).getText().toString());
+        org.junit.Assert.assertTrue(screen.texts().contains("查看部署教程"));
+        org.junit.Assert.assertTrue(screen.texts().contains("连接工作空间"));
         screen.capture("first-run");
         screen.click("页面帮助");
         org.junit.Assert.assertTrue(Screen.inDialog(Screen.dialog(), "注意事项"));

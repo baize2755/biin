@@ -103,6 +103,18 @@ test('查询前确认，核对生成提示后仅点一次，发送凭据与往�
   assert.equal(calls.length,3);
   assert.match(source,/Text\(this\.analysisNotice\(\)\)[\s\S]*Button\('生成并保存报告'\)/);
   assert.match(page.analysisNotice(), /经柏应中台.*脱敏资料.*可能收费/);
+  page.serviceInfo.billing = {rates:{doubao:0, risk:180, fuzzy:5}, paidAccess:true};
+  assert.match(page.analysisNotice(), /免费，不扣服务点/);
+  assert.doesNotMatch(page.analysisNotice(), /可能收费/);
+  assert.equal(page.hubCharge('report'),'180 点 / 次');
+  assert.equal(page.hubCharge('fuzzy'),'5 点 / 页');
+  page.serviceInfo.billing.rates.doubao = 10;
+  assert.match(page.analysisNotice(), /10 点/);
+  page.serviceInfo.billing.free = true;
+  assert.match(page.analysisNotice(),/免费/);
+  page.serviceInfo.billing.rates.doubao = null;
+  assert.match(page.analysisNotice(),/暂不可用/);
+  delete page.serviceInfo.billing;
   await Promise.all([page.generateAnalysis(), page.generateAnalysis()]);
   assert.equal(prompts.length,2);
   assert.deepEqual(calls[3],{action:'generate',contactId:company.id,reportId:query.reportId,expectedAiSource:'hub',confirmed:true});

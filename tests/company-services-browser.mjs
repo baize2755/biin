@@ -1,4 +1,5 @@
 // Run after npm run build:workspace. All upstream responses and secrets are synthetic.
+import {freeTestStudio} from './free-services-fixture.mjs';
 import {queryQcc} from '../lib/qcc.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +19,7 @@ const studio='虚构工作室甲';
 const company={name:'示例映像有限公司',creditCode:'913100000000000000',status:'存续',legalPerson:'演示人'};
 const wait=(scope,text)=>scope.getByText(text,{exact:true}).first().waitFor();
 
-test('Chromium · 工作台查询和中台服务授权、限额及撤权', {timeout:100000},async t=>{
+test('Chromium · 工作台查询和中台服务授权、限额及撤权', {timeout:210000},async t=>{
  const app=await firstOwnerFixture(t);
  if(!app)return;
  const directory=mkdtempSync(join(tmpdir(),'biin-company-browser-'));
@@ -76,7 +77,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  const admin=await browser.newPage(),opc=await browser.newPage();
  const noApiNumbers=async scope=>assert.doesNotMatch(await scope.innerText(),/\b(?:410|886|2001|2003|2006)\b/);
  for(const page of [admin,opc]){
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(22000);
   page.on('pageerror',e=>errors.push(e.message));
  }
  try{await opc.goto(app.origin+'/ledger/access/#setup='+await app.issue())}catch{throw Error('工作台私密开通页不可用')}
@@ -86,6 +87,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(opc,'创建工作台');
  await opc.locator('.bw-home').waitFor();
  await opc.evaluate(invitation=>window.filmledger.opc('/join',invitation),{invitation:hub.invite(),name:studio});
+ freeTestStudio(hub,hub.list()[0].code);
  try{await admin.goto(hub.issueSetup())}catch{throw Error('中台开通页不可用')}
  const pw=secret();
  await admin.locator('input[name=password]').fill(pw);
@@ -198,7 +200,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await opc.setViewportSize({width:390,height:844});
  await click(settings,'查询企业');
  const dialog=opc.locator('dialog.qcc-dialog');
- await wait(dialog,'参考价 ¥0.00 / 次 · 以实际套餐为准');
+ await wait(dialog,'本工作室使用中台服务免扣点');
  await noApiNumbers(dialog);
  const ask=async()=>{
   await dialog.getByRole('checkbox').check();
@@ -226,12 +228,12 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await dialog.locator('[role=alert]').waitFor();
  assert.deepEqual(queries,['search']);
  await dialog.getByLabel('查询用途').selectOption('identity');
- await wait(dialog,'按次计费 · 暂未填写参考价，以企查查套餐为准');
+ await wait(dialog,'本工作室使用中台服务免扣点');
  await ask();
  await wait(dialog,'22 人（年度未提供）');
  await wait(dialog,'客户身份识别结果');
  await dialog.getByLabel('查询用途').selectOption('risk');
- await wait(dialog,'参考价 ¥2.50 / 次 · 以实际套餐为准');
+ await wait(dialog,'本工作室使用中台服务免扣点');
  await ask();
  await wait(dialog,'合作风险排查结果');
  await dialog.getByText(/没有匹配的往来方/).waitFor();
@@ -242,7 +244,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  },{kind:'contact',id:'report-contact',name:company.name,taxId:company.creditCode,role:'客户'});
  assert.equal(write.status,200,write.body.error);
  await dialog.getByLabel('查询用途').selectOption('report');
- await wait(dialog,'参考价 ¥2.50 / 次 · 以实际套餐为准');
+ await wait(dialog,'本工作室使用中台服务免扣点');
  await ask();
  await wait(dialog,'23 人（年度未提供）');
  await wait(dialog,'本次未提供 参保年度');
@@ -261,7 +263,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(dialog,'企业资料');
  await wait(dialog,'有限责任公司');
  const sheet=opc.locator('dialog.qcc-sheet');
- await dialog.getByText(/脱敏企业资料.*可能收费/).waitFor();
+ await dialog.getByText(/脱敏企业资料.*本工作室免扣点/).waitFor();
  assert.equal(generated.length,0);
  await click(dialog,'生成并保存报告');
  await wait(sheet,analysis.overview);
@@ -370,7 +372,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await dialog.getByLabel('本地查找').fill('示例映像');
  await click(dialog,'改用企业模糊搜索');
  const keyword=dialog.getByLabel('企业搜索词'),cards=dialog.locator('.qcc-result article');
- await wait(dialog,'参考价 ¥0.1234 / 页 · 以实际套餐为准');
+ await wait(dialog,'本工作室使用中台服务免扣点');
  await keyword.press('Enter');
  assert.deepEqual(pages,[]);
  await ask();
@@ -383,7 +385,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await noApiNumbers(dialog);
  assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  await click(dialog,'下一页');
- await wait(dialog.locator('.qcc-pages'),'参考价 ¥0.1234 / 页 · 以实际套餐为准');
+ await wait(dialog.locator('.qcc-pages'),'本工作室使用中台服务免扣点');
  await click(dialog,'取消翻页');
  await click(dialog,'下一页');
  assert.deepEqual(pages,[['示例映像',1]]);

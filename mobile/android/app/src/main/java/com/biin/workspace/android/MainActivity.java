@@ -313,6 +313,11 @@ public final class MainActivity extends Activity {
 
         Button connect = button("连接工作空间", true);
         addBlock(panel, connect, 14, -2);
+        addBlock(panel, text("第一次使用柏应？", 18, text, true), 32, -2);
+        addBlock(panel, text("请先在自己的服务器部署工作台。已有工作台可直接连接。", 14, muted, false), 6, -2);
+        Button setup = button("查看部署教程", false);
+        setup.setOnClickListener(view -> startActivity(new Intent(this, SetupActivity.class)));
+        addBlock(panel, setup, 12, -2);
         Runnable submit = () -> {
             WorkspaceOrigin destination = WorkspaceOrigin.parse(input.getText().toString());
             if (destination == null) {
@@ -348,6 +353,7 @@ public final class MainActivity extends Activity {
         WebView view = new WebView(this);
         web = view;
         WebSettings settings = view.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " BIINMobile/" + BuildConfig.VERSION_NAME);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setSaveFormData(false);
@@ -475,7 +481,7 @@ public final class MainActivity extends Activity {
         if (gesture && WorkspaceOrigin.externalHttps(url)
                 && (origin == null || !origin.contains(url))) {
             new AlertDialog.Builder(this).setTitle("在系统浏览器打开链接")
-                    .setMessage("此链接将在柏应工作台外打开。")
+                    .setMessage("此链接将在柏应外打开。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("打开", (dialog, choice) -> {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }
@@ -505,7 +511,7 @@ public final class MainActivity extends Activity {
                 remembered = origin.toString();
                 preferences.edit().putString("address", remembered).apply();
             } else if (remembered.isEmpty() && !url.startsWith(origin + "/account/")) {
-                showFailure("该地址未提供可识别的柏应工作台登录页面。");
+                showFailure("该地址未提供可识别的柏应登录页面。");
                 return;
             }
             failOverlayOff();
@@ -630,8 +636,11 @@ public final class MainActivity extends Activity {
         group(panel, "账务与设置", new String[][]{
                 {"accounts", "账号与权限"}, {"invoices", "发票"}, {"people", "人员"},
                 {"assets", "资产"}, {"reports", "财报"}, {"tax-desk", "税务与月结"}, {"settings", "设置"},
-                {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"},
+                {"billing", "服务点与订单"}, {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"},
                 {"updates", "版本更新"}, {"guide", "使用指南"}});
+        Button support = button("帮助与反馈", false);
+        support.setOnClickListener(v -> { if (screens != null) screens.support(); });
+        addBlock(panel, support, 16, -2);
         Button workspaces = button("工作空间与退出", false);
         addBlock(panel, workspaces, 16, -2);
         workspaces.setOnClickListener(view -> manageWorkspace());
@@ -899,6 +908,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent intent) {
         super.onActivityResult(request, result, intent);
+        if (request == Enrollment.PICK_PHOTO) {
+            if (screens != null) screens.picked(result == RESULT_OK && intent != null ? intent.getData() : null);
+            return;
+        }
         if (request == PICK_FILE && fileCallback != null) {
             ValueCallback<Uri[]> callback = fileCallback;
             fileCallback = null;
@@ -950,6 +963,8 @@ public final class MainActivity extends Activity {
         background.shutdownNow();
         super.onDestroy();
     }
+
+    void runBackground(Runnable action) { background.execute(action); }
 
     void notice(String message) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();

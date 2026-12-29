@@ -1,7 +1,7 @@
 // Only explicitly shared business terms are sent here. No local ledger or address book imports.
 import {checkOrderBankRef, cleanFinance, finance, financeSchema, financeTasks} from './finance.mjs';
 import {partnership,cleanPartnership} from './partnerships.mjs';
-import {createProviders} from './providers.mjs';
+import {createProviders,createEnrollment} from './providers.mjs';
 import {randomBytes, randomInt, createPublicKey, verify} from 'node:crypto';
 import {HUB_VERSION,hubOriginAliases} from './hub-update.mjs';
 import {createControl} from './control.mjs';
@@ -12,6 +12,7 @@ import {createServer} from 'node:http';
 import {isIP} from 'node:net';
 import {clean,digest,fail,memberCode,number,obj,signedBytes,validateOrigin,checkMediaOrigin} from './protocol.mjs';
 
+const sandbox=process.env.BIIN_STORE_SANDBOX==='1';
 const randomTicket=()=>randomBytes(32).toString('base64url');
 const stamp=()=>new Date().toISOString();
 const money=n=>(n/100).toFixed(2)+' 元';
@@ -169,7 +170,14 @@ function advance(order,x,by) {
 export function openHub(directory,config={}) {
   mkdirSync(directory,{recursive:true,mode:0o700});
   const db=new DatabaseSync(path.join(directory,'baoying.sqlite3'));
+  // A store review instance must have its own empty database. No flag can
+  // convert an installed live hub into a sandbox, or reopen a sandbox as live.
+  const initialized=db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='config'").get();
+  if(initialized&&!!db.prepare("SELECT 1 FROM config WHERE key='store-sandbox'").get()!==sandbox){
+    db.close();fail('支付沙盒必须使用独立的全新中台数据目录。',409);
+  }
   db.exec(schema);
+  if(sandbox&&!initialized)db.prepare("INSERT INTO config VALUES('store-sandbox','1')").run();
   db.exec(financeSchema);
   const get=(query,...args)=>db.prepare(query).get(...args);
   const run=(query,...args)=>db.prepare(query).run(...args);
@@ -216,12 +224,14 @@ export function openHub(directory,config={}) {
   const policy=code=>get('SELECT * FROM by_permissions WHERE code=?',code);
   function permissions(code){
     const row=policy(code);
-    return {invite:!!member(code)?.admin,order:row?.can_order!==0,receive:row?.can_receive!==0,publish:row?.can_publish!==0};
+    const valid=(hub.enrollment.end(code)??Infinity)>Date.now();
+    return {invite:!!member(code)?.admin&&hub.enrollment.mode()==='invite',order:valid&&row?.can_order!==0,receive:valid&&row?.can_receive!==0,publish:row?.can_publish!==0};
   }
   function allowed(code){
     if(policy(code)?.suspended)fail('该工作室接入已暂停，请联系柏应运营方。',403);
   }
   function invitation({issuer='cli',admin=false,restore=null,reserve=null,note=''}={}) {
+    if(!restore&&issuer!=='self-service'&&hub.enrollment.mode()!=='invite')fail('已开放自助入网，新成员请在工作台申请。原号仍可恢复。',409);
     if(restore&&!member(memberCode(restore)))fail('找不到这个柏应号。',404);
     if(restore&&!member(restore).revoked)fail('请先解除旧设备的接入，再申请恢复原号。',409);
     if(restore)run('DELETE FROM invites WHERE restore=? AND claimed IS NULL',restore);
@@ -254,6 +264,7 @@ export function openHub(directory,config={}) {
       if(invite.signer===pub&&prior?.pub===pub&&!prior.revoked)return prior;
       fail('邀请已领取，请使用新邀请。',410);
     }
+    if(!invite.restore&&invite.issuer!=='self-service'&&hub.enrollment.mode()!=='invite')fail('请在工作台申请入网，原号请使用恢复邀请。',409);
     if(get('SELECT 1 FROM members WHERE pub=?',pub))fail('工作台已经连接。',409);
     let code=invite.restore;
     const reserved=get('SELECT code FROM by_reservations WHERE hash=?',hash)?.code;
@@ -261,6 +272,7 @@ export function openHub(directory,config={}) {
       if(!member(code)?.revoked)fail('该号码已恢复，请联系运营方。',409);
       // Keep the archived identity. Only the installation key changes.
       run('UPDATE members SET pub=?,revoked=0 WHERE code=?',pub,code);
+      run('UPDATE by_wallet SET accepted=-1 WHERE code=?',code);
     }else{
       for(let i=0;i<64;i++){
         const candidate=reserved||String(randomInt(100000,1000000));
@@ -282,11 +294,13 @@ export function openHub(directory,config={}) {
        .map(r=>{
         const profile=JSON.parse(r.profile);
         if(r.can_publish===0){delete profile.shareBusy;delete profile.busy;delete profile.busyAt}
-        if(r.can_receive===0)profile.available=false;
+        if(r.can_receive===0||(hub.enrollment.end(profile.code)??Infinity)<=Date.now())profile.available=false;
         return profile;
       });
     const orders=all('SELECT data FROM orders WHERE client=? OR supplier=? ORDER BY updated DESC',code,code).map(r=>JSON.parse(r.data));
     const active=JSON.parse(me.profile);
+    const expiry=hub.enrollment.end(code);
+    if(expiry)active.expiresAt=new Date(expiry).toISOString();
     const partnershipTasks=[];
     if(compact&&get("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='partnerships'")){
       for(const row of all("SELECT p.data FROM partnership_readers r JOIN partnerships p ON p.id=r.id WHERE r.code=? AND p.status IN ('inviting','active') ORDER BY p.updated DESC",code)){
@@ -300,7 +314,7 @@ export function openHub(directory,config={}) {
         if(labels.length)partnershipTasks.push({id:p.id,title:p.title,label:labels.join(' · ')});
       }
     }
-    return {connected:true,origin,...(compact?{partnershipTasks,financeTasks:financeTasks(db,code)}:{}),me:compact?{code,portfolio:[],shareBusy:!!active.shareBusy,busy:active.busy||[]}:active,members,orders,canInvite:!!me.admin,capabilities:permissions(code)};
+    return {connected:true,origin,...(compact?{partnershipTasks,financeTasks:financeTasks(db,code)}:{}),me:compact?{code,portfolio:[],shareBusy:!!active.shareBusy,busy:active.busy||[]}:active,members,orders,canInvite:permissions(code).invite,capabilities:permissions(code)};
   }
   function insertOrder(code,x) {
     if(code===x.to)fail('请选择另一家工作室。');
@@ -383,7 +397,7 @@ export function openHub(directory,config={}) {
       allowed(code);
       const caps=permissions(code);
       if(op==='finance')return finance(db,code,x);
-      if(op==='partnerships')return partnership(db,code,x);
+      if(op==='partnerships')return partnership(db,code,x,who=>(hub.enrollment.end(who)??Infinity)>Date.now());
       if(op==='order'&&!caps.order)fail('运营方暂停了该工作室的发单权限。',403);
       if(op==='profile'&&!caps.publish)fail('运营方暂停了该工作室的名片编辑权限。',403);
       if(op==='action'&&['accept','quote'].includes(x.action)&&!caps.receive)fail('运营方暂停了该工作室的接单权限。',403);
@@ -417,7 +431,8 @@ export function openHub(directory,config={}) {
       }else if(op==='profile'){
         const old=JSON.parse(actor.profile);
         if(old.version!==x.version)fail('名片已更新，请刷新后再编辑。',409);
-        run('UPDATE members SET profile=? WHERE code=?',JSON.stringify({...x,code,version:x.version+1,...(x.shareBusy?{busyAt:stamp()}:{})}),code);
+        run('UPDATE members SET profile=? WHERE code=?',JSON.stringify({...x,...(old.identityType?{identityType:old.identityType}:{}),
+          ...(x.contact===undefined&&old.contact?{contact:old.contact}:{}),code,version:x.version+1,...(x.shareBusy?{busyAt:stamp()}:{})}),code);
         audit(code,'profile',{version:x.version+1});
       }else if(op==='order'||op==='action'||op==='cost'){
         const fp=digest(JSON.stringify([op,x]));
@@ -452,7 +467,7 @@ export function openHub(directory,config={}) {
   const hub={
     origin,legacyOrigin,requestOrigin,db,process,directory,authenticate,
     isPublicAlias,
-    providers:createProviders({db,directory,commit,audit,member,allowed,query:config.query,chat:config.chat}),
+    providers:createProviders({db,directory,commit,audit,member,allowed,billing:()=>hub.enrollment.billing,query:config.query,chat:config.chat}),
     invite:options=>commit(()=>invitation(options)),
     revoke:code=>commit(()=>disable(code)),
     cancelInvites:()=>commit(()=>{
@@ -460,7 +475,25 @@ export function openHub(directory,config={}) {
       audit('cli','cancelInvites',{count:n});return n;
     }),
     list:()=>all("SELECT m.code,m.admin,m.revoked,COALESCE(p.suspended,0) AS suspended,json_extract(m.profile,'$.name') AS name FROM members m LEFT JOIN by_permissions p ON m.code=p.code ORDER BY m.code"),
-    close:()=>db.close()
+    close:()=>{hub.enrollment.close();db.close()}
+  };
+  hub.enrollment=createEnrollment({db,directory,commit,audit,run,get,all,providers:hub.providers,gateway:config.gateway,
+    issue:(row,pub)=>{
+      const ticket=invitation({issuer:'self-service'}).split('#join=')[1];
+      const joined=claim({ticket,name:row.name,city:row.city},pub);
+      run('UPDATE members SET profile=? WHERE code=?',JSON.stringify({...JSON.parse(joined.profile),identityType:row.kind}),joined.code);
+      return joined.code;
+    },snapshot:code=>{allowed(code);return snapshot(code)}});
+  hub.enroll=async(envelope,req)=>{
+    const target=requestOrigin(req);
+    checkSign(target,'enroll',envelope);
+    const {publicKey:pub,nonce}=envelope;
+    commit(()=>{
+      run('DELETE FROM nonces WHERE expiry<?',Date.now());
+      if(!run('INSERT OR IGNORE INTO nonces VALUES(?,?,?)',pub,nonce,Date.now()+241000).changes)fail('请求已处理。',409);
+    });
+    const result=await hub.enrollment.serve(pub,envelope.data);
+    return result.connected?{...result,origin:target}:result;
   };
   const control=createControl({hub,upgrade:config.upgrade,get,all,run,commit,audit,invitation,disable,member,permissions});
   if(bind)commit(()=>{
@@ -471,7 +504,7 @@ export function openHub(directory,config={}) {
 }
 
 export function hubServer(hub) {
-  const window=new Map(),instance=randomBytes(12).toString('hex');
+  const admissionLimits=new Map(),window=new Map(),instance=randomBytes(12).toString('hex');
   function reply(res,status,data) {
     const payload=Buffer.from(JSON.stringify(data));
     res.writeHead(status,{'content-type':'application/json; charset=utf-8','content-length':payload.length,
@@ -498,7 +531,7 @@ export function hubServer(hub) {
       let meter=window.get(ip);
       if(!meter||meter.minute!==now){meter={count:0,minute:now};window.set(ip,meter);}
       if(++meter.count>2400)fail('网络繁忙，请稍后再试。',429);
-      const op=req.url.slice(4),max=['cost','providers','finance'].includes(op)?12*1024*1024:['profile','state','order','action'].includes(op)?1_048_576:65_536;
+      const op=req.url.slice(4),max=op==='join'?2300000:['cost','providers','finance'].includes(op)?12*1024*1024:['profile','state','order','action'].includes(op)?1_048_576:65_536;
       if(Number(req.headers['content-length'])>max)fail('提交内容过大。',413);
       let length=0;
       const parts=[];
@@ -509,8 +542,25 @@ export function hubServer(hub) {
       }
       let body;
       try{body=JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{fail('请求格式错误。');}
+      // Reuse the installed edge's join allowlist. A different signing domain
+      // prevents interpreting an existing invite packet as an enrollment.
+      if(op==='join'&&body?.data?.enrollment===1){
+        // Only the loopback TLS edge supplies x-real-ip. Anonymous keys alone
+        // cannot stop a single source submitting many identity documents.
+        const addr=ip==='127.0.0.1'&&isIP(req.headers['x-real-ip']||'')?req.headers['x-real-ip']:ip;
+        if(admissionLimits.size>=8000)for(const [id,item] of admissionLimits)if(item.minute!==now)admissionLimits.delete(id);
+        let limits=admissionLimits.get(addr);
+        if(!limits||limits.minute!==now){
+          if(admissionLimits.size>=8000)fail('请稍后重试。',429);
+          limits={minute:now,all:0,images:0};admissionLimits.set(addr,limits);
+        }
+        if(++limits.all>180||(['recognize','apply'].includes(body.data.action)&&++limits.images>20))fail('操作过于频繁，请稍后再试。',429);
+        return reply(res,200,await hub.enroll(body,req));
+      }
+      if(op==='join'&&length>65536)fail('邀请内容过大。',413);
       if(op==='providers'){
         const code=hub.authenticate(op,body,req);
+        if(body.data?.action==='billing'&&length>16384)fail('账单请求过大。',413);
         return reply(res,200,await hub.providers.serve(code,body.data));
       }
       reply(res,200,hub.process(op,body,req));

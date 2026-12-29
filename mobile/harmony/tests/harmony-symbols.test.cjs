@@ -18,7 +18,7 @@ test('功能入口引用表内原生 Symbol，保留品牌和业务内容图片'
       assert.ok(names.has(symbol), name + ' 使用未核对的系统符号 ' + symbol);
     }
     const media = Array.from(source.matchAll(/\$r\(['"]app\.media\.([^'"]+)['"]\)/g), match => match[1]);
-    assert.deepEqual([...new Set(media.filter(image => image !== 'app_icon'))], [], name + ' 仍有自制功能图标');
+    assert.deepEqual([...new Set(media.filter(image => image !== 'app_icon' && image !== 'biin_links'))], [], name + ' 仍有自制功能图标');
     assert.doesNotMatch(source, /\b(?:Text|Button)\(\s*['"][‹›⌃▾＋−✕✦✧](?:['"]|\s)/, name);
   }
 });

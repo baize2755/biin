@@ -135,6 +135,6 @@ test('workbench navigation and downloads never allow lookalike hosts, external p
 });
 test('download names cannot escape the cache directory and load errors are actionable',()=>{
  assert.ok(!/[\\/\u0000]/.test(policy.safeDownloadName('../../some/secret\u0000.pdf')));
- assert.equal(policy.safeDownloadName('...'),'柏应工作台附件');
+ assert.equal(policy.safeDownloadName('...'),'柏应附件');
  assert.match(policy.webLoadError(401),/登录/);assert.match(policy.webLoadError(404),/路由/);assert.match(policy.webLoadError(503),/服务/);
 });

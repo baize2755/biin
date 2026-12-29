@@ -104,6 +104,10 @@ jobs:
           }
           GRADLE
       - name: Test and build without signing keys
+        env:
+          BIIN_WECHAT_APP_ID: ${{ vars.BIIN_WECHAT_APP_ID }}
+          BIIN_WECHAT_MERCHANT_ID: ${{ vars.BIIN_WECHAT_MERCHANT_ID }}
+          BIIN_ALIPAY_APP_ID: ${{ vars.BIIN_ALIPAY_APP_ID }}
         working-directory: mobile/android
         run: |
           set -euo pipefail

@@ -70,6 +70,135 @@ struct WeatherPlace: Decodable {
     }
 }
 
+struct ContactChannels: Decodable {
+    let email, feishu: String
+    var mailURL: URL? {
+        guard email.range(of: #"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"#, options: .regularExpression) != nil else { return nil }
+        return URL(string: "mailto:" + email)
+    }
+    var feishuURL: URL? {
+        guard let url = URL(string: feishu), url.scheme == "https", let host = url.host,
+              host == "feishu.cn" || host.hasSuffix(".feishu.cn"),
+              url.user == nil, url.password == nil, url.port == nil else { return nil }
+        return url
+    }
+}
+
+struct EnrollmentPlan: Identifiable, Decodable {
+    let id, title, productId: String
+    let months, priceCents, amountCents: Int
+}
+
+struct EnrollmentOrder: Decodable {
+    let id, channel, productId, planId, platform, appAccountToken: String
+    let amountCents: Int
+    let payload: [String:String]?
+    let sandbox: Bool?
+
+    var account: UUID? {
+        guard channel == "apple", platform == "ios", !id.isEmpty, amountCents > 0, !productId.isEmpty else { return nil }
+        return UUID(uuidString: appAccountToken)
+    }
+
+    func matches(_ plan: EnrollmentPlan) -> Bool {
+        account != nil && planId == plan.id && amountCents == plan.amountCents &&
+        productId == plan.productId && productId == payload?["productId"] &&
+        appAccountToken == payload?["appAccountToken"]
+    }
+}
+
+struct EnrollmentCatalog: Decodable {
+    struct Application: Decodable {
+        let status, identityType, name, city, reason: String
+        let order: EnrollmentOrder?
+    }
+    let revision: Int
+    let mode: String
+    let ocr: Bool
+    let plans: [EnrollmentPlan]
+    let channels: [String]
+    let support: ContactChannels
+    let application: Application?
+}
+
+struct CreditPlan: Decodable, Identifiable {
+    let id, title, productId: String
+    let amountCents, points: Int
+}
+
+struct CreditOrder: Decodable, Identifiable {
+    let id, channel, platform, planId, productId, appAccountToken: String
+    let points, amountCents: Int
+    let sandbox: Bool
+    let payload: [String:String]?
+    let revision: Int?
+    let kind, title, status, date, amount, invoiceStatus, invoiceNumber: String?
+
+    var account: UUID? {
+        guard channel == "apple", platform == "ios", points > 0, amountCents > 0,
+              !productId.isEmpty, id.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { return nil }
+        return UUID(uuidString: appAccountToken)
+    }
+
+    func matches(_ plan: CreditPlan) -> Bool {
+        account != nil && planId == plan.id && productId == plan.productId &&
+        points == plan.points && amountCents == plan.amountCents
+    }
+
+    func permitsPurchase(_ plan: CreditPlan, prior: CreditOrder?) -> Bool {
+        matches(plan) && payload?["appAccountToken"] == appAccountToken && payload?["productId"] == productId &&
+        (prior == nil || (prior?.id == id && prior?.account == account && prior?.sandbox == sandbox))
+    }
+
+    var statusLabel: String {
+        switch status {
+        case "paid": "已支付"
+        case "ordered": "待确认"
+        case "closed": "已关闭"
+        case "refunded": "已退款"
+        default: "待核对"
+        }
+    }
+
+    var invoiceDescription: String? {
+        guard status == "paid" else { return nil }
+        if channel == "apple" { return "请在 Apple 账户的购买记录中核对订单。开票可咨询 Apple 支持。" }
+        if channel == "huawei" { return "请在原华为账号的付款与账单中核对开票方式。" }
+        switch invoiceStatus {
+        case "issued": return "已开票  " + (invoiceNumber ?? "")
+        case "requested": return "开票申请处理中"
+        case "returned": return "申请已退回。请在原渠道核对。"
+        default: return "请在原渠道申请开票。"
+        }
+    }
+}
+
+struct CreditWallet: Decodable {
+    struct Movement: Decodable, Identifiable {
+        let id, date, description: String
+        let delta: Int
+    }
+    let code: String
+    let enabled, free, paidAccess, accepted, hasMore: Bool
+    let balance, held, revision: Int
+    let channels: [String]
+    let rates: [WorkspaceField]
+    let plans: [CreditPlan]
+    let pending: CreditOrder?
+    let orders: [CreditOrder]
+    let ledger: [Movement]
+
+    var choices: [CreditPlan] {
+        guard paidAccess, enabled, !free, channels.contains("apple") else { return [] }
+        return plans.filter { !$0.productId.isEmpty && $0.points > 0 && $0.amountCents > 0 &&
+            (pending == nil || pending?.matches($0) == true) }
+    }
+
+    var recoverable: [CreditOrder] {
+        [pending].compactMap { $0 } + orders.filter { $0.kind == "credits" && $0.status == "paid" && $0.account != nil }
+    }
+}
+
 struct WorkspaceReply: Decodable {
     let ok: Bool
     let status: Int
@@ -87,7 +216,14 @@ struct WorkspaceReply: Decodable {
     var canAsk, ai: Bool?
     var agenda, projects, recentEntries: [WorkspaceItem]?
     var connected, revoked, needsRecovery, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
-    var myCode, myName, myCity, myHeadline: String?
+    var myCode, myName, myCity, myHeadline, myContact, myIdentity: String?
+    var billing: CreditWallet?
+    var billingOrder: CreditOrder?
+    var enrollment: EnrollmentCatalog?
+    var support: ContactChannels?
+    var recognizedName: String?
+    var enrollmentOrder: EnrollmentOrder?
+    var paid: Bool?
     var members: [WorkspaceItem]?
 
     var collaborationOrders: [WorkspaceItem] {
@@ -468,7 +604,7 @@ enum ProjectOperation: String, CaseIterable {
 /// This closed vocabulary is the only page context sent to the guide endpoint.
 enum GuideTopic: String, CaseIterable {
     case overview, projects, project, projectForm, entry, contracts, lifecycle, calendar
-    case eventForm, leads, leadForm, entries, contacts, reimbursements, drive, tax, network, profile, settings, general
+    case eventForm, leads, leadForm, entries, contacts, reimbursements, drive, tax, network, profile, settings, billing, general
 
     var guidance: (title: String, attention: String, steps: String) {
         switch self {
@@ -508,6 +644,8 @@ enum GuideTopic: String, CaseIterable {
             ("协作网络", "先和邀请人核对域名，邀请链接只能交给受邀工作室。发单前检查交付范围和金额。", "尚未接入时先核对邀请，再确认工作室公开资料。接入后在「协作单」查看待我处理，或到「找伙伴」选择工作室。")
         case .profile:
             ("我的", "切换工作台或退出前先保存当前表单。", "按业务分类查找功能。在「本机」核对当前工作台，按需开启设备锁。")
+        case .billing:
+            ("服务点与订单", "获授权的豆包默认免费。仅付费项目按成功调用扣点，一个任务可能调用多次。", "核对工作室的余额和单价，按需购买。已付款请先核对订单，无需重复购买。")
         case .settings:
             ("工作台设置", "只连接工作室确认的 HTTPS 地址。不要向他人提供密码或密钥。", "核对域名和端口。连接异常时先向管理员确认地址与证书。")
         case .general:

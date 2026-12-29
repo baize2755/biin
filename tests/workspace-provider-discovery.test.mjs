@@ -1,3 +1,4 @@
+import {freeTestStudio} from './free-services-fixture.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
@@ -70,6 +71,7 @@ async function fixture(t){
  const {me:{code}}=await api('opc/join',{name:'测试工作室',invitation:hub.invite()});
  admin({action:'save',provider:'doubao',key:key()});
  admin({action:'save',provider:'qcc',key:key(),secret:key()});
+ freeTestStudio(hub,code);
  const grant=(revision,doubao)=>admin({action:'grant',code,revision,qcc:10,doubao,scenes:['search']});
  grant(0,10);
  return {calls,api,http,grant,studio:path.join(base,'studio')};

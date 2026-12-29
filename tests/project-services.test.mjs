@@ -1,3 +1,4 @@
+import {freeTestStudio} from './free-services-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -64,6 +65,7 @@ async function fixture(t,{chat,query}={}){
     const bridgeToken=key(),safe=cloudSecretStorage(bridgeToken);
     const opc=createOpcNetwork({root,store:{snapshot:()=>({records:[]})},bridgeToken});
     const {me}=await opc.handle({method:'POST',path:'/opc/join',actor:{source:'local',roles:['admin']},body:{name,invitation:hub.invite()}});
+    freeTestStudio(hub,me.code);
     const settings={root,store:records(t),safe,opc,query:localQuery};
     return {code:me.code,root,opc,safe,services:workspaceServices(settings),settings};
   }

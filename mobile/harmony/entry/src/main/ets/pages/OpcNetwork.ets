@@ -7,6 +7,9 @@ import { router } from '@kit.ArkUI';
 import { inviteSite, localInvite, readNetworkDesk, nextOrder, stepHint, stepLabel, orderDue, orderStage,
   deskActions } from '../core/NetworkGuide';
 import { util } from '@kit.ArkTS';
+import { common } from '@kit.AbilityKit';
+import { identityLabel, ENROLL_API, enrollBody } from '../core/NetworkEnrollment';
+import { pendingPurchase, finishMembership } from '../services/HuaweiEnrollment';
 import { appController as app } from '../services/AppController';
 import { Attachment } from '../services/CloudClient';
 import { changeDrive, loadDrive, sharedDriveLink } from '../services/DriveService';
@@ -61,6 +64,8 @@ struct OpcNetwork {
   @State error: string = '';
   @State message: string = '';
   @State invitation: string = '';
+  @State private hasInvitation: boolean = false;
+  private attemptedDelivery: boolean = false;
   @State issued: string = '';
   @State joinName: string = '';
   @State joinCity: string = '';
@@ -221,7 +226,13 @@ struct OpcNetwork {
     try {
       const response = await app.client.workspaceGet(OPC_API + 'state');
       if (!this.valid(run)) return;
+      const returning = this.network?.connected === false && !this.needsRecovery();
       this.network = readNetworkDesk(response);
+      if (this.network.connected && returning) {
+        this.tab = '我的主页';
+        this.message = '加入成功。先填写服务与报价，再打开「可接单」。';
+      }
+      if (this.network.connected && text(this.network.me, 'expiresAt')) this.reconcileDelivery();
       this.records = app.snapshot.records;
       this.chooseInbox();
       if (this.screen === 'dashboard' && this.orderId && this.network.connected) {
@@ -387,6 +398,7 @@ struct OpcNetwork {
     this.tab = tab;
     this.query = '';
     if (tab === '协作单') this.resetList();
+    if (tab === '我的主页' && this.network && text(this.network.me, 'expiresAt')) this.reconcileDelivery();
     this.issued = '';
     this.orderId = '';
     this.show('dashboard');
@@ -574,6 +586,33 @@ struct OpcNetwork {
     }
   }
 
+  private async startEnrollment(): Promise<void> {
+    if (!this.active() || this.busy || this.managingConnection || !this.visible ||
+        !this.network || this.network.connected || this.needsRecovery()) return;
+    this.invitation = '';
+    this.managingConnection = true;
+    try { await router.pushUrl({ url: 'pages/NetworkEnrollment' }); }
+    catch (_) { this.managingConnection = false; this.error = '未能打开入网页面。'; }
+  }
+
+  // If activation reached the server but its response was lost, only the
+  // matching, already-joined order may be acknowledged. Never start a purchase.
+  private async reconcileDelivery(): Promise<void> {
+    if (this.attemptedDelivery || !this.network?.connected || !this.visible || !this.active() || app.offline) return;
+    this.attemptedDelivery = true;
+    const code = this.myCode();
+    const active = (): boolean => this.active() && this.visible && this.network?.connected === true && this.myCode() === code;
+    try {
+      const result = await app.client.workspacePost(ENROLL_API, enrollBody('catalog', {}));
+      const row = objectRecord(result['application']);
+      const order = objectRecord(row['order']);
+      if (!active() || row['status'] !== 'joined' || order['channel'] !== 'huawei') return;
+      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const proof = await pendingPurchase(context, order, active);
+      if (proof && active()) await finishMembership(context, proof);
+    } catch (_) { this.attemptedDelivery = false; }
+  }
+
   private previewInvitation(): void {
     if (!this.active() || !this.visible || this.busy || !this.network || this.network.connected || this.needsRecovery()) return;
     if (!inviteSite(this.invitation)) {
@@ -706,7 +745,7 @@ struct OpcNetwork {
   }
   private async publishProfile(): Promise<void> {
     if (!text(this.draft, 'name').trim()) { this.error = '请填写工作室公开名称。'; return; }
-    if (await this.confirm('发布能力主页？', '伙伴将看到公开名称、介绍、报价与作品。只在选择共享档期时提供忙闲信息。', '确认发布')) {
+    if (await this.confirm('发布能力主页？', '伙伴将看到公开名称、联系方式、介绍、报价与作品。只在选择共享档期时提供忙闲信息。', '确认发布')) {
       await this.mutate('profile', this.draft, '能力主页已更新', 'dashboard');
     }
   }
@@ -1026,9 +1065,36 @@ struct OpcNetwork {
   }
 
   @Builder
+  benefit(symbol: Resource, title: string, detail: string) {
+    Row({ space: 14 }) {
+      SymbolGlyph(symbol).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no').margin({ top: 2 })
+      Column({ space: 4 }) {
+        Text(title).width('100%').fontWeight(FontWeight.Medium).fontSize(17).fontColor($r('app.color.text_primary'))
+        Text(detail).width('100%').fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary'))
+      }.layoutWeight(1)
+    }.width('100%').alignItems(VerticalAlign.Top)
+  }
+
+  @Builder
   disconnected() {
-    this.stageBar(['核对邀请', '确认资料'], (): number => this.screen === 'join' ? 2 : 1)
-    if (this.screen !== 'join') {
+    if (this.screen !== 'join' && !this.hasInvitation) {
+      Row({ space: 8 }) {
+        Column({ space: 8 }) {
+          Text('把好手艺，带进下一个片场').width('100%').fontSize(24).lineHeight(33)
+            .fontColor($r('app.color.text_primary')).fontWeight(FontWeight.Bold)
+          Text('影视广告人的协作网络').width('100%').fontSize(14).fontColor($r('app.color.text_secondary'))
+        }.layoutWeight(1)
+        Image($r('app.media.biin_links')).width('33%').aspectRatio(1).objectFit(ImageFit.Contain).accessibilityLevel('no')
+      }.width('100%').padding({ top: 8, bottom: 12 })
+      Column({ space: 18 }) {
+        this.benefit($r('sys.symbol.person_square_fill'), '展示你的专长', '把摄影、剪辑或调色作品放上名片，标明报价和档期。')
+        this.benefit($r('sys.symbol.person_2'), '找人搭组，也能接单', '看作品选伙伴，约定交付时间和费用，双方确认再开工。')
+        this.benefit($r('sys.symbol.checkmark_shield'), '只分享这次合作', '客户和账本留在自己的服务器。选定的资料才会发给伙伴。')
+      }.width('100%').padding(20).borderRadius(22).backgroundColor($r('app.color.surface')).margin({ bottom: 8 })
+      this.primary('查看方案与入网进度', (): boolean => true, () => { this.startEnrollment(); })
+      this.secondary('我有邀请链接', () => { this.hasInvitation = true; })
+    } else if (this.screen !== 'join') {
+      this.stageBar(['核对邀请', '确认资料'], (): number => 1)
       Column({ space: 10 }) {
         Text('加入协作网络')
           .fontSize(23).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary')).width('100%')
@@ -1038,7 +1104,9 @@ struct OpcNetwork {
         onValueChange: (value: string) => { this.invitation = value; this.error = ''; } })
       this.primary('下一步，核对接入地址', (): boolean => !!this.invitation.trim(), () => { this.previewInvitation(); })
       this.note('此步只在本机检查格式。不要把邀请转发给其他工作室。')
+      this.secondary('返回入网介绍', () => { this.invitation = ''; this.error = ''; this.hasInvitation = false; })
     } else {
+      this.stageBar(['核对邀请', '确认资料'], (): number => 2)
       Column({ space: 6 }) {
         Text('将连接到').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
         Text(inviteSite(this.invitation)).fontSize(17).fontWeight(FontWeight.Medium)
@@ -1297,7 +1365,7 @@ struct OpcNetwork {
         ForEach(this.shownPartners(), (row: DataRecord, index: number) => {
           if (index > 0) { Divider().color($r('app.color.contract_line')) }
           LedgerMenuRow({ title: text(row, 'name'),
-            subtitle: [text(row, 'code'), text(row, 'city'), text(row, 'headline')].filter((value: string) => !!value).join(' · '),
+            subtitle: [identityLabel(text(row, 'identityType')), text(row, 'code'), text(row, 'city'), text(row, 'headline')].filter((value: string) => !!value).join(' · '),
             value: row['available'] === true ? '可接单' : '暂停接单', onChoose: () => { this.choosePartner(text(row, 'code')); } })
         }, (row: DataRecord, index: number) => text(row, 'code') + ':' + text(row, 'version') + ':' + index)
       }.width('100%').borderRadius(20).clip(true)
@@ -1307,7 +1375,10 @@ struct OpcNetwork {
 
   @Builder
   profileFields(card: DataRecord, own: boolean) {
-    LedgerHeading({ title: text(card, 'name'), subtitle: [text(card, 'code'), text(card, 'city')].filter((x: string) => !!x).join(' · ') })
+    LedgerHeading({ title: text(card, 'name'), subtitle: [identityLabel(text(card, 'identityType')), text(card, 'code'), text(card, 'city')].filter((x: string) => !!x).join(' · ') })
+    if (own && text(card, 'expiresAt')) {
+      LedgerInfoRow({ label: '协作服务有效期至', value: localDate(new Date(text(card, 'expiresAt'))) })
+    }
     if (own && !this.mayReceive()) {
       LedgerStatus({ label: '接单权限已暂停', tone: 'warning' })
     } else {
@@ -1315,6 +1386,7 @@ struct OpcNetwork {
     }
     if (text(card, 'headline')) { this.note(text(card, 'headline')) }
     if (text(card, 'bio')) { this.note(text(card, 'bio')) }
+    if (text(card, 'contact')) { LedgerInfoRow({ label: '公开联系方式', value: text(card, 'contact') }) }
     if (own) {
       if (this.network?.capabilities['publish'] !== false) {
         this.primary('编辑能力主页', (): boolean => this.network?.capabilities['publish'] !== false, () => { this.openProfile(); })
@@ -1682,7 +1754,9 @@ struct OpcNetwork {
     FormField({ label: '公开名称', value: text(this.draft, 'name'), onValueChange: (value: string) => { this.setField('name', value); } })
     FormField({ label: '城市', value: text(this.draft, 'city'), onValueChange: (value: string) => { this.setField('city', value); } })
     FormField({ label: '简短介绍', value: text(this.draft, 'headline'), onValueChange: (value: string) => { this.setField('headline', value); } })
-    FormNote({ label: '工作室简介', value: text(this.draft, 'bio'), maxLength: 800,
+    FormField({ label: '公开联系方式（选填）', value: text(this.draft, 'contact'), placeholder: '只填愿向协作伙伴展示的邮箱或电话',
+      onValueChange: (value: string) => { this.setField('contact', value); } })
+    FormNote({ label: '业务介绍', value: text(this.draft, 'bio'), maxLength: 800,
       onValueChange: (value: string) => { this.setField('bio', value); } })
     this.option('可接单', (): boolean => this.draft['available'] === true, () => { this.setField('available', this.draft['available'] !== true); })
     this.option('共享档期忙闲', (): boolean => this.draft['shareBusy'] === true, () => { this.setField('shareBusy', this.draft['shareBusy'] !== true); })

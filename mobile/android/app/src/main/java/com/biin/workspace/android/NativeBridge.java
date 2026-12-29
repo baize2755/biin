@@ -48,7 +48,7 @@ final class NativeBridge {
             if (!id.equals(pending)) return;
             cancel();
             receive.accept(null);
-        }, 35000);
+        }, "enroll".equals(action) || "billing".equals(action) ? 65000 : 35000);
         String payload = JSONObject.quote(new JSONObject(arguments).toString())
                 .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
         String script = guard + "window.BiinMobile.request(" + JSONObject.quote(id) + ","

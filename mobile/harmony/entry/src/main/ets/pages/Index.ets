@@ -1423,7 +1423,7 @@ struct Index {
   }
   async shareProject(record: DataRecord): Promise<void> {
     const amounts = addonContractAmounts(this.records, text(record, 'id'));
-    let summary = '柏应工作台 · ' + text(record, 'name') + '\n编号：' + text(record, 'code') +
+    let summary = '柏应 · ' + text(record, 'name') + '\n编号：' + text(record, 'code') +
       '\n状态：' + text(record, 'status');
     if (amounts) summary += '\n' + this.projectContractCaption(amounts) + '：' + this.projectContractValue(amounts);
     if (text(record, 'budget')) summary += '\n预算：' + this.projectBudgetValue(record);
@@ -1497,7 +1497,7 @@ struct Index {
   }
   async shareContact(): Promise<void> {
     if (this.locked || this.editorKind !== 'contact') return;
-    try { await shareText(getContext(this) as common.UIAbilityContext, contactShareText(this.contactValues()), '柏应工作台 · 补充往来方资料'); }
+    try { await shareText(getContext(this) as common.UIAbilityContext, contactShareText(this.contactValues()), '柏应 · 补充往来方资料'); }
     catch (_) { this.message = '分享面板未打开或已取消'; }
   }
   async deleteEditor(): Promise<void> {
@@ -1564,7 +1564,7 @@ struct Index {
   entrySummary(): string { return entrySummary(this.entries()); }
   prepareDelete(): void { const row = this.currentRecord(); if (!text(row,'id')) return; this.openEditor(this.detailKind,row); this.deleteExpanded = true; this.editorStep = 2; }
   shareCurrent(): void { if (this.detailKind === 'project') this.shareProject(this.currentRecord()); else if (this.detailKind === 'contact') this.shareContactRecord(this.currentRecord()); }
-  async shareContactRecord(record: DataRecord): Promise<void> { try { await shareText(getContext(this) as common.UIAbilityContext,contactShareText(record),'柏应工作台 · 往来资料'); } catch (_) {this.message='分享面板未打开或已取消';} }
+  async shareContactRecord(record: DataRecord): Promise<void> { try { await shareText(getContext(this) as common.UIAbilityContext,contactShareText(record),'柏应 · 往来资料'); } catch (_) {this.message='分享面板未打开或已取消';} }
   previewRecordFile(file: DataRecord): void { const params: AttachmentNavParams = {id:text(file,'id'),name:text(file,'name')};router.pushUrl({url:'pages/AttachmentPreview',params:params}); }
   steps(): string[] { return workspaceSteps(this.editorKind); }
   editorValue(): string { const values: DataRecord = {'kind':this.editorKind,'date':this.formDate,'type':this.formType,'amount':this.formAmount,'contact':this.formContact,'project':this.formProject,'contract':this.formContract,'addon':this.formAddon,'rate':this.formRate,'vat':this.formVat,'invoice':this.formInvoice,'memo':this.formMemo,'deductible':this.formDeductible,'evidence':this.formEvidenceStatus,'name':this.formName,'budget':this.formBudget,'status':this.formStatus,'completion':this.formCompletion,'note':this.formNote,'role':this.formRole,'taxId':this.formTaxId,'address':this.formAddress,'phone':this.formPhone,'bank':this.formBank,'bankAccount':this.formBankAccount,'representative':this.formRepresentative,'mailAddress':this.formMailAddress,'contactName':this.formContactName,'contactPhone':this.formContactPhone,'email':this.formEmail,'postcode':this.formPostcode,'attachments':this.attachments,'sourceText':this.contactTextInput};return JSON.stringify(values); }
@@ -1641,12 +1641,18 @@ struct Index {
   loginView() {
     Scroll(this.loginScroller) {
       Column() {
-        Image($r('app.media.app_icon')).width(64).height(64).borderRadius(20).margin({ top: 36, bottom: 20 })
+        Image($r('app.media.app_icon')).width(60).height(60).borderRadius(18).margin({ top: 20, bottom: 14 })
         Text($r('app.string.app_name')).fontSize(28).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).margin({ bottom: 10 })
-        Row() {
-          Text('使用现有工作室账号登录').fontSize(16).fontColor($r('app.color.text_secondary'))
-        }.margin({ bottom: 14 })
+        Text('连接你自己的服务器').fontSize(15).fontColor($r('app.color.text_secondary'))
+        Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+          Row({ space: 6 }) {
+            Text('首次使用？查看自建部署教程').fontSize(14).fontColor($r('app.color.accent'))
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(13).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+          }
+        }.constraintSize({ minHeight: 46 }).margin({ bottom: 10 })
+          .enabled(!this.busy).accessibilityText('还没有服务器？在应用内查看柏应部署教程')
+          .onClick(() => { router.pushUrl({ url: 'pages/SetupGuide' }); })
         this.status()
         Column() {
           FormField({ label: '工作台地址', value: this.workspaceAddress, placeholder: 'https://工作室域名',
@@ -2219,6 +2225,9 @@ struct Index {
         Divider().color($r('app.color.contract_line'))
         LedgerMenuRow({ title: '外观与应用锁', leadingIcon: $r('sys.symbol.checkmark_shield'),
           onChoose: () => { this.openMe('security'); } })
+        Divider().color($r('app.color.contract_line'))
+        LedgerMenuRow({ title: '帮助与反馈', subtitle: '使用咨询、问题反馈与商务合作', leadingIcon: $r('sys.symbol.doc_text'),
+          onChoose: () => { router.pushUrl({ url: 'pages/NetworkEnrollment', params: { support: true } }); } })
       }.width('100%').borderRadius(20).clip(true)
     }
   }
@@ -2239,6 +2248,8 @@ struct Index {
       if (this.canUseWorkspaceSettings()) { this.WorkbenchModule('settings', '公司资料', '品牌与账套偏好') }
       if (this.canUseCollaboration() && app.client.session.isWorkspaceOwner) {
         EnterpriseEntry({ scene: 'settings' })
+        LedgerMenuRow({ title: '服务点与订单', subtitle: '余额、计费标准与开票记录',
+          onChoose: () => { this.openNative('pages/ServiceBilling'); } })
       }
       if (this.permissions.includes('accounts.manage')) { this.WorkbenchModule('accounts', '账号与权限', '角色与授权范围') }
       if (this.canUseCollaboration()) { this.WorkbenchModule('website', '门户网站', '设置工作室主页') }
@@ -2938,7 +2949,7 @@ struct Index {
     if (this.tab === 4) {
       return this.meSection ? this.meSectionTitle() : '我的';
     }
-    return '柏应工作台';
+    return '柏应';
   }
 
   @Builder
@@ -2990,7 +3001,7 @@ struct Index {
     if (!this.visible || (this.locked && this.resuming)) {
       Column() {
         Image($r('app.media.app_icon')).width(66).height(66)
-        Text('柏应工作台').margin({ top: 18 }).fontColor($r('app.color.accent'))
+        Text('柏应').margin({ top: 18 }).fontColor($r('app.color.accent'))
         if (this.visible && this.resuming && this.workspaceAddress) {
           Text('正在核对工作室…').margin({ top: 10 }).fontSize(13).fontColor($r('app.color.text_secondary'))
         }

@@ -440,7 +440,7 @@ test('project sharing sends Share Kit data with only the supplied summary', asyn
   await module.shareText(context, '项目一\n合同含税额：¥106.00');
   assert.equal(shows.length, 1);
   assert.strictEqual(shows[0].context, context);
-  assert.deepEqual(shows[0].data.record, { utd: 'general.text', content: '项目一\n合同含税额：¥106.00', title: '柏应工作台 · 项目摘要' });
+  assert.deepEqual(shows[0].data.record, { utd: 'general.text', content: '项目一\n合同含税额：¥106.00', title: '柏应 · 项目摘要' });
   assert.deepEqual(shows[0].options, { previewMode: 1, selectionMode: 0 });
 });
 

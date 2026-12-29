@@ -126,6 +126,10 @@ final class BiinUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 10))
         app.tabBars.buttons["我的"].tap()
         app.buttons["workspace-shortcut-opc-network"].tap()
+        let invitation = app.buttons["已有邀请链接"]
+        XCTAssertTrue(invitation.waitForExistence(timeout: 5))
+        if !invitation.isHittable { app.swipeUp() }
+        invitation.tap()
         let next = app.buttons["network-next"]
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         XCTAssertFalse(next.isEnabled)

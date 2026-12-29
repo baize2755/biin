@@ -1,7 +1,7 @@
 name: Verify iOS workspace candidate
 on:
   push:
-    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview, feat/BIIN-036-design-assistant, feat/BIIN-045-calendar]
+    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview, feat/BIIN-036-design-assistant, feat/BIIN-045-calendar, feat/BIIN-059-release]
     paths:
       - 'mobile/ios/**'
       - 'mobile/shared/**'
@@ -104,6 +104,23 @@ jobs:
           path: ${{ runner.temp }}/photos/*.png
           retention-days: 2
           if-no-files-found: warn
+      - name: Build the unsigned iPhone release for local signing
+        if: github.ref_name == 'feat/BIIN-059-release'
+        run: |
+          set -eu
+          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeviceBuild" \
+            CODE_SIGNING_ALLOWED=NO build
+          cd "$RUNNER_TEMP/DeviceBuild/Build/Products/Release-iphoneos"
+          test "$(plutil -extract CFBundleIdentifier raw Biin.app/Info.plist)" = com.biin.workspace
+          ditto -c -k --keepParent Biin.app "$RUNNER_TEMP/BIIN-iOS-unsigned.app.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref_name == 'feat/BIIN-059-release'
+        with:
+          name: iPhone-unsigned
+          path: ${{ runner.temp }}/BIIN-iOS-unsigned.app.zip
+          retention-days: 2
+          if-no-files-found: error
       - name: Run the iPhone UI tests on the booted simulator
         shell: bash
         run: |

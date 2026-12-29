@@ -52,6 +52,8 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         self.address = address
         snapshots = NativeSnapshots(vault: ProtectedViewStore(origin: address.root))
         let configuration = WKWebViewConfiguration()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        configuration.applicationNameForUserAgent = "BIINMobile/" + version
         configuration.websiteDataStore = .nonPersistent()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -137,7 +139,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
             guard (accepted as? NSNumber)?.intValue == 1 else {
                 throw WorkspaceLoadError(message: "工作台尚未就绪，请稍后刷新或打开完整工作台。")
             }
-            let deadline = ContinuousClock.now + .seconds(35)
+            let deadline = ContinuousClock.now + .seconds(["enroll", "billing"].contains(action) ? 65 : 35)
             while ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(action == "cacheIdentity" ? 50 : 120))
                 try checkSession()
@@ -241,7 +243,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         let printer = UIPrintInteractionController.shared
         let info = UIPrintInfo(dictionary: nil)
         info.outputType = .general
-        info.jobName = "柏应工作台"
+        info.jobName = "柏应"
         printer.printInfo = info
         printer.printFormatter = view.viewPrintFormatter()
         if UIDevice.current.userInterfaceIdiom == .pad {
