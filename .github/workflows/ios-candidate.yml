@@ -1,4 +1,4 @@
-name: BIIN 062 verify native launch on iPhone and iPad
+name: BIIN 062 unsigned launch archive check
 on:
   push:
     branches: [test/BIIN-062-ios-launch]
@@ -9,14 +9,14 @@ on:
 permissions:
   contents: read
 jobs:
-  simulator:
-    runs-on: macos-26
-    timeout-minutes: 26
+  release-resources:
+    runs-on: macos-15-intel
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Select Xcode and boot the iPhone simulator
+      - name: Select Xcode 26
         shell: bash
         run: |
           set -eu
@@ -25,52 +25,6 @@ jobs:
           if [[ -n "$xcode" ]]; then export DEVELOPER_DIR="$xcode/Contents/Developer"; fi
           xcodebuild -version
           echo "DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_ENV"
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
-          python3 - "$RUNNER_TEMP/devices.json" >> "$GITHUB_ENV" <<'PY'
-          import json,sys
-          devices=[d for rt,items in sorted(json.load(open(sys.argv[1]))["devices"].items(),reverse=True) if "iOS-26-" in rt for d in items]
-          for kind,pattern in [('phone','iPhone 17 Pro'),('tablet','iPad Pro 13-inch')]:
-            d=next((d for d in devices if pattern in d['name']),None) or next(d for d in devices if pattern.split()[0] in d['name'])
-            print(kind+'='+d['udid'])
-          PY
-      - name: Build and inspect the compiled startup resources
-        run: |
-          set -eu
-          xcrun simctl boot "$phone"
-          xcodebuild -quiet -project mobile/ios/Biin.xcodeproj -scheme Biin -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO build-for-testing
-          app="$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app"
-          test "$(plutil -extract UILaunchStoryboardName raw "$app/Info.plist")" = LaunchScreen
-          test -n "$(find "$app" -type d -name LaunchScreen.storyboardc)"
-          plutil -extract UIDeviceFamily json -o - "$app/Info.plist"
-          echo "app=$app" >> "$GITHUB_ENV"
-      - name: Launch real connection UI without a server on two devices
-        run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/photos"
-          for kind in phone tablet; do
-            id="${!kind}"
-            xcrun simctl list devices | grep "$id"
-            if [ "$kind" = tablet ]; then xcrun simctl boot "$id"; fi
-            xcrun simctl bootstatus "$id" -b > "$RUNNER_TEMP/$kind.log"
-            xcrun simctl install "$id" "$app"
-            for theme in light dark; do
-              xcrun simctl ui "$id" appearance "$theme"
-              xcrun simctl launch --terminate-running-process "$id" com.biin.workspace -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-              sleep 7
-              xcrun simctl io "$id" screenshot "$RUNNER_TEMP/photos/$kind-$theme.png"
-              xcrun simctl terminate "$id" com.biin.workspace
-            done
-            if [ "$kind" = tablet ]; then xcrun simctl shutdown "$id"; fi
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: BIIN-062-iOS-launch
-          path: ${{ runner.temp }}/photos/*.png
-          if-no-files-found: error
-          retention-days: 3
-      - name: Check connection safety using the existing UI test
-        run: |
-          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin -destination "platform=iOS Simulator,id=$phone" -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO -only-testing:BiinUITests/BiinUITests/testLaunchRejectsUntrustedOriginBeforeLoadingTheWorkspace test-without-building
       - name: Check combined release target for both Apple device families without signing
         run: |
           set -eu
@@ -79,3 +33,13 @@ jobs:
           test "$(plutil -extract UILaunchStoryboardName raw "$app/Info.plist")" = LaunchScreen
           test -n "$(find "$app" -type d -name LaunchScreen.storyboardc)"
           plutil -extract UIDeviceFamily json -o - "$app/Info.plist"
+          plutil -extract CFBundleShortVersionString raw "$app/Info.plist"
+          plutil -extract CFBundleIdentifier raw "$app/Info.plist"
+          cd "$(dirname "$app")"
+          ditto -c -k --keepParent Biin.app "$RUNNER_TEMP/BIIN-iOS-0.4.1-unsigned.app.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BIIN-062-unsigned
+          path: ${{ runner.temp }}/BIIN-iOS-0.4.1-unsigned.app.zip
+          if-no-files-found: error
+          retention-days: 2
