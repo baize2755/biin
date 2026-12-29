@@ -1,5 +1,6 @@
 package com.biin.workspace.android;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
@@ -9,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.graphics.drawable.AnimatedVectorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
@@ -103,6 +105,8 @@ public final class MainActivity extends Activity {
     private long navigationRequest;
 
     @Override public void onCreate(Bundle state) {
+        // The system owns the starting window. Keep its artwork out of the live window.
+        setTheme(R.style.AppTheme);
         super.onCreate(state);
         canvas = getColor(R.color.canvas);
         surface = getColor(R.color.surface);
@@ -159,7 +163,17 @@ public final class MainActivity extends Activity {
         backButton.setVisibility(View.GONE);
         header.addView(backButton);
         brand = new ImageView(this);
-        brand.setImageResource(R.drawable.biin_icon);
+        brand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        if (state == null && ValueAnimator.areAnimatorsEnabled()) {
+            brand.setImageResource(R.drawable.biin_launch_sweep);
+            brand.postOnAnimation(() -> {
+                if (brand.isShown() && ValueAnimator.areAnimatorsEnabled()) {
+                    ((AnimatedVectorDrawable) brand.getDrawable()).start();
+                }
+            });
+        } else {
+            brand.setImageResource(R.drawable.biin_launch_mark);
+        }
         header.addView(brand, new LinearLayout.LayoutParams(dp(32), dp(32)));
         title = text(getString(R.string.app_name), 17, text, true);
         title.setMinHeight(dp(56));

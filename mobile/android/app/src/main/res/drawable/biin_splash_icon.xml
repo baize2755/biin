@@ -1,0 +1,4 @@
+<!-- Android 12+ uses a 288dp viewport without an icon background. Leave the 72dp mark
+     centered within its 192dp safe circle, clear of the launcher mask. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/biin_launch_mark" android:inset="37.5%" />
