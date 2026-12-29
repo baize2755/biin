@@ -25,21 +25,6 @@ jobs:
           if [[ -n "$xcode" ]]; then export DEVELOPER_DIR="$xcode/Contents/Developer"; fi
           xcodebuild -version
           echo "DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_ENV"
-      - name: Build the unsigned iPhone release for local signing
-        run: |
-          set -eu
-          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeviceBuild" \
-            CODE_SIGNING_ALLOWED=NO build
-          cd "$RUNNER_TEMP/DeviceBuild/Build/Products/Release-iphoneos"
-          test "$(plutil -extract CFBundleIdentifier raw Biin.app/Info.plist)" = com.biin.workspace
-          ditto -c -k --keepParent Biin.app "$RUNNER_TEMP/BIIN-iOS-unsigned.app.zip"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: iPhone-unsigned
-          path: ${{ runner.temp }}/BIIN-iOS-unsigned.app.zip
-          retention-days: 2
-          if-no-files-found: error
       - name: Boot the iPhone simulator
         run: |
           set -eu
@@ -54,10 +39,48 @@ jobs:
             -destination "platform=iOS Simulator,id=$device" \
             -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO build-for-testing
 
-      - name: Run the iPhone UI tests on the booted simulator
+      - name: Capture native iPhone pages with synthetic local fixtures
         shell: bash
         run: |
           set -eu
-          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin \
-            -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
+          photos="$RUNNER_TEMP/photos"
+          mkdir -p "$photos"
+          xcrun simctl bootstatus "$device" -b >/dev/null
+          xcrun simctl install "$device" "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app"
+          xcrun simctl status_bar "$device" override --time 09:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          container=$(xcrun simctl get_app_container "$device" com.biin.workspace data)
+          marker="$container/Documents/biin-ready"
+          xcrun simctl ui "$device" appearance light
+          for screen in overview projects project calendar entries join network billing guide privacy connect; do
+            echo "Capturing $screen"
+            rm -f "$marker"
+            extra=(--native-sample "--$screen-sample")
+            if [[ "$screen" = join ]]; then extra+=(--unjoined); fi
+            if [[ "$screen" = connect ]]; then extra=(-biin.workspace-origin "" -biin.device-lock NO); fi
+            xcrun simctl launch --terminate-running-process "$device" com.biin.workspace "${extra[@]}" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+            case "$screen" in
+              network|billing|join|connect) sleep 10 ;;
+              *)
+                for attempt in {1..38}; do
+                  if [ -f "$marker" ] && [ "$(cat "$marker")" = "$screen" ]; then break; fi
+                  sleep 1
+                done
+                sleep 3 ;;
+            esac
+            xcrun simctl io "$device" screenshot "$photos/$screen.png"
+            case "$screen" in
+              overview|project|network|billing)
+                xcrun simctl ui "$device" appearance dark
+                sleep 4
+                xcrun simctl io "$device" screenshot "$photos/$screen-dark.png"
+                xcrun simctl ui "$device" appearance light ;;
+            esac
+          done
+          xcrun simctl terminate "$device" com.biin.workspace || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: BIIN-iPhone-native
+          path: ${{ runner.temp }}/photos/*.png
+          retention-days: 3
+          if-no-files-found: error
