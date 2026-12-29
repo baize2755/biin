@@ -102,7 +102,12 @@ final class BiinUITests: XCTestCase {
         app.tabBars.buttons["流水"].tap()
         let add = app.buttons["native-entry-create"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
+        let tappable = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: add)
+        XCTAssertEqual(XCTWaiter.wait(for: [tappable], timeout: 15), .completed)
         XCTAssertTrue(add.isHittable)
+        add.tap()
+        XCTAssertTrue(app.alerts.firstMatch.staticTexts["quick-entry"].waitForExistence(timeout: 10))
+        app.alerts.firstMatch.buttons["返回"].tap()
         app.tabBars.buttons["我的"].tap()
         app.buttons["workspace-shortcut-opc-network"].tap()
         XCTAssertTrue(app.buttons["处理协作单"].waitForExistence(timeout: 5))

@@ -12,12 +12,10 @@ struct NativeTestWorkspace: View {
     @State private var projectPath = NativeTestWorkspace.scene == "project" || NativeTestWorkspace.scene == "guide"
         ? ["sample"] : [String]()
 
-    @State private var previewPath = [NativeTestWorkspace.scene]
-
     static var scene: String {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("--native-sample") else { return "" }
-        return ["guide", "project", "projects", "privacy", "entries", "calendar", "network", "billing", "join"].first { args.contains("--" + $0 + "-sample") } ?? "overview"
+        return ["guide", "project", "projects", "privacy"].first { args.contains("--" + $0 + "-sample") } ?? "overview"
     }
 
     static func signal(_ screen: String) async {
@@ -36,9 +34,7 @@ struct NativeTestWorkspace: View {
 
     var body: some View {
         Group {
-            if ["entries", "calendar", "network", "billing", "join"].contains(Self.scene) {
-                previewTabs
-            } else if ["project", "projects", "guide"].contains(Self.scene) {
+            if ["project", "projects", "guide"].contains(Self.scene) {
                 TabView(selection: .constant(WorkspaceTab.projects)) {
                     ForEach(WorkspaceTab.allCases) { tab in
                         Group {
@@ -77,28 +73,6 @@ struct NativeTestWorkspace: View {
         }
     }
 
-    private var previewTabs: some View {
-        let selection = WorkspaceTab(rawValue: Self.scene) ?? .more
-        return TabView(selection: .constant(selection)) {
-            ForEach(WorkspaceTab.allCases) { tab in
-                Group {
-                    if tab == .more {
-                        NavigationStack(path: $previewPath) {
-                            Text("我的").navigationTitle("我的").navigationDestination(for: String.self) { route in
-                                if route == "billing" { ServiceBillingView(client: client) }
-                                else { CollaborationScreen(client: client) }
-                            }
-                        }
-                    } else if let section = NativeSection(rawValue: tab.rawValue) {
-                        NavigationStack { NativeScreen(section: section, client: client) }
-                    }
-                }
-                .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                .tag(tab)
-            }
-        }
-    }
-
     private func reply(_ action: String, payload: [String: Any]) async throws -> WorkspaceReply {
         func item(_ title: String, id: String = "sample", subtitle: String = "", kind: String = "",
                   date: String = "", start: String = "", end: String = "", done: Bool = false,
@@ -115,16 +89,12 @@ struct NativeTestWorkspace: View {
                  date: day, start: "14:00", end: "15:30")
         ]
         let projects = [
-            item("春日短片", subtitle: "P-026 · 云岚文化", kind: "project", status: "前期", amount: "¥98,000.00"),
-            item("山海之间 · 春季品牌片", id: "spring", subtitle: "P-027 · 山海创意", kind: "project", status: "拍摄", amount: "¥140,000.00"),
-            item("麦田计划 · 新品发布会", id: "field", subtitle: "P-028 · 远方影像", kind: "project", status: "筹备", amount: "¥76,000.00"),
-            item("野岸咖啡 · 城市系列", id: "coffee", subtitle: "P-029 · 松间制作", kind: "project", status: "后期", amount: "¥32,000.00")
+            item("春日短片", subtitle: "P-026 · 云岚文化", kind: "project"),
+            item("山海之间 · 春季品牌片", id: "spring", subtitle: "P-027 · 山海创意", kind: "project"),
+            item("麦田计划 · 新品发布会", id: "field", subtitle: "P-028 · 远方影像", kind: "project"),
+            item("野岸咖啡 · 城市系列", id: "coffee", subtitle: "P-029 · 松间制作", kind: "project")
         ]
-        let entries = [item("外景交通费", subtitle: "春日短片", kind: "entry", date: day, status: "支出", amount: "−¥128.00"),
-                       item("品牌片预付款", id: "income", subtitle: "山海之间 · 春季品牌片", kind: "entry", date: day, status: "收入", amount: "+¥28,000.00"),
-                       item("摄影器材租赁", id: "rental", subtitle: "春日短片", kind: "entry", date: day, status: "支出", amount: "−¥2,400.00"),
-                       item("场地定金", id: "venue", subtitle: "麦田计划 · 新品发布会", kind: "entry", date: day, status: "支出", amount: "−¥3,500.00"),
-                       item("调色服务尾款", id: "grading", subtitle: "野岸咖啡 · 城市系列", kind: "entry", date: day, status: "收入", amount: "+¥8,000.00")]
+        let entries = [item("外景交通费", subtitle: "春日短片", kind: "entry", date: day, amount: "¥128.00")]
         let writable = !ProcessInfo.processInfo.arguments.contains("--sales-only")
         var page = WorkspaceReply(ok: true, status: 200, error: "", title: "春日短片", subtitle: "",
                                   revision: 1, canWrite: true, metrics: [], items: [])
@@ -174,35 +144,6 @@ struct NativeTestWorkspace: View {
                     WeatherPlace(city: "广州", lat: 23.13, lon: 113.26)
                 ]
             }
-        case "billing":
-            guard payload["action"] as? String == "status" else {
-                throw WorkspaceLoadError(message: "演示账单只支持查看。")
-            }
-            let fixture = """
-            {
-              "code":"123456", "enabled":true, "free":false, "paidAccess":true,
-              "accepted":true, "hasMore":false, "balance":1880, "held":0, "revision":1,
-              "channels":[], "plans":[], "pending":null,
-              "rates":[
-                {"label":"豆包助手","value":"免费"},
-                {"label":"企查查 · 企业信息核验","value":"120 点 / 次"}
-              ],
-              "orders":[{
-                "id":"046ba80796e34f28863145f6eb19c128",
-                "channel":"wechat", "platform":"web", "planId":"credits2000",
-                "productId":"", "appAccountToken":"", "points":2000, "amountCents":2000,
-                "sandbox":true, "kind":"credits", "title":"2,000 服务点",
-                "status":"paid", "date":"\(day)", "amount":"¥20.00",
-                "invoiceStatus":"requested"
-              }],
-              "ledger":[
-                {"id":"risk-01","date":"\(day)","description":"企查查 · 企业信息核验","delta":-120},
-                {"id":"credits-01","date":"\(day)","description":"购买服务点","delta":2000}
-              ]
-            }
-            """
-            page.billing = try JSONDecoder().decode(CreditWallet.self, from: Data(fixture.utf8))
-
         case "enroll":
             let support = ContactChannels(email: "support@example.org", feishu: "")
             page.enrollment = EnrollmentCatalog(revision: 1, mode: "invite", ocr: false,
@@ -222,8 +163,6 @@ struct NativeTestWorkspace: View {
                                   detail: "等伙伴回复邀请", status: "待接单")])
                 page.myCode = "123456"
                 page.myName = "云岚文化"
-                page.myCity = "杭州"
-                page.myHeadline = "商业影像 · 创意策划与执行"
                 page.members = [item("山海创意", id: "234567", subtitle: "上海", status: "可接洽")]
             }
             page.connected = connected
