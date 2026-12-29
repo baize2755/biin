@@ -93,7 +93,7 @@ async function fixture(t) {
       admin('decide',{id:row.id,approve:true});
     };
     const buy = (data={})=>send('order',{planId:plan.id,channel:'alipay',revision:admin('status').revision,...data});
-    return {call,send,approve,buy,restart};
+    return {call,send,approve,buy,restart,hasConnection:()=>fs.existsSync(path.join(dir,'opc-connection.bin'))};
   };
   const replay = body=>fetch(origin+'/v1/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   return {admin,client,configure,enable,gateway,restart,wire,replay,get hub(){return hub}};
@@ -103,6 +103,7 @@ test('入网须本地管理员主动提交，材料加密且仅在审核时可�
   const f = await fixture(t);
   const a=f.client(),b=f.client();
   assert.equal((await a.send('catalog')).mode,'invite');
+  assert.equal(a.hasConnection(),false,'preview must not bind an enrollment identity');
   await assert.rejects(a.call('enroll',{action:'catalog',platform:'web'},{source:'local',roles:['viewer']}),{status:403});
   await assert.rejects(a.call('enroll',{action:'catalog',platform:'web'},{source:'remote',roles:['admin']}),{status:403});
   await assert.rejects(a.send('apply',identity),conflict);

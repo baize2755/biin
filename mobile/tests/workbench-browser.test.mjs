@@ -15,7 +15,8 @@ import { hubServer, openHub } from '../../network/hub.mjs';
 import { TYPES } from '../../lib/ledger.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
-const hostname = 'biin-mobile-fixture.example.test';
+// Both the edge and its explicitly pinned synthetic hub must stay on loopback.
+const hostname = 'localhost';
 const address = '127.0.0.1';
 const routes = {
   overview: 'overview', projects: 'projects', entries: 'entries', reimbursements: 'entries', 'quick-entry': 'overview', leads: 'crm',
@@ -65,6 +66,13 @@ async function startStudio(t, network) {
   const ca = readFileSync(path.join(temporary, 'tls.crt'));
   const publicKey = new X509Certificate(ca).publicKey.export({ type: 'spki', format: 'der' });
   const spki = createHash('sha256').update(publicKey).digest('base64');
+  const hubOrigin = network?.hubOrigin ?? 'http://' + address + ':' + await freePort();
+  assert.equal(new URL(hubOrigin).hostname, address);
+  if (!network) {
+    hub = openHub(path.join(temporary, 'network'), { origin: hubOrigin });
+    hubHttp = hubServer(hub).listen(Number(new URL(hubOrigin).port), address);
+    await once(hubHttp, 'listening');
+  }
   const port = await freePort();
   const origin = 'https://' + hostname + ':' + port;
   child = spawn(process.execPath, ['--input-type=module', '--eval', [
@@ -85,6 +93,7 @@ async function startStudio(t, network) {
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(?:PATH|SystemRoot|WINDIR|TEMP|TMP|TMPDIR)$/i.test(key))),
       BAICE_STANDALONE: '1', BAICE_PUBLIC_ORIGIN: origin, LEDGER_HOST: address, LEDGER_PORT: '0',
+      BIIN_ENROLLMENT_ORIGIN: hubOrigin,
       LEDGER_DATA_DIR: path.join(temporary, 'workspace'), LEDGER_BRIDGE_TOKEN: randomBytes(32).toString('hex'),
       BIIN_TEST_FIXTURE_DIR: temporary, BIIN_TEST_EDGE_PORT: String(port)
     },
@@ -94,14 +103,6 @@ async function startStudio(t, network) {
     once(child, 'message', { signal: AbortSignal.timeout(12000) }),
     once(child, 'exit').then(([code]) => { throw new Error('OPC fixture startup failed: ' + code); })
   ]);
-
-  if (!network) {
-    const hubPort = await freePort();
-    const hubOrigin = 'http://' + address + ':' + hubPort;
-    hub = openHub(path.join(temporary, 'network'), { origin: hubOrigin });
-    hubHttp = hubServer(hub).listen(hubPort, address);
-    await once(hubHttp, 'listening');
-  }
 
   const executablePath = process.env.BIIN_TEST_CHROMIUM_PATH || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
   browser = await chromium.launch({ executablePath, headless: true, args: [
@@ -149,7 +150,7 @@ async function startStudio(t, network) {
     return JSON.parse(response.bytes.toString('utf8'));
   }
 
-  return { origin, token, bridgeScript, request, json, newPage, invite: network?.invite ?? (() => hub.invite()) };
+  return { origin, hubOrigin, token, bridgeScript, request, json, newPage, invite: network?.invite ?? (() => hub.invite()) };
 }
 
 function authCookie(response) {
@@ -270,6 +271,7 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
               const action = request.postDataJSON()?.action;
               const read = {
                 '/ledger/api/opc/providers': 'status',
+                '/ledger/api/opc/enroll': 'catalog',
                 '/ledger/api/opc/budget': 'read',
                 '/ledger/api/opc/partnerships': 'list', '/ledger/api/opc/finance': 'list'
               }[url.pathname];
@@ -496,7 +498,14 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       const bad = await native(page, 'joinNetwork', {...trial, invitation:studio.invite(), confirmed:true}, 400);
       assert.ok(!bad.error.includes('#join='));
       assert.deepEqual(writes, []);
-      await open(page, 'opc-network');
+      const [catalog] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/ledger/api/opc/enroll'
+          && r.request().method() === 'POST' && r.request().postDataJSON()?.action === 'catalog'),
+        open(page, 'opc-network')
+      ]);
+      assert.equal(catalog.status(), 200);
+      assert.equal((await catalog.json()).mode, 'invite');
+      assert.deepEqual(writes, ['/ledger/api/opc/enroll']);
       await page.getByLabel('邀请链接', { exact: true }).fill(studio.invite());
       await page.getByRole('button', { name: '确认加入', exact: true }).click();
       await page.getByRole('navigation', { name: '协作工具' }).waitFor();
@@ -686,7 +695,7 @@ test('mobile partnership across three independent OPC workspaces', { timeout: 12
   assert.equal(await sliders.count(), 4);
   assert.equal(await sliders.evaluateAll(rows => rows.reduce((sum, row) => sum + Number(row.value), 0)), 10000);
   await noOverflow(owner.page);
-  assert.deepEqual(calls, [['/ledger/api/opc/budget', 'read']]);
+  assert.deepEqual(calls.toSorted(), [['/ledger/api/opc/budget', 'read'], ['/ledger/api/opc/enroll', 'catalog']]);
   await button(owner.page, '保存项目预算').click();
   await panel(owner.page).getByText(/已保存项目预算 V1/).waitFor();
   const saved = await creator.json('opc/budget', { action: 'read', projectId: project.id });

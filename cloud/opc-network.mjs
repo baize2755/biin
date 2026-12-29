@@ -244,7 +244,8 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
     key:crypto.generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'pem'})};
    if(!active&&draft!==candidate&&body.action!=='support'){
     if(draft)fail('中台地址已变化，请先联系运营方核对原申请。',409);
-    save({...c,enrollment:candidate});
+    // A first visit only reads the offer. Persist an identity on explicit action.
+    if(body.action!=='catalog')save({...c,enrollment:candidate});
    }
    const packet=memberPacket(candidate,'enroll',{...body,enrollment:1});
    // Freeze the identity before an irreversible checkout request, even on timeout.
