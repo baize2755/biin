@@ -1,3 +1,4 @@
+import {Enrollment,Support} from './Enrollment';
 import {FinanceHighlight,useOpenFunds} from './JointFinance';
 import { useEffect, useState, useRef, type ReactNode, type CSSProperties } from 'react';
 import { Unplug, ShieldCheck, ArrowRightLeft, Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
@@ -21,7 +22,7 @@ type Timeline = NonNullable<ReturnType<typeof publicTimeline>>;
 type Material = {name:string;url:string;expiresAt:string};
 type Shared = {allowCost?:boolean;name:string;brief:string;files:Material[];fields:string[];useName:boolean;timelineVisible:boolean};
 type View = {allowCost?:boolean;name:string;brief:string;files:Material[];timeline:Timeline|null;updatedAt:string;details?:Record<string,string|number>};
-type Profile = {shareBusy?:boolean;busyAt?:string;busy?:{start:string;end:string}[];code:string;name:string;city:string;bio:string;headline:string;available:boolean;portfolio:Work[];services:Service[];version:number;avatar?:string;accent?:string};
+type Profile = {identityType?:string;contact?:string;expiresAt?:string;shareBusy?:boolean;busyAt?:string;busy?:{start:string;end:string}[];code:string;name:string;city:string;bio:string;headline:string;available:boolean;portfolio:Work[];services:Service[];version:number;avatar?:string;accent?:string};
 type Project = {id:string;name:string;code?:string};
 type Order = {pendingCost?:CostSheet;approvedCost?:CostSheet;id:string;workStart?:string;workEnd?:string;projectView?:View;projectId:string;from:string;to:string;fromName:string;toName:string;title:string;scope:string;lines:(Service&{qty:number})[];amountCents:number;due:string;payDue:string;status:'invited'|'accepted'|'delivered'|'revision'|'approved'|'paid'|'settled'|'declined'|'cancelled';paidCents:number;quote:null|{amountCents:number;note:string};change:null|{workStart?:string;workEnd?:string;note:string;deltaCents:number;due:string;payDue:string;by:string};deliveries:{url:string;note:string;at:string}[];payments:{ref:string;amountCents:number;at:string}[];events:{by:string;action:string;at:string;note:string;version:number}[];version:number;createdAt:string;updatedAt:string};
 type Connection={origin:string;code:string;revision:string};
@@ -269,6 +270,7 @@ function EditProfile({original,request,busy,close,records}:{original:Profile;rec
     </div>
     <label className="op-field"><span>一句话介绍</span><input maxLength={80} value={p.headline} placeholder="广告导演 · 擅长真实人物与品牌纪录片" onChange={e=>mod({headline:e.currentTarget.value})}/></label>
     <label className="ops-check ops-privacy"><input type="checkbox" checked={!!p.shareBusy} onChange={e=>mod({shareBusy:e.currentTarget.checked})}/><span>允许柏应伙伴查看我的忙碌日期<small>仅显示未来 180 天有安排的日期。项目名、内容、客户和具体时间保持私密。取消勾选并发布可停止共享。</small></span></label>
+    <label className="op-field"><span>公开联系方式 · 选填</span><input maxLength={100} value={p.contact||''} placeholder="邮箱或工作微信，保存后所有成员可见" onChange={e=>mod({contact:e.target.value})}/></label>
     <label className="op-field"><span>关于我</span><textarea maxLength={800} rows={3} value={p.bio} placeholder="合作经验、风格、服务地区或最近的档期" onChange={e=>mod({bio:e.currentTarget.value})}/></label>
     <div className="op-line op-leading"><h3>代表作品</h3>
       <button type="button" className="op-btn" disabled={p.portfolio.length>=10} onClick={()=>openDrive(true)}><Folder/>从云盘选作品</button>
@@ -313,6 +315,7 @@ function ProfileCard({p,edit,basket,setBasket,checkout,onWebsite}:{p:Profile;onW
    <div className="op-mast">
     <div className="op-identity"><Avatar person={p}/><div><div className="op-line op-leading"><h2>{p.name}</h2><span className="op-light-tag">{p.available?'可接洽':'暂停接单'}</span></div><p>{p.headline||[...new Set(p.services.map(s=>s.group))].slice(0,4).join(' · ')}</p></div></div>
     <div className="op-line op-leading"><b>柏应号 {p.code}</b><Clip label="复制名片" text={[p.name,p.headline,p.city,mains.slice(0,4).map(s=>s.name).join(' / '),'柏应号 '+p.code].filter(Boolean).join(' · ')}/>{p.city&&<span className="op-with-icon"><MapPin/>{p.city}</span>}{edit&&<button type="button" className="op-btn op-paper" onClick={edit}><Pencil/>编辑主页</button>}{onWebsite&&<button type="button" className="op-btn op-paper" onClick={onWebsite}><ArrowUpRight/>制作门户网站</button>}</div>
+    {(p.identityType||p.contact)&&<div className="op-line op-leading">{p.identityType&&<span className="op-light-tag">{p.identityType==='personal'?'个人':'企业 / 组织'} · 资料已审</span>}{p.contact&&<span>联系　{p.contact}</span>}</div>}
     {p.bio&&<p className="op-bio">{p.bio}</p>}
    </div>
    <PartnerAvailability card={p}/>
@@ -662,12 +665,8 @@ function RecoveryPanel({info,reason,detail,busy,retry,open}:{
 function Join({invite,request,busy,workspaceName}:{invite:string;request:Request;busy:boolean;workspaceName:string}){
  const [ticket,setTicket]=useState(invite),[name,setName]=useState(workspaceName.slice(0,50)),[error,fail]=useState('');
  let origin='';try{origin=new URL(ticket).origin}catch{}
- return <div className="op-join">
-  <div className="op-join-copy"><span className="op-kicker">OPC NETWORK</span><h2>把熟悉的伙伴<br/>请到项目里。</h2>
-   <p>从自己的工作台选人、看报价、发出委托。伙伴也可以在自己的工作台接单。</p>
-   <div className="op-tags"><span>六位柏应号</span><span>独立报价</span><span>双方确认</span></div>
-  </div>
-  <form className="op-panel op-form" onSubmit={async e=>{e.preventDefault();try{await request('join',{invitation:ticket.trim(),name:name.trim()},'已加入柏应，请完善能力主页')}catch(e){fail(errorText(e))}}}>
+ return <Enrollment invited={!!invite} workspace={workspaceName} activate={async()=>{await request('enroll',{action:'activate',platform:'web'},'已加入柏应，请完善能力主页')}}>
+  <form className="op-form" onSubmit={async e=>{e.preventDefault();try{await request('join',{invitation:ticket.trim(),name:name.trim()},'已加入柏应，请完善能力主页')}catch(e){fail(errorText(e))}}}>
    <h3>加入协作网络</h3>
    <label className="op-field"><span>邀请链接</span><input required type="password" autoComplete="off" maxLength={600} value={ticket} placeholder="粘贴运营方发来的完整邀请" onChange={e=>setTicket(e.currentTarget.value)}/></label>
    {origin&&<small>即将连接至 {origin}，请核对邀请来源。</small>}
@@ -677,7 +676,7 @@ function Join({invite,request,busy,workspaceName}:{invite:string;request:Request
    <button className="op-btn op-positive" disabled={busy||!ticket.trim()||!name.trim()}>{busy?'正在连接…':'确认加入'}<ArrowRight/></button>
    <small>仅需连接一次，无需另设柏应密码。</small>
   </form>
- </div>
+ </Enrollment>
 }
 const closedJob=(o:Order)=>['declined','settled','cancelled'].includes(o.status);
 function watchDate(o:Order){
@@ -858,7 +857,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
    const next=await call(route,body);
    if(n===serial.current){
     const {invitation,...clean}=next;commit(clean);notify(clean.cardError||(clean.created?message+'，已自动建立项目卡片':message));
-    if(route==='join'){switchTab(initialProjectId?'find':'own')}
+    if(route==='join'||route==='enroll'){switchTab(initialProjectId?'find':'own')}
     if(route==='restore'||route==='replace'){switchTab('jobs');filter('')}
     if(route==='disconnect'||route==='forget')switchTab('find');
     if(invitation)setTicket(invitation);
@@ -874,9 +873,9 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
  const checked=me?data!.orders.filter(o=>o.to===me.code&&['paid','approved','settled'].includes(o.status)):[] as Order[];
  return <div className="op-net" ref={top}>
   <div className="op-line op-heading"><div>
-   <h1>协作工作台</h1><p>{me?'我的柏应号 '+me.code+' · '+me.name:'连接柏应 OPC Network'}</p>
+   <h1>协作工作台</h1><p>{me?'我的柏应号 '+me.code+' · '+me.name:'加入柏应，让更多伙伴找到你'}</p>
   </div>
-  <div className="op-line op-leading"><button type="button" data-biin-open="finance" className="op-btn" onClick={()=>openFunds('')}><Wallet/>资金与收益</button>{me&&<><Clip label="复制号码" text={me.code}/>
+  <div className="op-line op-leading">{data&&!me&&<button type="button" className="op-btn" data-biin-open="partnerships" onClick={()=>switchTab('partnerships')}><Wallet/>项目预算</button>}<button type="button" data-biin-open="finance" className="op-btn" onClick={()=>openFunds('')}><Wallet/>资金与收益</button>{me&&<><Clip label="复制号码" text={me.code}/>
    <button type="button" className="op-btn op-icon op-settings" aria-label="连接管理" title="连接管理" aria-pressed={tab==='settings'} onClick={()=>switchTab(tab==='settings'?'jobs':'settings')}><Settings2/></button></>}
    <button type="button" className="op-btn" disabled={busy||!!modal} onClick={()=>{void refresh()}}>{busy?<LoaderCircle className="op-spin"/>:<RefreshCw/>}刷新</button></div>
   </div>
@@ -886,7 +885,6 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
   {known&&recovery&&<RecoverySheet key={known.revision} mode={recovery} info={known} busy={busy} close={()=>manage(null)} invite={initialInvitation} workspaceName={workspaceName} request={request}/>}
   {known&&<RecoveryPanel info={known} reason={offline?'offline':data?.revoked?'revoked':'detached'} detail={error} busy={busy} retry={refresh} open={manage}/>}
   {!data&&!offline?busy?<p className="op-note">正在读取协作信息…</p>:<Empty title="暂时无法读取协作网络"><p>本地客户、项目和账本不受影响。请核对网络后刷新。</p></Empty>:!data?.connected||!me?<>
-   <button type="button" className="op-btn" data-biin-open="partnerships" onClick={()=>switchTab('partnerships')}><Wallet/>项目预算</button>
    {tab==='partnerships'&&<OfflineBudget records={records} close={()=>switchTab('jobs')}/>}
    {known?<p className="op-recovery-note">客户、项目和账本仍可使用。请保管好邀请链接，只在自己的工作台粘贴。</p>:<Join invite={initialInvitation} workspaceName={workspaceName} request={request} busy={busy}/>}
   </>:<>
@@ -908,7 +906,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
     {!members.length?<Empty title={q?'没有找到匹配的伙伴':'还没有其他成员'}><p>{q?'请核对六位柏应号，或输入伙伴的公开名称。':'加入同一网络后，双方即可查看能力主页。'}</p>{data.canInvite&&<button type="button" className="op-btn" onClick={()=>switchTab('settings')}>邀请伙伴</button>}</Empty>:<div className="op-directory">{members.map(m=>{
      const used=data.orders.filter(o=>[o.from,o.to].includes(m.code)&&o.status==='settled').length;
      return <button type="button" key={m.code} className="op-member" onClick={()=>view(m.code)}>
-      <div className="op-identity"><Avatar person={m}/><div><h3>{m.name}</h3><p>{[m.code,m.city,m.available?'可接洽':'暂停接单'].filter(Boolean).join(' · ')}</p></div><ChevronRight/></div>
+      <div className="op-identity"><Avatar person={m}/><div><h3>{m.name}</h3><p>{[m.code,m.identityType==='personal'?'个人':m.identityType==='company'?'企业':'',m.city,m.available?'可接洽':'暂停接单'].filter(Boolean).join(' · ')}</p></div><ChevronRight/></div>
       {m.headline&&<p>{m.headline}</p>}
       <div className="op-tags">{rootServices(m.services).slice(0,3).map(s=><span key={s.id}>{s.name}</span>)}{rootServices(m.services).length>3&&<small>+{rootServices(m.services).length-3}</small>}</div>
       <div className="op-line"><small>{used?'合作 '+used+' 次':m.services.length?'已发布 '+rootServices(m.services).length+' 项服务':'尚未发布服务'}</small><b>{m.services.length&&m.available?'选服务':'查看主页'} <ArrowRight/></b></div>
@@ -917,6 +915,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
    </div>)}
    {tab==='own'&&<>{data.capabilities?.publish===false&&<p className="op-note">当前工作室暂无能力卡发布权限。</p>}
     {data.capabilities?.receive===false&&<p className="op-note">中台已暂停您的接单权限，对外显示暂停接单。</p>}
+    {!me.headline&&!me.services.length&&<div className="en-welcome"><Sparkles size={20}/><div><strong>柏应号 {me.code} · 先让伙伴认识你</strong><p>在「编辑主页」写一句介绍，放上作品、报价和可公开的联系方式。打开接单后，伙伴就能向你发出委托。</p></div><button className="op-btn" onClick={()=>switchTab('find')}>找伙伴</button></div>}
     <ProfileCard p={me} onWebsite={onWebsite} edit={data.capabilities?.publish===false?undefined:()=>show('edit')}/>
     <div className="op-line op-panel"><div><small>我的承接记录 · 仅自己可见</small><h3>已验收 {checked.length} 单 · 确认到账 {yuan(marker)}</h3></div>
     <button type="button" className="op-btn" onClick={()=>{switchTab('jobs');filter('');refine('我收到')}}>查看明细<ChevronRight/></button></div></>}
@@ -925,6 +924,8 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
    {tab==='settings'&&<section className="op-panel op-form">
     <div className="op-line"><h3>已连接 · {data.origin}</h3><span className="op-badge">柏应号 {me.code}</span></div>
     <p>只有发布的主页和双方协作内容进入网络。你可以在我的主页暂停接单，已有委托仍可继续处理。</p>
+    {me.expiresAt&&<p>服务至 {new Date(me.expiresAt).toLocaleDateString('zh-CN')} · 到期不自动扣费，已有委托可继续。续期请联系运营方。</p>}
+    <Support/>
     {data.canInvite&&<div className="op-block op-page">
      <h3>邀请新伙伴</h3><p>生成一次性邀请链接，私发给对方在自己的工作台中粘贴。请勿发进群聊或 AI 对话。</p>
      {ticket?<><input aria-label="一次性邀请链接" type="password" readOnly value={ticket} onFocus={e=>e.currentTarget.select()}/><div className="op-line op-leading"><Clip text={ticket} label="复制邀请"/><button type="button" className="op-btn" onClick={()=>setTicket('')}>关闭显示</button></div></>:<button type="button" className="op-btn" disabled={busy} onClick={()=>request('invite',{},'已生成邀请').catch(e=>fail(errorText(e)))}>生成邀请</button>}

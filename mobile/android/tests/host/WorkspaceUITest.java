@@ -288,6 +288,35 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void billingReadOnlyUntilConfirmed() {
+        screen.click("我的");
+        screen.click("服务点与订单");
+        checkScreen("billing", "订单与开票");
+        assertEquals("status", web.payload.optString("action"));
+        assertEquals("android", web.payload.optString("platform"));
+        assertTrue(screen.texts().contains("1000 服务点   ¥18.00"));
+        assertTrue(screen.texts().contains("点数明细"));
+        assertTrue(NativeSnapshots.key("billing", "", "") == null);
+        screen.click("申请开票");
+        assertTrue(dialog().isShowing());
+        dialog().dismiss();
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void freeDoubaoNoPurchaseOrConsent() throws Exception {
+        JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("paidAccess", false);
+        wallet.getJSONArray("rates").getJSONObject(4).put("value", "暂不可用");
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertEquals("billing", web.action);
+        screen.capture("billing-free");
+        assertTrue(screen.texts().contains("豆包    免费"));
+        assertFalse(screen.texts().contains("购买服务点"));
+        assertFalse(screen.texts().contains("确认计费标准"));
+        assertTrue(web.writes.isEmpty());
+    }
+
     @Test public void profileRoutes() {
         String[][] routes = {
             {"线索池", "leads", "新品视频拍摄"}, {"往来", "contacts", "云岚文化"},
@@ -334,6 +363,76 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void lostActivationCanOnlyReclaimExistingNumber() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
+        web.fixture.getJSONObject("enroll").getJSONObject("enrollment")
+                .put("mode", "paid").put("application", new JSONObject().put("status", "joined").put("name", "测试工作室"));
+        screen.click("我的");
+        screen.click("协作网络");
+        assertTrue(screen.texts().contains("完成开通"));
+        assertFalse(screen.texts().contains("开通方案"));
+        assertTrue(web.writes.isEmpty());
+        screen.click("完成开通");
+        assertEquals("activate", web.payload.getString("action"));
+        assertEquals(1, web.writes.size());
+    }
+
+    @Test public void publicEnrollmentKeepsIdentityPrivateAndOffersInvitations() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
+        web.fixture.getJSONObject("enroll").getJSONObject("enrollment").put("mode", "free");
+        screen.click("我的");
+        screen.click("协作网络");
+        assertTrue(screen.texts().contains("免费加入"));
+        assertTrue(screen.texts().contains("核对邀请"));
+        screen.click("个人加入");
+        assertTrue(Screen.inDialog(dialog(), "选择身份证人像面"));
+        Screen.clickInDialog(dialog(), "提交身份审核");
+        assertEquals("catalog", web.payload.getString("action"));
+        dialog().dismiss();
+        idle();
+        screen.click("企业加入");
+        assertTrue(Screen.inDialog(dialog(), "选择营业执照"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void unconfiguredBuildShowsPricesButCannotCreateAnOrder() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
+        JSONObject catalog = web.fixture.getJSONObject("enroll").getJSONObject("enrollment");
+        catalog.put("mode", "paid").put("application", new JSONObject().put("status", "approved"));
+        catalog.put("plans", new org.json.JSONArray().put(new JSONObject().put("title", "年度").put("months", 12)
+                .put("amountCents", 19900).put("priceCents", 24900)));
+        catalog.put("channels", new org.json.JSONArray().put("wechat").put("alipay"));
+        screen.click("我的");
+        screen.click("协作网络");
+        assertTrue(screen.texts().contains("年度  ·  12 个月"));
+        if (!NetworkPayment.configured("wechat") && !NetworkPayment.configured("alipay")) {
+            assertTrue(screen.texts().contains("当前安装包没有可用的支付渠道，请联系运营方。"));
+        }
+        assertEquals("catalog", web.payload.getString("action"));
+    }
+
+    @Test public void disallowsOffOriginGuideAndAlternatePaymentClients() throws Exception {
+        assertTrue(SetupActivity.permitted(android.net.Uri.parse(SetupActivity.GUIDE + "#start")));
+        assertFalse(SetupActivity.permitted(android.net.Uri.parse("https://biin-setup.bzhome.site@example.org/")));
+        assertFalse(SetupActivity.permitted(android.net.Uri.parse("http://biin-setup.bzhome.site/")));
+        JSONObject payload = new JSONObject().put("orderInfo",
+                "app_id=100&method=alipay.trade.app.pay&sign_type=RSA2&sign=s&biz_content=example");
+        assertTrue(NetworkPayment.matches("alipay", payload, "", "", "100"));
+        assertFalse(NetworkPayment.matches("alipay", payload, "", "", "101"));
+        payload.put("orderInfo", payload.getString("orderInfo") + "&app_id=999");
+        assertFalse(NetworkPayment.matches("alipay", payload, "", "", "100"));
+        JSONObject order = new JSONObject().put("id", "order").put("amountCents", 19900);
+        JSONObject biz = new JSONObject().put("out_trade_no", "order").put("total_amount", "199.00")
+                .put("product_code", "QUICK_MSECURITY_PAY");
+        payload.put("orderInfo", "biz_content=" + android.net.Uri.encode(biz.toString()));
+        assertTrue(NetworkPayment.matchesAmount(order, payload));
+        assertFalse(NetworkPayment.matchesAmount(order.put("amountCents", 19899), payload));
+        payload = new JSONObject().put("appId","wx1").put("partnerId","200").put("packageValue","Sign=WXPay")
+                .put("nonceStr","example").put("timeStamp","1700000000").put("prepayId","sample").put("sign","sample");
+        assertTrue(NetworkPayment.matches("wechat", payload, "wx1", "200", ""));
+        assertFalse(NetworkPayment.matches("wechat", payload, "wx1", "201", ""));
+    }
+
     @Test public void networkInviteReviewOnlyRevealsHttpsOrigin() {
         String suffix = "/#join=" + "a".repeat(43);
         assertEquals("https://hub.example.org", NetworkDesk.inviteOrigin("https://hub.example.org" + suffix));
@@ -363,7 +462,9 @@ public class WorkspaceUITest {
         assertEquals(List.of("joinNetwork"), web.mutations);
         assertTrue(web.payload.getBoolean("confirmed"));
         screen.click("重新加载");
-        assertEquals("network", web.action);
+        assertEquals("network", web.previousAction);
+        assertEquals("enroll", web.action);
+        assertEquals("catalog", web.payload.getString("action"));
         assertEquals(1, web.writes.size());
     }
 

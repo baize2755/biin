@@ -144,6 +144,11 @@ struct NativeTestWorkspace: View {
                     WeatherPlace(city: "广州", lat: 23.13, lon: 113.26)
                 ]
             }
+        case "enroll":
+            let support = ContactChannels(email: "support@example.org", feishu: "")
+            page.enrollment = EnrollmentCatalog(revision: 1, mode: "invite", ocr: false,
+                                                plans: [], channels: [], support: support, application: nil)
+            page.support = support
         case "network", "joinNetwork":
             if action == "joinNetwork" {
                 guard payload["confirmed"] as? Bool == true, !connected, writable else {

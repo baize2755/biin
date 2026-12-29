@@ -204,7 +204,7 @@ function snapshot(db, code) {
   return {items: rows.map(row => view(JSON.parse(row.data), code))};
 }
 
-export function partnership(db, code, raw) {
+export function partnership(db, code, raw, inTerm = () => true) {
   const x = cleanPartnership(raw);
   const actor = member(db, memberCode(code));
   if (!actor) fail('当前工作室无权使用合伙服务。', 403);
@@ -216,6 +216,8 @@ export function partnership(db, code, raw) {
     if (prior.fingerprint !== fingerprint) fail('同一操作编号的内容发生变化，请刷新。', 409);
     return snapshot(db, code);
   }
+  if (['create','claim'].includes(x.action) && !inTerm(code)) fail('协作周期已结束，已有项目可继续履约。',403);
+  if (x.action==='create' && !x.invitees.every(inTerm)) fail('有伙伴的协作周期已结束。',409);
   const at = new Date().toISOString();
   let p;
   if (x.action === 'create') {

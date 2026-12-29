@@ -23,11 +23,11 @@ function accountName(name){
   if(typeof name!=='string'||!/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/.test(name))fail('账号为 3–40 位英文、数字、点、短横线或下划线，首位为字母。');
   return name.toLowerCase();
 }
-async function json(req){
+async function json(req,max=8192){
   if(!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']||''))fail('需要 JSON 请求。',415);
   const parts=[];let size=0;
   for await(const part of req){
-    if((size+=part.length)>8192)fail('提交内容过大。',413);
+    if((size+=part.length)>max)fail('提交内容过大。',413);
     parts.push(part);
   }
   try{return obj(JSON.parse(Buffer.concat(parts).toString('utf8')))}catch{fail('请求格式错误。')}
@@ -344,6 +344,15 @@ export function createControl({hub,upgrade,get,all,run,commit,audit,invitation,d
       audit('ops:'+s.username,'admin-logout',{});return reply(200,{ok:true});
     }
     if(!post&&p==='/admin/state')return reply(200,state(s));
+    if(post&&p==='/admin/admission'){
+      if(s.role!=='owner')forbidden();
+      const body=await json(req,65536);
+      return reply(200,commit(()=>{
+        const latest=session(req);
+        if(!latest||latest.role!=='owner')forbidden();
+        return hub.enrollment.admin(body,latest.username);
+      }));
+    }
     if(post&&p==='/admin/providers'){
       if(s.role!=='owner')forbidden();
       const body=await json(req);

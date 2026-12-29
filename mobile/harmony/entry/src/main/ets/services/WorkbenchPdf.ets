@@ -15,7 +15,7 @@ export async function exportWorkbenchPdf(controller: webview.WebviewController, 
   if (appController.scope !== scope || appController.client.origin !== origin) throw new Error('账号状态已变化，未导出资料');
   const bytes: Uint8Array = data.pdfArrayBuffer();
   if (!bytes.byteLength || bytes.byteLength > 64 * 1024 * 1024) throw new Error('PDF 生成结果为空或过大，请在浏览器中导出');
-  const name: string = '柏应工作台_当前页面_' + localDate() + '.pdf';
+  const name: string = '柏应_当前页面_' + localDate() + '.pdf';
   const pickerView = new picker.DocumentViewPicker(context);
   const uris: string[] = await pickerView.save({ newFileNames: [name] });
   if (!uris.length) return '已取消导出';

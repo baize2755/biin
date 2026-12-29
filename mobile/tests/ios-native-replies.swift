@@ -117,9 +117,14 @@ enum NativeReplyTests {
         let expected: Set<String> = [
             "overview", "network", "projects", "project", "calendar", "entries", "contacts", "leads",
             "tax", "contracts", "drive", "reimbursements", "createLead", "markTax", "taxCalendar",
-            "createEvent", "readOnlyCalendar", "weather", "brief", "cities", "cacheIdentity"
+            "billing", "createEvent", "readOnlyCalendar", "weather", "brief", "cities", "cacheIdentity"
         ]
         precondition(Set(pages.keys) == expected)
+        guard let wallet = pages["billing"]?.billing else { preconditionFailure("missing service wallet") }
+        precondition(wallet.paidAccess && wallet.rates.first?.value == "免费")
+        precondition(wallet.balance == 1256 && wallet.ledger.first?.delta == -10)
+        precondition(wallet.orders.first?.invoiceDescription == "请在原渠道申请开票。")
+        precondition(wallet.choices.isEmpty && !NativeSnapshots.supportsDisk("billing"))
         guard let scope = pages["cacheIdentity"]?.cacheScope, scope.count == 64 else {
             preconditionFailure("missing owner scope")
         }
@@ -240,7 +245,7 @@ enum NativeReplyTests {
         precondition(ProjectOperation.entry.payload(for: .project, id: "p1", permissions: limited) == nil)
         precondition(ProjectOperation.contracts.payload(for: .project, id: "p1", permissions: limited) != nil)
         precondition(ProjectOperation.entry.topic == .entry && ProjectOperation.edit.topic == .projectForm)
-        precondition(GuideTopic.allCases.count == 20)
+        precondition(GuideTopic.allCases.count == 21)
         precondition(GuideTopic.allCases.allSatisfy {
             !$0.guidance.title.isEmpty && !$0.guidance.attention.isEmpty && !$0.guidance.steps.isEmpty
         })
@@ -276,6 +281,6 @@ enum NativeReplyTests {
         let instant = ISO8601DateFormatter().date(from: "2026-12-31T16:10:00Z")!
         precondition(WorkspaceDates.day(instant) == "2027-01-01")
         precondition(WorkspaceDates.time(instant) == "00:10")
-        print("PASS \(pages.count) shared responses, 5 scoped project operations, network states, 20 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
+        print("PASS \(pages.count) shared responses, 5 scoped project operations, network states, 21 local guides, dashboard cash and unknowns, AI, weather scoping, permissions, five tabs and Beijing year boundary")
     }
 }

@@ -1,7 +1,7 @@
 {
   "name": "entry",
-  "version": "0.4.7",
-  "description": "柏应工作台主模块",
+  "version": "0.5.1",
+  "description": "柏应主模块",
   "main": "",
   "license": "UNLICENSED",
   "dependencies": {

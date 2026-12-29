@@ -1,6 +1,6 @@
 ---
 name: biin-harmony-hds
-description: 设计、开发和评审柏应工作台鸿蒙客户端时使用。适用于 ArkUI 首页、项目、工作日历、流水、税务提醒、详情、表单、HDS 顶底导航、原生符号、金额排版与隐私。以当前工程的商业 HarmonyOS Stage 模型和目标 SDK 为准。
+description: 设计、开发和评审柏应鸿蒙客户端时使用。适用于 ArkUI 首页、项目、工作日历、流水、税务提醒、详情、表单、HDS 顶底导航、原生符号、金额排版与隐私。以当前工程的商业 HarmonyOS Stage 模型和目标 SDK 为准。
 ---
 
 # 柏应鸿蒙界面设计
@@ -16,7 +16,7 @@ description: 设计、开发和评审柏应工作台鸿蒙客户端时使用。�
 ## 顶部和底部
 
 - 复用 `components/HarmonyChrome.ets`。`@kit.UIDesignKit` 提供 HDS，`@kit.ArkUI` 提供尺寸、符号修饰器与控件材质。一级容器用 `HdsNavigation`，已有路径栈内的详情用 `HdsNavDestination`。各页只保留一份页面标题。登录与启动不展示账户数据。
-- 首页左上角为「柏应工作台」。其余入口用「项目」「工作日历」「流水」「我的」或实际子页名称。账套和更新时间放在「我的 → 同步与草稿」。离线、未同步和错误消息按需要放入内容区。
+- 首页左上角为「柏应」。其余入口用「项目」「工作日历」「流水」「我的」或实际子页名称。账套和更新时间放在「我的 → 同步与草稿」。离线、未同步和错误消息按需要放入内容区。
 - 在 `.titleBar(harmonyTitleBar((): void => this.harmonyHeader()))` 中构建透明标题行。内容穿过导航下方，`.bindToScrollable([this.scroller])` 绑定实际滚动控制器，切页签时切换绑定。渐变模糊从 0 到 32 vp，图标和标题始终清晰。让 HDS 外层通过 `ignoreLayoutSafeArea` 延伸到状态栏和手势区，外层只留横向挖孔避让。`avoidLayoutSafeArea: true` 负责标题控件避让。页面滚动内容内部预留 `safeTop + TITLE_BAR_HEIGHT + 12`，底部增加 `safeBottom` 和悬浮操作空间。半模态面板使用面板自己的可用视口。固定分栏或 Web、PDF 等独立视口使用 `reserveTitle = true`，不要再加一次标题高度或干扰原生手势。
 - 顶部操作用 44 vp 圆形热区、透明底和 `glassButtonMaterial()`，用语义色，提供读屏说明。`PageGuide({ glass: true, topic: … })` 跟随页面主题。保留返回、刷新、更多和 AI 任务入口。减少动态效果时关闭交互光效。
 - 五个主入口用 `HdsTabs`、`BottomTabBarStyle`、常态与选中态系统符号。悬浮底栏用 `barOverlap`、渐变遮罩与沉浸光感材质。留出手势区、底栏、悬浮按钮及末项滚动空间。保持页面主操作易于单手触达。

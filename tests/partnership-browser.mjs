@@ -1,3 +1,4 @@
+import {freeTestStudio} from './free-services-fixture.mjs';
 import {guideDetail} from './guide-capture-details.mjs';
 // npm run build:workspace && node --test tests/partnership-browser.mjs
 // The full HTTPS workbench and signed hub run on loopback. Only Doubao is simulated.
@@ -68,6 +69,7 @@ test('项目详情 · 立项自动评估、重评和赢单自动填入预算，�
  const opc=(path,body)=>page.evaluate(([p,b])=>window.filmledger.opc(p,b),[path,body]);
  const {me}=await opc('/join',{invitation:hub.invite(),name:'合成甲方'});
  hub.providers.admin({action:'save',provider:'doubao',key:randomBytes(24).toString('hex')},'fixture');
+ freeTestStudio(hub,me.code);
  const grant=(revision,quota)=>hub.providers.admin({action:'grant',code:me.code,doubao:quota,qcc:0,scenes:[],revision},'fixture');
  grant(0,3);
  await opc('/providers',{action:'source',provider:'doubao',source:'hub',confirmed:true});

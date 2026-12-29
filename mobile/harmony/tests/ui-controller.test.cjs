@@ -662,7 +662,7 @@ test('页头小星星跟随五个页签和我的子页面，项目底栏不重�
 
 test('切换主页面时标题与滚动控制器跟随当前页，返回我的恢复一级标题', () => {
  const {page}=harness();
- const names=['柏应工作台','项目','工作日历','流水','我的'];
+ const names=['柏应','项目','工作日历','流水','我的'];
  const scrollers=new Set();
  for (let i=0; i<names.length; i++) {
   page.tab=i;

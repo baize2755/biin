@@ -192,6 +192,7 @@ export function clean(action,raw) {
       if(typeof x.available!=='boolean')fail('请设置接单状态。');
       if(x.accent&&!/^#[0-9a-f]{6}$/i.test(str(x.accent,'品牌色',7)))fail('请使用十六进制品牌色。');
       return {version:version(x),name:str(x.name,'展示名',50),city:str(x.city??'','城市',40,false),
+        ...(x.contact===undefined?{}:{contact:str(x.contact,'公开联系方式',100,false)}),
         headline:str(x.headline??'','短介绍',80,false),bio:str(x.bio??'','介绍',800,false),available:x.available,
         ...(x.shareBusy===true?{shareBusy:true,busy:busyPeriods(x.busy)}:{}),accent:x.accent||'#245ed5',avatar:image(x.avatar,48*1024),portfolio,services};
     }

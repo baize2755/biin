@@ -1,3 +1,4 @@
+import {freeTestStudio} from './free-services-fixture.mjs';
 // Real loopback HTTP, synthetic studios and local provider doubles. The two
 // origins are selected by the same Host and HTTPS headers as the proxy.
 import assert from 'node:assert/strict';
@@ -137,6 +138,7 @@ for (const origin of [old, main]) {
     assert.equal(pact.status, 'active');
     assert.deepEqual((await outsider('partnerships', { action: 'list' })).items, []);
 
+    freeTestStudio(hub,a.code);
     admin({ action: 'grant', code: a.code, qcc: 1, doubao: 1, scenes: ['search'], revision: 0 });
     const lookup = { action: 'use', provider: 'qcc', input: { scene: 'search', keyword: '测试企业', confirmed: true } };
     const prompt = { action: 'use', provider: 'doubao', input: { messages: [{ role: 'user', content: '测试' }] } };

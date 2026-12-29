@@ -63,3 +63,110 @@ dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;col
  .biin-project-actions summary::-webkit-details-marker{display:none}
  .biin-project-actions details>button{position:absolute;right:0;bottom:calc(100% + 14px);background:white;box-shadow:0 3px 28px #23315729;width:120px;border-radius:14px}
 }
+
+/* One action colour across the workspace. Money, warnings and destructive actions
+   retain their semantic colours, including the destructive backup switch. */
+:root{--ws-action:linear-gradient(115deg,#5368d2,#3b50aa 78%,#3c4fa3)}
+.app-shell.baice-shell .main-shell{
+ background:radial-gradient(ellipse 78% 365px at 14% 0%,#e4e6ff,transparent),
+            radial-gradient(ellipse 72% 365px at 95% 2%,#d9f1fa,transparent),var(--bg)
+}
+/* Some tools use a native dialog mounted outside .app-shell. Use the same
+   treatment there without recolouring neutral or destructive buttons. */
+:is(.app-shell.baice-shell,dialog.at-dialog,dialog.drv-dialog,dialog.drv36-organize,dialog.gv) :is(
+ .button.primary:not(:where(.bkp-switch *)),.acrm-button.acrm-primary,.sl-card .sl-main,
+ .aops-button.is-primary,.aacc-button.aacc-primary,.drv button.drv-main,.drv36-inner button.drv36-start,
+ .op-btn.op-positive:not(:where(.op-remove)),.opdesk .op-actions .op-action,.txd .txd-main,.up32-in .up32-primary,
+ .ac-calendar .ac-primary,.ac-dlg .ac-primary,.wb-web button.wb-main,.bw-actions .accent,
+ .qt-bottom button.qt-apply,.pp-panel .pp-primary,.pt-btn.pt-primary,.tr29 .tr29-primary,
+ .at-body .at-view,.gv-primary,.op-rail .op-planner){
+ background:var(--ws-action-hover,var(--ws-action));border-color:transparent;color:white
+}
+:is(.baice-shell,dialog) button:hover:enabled{--ws-action-hover:#324793}
+.baice-shell .op-net .op-rail .op-planner svg:first-child{stroke:#e4edff}
+.baice-shell .acrm :is(.acrm-nav,.acrm-detail-nav)>button[aria-current]{background:var(--biin-indigo)}
+.baice-shell .heading-actions .button:not(.biin-project-add){border-radius:13px}
+.baice-shell :is(.ac-calendar,.ac-dlg){
+ --ac-ink:#1d3050;--ac-dim:#526584;--ac-green:var(--biin-indigo);--ac-line:var(--line);--ac-soft:#f2f5ff
+}
+.baice-shell .ac-calendar.ac-mini{border-radius:20px;margin-bottom:0;padding:18px 22px 21px}
+.baice-shell .ac-calendar .ac-day{background:#f8f9fd;border-color:#edf0f8;border-radius:12px}
+.baice-shell .ac-calendar .ac-day:hover{background:#eef2ff}
+.baice-shell .ac-calendar .ac-day.ac-selected{background:#eff3ff;border-color:#5368c4;box-shadow:inset 0 0 0 .5px #5368c4}
+.baice-shell .ac-calendar .ac-today .ac-day-select b{background:var(--biin-indigo)}
+.baice-shell .ac-calendar .ac-btn{border-radius:13px}
+.baice-shell .drv{--drv-green:var(--biin-indigo)}
+.baice-shell .drv .drv-nav button[aria-pressed=true],.baice-shell .drv .drv-list button[aria-pressed=true]{
+ color:var(--biin-indigo);background:#edf1ff;border-color:#dce4fc
+}
+.baice-shell .op-net{--op-sea:var(--biin-indigo);--op-pale:#edf1ff}
+.baice-shell .op-net .op-rail button[aria-pressed=true]{background:var(--biin-indigo);border-color:transparent}
+/* The frosted bar and its actions share the colour of the page behind them. */
+@media screen {
+ html:has(.baice-shell){scroll-padding-top:80px}
+ .app-shell.baice-shell .topbar{
+  position:sticky;top:0;z-index:18;height:72px;padding:0 clamp(18px,3vw,50px);gap:10px;
+  background:linear-gradient(105deg,#eef0ffc9,#f3f9ffc2 56%,#e3f5fbbb);
+  backdrop-filter:blur(24px) saturate(135%);-webkit-backdrop-filter:blur(24px) saturate(135%);
+  border-bottom:1px solid #ffffff9e
+ }
+ .baice-shell .topbar .breadcrumb{
+  display:flex;align-items:center;white-space:nowrap;margin-right:auto;gap:10px;font-size:13px;color:#546589;min-width:0
+ }
+ .baice-shell .topbar .breadcrumb b{font-size:16px;color:#22385c;font-weight:650;overflow:hidden;text-overflow:ellipsis}
+ .baice-shell .topbar .breadcrumb svg{color:#8191b2}
+ .baice-shell .topbar .global-search{
+  gap:8px;padding:0 13px;height:40px;background:#ffffffab;border:1px solid #ffffffd9;
+  margin:0 6px 0 0;min-width:0;border-radius:20px;color:#546a97
+ }
+ .baice-shell .topbar .global-search input{min-width:0;flex:1;font-size:13px;color:#243d68}
+ .baice-shell .topbar .global-search kbd{color:#5e7093;font:11px system-ui,sans-serif;background:#f6f7ff}
+ .baice-shell .topbar .global-search:focus-within{background:white;outline:2px solid #5369bf;outline-offset:1px}
+ .app-shell.baice-shell .topbar :is(.at-open,.tr29-alert,.biin-star-trigger,.icon-button){
+  border-radius:22px;align-items:center;justify-content:center;flex:none;min-height:40px;height:40px;
+  border:1px solid #ffffffdb;background:#ffffff8c;color:#384f87
+ }
+ .app-shell.baice-shell .topbar :is(.at-open,.tr29-alert){padding:0 13px;font-size:13px;font-weight:560}
+ .app-shell.baice-shell .topbar :is(.icon-button,.biin-star-trigger){min-width:40px;width:40px;padding:0}
+ .app-shell.baice-shell .topbar .at-open b{background:var(--biin-indigo)}
+ .app-shell.baice-shell .topbar :is(.at-open,.tr29-alert,.biin-star-trigger,.icon-button):hover,
+ .app-shell.baice-shell .topbar .at-open.is-active{background:white;box-shadow:0 3px 12px #2338900c}
+ .app-shell.baice-shell .topbar .tr29-alert[data-tone=warm]{background:#fff3df;color:#835411}
+ .app-shell.baice-shell .topbar .tr29-alert[data-tone=danger]{background:#fdeeea;color:#a13729}
+ .baice-shell .topbar .bell i{top:6px;right:7px;background:#eb745d;width:7px;height:7px}
+ .baice-shell .topbar .avatar{
+  width:36px;height:36px;flex:none;margin-left:4px;font:600 14px system-ui,sans-serif;
+  border:1px solid #fff;background:linear-gradient(130deg,#d0d9ff,#cbe6ff);color:#354e94
+ }
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ .app-shell.baice-shell .topbar{background:var(--biin-wash)}
+}
+@media(max-width:1100px){
+ .app-shell.baice-shell .topbar{gap:7px}
+ .app-shell.baice-shell .topbar .global-search{flex:0 1 190px;margin:0}
+ .app-shell.baice-shell .topbar .global-search kbd,.baice-shell .topbar .breadcrumb :is(span,svg){display:none}
+ .app-shell.baice-shell .topbar :is(.tr29-alert,.at-open){width:40px;padding:0}
+ .app-shell.baice-shell .topbar :is(.tr29-alert,.at-open) span{display:none}
+ .app-shell.baice-shell .topbar :is(.tr29-alert,.at-open) b{
+  position:absolute;top:-2px;right:-4px;font-size:10px;line-height:15px;min-width:15px;padding:0 3px
+ }
+}
+@media(max-width:900px){
+ .app-shell.baice-shell .topbar .avatar{display:none}
+ .app-shell.baice-shell .topbar .global-search{flex-basis:146px}
+}
+@media(max-width:760px){
+ .app-shell.baice-shell .topbar,.app-shell.baice-shell .topbar:has(.tr29-alert){height:62px;gap:6px;padding-inline:12px}
+ .app-shell.baice-shell .topbar .breadcrumb b{font-size:15px}
+ .app-shell.baice-shell .topbar .bell{margin-left:0}
+ .app-shell.baice-shell .topbar :is(.icon-button,.tr29-alert,.at-open,.biin-star-trigger){
+  --touch-size:clamp(34px,calc((100vw - 116px) / 6),44px);
+  min-width:var(--touch-size);width:var(--touch-size);min-height:var(--touch-size);height:var(--touch-size)
+ }
+ .baice-shell .ac-calendar.ac-mini{padding:15px 13px}
+}
+@media(max-width:430px){
+ .app-shell.baice-shell .topbar,.app-shell.baice-shell .topbar:has(.tr29-alert){padding-inline:8px;gap:4px}
+ .app-shell.baice-shell .topbar .breadcrumb b{font-size:14px}
+}

@@ -149,7 +149,19 @@ struct EnterpriseChecks {
     return text(objectRecord(this.serviceInfo[provider]), 'source');
   }
 
+  private hubCharge(scene: string): string {
+    const wallet = objectRecord(this.serviceInfo['billing']);
+    if (!wallet['rates']) return '';
+    const cost = objectRecord(wallet['rates'])[scene === 'report' ? 'risk' : scene];
+    if (typeof cost !== 'number' || !Number.isSafeInteger(cost) || cost < 0) return '该服务暂不可用';
+    if (cost === 0 || wallet['free'] === true) return '免费，不扣服务点';
+    if (wallet['paidAccess'] === false) return '尚未开放付费服务';
+    return String(cost) + (scene === 'fuzzy' ? ' 点 / 页' : ' 点 / 次');
+  }
+
   private priceNote(): string {
+    const charge = this.source('qcc') === 'hub' ? this.hubCharge(this.scene) : '';
+    if (charge) return charge;
     const prices = objectRecord(objectRecord(this.serviceInfo['qcc'])['prices']);
     const source = objectRecord(prices[this.source('qcc')]);
     const value = source[this.scene === 'report' ? 'risk' : this.scene];
@@ -205,7 +217,8 @@ struct EnterpriseChecks {
 
   private analysisNotice(): string {
     const provider = this.source('doubao') === 'hub' ? '经柏应中台调用豆包' : '调用工作室自有豆包';
-    return provider + '分析脱敏资料，可能收费。报告保存至「' + text(this.recipient(), 'name') + '」。';
+    const charge = this.source('doubao') === 'hub' ? this.hubCharge('doubao') : '';
+    return provider + '分析脱敏资料，' + (charge || '可能收费') + '。报告保存至「' + text(this.recipient(), 'name') + '」。';
   }
 
   private sceneOptions(): SelectOption[] {
@@ -321,7 +334,8 @@ struct EnterpriseChecks {
       const data = this.scene === 'verify' ? '信用代码由所选服务端比对，仅向企查查发送全称。' : '';
       const fuzzy = this.scene === 'fuzzy';
       const description = fuzzy ? '将向企查查发送「' + text(packet, 'keyword') + '」，查询第 ' + pageIndex +
-        ' 页，最多 5 家。每次翻页都可能收费。' : '请确认「' + text(packet, 'keyword') + '」是营业执照上的企业全称。';
+        ' 页，最多 5 家。' + (this.source('qcc') === 'hub' && this.hubCharge(this.scene) ? '' :
+          '每次翻页都可能收费。') : '请确认「' + text(packet, 'keyword') + '」是营业执照上的企业全称。';
       if (await this.confirm(COMPANY_SCENES[this.scene] + '？', description + route + data +
         this.priceNote() + '。仅查询选定用途，可复用 24 小时内的有效结果。', fuzzy ? '确认查询本页' : '确认全称并查询')) {
         if (text(packet, 'scene') !== this.scene || text(packet, 'keyword') !== this.keyword.trim() ||
