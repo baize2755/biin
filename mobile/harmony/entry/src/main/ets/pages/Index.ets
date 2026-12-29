@@ -1,3 +1,4 @@
+import { LAUNCH_EDGE_PX, LaunchMark } from '../components/LaunchMark';
 import { AttachmentThumbnail } from '../components/AttachmentThumbnail';
 import { HdsNavigation, HdsNavDestination, HdsNavigationTitleMode, HdsTabs, hdsMaterial } from '@kit.UIDesignKit';
 import { glassButtonMaterial, harmonyTitleBar, TITLE_BAR_HEIGHT } from '../components/HarmonyChrome';
@@ -1641,7 +1642,7 @@ struct Index {
   loginView() {
     Scroll(this.loginScroller) {
       Column() {
-        Image($r('app.media.app_icon')).width(60).height(60).borderRadius(18).margin({ top: 20, bottom: 14 })
+        LaunchMark({ edgeVp: 60, motionEnabled: this.ready && !this.reducedMotion }).margin({ top: 20, bottom: 14 })
         Text($r('app.string.app_name')).fontSize(28).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).margin({ bottom: 10 })
         Text('连接你自己的服务器').fontSize(15).fontColor($r('app.color.text_secondary'))
@@ -2999,14 +3000,17 @@ struct Index {
 
   build() {
     if (!this.visible || (this.locked && this.resuming)) {
-      Column() {
-        Image($r('app.media.app_icon')).width(66).height(66)
-        Text('柏应').margin({ top: 18 }).fontColor($r('app.color.accent'))
-        if (this.visible && this.resuming && this.workspaceAddress) {
-          Text('正在核对工作室…').margin({ top: 10 }).fontSize(13).fontColor($r('app.color.text_secondary'))
-        }
+      Stack({ alignContent: Alignment.Center }) {
+        LaunchMark({ edgeVp: this.getUIContext().px2vp(LAUNCH_EDGE_PX),
+          motionEnabled: this.ready && this.visible && this.resuming && !this.reducedMotion })
+        Column() {
+          Text('柏应').margin({ top: 18 }).fontColor($r('app.color.accent'))
+          if (this.visible && this.resuming && this.workspaceAddress) {
+            Text('正在核对工作室…').margin({ top: 10 }).fontSize(13).fontColor($r('app.color.text_secondary'))
+          }
+        }.width('100%').position({ x: 0, y: '50%' }).translate({ y: this.getUIContext().px2vp(LAUNCH_EDGE_PX / 2) })
       }
-        .height('100%').width('100%').justifyContent(FlexAlign.Center).backgroundColor($r('app.color.canvas'))
+        .height('100%').width('100%').backgroundColor($r('app.color.canvas'))
     } else if (this.locked) {
       Column() {
         HdsNavigation() {

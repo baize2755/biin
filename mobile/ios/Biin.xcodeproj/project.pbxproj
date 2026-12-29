@@ -12,6 +12,7 @@
 		B10000000000000000000104 /* WorkspaceBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000204 /* WorkspaceBrowser.swift */; };
 		B10000000000000000000105 /* WorkspaceModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000205 /* WorkspaceModule.swift */; };
 		B10000000000000000000106 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000206 /* Assets.xcassets */; };
+		B10000000000000000000126 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000226 /* LaunchScreen.storyboard */; };
 		B10000000000000000000107 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000207 /* PrivacyInfo.xcprivacy */; };
 		B10000000000000000000108 /* workspace.js in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000208 /* workspace.js */; };
 		B10000000000000000000109 /* BiinUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000209 /* BiinUITests.swift */; };
@@ -46,6 +47,7 @@
 		B10000000000000000000204 /* WorkspaceBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceBrowser.swift; sourceTree = "<group>"; };
 		B10000000000000000000205 /* WorkspaceModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceModule.swift; sourceTree = "<group>"; };
 		B10000000000000000000206 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000000000000000000226 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		B10000000000000000000207 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B10000000000000000000208 /* workspace.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = workspace.js; path = ../shared/workspace.js; sourceTree = SOURCE_ROOT; };
 		B10000000000000000000209 /* BiinUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiinUITests.swift; sourceTree = "<group>"; };
@@ -105,6 +107,7 @@
 				B10000000000000000000219 /* TodayHeader.swift */,
 				B10000000000000000000218 /* OverviewScreen.swift */,
 				B10000000000000000000206 /* Assets.xcassets */,
+				B10000000000000000000226 /* LaunchScreen.storyboard */,
 				B10000000000000000000207 /* PrivacyInfo.xcprivacy */,
 				B10000000000000000000208 /* workspace.js */,
 			);
@@ -179,7 +182,7 @@
 		B10000000000000000000703 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (B10000000000000000000106 /* Assets.xcassets in Resources */, B10000000000000000000107 /* PrivacyInfo.xcprivacy in Resources */, B10000000000000000000108 /* workspace.js in Resources */);
+			files = (B10000000000000000000106 /* Assets.xcassets in Resources */, B10000000000000000000126 /* LaunchScreen.storyboard in Resources */, B10000000000000000000107 /* PrivacyInfo.xcprivacy in Resources */, B10000000000000000000108 /* workspace.js in Resources */);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */

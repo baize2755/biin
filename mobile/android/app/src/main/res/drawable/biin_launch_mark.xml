@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="72dp" android:height="72dp" android:viewportWidth="38" android:viewportHeight="38">
+    <clip-path android:pathData="M9.5,0H28.5A9.5,9.5 0,0 1,38,9.5V28.5A9.5,9.5 0,0 1,28.5,38H9.5A9.5,9.5 0,0 1,0,28.5V9.5A9.5,9.5 0,0 1,9.5,0Z" />
+    <path android:pathData="M0,0H38V38H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="0" android:startY="0" android:endX="0" android:endY="38"
+                android:startColor="#7299EF" android:centerColor="#7484E6" android:endColor="#806ADB" />
+        </aapt:attr>
+    </path>
+    <group android:name="sheen" android:translateX="-38">
+        <path android:pathData="M0,0H38V38H0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="9" android:startY="15" android:endX="29" android:endY="23"
+                    android:startColor="#00FFFFFF" android:centerColor="#38FFFFFF" android:endColor="#00FFFFFF" />
+            </aapt:attr>
+        </path>
+    </group>
+    <path android:pathData="M8,25L14,11M15,28L23,9M24,23L27,16"
+        android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round" />
+</vector>

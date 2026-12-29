@@ -27,6 +27,10 @@ private struct ConnectionRoot: View {
     @AppStorage("biin.workspace-origin") private var rememberedAddress = ""
     @AppStorage("biin.device-lock") private var usesDeviceLock = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let markSize: CGFloat = 64
+    @State private var hasBeenActive = false
 
     @State private var address = ""
     @State private var browser: WorkspaceBrowser?
@@ -68,7 +72,17 @@ private struct ConnectionRoot: View {
                 }
             }
             if scenePhase != .active {
-                privacyCover { EmptyView() }
+                if !hasBeenActive && scenePhase == .inactive && !locked && !closing {
+                    // Keep the launch artwork in place until the scene's first activation.
+                    Color(uiColor: .systemBackground).ignoresSafeArea()
+                        .overlay {
+                            Image("LaunchMark").resizable().scaledToFit()
+                                .frame(width: Self.markSize, height: Self.markSize)
+                                .accessibilityHidden(true)
+                        }
+                } else {
+                    privacyCover { EmptyView() }
+                }
             }
         }
         .tint(Color.accentColor)
@@ -78,7 +92,8 @@ private struct ConnectionRoot: View {
             address = rememberedAddress
             if !address.isEmpty { connect() }
         }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active && !hasBeenActive { hasBeenActive = true }
             if phase == .background, usesDeviceLock, let browser {
                 locked = true
                 browser.protectPresentations(true)
@@ -95,7 +110,24 @@ private struct ConnectionRoot: View {
                 VStack(alignment: .leading, spacing: 24) {
                     HStack(spacing: 14) {
                         Image("WorkspaceMark").resizable().scaledToFit()
-                            .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 14))
+                            .frame(width: Self.markSize, height: Self.markSize)
+                            .overlay {
+                                if !reduceMotion {
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: .clear, location: 0.27),
+                                            .init(color: .white.opacity(0.22), location: 0.5),
+                                            .init(color: .clear, location: 0.73)
+                                        ],
+                                        startPoint: .init(x: 0, y: 0.3),
+                                        endPoint: .init(x: 1, y: 0.7)
+                                    )
+                                    .offset(x: hasBeenActive ? Self.markSize : -Self.markSize)
+                                    .animation(.easeInOut(duration: 0.46), value: hasBeenActive)
+                                }
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: Self.markSize / 4, style: .circular))
+                            .allowsHitTesting(false)
                             .accessibilityHidden(true)
                         Text("柏应")
                             .font(.largeTitle.bold())
