@@ -1,1 +1,1 @@
-b028ae526c0b13e6d8e0572e6f104bd7f7ea07dafc735f44b83ac10da137158c  dist/mobile/android/BIIN-Android-0.4.2-402.apk
+7566a4045314fc004073c39c3659a0c7ebb3a87a852c72370a67e49ca99150c1  dist/mobile/android/BIIN-Android-0.4.3-403.apk
