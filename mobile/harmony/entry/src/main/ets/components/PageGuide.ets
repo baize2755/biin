@@ -19,6 +19,13 @@ export struct PageGuide {
   private scope: string = '';
 
   private tips(): GuideTopic {
+    if (this.signIn && this.topic === 'privacy') {
+      return {
+        key: 'privacy', title: '联系开发者',
+        start: '点隐私联系邮箱旁的「复制」，在邮件中说明相关功能和需要处理的问题。',
+        check: '请勿发送密码、验证码、完整证件或客户账目。'
+      };
+    }
     return this.signIn ? SIGN_IN_GUIDE : pageTopic(this.topic);
   }
 

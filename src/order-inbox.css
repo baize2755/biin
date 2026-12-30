@@ -10,7 +10,7 @@
 .bw-home .bw-order-task b,.bw-home .bw-order-task small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .bw-home .bw-order-task:hover b,.bw-home .bw-order-task:focus-visible b{display:block}
 .bw-home .bw-order-task:focus-visible,.bw-count-alert:focus-visible{outline:2px solid #9b2722;outline-offset:-2px}
-.op-net .op-cost-review{--pp:#146857;--pp-edge:#dce7e4;display:grid;gap:8px;font-size:14px;color:#213c36;line-height:1.55;overflow-wrap:anywhere;container-type:inline-size}
+.op-net .op-cost-review{--pp:var(--biin-indigo);--pp-edge:var(--biin-line);display:grid;gap:8px;font-size:14px;color:var(--biin-ink);line-height:1.55;overflow-wrap:anywhere;container-type:inline-size}
 .op-net .op-cost-review .pp-sheet .pp-primary{color:white;background:var(--pp)}
 @media(max-width:760px){
  .bw-home .bw-filter{gap:2px}

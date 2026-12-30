@@ -149,3 +149,17 @@ test('锁定、离开页面、切换账号、切换主题时丢弃迟到答复�
     }
   }
 });
+
+test('隐私和关于页的小星星在登录前后都只显示本机提示', async () => {
+  for (const locked of [true, false]) {
+    const {guide, reads, writes} = harness('privacy');
+    Object.assign(guide, {signIn: true, locked});
+    guide.showTips();
+    assert.equal(guide.opened, true);
+    assert.equal(guide.tips().title, '联系开发者');
+    assert.match(guide.tips().start, /隐私联系邮箱/);
+    await guide.fetchAdvice(true);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(writes, []);
+  }
+});

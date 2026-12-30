@@ -85,3 +85,34 @@ export function fillDocx(bytes,fields,values,destination){
  }
  writeZip(destination,[...parts].map(([name,bytes])=>({name,bytes})));return {changed,sha256:sha256(fs.readFileSync(destination))};
 }
+
+// The shared library is read from the hub and imported into another studio's
+// ledger. Validate on both ends, including bindings used for filling the DOCX.
+const sharedBindings=new Set(['','project.name','contract.name','contract.bodyNumber','contract.signDate',
+ ...['partyA','partyB'].flatMap(side=>'name taxId address phone bank bankAccount representative mailAddress contactName contactPhone email postcode'.split(' ').map(key=>side+'.'+key)),
+ ...'gross net grossUpper netUpper taxRate depositRate deposit depositUpper balanceRate balance balanceUpper'.split(' ').map(key=>'finance.'+key)]);
+const validKey=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(value)&&!Object.hasOwn(Object.prototype,value);
+const validLabel=value=>typeof value==='string'&&value.trim().length&&value.length<=80&&!/[\x00-\x1f\x7f]/.test(value);
+export function sharedTemplate(input,{inspect=false}={}){
+ const {content,id,role,name}=input;
+ if(typeof content!=='string'||!content.length||content.length>5592408||/[^A-Za-z0-9+/=]/.test(content))throw Error('请上传 4 MB 以内的 Word 模板。');
+ const bytes=Buffer.from(content,'base64');
+ if(bytes.length>4194304||bytes.toString('base64')!==content)throw Error('Word 文件内容异常或超过 4 MB。');
+ const info=inspectDocx(bytes);
+ if(info.paragraphs.length>6000)throw Error('文档段落太多，请精简后发布。');
+ const source=inspect||input.fields===undefined?detectBlanks(info):input.fields;
+ if(!Array.isArray(source)||source.length>200)throw Error('每份模板最多设置 200 个待填项。');
+ const keys=new Set();
+ const fields=source.map(field=>{
+  const {id,part,paragraph,start,original,label,binding='',enabled=true}=field||{};
+  if(!validKey(id)||keys.has(id)||!validLabel(label)||!sharedBindings.has(binding)||typeof enabled!=='boolean'||
+    typeof original!=='string'||original.length>4000||!Number.isInteger(paragraph)||typeof part!=='string')throw Error('待填项的名称、来源或位置有误，请核对。');
+  keys.add(id);
+  return {id,part,paragraph,start,original,label:label.trim(),binding,enabled};
+ });
+ validateAnchors(info,fields);
+ if(inspect)return {info,fields};
+ if(!validKey(id)||!['甲方','乙方','通用'].includes(role)||!validLabel(name))throw Error('请填写模板名称并选择我方角色。');
+ const template={id,name:name.trim(),role,sha256:info.sha256,fields};
+ return {bytes,info,template,fingerprint:sha256(Buffer.from(JSON.stringify(template)))};
+}

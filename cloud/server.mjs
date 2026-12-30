@@ -36,7 +36,7 @@ import {createServerMove} from './server-move.mjs';
 import {createMaintenance} from './maintenance.mjs';
 import {createLedgerExports} from '../desktop/ledger-exports.mjs';
 import {makeBackup,inspectBackup,restoreBackup,dailyBackup} from '../desktop/backup.mjs';
-import {contractServices} from '../desktop/contract-service.mjs';
+import {contractServices,syncContractTemplates} from '../desktop/contract-service.mjs';
 import {contractTotals} from '../lib/contracts.mjs';
 import {calculate,monthlyFlow,DEFAULTS,money,validateRecord,VERSION} from '../lib/ledger.mjs';
 import {DEFAULT_RULES,validateRules,reminderSnapshot,businessNodes} from './reminders.mjs';
@@ -862,7 +862,7 @@ async function route(req,res){
     if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请求需为 JSON',415);
    }
    const billing=p==='/api/opc/billing';
-   if((billing||p==='/api/opc/enroll'||p==='/api/opc/providers')&&
+   if((billing||p==='/api/opc/enroll'||p==='/api/opc/providers'||p==='/api/opc/templates')&&
      (req.headers['sec-fetch-site']==='cross-site'||u.search))throw fail('请从原工作台操作。',403);
    const joint=p==='/api/opc/finance';
    if(joint&&(!has(actor,'finance.write')||!has(actor,'project.read')))throw fail('需项目查看和财务记账权限。',403);
@@ -876,6 +876,15 @@ async function route(req,res){
       if(current.id!==actor.id||!current.isWorkspaceOwner||!studioAdmin(current)||scopedStaff(current))
         throw fail('账号已变化，请重新登录。',403);
       return send(res,result);
+    }
+    if(p==='/api/opc/templates'){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      const verify=current=>{
+        if(current.id!==actor.id||!studioAdmin(current)||scopedStaff(current)||!has(current,'finance.write'))
+          throw fail('请由有财务写入权限的工作室管理员同步模板。',403);
+      };
+      verify(actor);
+      return send(res,await syncContractTemplates({opc,store,exclusive,saveOps,authorize:async()=>verify(await requestActor(req))}));
     }
     if(p==='/api/opc/assessment'){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);

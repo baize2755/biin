@@ -61,9 +61,9 @@ test('授权和单价分别校验，会员与点数不同商品。免费模式�
  const f=await fixture(t),a=await f.studio();
  const first=await a.bill();
  assert.equal(first.free,false);assert.equal(first.enabled,false);assert.equal(first.balance,0);
- assert.equal(first.rates.risk,null);
+ assert.equal(first.rates.risk,720);
  await assert.rejects(a.use(),conflict);
- assert.throws(()=>f.set({enabled:true}),invalid);
+ assert.throws(()=>f.set({enabled:true,costs:Object.fromEntries(Object.keys(first.rates).map(k=>[k,null]))}),invalid);
  assert.throws(()=>f.set({...prices,plans:[{...plan,appleCents:159}]}),invalid);
  assert.throws(()=>f.set({...prices,fees:{...prices.fees,ios:1.5}}),invalid);
  f.set(prices);
@@ -238,15 +238,21 @@ test('工作台不接受第三方中台替换，外网部署拒绝回环邀请',
  assert.equal((await a.call('connection')).code,a.code);
 });
 
-test('运营撤销上游授权后停止提供缓存，付费和免扣点工作室都要核对授权',async t=>{
+test('存量未勾选的许可不阻断已授权工作室，暂停单项、撤销凭据或用途仍生效',async t=>{
  const f=await fixture(t),a=await f.studio();
  f.set(prices);
  f.admin('billingFree',{code:a.code,free:true,revision:0});
+ const saved={...f.cfg(),qccAuthorized:false,doubaoAuthorized:false};
+ f.hub.db.prepare("UPDATE config SET value=? WHERE key='service-billing'").run(JSON.stringify(saved));
+ f.restart();
+ assert.equal(Object.hasOwn(f.cfg(),'qccAuthorized'),false);
  await a.use();
- f.set({qccAuthorized:false});
+ await a.use('doubao');
+ f.set({costs:{...saved.costs,search:null}});
  await assert.rejects(a.use(),conflict);
- f.set({enabled:false,doubaoAuthorized:false});
- await assert.rejects(a.use('doubao'),conflict);
+ await a.use('qcc','虚构公司','report');
+ f.hub.providers.admin({action:'clear',provider:'qcc'},'owner');
+ await assert.rejects(a.use('qcc','虚构公司','report'),blocked);
  assert.equal((await a.bill()).ledger.length,0);
 });
 
@@ -288,10 +294,10 @@ test('切换豆包计费要求显式授权、同意价格，改回免费不影�
  assert.equal((await a.bill()).balance,100);
  await a.use('qcc');
  assert.equal((await a.bill()).balance,76);
- assert.throws(()=>f.set({doubaoPaid:true}),invalid);
+ assert.equal(f.cfg().doubaoPaid,false);
  assert.throws(()=>f.set({doubaoPaid:'false'}),invalid);
  const prev=(await a.bill()).revision;
- f.set({doubaoPaid:true,doubaoAuthorized:true});
+ f.set({doubaoPaid:true});
  f.restart();
  const snapshot=await a.bill();
  assert.equal(snapshot.paidAccess,true);

@@ -1,7 +1,7 @@
 // Only explicitly shared business terms are sent here. No local ledger or address book imports.
 import {checkOrderBankRef, cleanFinance, finance, financeSchema, financeTasks} from './finance.mjs';
 import {partnership,cleanPartnership} from './partnerships.mjs';
-import {createProviders,createEnrollment} from './providers.mjs';
+import {createProviders,createEnrollment,createContractLibrary} from './providers.mjs';
 import {randomBytes, randomInt, createPublicKey, verify} from 'node:crypto';
 import {HUB_VERSION,hubOriginAliases} from './hub-update.mjs';
 import {createControl} from './control.mjs';
@@ -12,6 +12,7 @@ import {createServer} from 'node:http';
 import {isIP} from 'node:net';
 import {clean,digest,fail,memberCode,number,obj,signedBytes,validateOrigin,checkMediaOrigin} from './protocol.mjs';
 
+const initialContractLibrary = [];
 const sandbox=process.env.BIIN_STORE_SANDBOX==='1';
 const randomTicket=()=>randomBytes(32).toString('base64url');
 const stamp=()=>new Date().toISOString();
@@ -467,6 +468,7 @@ export function openHub(directory,config={}) {
   const hub={
     origin,legacyOrigin,requestOrigin,db,process,directory,authenticate,
     isPublicAlias,
+    templates:createContractLibrary({db,commit,audit,initial:initialContractLibrary}),
     providers:createProviders({db,directory,commit,audit,member,allowed,billing:()=>hub.enrollment.billing,query:config.query,chat:config.chat}),
     invite:options=>commit(()=>invitation(options)),
     revoke:code=>commit(()=>disable(code)),
@@ -560,6 +562,10 @@ export function hubServer(hub) {
       if(op==='join'&&length>65536)fail('邀请内容过大。',413);
       if(op==='providers'){
         const code=hub.authenticate(op,body,req);
+        if(body.data?.action==='templates'){
+          if(length>16384)fail('模板请求过大。',413);
+          return reply(res,200,hub.templates.serve(code,body.data));
+        }
         if(body.data?.action==='billing'&&length>16384)fail('账单请求过大。',413);
         return reply(res,200,await hub.providers.serve(code,body.data));
       }

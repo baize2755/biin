@@ -61,6 +61,7 @@ struct NativeTestWorkspace: View {
                                 .accessibilityIdentifier("workspace-shortcut-opc-network")
                             NavigationLink("往来") { NativeScreen(section: .contacts, client: client) }
                                 .accessibilityIdentifier("workspace-shortcut-contacts")
+                            ProductInformationLinks()
                         }.navigationTitle("我的")
                     }
                 }

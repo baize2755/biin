@@ -17,7 +17,8 @@ const part = (first, next) => {
 
 test('全部注册页面共用原生顶栏。独立滚动内容绑定控制器，网页和文件预览保留自身滚动', () => {
   const routes = JSON.parse(fs.readFileSync(path.join(main, 'resources/base/profile/main_pages.json'), 'utf8')).src;
-  assert.equal(new Set(routes).size, 20);
+  assert.equal(new Set(routes).size, 21);
+  assert.ok(routes.includes('pages/ProductInfo'));
   assert.match(chrome, /enableScrollEffect: true[\s\S]+HdsScrollEffectType\.GRADIENT_BLUR/);
   assert.match(chrome, /blurEffectiveStartOffset: LengthMetrics\.vp\(0\)[\s\S]*blurEffectiveEndOffset: LengthMetrics\.vp\(32\)/);
   assert.match(chrome, /uiMaterial\.ImmersiveStyle\.ULTRA_THIN/);

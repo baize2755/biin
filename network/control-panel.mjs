@@ -5,10 +5,10 @@ const money=cents=>'¥'+(cents/100).toLocaleString('zh-CN',{minimumFractionDigit
 const roles={owner:'主管理员',manager:'成员管理员',observer:'只读管理员'};
 const states={invited:'待接单',accepted:'执行中',revision:'修改中',delivered:'待验收',approved:'待付款',paid:'待确认收款',settled:'已结清',declined:'已谢绝',cancelled:'已撤回'};
 const logNames={'bind-public':'绑定公网协作域名','hub.update.upload':'中台升级包验签通过','hub.update.cancel':'移除中台升级包','hub.update.apply':'确认中台升级','release.publish':'发布新版本','release.withdraw':'撤回版本',join:'接入工作室',restore:'恢复柏应号',invite:'签发邀请',cancelInvites:'取消所有邀请',cancelInvite:'取消邀请',revoke:'旧设备已解除',detach:'解除设备',permissions:'调整工作室权限',suspend:'更改接入状态',order:'发出委托',accept:'接受委托',decline:'谢绝委托',cancel:'撤回委托',quote:'重新报价',acceptQuote:'确认新报价',rejectQuote:'拒绝新报价',withdrawQuote:'撤回报价',propose:'提出变更',acceptChange:'确认变更',rejectChange:'拒绝变更',deliver:'提交交付',revise:'要求修改',approve:'通过验收',pay:'登记付款',receipt:'确认收款',share:'共享项目',unshare:'停止共享','project-progress':'同步项目进度',profile:'更新能力卡','admin-activation':'签发运营激活链接','admin-activated':'开通运营账号','admin-login':'登录中台','admin-denied':'登录未通过','admin-enabled':'变更账号状态','admin-role':'调整运营角色','admin-logout':'退出中台'};
-const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务授权',admission:'入网与支付',billing:'账单与开票',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
+const links={overview:'运营概览',members:'工作室',orders:'协作单',services:'服务与计费',billing:'入网与订单',templates:'合同模板',releases:'版本发布',accounts:'运营账号',logs:'操作记录'};
 const icons={
  billing:'M4 3h16v18l-4-2-4 2-4-2-4 2z M8 8h8 M8 13h6',
- admission:'M2 5h20v14H2z M2 10h20 M6 15h4',
+ templates:'M5 3h10l4 4v14H5z M14 3v5h5 M9 12h6 M9 16h5',
  overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  members:'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M8.5 3a4 4 0 1 0 .01 0 M16 4a4 4 0 0 1 0 7.5 M18 14a5 5 0 0 1 4 5v2',
  orders:'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4',
@@ -21,7 +21,7 @@ const icons={
  plus:'M12 4v16M4 12h16'
 };
 const icon=k=>'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
-const brand='<div class="by-brand"><span><i></i><i></i><i></i></span><strong>柏应</strong>运营中台</div>';
+const brand='<div class="by-brand"><span><i></i><i></i><i></i></span><strong>BIIN</strong>柏应运营中台</div>';
 const byId=id=>document.getElementById(id);
 const badge=(s,k='')=>'<span class="by-badge '+k+'">'+html(s)+'</span>';
 const blank=text=>'<p class="by-blank">'+html(text)+'</p>';
@@ -30,7 +30,8 @@ let accessGeneration=0,managementOrigin=location.origin;
 const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='manager';
 // The operations console only uses local, fixed copy. No account, field or record is included.
 const tips={
- billing:['账单与开票','用柏应号、订单号或渠道交易号查单。豆包默认免费。要按次扣点，请在「服务定价」中核对授权和单价，勾选豆包收费并启用计费。','服务授权和费用是两项独立设置。开票、退款应先在原支付渠道办妥，再回中台登记。'],
+ templates:['合同模板','上传 Word 文件，选择我方角色，检查待填位置和资料来源。发布后，工作室可以同步模板。','替换会生成新版本，停用可停止后续分发。已经同步的副本和已签合同会保留。'],
+ billing:['入网与订单','入网费和服务点充值统一查单。在订单详情中处理开票、退款登记和入网售后。','在「入网审核」查看新申请。「入网方案」设置周期和联系方式。「收款渠道」管理商户信息。'],
  admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有付费订单经支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
  link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
  setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
@@ -41,7 +42,7 @@ const tips={
  members:['工作室','按名称、柏应号或城市查找。需要接入新工作室时，先查重，再点「分配柏应号」。','先确认接入对象。工作室邀请只用于接入协作网络。'],
  browse:['工作室','按名称、柏应号或城市查找，用状态筛选可连接、已暂停或已解除的工作室。','当前账号只读。需要变更接入权限时，请联系主管理员。'],
  orders:['协作单','按委托名称、工作室或号码查找，用状态筛选后点「详情」。','留意委托金额和已登记付款的差额，实际结算以双方凭据为准。'],
- services:['服务授权','核对中台服务是否已配置，再按柏应号查找工作室，在「管理授权」里设置限额和查询用途。','调用可能产生费用。开放前请核对服务商许可、收费和资料使用范围。'],
+ services:['服务与计费','按名称或柏应号找到工作室，点「管理授权」一次设置每日额度、查询用途和是否免扣点。','服务定价统一管理收费开关、单价及充值方案。豆包默认免费。请在上方检查中台凭据状态。'],
  hubUpgrade:['中台自身升级','选择 .biinhub 中台升级包，先上传验签，再核对版本与说明。确认后才会重启。','工作台 OTA 和桌面管理端安装包不能在这里使用。升级会短时中断协作，请提前安排。'],
  releases:['版本发布','先选发布类型和平台，填三段版本号与更新说明。按页面提示选安装包或下载地址，核对校验值。','先核对签名和分发范围。撤回发布不会移除已下载的文件。'],
  accounts:['运营账号','先查重。新增账号时核对人员职责，给每个人分配独立账号和必要的角色。','只读管理员也能查看协作金额，请先确认对方可以接触这些信息。'],
@@ -68,7 +69,7 @@ const tips={
  grant:['管理服务授权','按服务填写每日次数上限，填 0 关闭。开通企查查时至少选择一种允许的查询。','每日次数按北京时间统计，修改上限不会清零当天用量。调用可能产生费用。'],
  clear:['停用中台服务','核对服务名称和当前使用该服务的工作室，确认影响范围。','停用会清除中台凭据并关闭全部相关授权，成员自有凭据不受影响。']
 };
-const stars='<svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path fill="#5763ce" d="M10 2Q11.5 11 20 13Q11.5 14.5 10 23Q8.5 14.5 0 13Q8.5 11 10 2Z"/><path fill="#8d62df" d="M19 0Q20 4 24 5Q20 6 19 10Q18 6 14 5Q18 4 19 0Z"/><path fill="#039ca2" d="M19 16Q20 19 23 20Q20 21 19 24Q18 21 15 20Q18 19 19 16Z"/></svg>';
+const stars='<svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true"><path fill="#5763ce" d="M10 2Q11.5 11 20 13Q11.5 14.5 10 23Q8.5 14.5 0 13Q8.5 11 10 2Z"/><path fill="#8d62df" d="M19 0Q20 4 24 5Q20 6 19 10Q18 6 14 5Q18 4 19 0Z"/><path fill="#7295eb" d="M19 16Q20 19 23 20Q20 21 19 24Q18 21 15 20Q18 19 19 16Z"/></svg>';
 const helpButton=topic=>'<button type="button" class="by-star" aria-label="小星星操作提示" aria-haspopup="dialog" data-help="'+html(topic)+'">'+stars+'</button>';
 const closeHelp=()=>byId('by-help')?.close();
 function showHelp(topic){
@@ -91,7 +92,7 @@ function showHelp(topic){
 function toast(message,error=false){clearTimeout(timer);msg.className=error?'by-bad':'by-good';msg.textContent=message;timer=setTimeout(()=>{msg.textContent=''},4300)}
 async function api(url,body,access=false){
  const expected=admin;
- const request=fetch('/admin'+url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json','X-Baoying-CSRF':csrf||''},body:body===undefined?undefined:JSON.stringify(body),...(access?{redirect:'error',signal:AbortSignal.timeout(12000)}:{})});
+ const request=fetch('/admin'+url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json','X-Baoying-CSRF':csrf||''},body:body===undefined?undefined:JSON.stringify(body),...(access?{redirect:'error',signal:AbortSignal.timeout(url==='/templates'?120000:12000)}:{})});
  body=undefined;
  const res=await request;
  const result=await res.json().catch(()=>({error:'服务返回异常，请刷新。'}));
@@ -253,7 +254,7 @@ async function begin(session){
  if(!session?.admin)return login();
  csrf=session.csrf;admin=session.admin;
  document.title='柏应 · 运营中台';
- root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services','admission','billing'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>协作金额来自委托约定或成员登记。收款与开票请核对原渠道凭据。时间按北京时间显示。</footer></main></div>';
+ root.innerHTML='<div class="by-app"><header>'+brand+'<div class="by-identity"><span>'+html(admin.username)+' · '+roles[admin.role]+'</span><button class="by-btn" id="by-exit">'+icon('exit')+'退出</button></div></header><nav>'+Object.entries(links).filter(([k])=>isOwner()||!['releases','accounts','services','templates','billing'].includes(k)).map(([k,v])=>'<button data-nav="'+k+'">'+icon(k)+v+'</button>').join('')+'</nav><main class="by-main"><div class="by-title"><div class="by-headline"><h1 id="by-title"></h1>'+helpButton('')+'</div><div id="by-time"></div><button class="by-btn" id="by-refresh">'+icon('refresh')+'刷新</button></div><div id="by-body"></div><footer>协作金额来自委托约定或成员登记。收款与开票请核对原渠道凭据。时间按北京时间显示。</footer></main></div>';
  byId('by-exit').onclick=async()=>{try{await api('/logout',{});login()}catch(e){toast(e.message,true)}};
  byId('by-refresh').onclick=()=>{if(!busy&&canLeaveTariff())void refresh()};
  await refresh();
@@ -264,9 +265,9 @@ async function refresh(){
  try{const result=await api('/state');if(ticket!==generation)return;data=result;render()}catch(e){if(ticket===generation)toast(e.message,true)}finally{if(ticket===generation)starting=false}
 }
 function canLeaveTariff(){
- return !byId('by-tariff')?.hasAttribute('data-dirty')||confirm('服务定价尚未保存，要放弃修改吗？');
+ return !document.querySelector('#by-tariff[data-dirty],#ad-settings[data-dirty]')||confirm('当前设置尚未保存，要放弃修改吗？');
 }
-function nav(k){if(!(k in links)||!data||!canLeaveTariff())return;page=k;filter=search='';offset=0;render();window.scrollTo(0,0)}
+function nav(k){if(!(k in links)||!data||!canLeaveTariff())return;page=k;section='';filter=search='';offset=0;render();window.scrollTo(0,0)}
 function btn(label,action,id='',kind=''){return '<button type="button" class="by-btn '+kind+'" data-act="'+action+'" data-id="'+html(id)+'">'+label+'</button>'}
 function table(labels,rows){
  if(!rows.length)return blank('暂无匹配记录');
@@ -287,7 +288,7 @@ function overview(){
  const days=Array.from({length:7},(_,i)=>new Date(Date.parse(now)+8*3600000-(6-i)*86400000).toISOString().slice(0,10));
  const created=data.orders.map(o=>new Date(Date.parse(o.createdAt)+8*3600000).toISOString().slice(0,10));
  const counts=days.map(d=>created.filter(v=>v===d).length);
- return '<div class="by-kpis">'+totals.map(([n,label,sub,target])=>'<button data-nav="'+target+'"><span>'+label+'</span><strong>'+n+'</strong><small>'+sub+' ↗</small></button>').join('')+'</div><div class="by-cols"><section class="by-block"><div class="by-sub"><h2>近七日新委托</h2><small>共 '+counts.reduce((s,n)=>s+n,0)+' 单</small></div><div class="by-graph">'+days.map((d,i)=>'<div><b>'+counts[i]+'</b><svg width="100%" height="92" viewBox="0 0 64 90" preserveAspectRatio="none" aria-hidden="true"><rect width="64" height="90" rx="6" fill="#edf3f1"/><rect y="'+(90-counts[i]/Math.max(...counts,1)*90)+'" width="64" height="'+(counts[i]/Math.max(...counts,1)*90)+'" rx="6" fill="#16866d"/></svg><small>'+d.slice(5).replace('-','/')+'</small></div>').join('')+'</div></section><section class="by-block"><div class="by-sub"><h2>协作进度</h2></div>'+[['待接单',['invited']],['执行与修改',['accepted','revision']],['待验收',['delivered']],['待结算',['approved','paid']],['已结清',['settled']]].map(([label,keys])=>'<div class="by-stage">'+label+'<strong>'+data.orders.filter(o=>keys.includes(o.status)).length+'</strong></div>').join('')+'</section></div><section class="by-block"><div class="by-sub"><h2>最近协作</h2><button class="by-btn" data-nav="orders">全部协作单 →</button></div>'+(data.orders.length?orderTable(data.orders.slice(0,6)):blank('工作室之间发出委托后，会显示在这里。'))+'</section>';
+ return '<div class="by-kpis">'+totals.map(([n,label,sub,target])=>'<button data-nav="'+target+'"><span>'+label+'</span><strong>'+n+'</strong><small>'+sub+' ↗</small></button>').join('')+'</div><div class="by-cols"><section class="by-block"><div class="by-sub"><h2>近七日新委托</h2><small>共 '+counts.reduce((s,n)=>s+n,0)+' 单</small></div><div class="by-graph">'+days.map((d,i)=>'<div><b>'+counts[i]+'</b><svg width="100%" height="92" viewBox="0 0 64 90" preserveAspectRatio="none" aria-hidden="true"><rect width="64" height="90" rx="6" fill="#edf0fa"/><rect y="'+(90-counts[i]/Math.max(...counts,1)*90)+'" width="64" height="'+(counts[i]/Math.max(...counts,1)*90)+'" rx="6" fill="#485ec1"/></svg><small>'+d.slice(5).replace('-','/')+'</small></div>').join('')+'</div></section><section class="by-block"><div class="by-sub"><h2>协作进度</h2></div>'+[['待接单',['invited']],['执行与修改',['accepted','revision']],['待验收',['delivered']],['待结算',['approved','paid']],['已结清',['settled']]].map(([label,keys])=>'<div class="by-stage">'+label+'<strong>'+data.orders.filter(o=>keys.includes(o.status)).length+'</strong></div>').join('')+'</section></div><section class="by-block"><div class="by-sub"><h2>最近协作</h2><button class="by-btn" data-nav="orders">全部协作单 →</button></div>'+(data.orders.length?orderTable(data.orders.slice(0,6)):blank('工作室之间发出委托后，会显示在这里。'))+'</section>';
 }
 const permNames={order:'发单',receive:'接单',publish:'编辑名片',invite:'邀请成员'};
 function members(rows){
@@ -334,38 +335,81 @@ const serviceLogs={
  'provider-grant':'调整服务授权','provider-use-doubao':'使用中台豆包','provider-use-qcc':'使用中台企查查',
  'provider-qcc-save':'配置企查查','provider-qcc-clear':'停用企查查','provider-doubao-save':'配置豆包','provider-doubao-clear':'停用豆包'
 };
-Object.assign(logNames,serviceLogs);
+Object.assign(logNames,serviceLogs,{'template-add':'发布合同模板','template-replace':'更新合同模板','template-disable':'停用合同模板','template-enable':'重新发布合同模板'});
 Object.assign(logKeys,{qcc:'企查查每日上限',doubao:'豆包每日上限',scene:'用途'});
 
+// Two work areas. Grant, quota and charge mode share one studio record.
+let section='';
+const sections={services:{access:'工作室权限',settings:'服务定价'},billing:{orders:'订单与开票',review:'入网审核',plans:'入网方案',channels:'收款渠道'}};
+function center(el){
+ if(!isOwner())return;
+ const choices=sections[page];
+ if(!Object.hasOwn(choices,section))section=Object.keys(choices)[0];
+ el.innerHTML='<div class="by-switch" role="group" aria-label="'+links[page]+'">'+Object.entries(choices).map(([key,label])=>
+  '<button type="button" aria-pressed="'+(key===section)+'" data-section="'+key+'">'+label+'</button>').join('')+'</div><div id="by-area"></div>';
+ const area=byId('by-area');
+ el.querySelector('.by-switch').onclick=e=>{
+  const key=e.target.closest('button')?.dataset.section;
+  if(!key||busy||key===section||!canLeaveTariff())return;
+  section=key;center(el);
+ };
+ if(section==='access')return serviceSettings(area);
+ if(section==='orders'||section==='settings')return billingSettings(area,section);
+ return admissionSettings(area,section);
+}
 async function serviceSettings(el){
  if(!isOwner())return;
- el.innerHTML='<section class="by-block" id="by-services"><p role="status">读取服务授权…</p></section>';
+ el.innerHTML='<div id="by-services"><p role="status">正在核对服务状态…</p></div>';
  const panel=byId('by-services'),owner=admin;
- let state;
+ let state,wallets,grants;
  const active=()=>owner===admin&&panel.isConnected&&isOwner();
- const lookup=code=>state.grants.find(g=>g.code===code)||{code,qcc:0,doubao:0,usedQcc:0,usedDoubao:0,scenes:[],revision:0};
+ const lookup=code=>grants.get(code)||{code,qcc:0,doubao:0,usedQcc:0,usedDoubao:0,scenes:[],revision:0};
+ const price=k=>state.billing.rates[k==='report'?'risk':k];
+ function usage(id,g,w){
+  const limit=g[id],used=id==='qcc'?g.usedQcc:g.usedDoubao;
+  if(!limit)return badge('未授权','quiet');
+  const keys=id==='qcc'?g.scenes:['doubao'];
+  const paused=keys.filter(k=>price(k)==null),cost=keys.filter(k=>price(k)>0).map(price);
+  const problem=state.readiness[id]!=='ready'?'凭据异常':used>=limit?'今日已用完':
+   paused.length===keys.length?'单价已暂停':!w?'计费状态待刷新':
+   !w.free&&cost.length&&!state.billing.settings.enabled?'计费暂停':
+   !w.free&&cost.length&&!w.confirmed?'待主账号确认单价':
+   !w.free&&cost.length&&w.balance<Math.min(...cost)?'余额不足':
+   !w.free&&cost.length&&w.balance<Math.max(...cost)?'部分查询余额不足':
+   paused.length?paused.length+' 项已暂停':'';
+  return '<b>'+html(used)+' / '+html(limit)+' 次</b><progress value="'+used+'" max="'+limit+'" aria-label="'+providerNames[id]+'今日用量"></progress>'+
+   (problem?badge(problem,'wait'):'<small>'+(id==='qcc'?keys.length+' 项查询':'今日剩余 '+(limit-used)+' 次')+'</small>');
+ }
  function memberList(){
   const q=byId('by-service-find').value.trim().toLowerCase();
   const selected=data.members.filter(m=>!q||[m.code,m.name].join(' ').toLowerCase().includes(q));
-  const usage=(limit,used)=>limit?html(used)+' / '+html(limit)+' 次':badge('未开通','quiet');
-  byId('by-service-rows').innerHTML=table(['工作室','豆包 · 已用 / 每日上限','企查查 · 已用 / 每日上限','获准的企业查询',''],selected.map(m=>{
-   const g=lookup(m.code);
-   return [pair(m.name,m.code+(m.revoked?' · 已解除':m.suspended?' · 已暂停':'')),usage(g.doubao,g.usedDoubao),usage(g.qcc,g.usedQcc),
-    html(g.scenes.map(scene=>sceneNames[scene]).filter(Boolean).join('、')||'—'),
+  byId('by-service-rows').innerHTML=table(['工作室 / 柏应号','豆包 · 今日用量','企查查 · 今日用量','计费方式','可用服务点','操作'],selected.map(m=>{
+   const g=lookup(m.code),w=wallets.get(m.code);
+   return [pair(m.name,m.code)+(m.revoked?badge('已解除','quiet'):m.suspended?badge('已暂停','wait'):''),
+    usage('doubao',g,w),usage('qcc',g,w),w?badge(w.free?'免扣点':'按服务定价',w.free?'done':'quiet'):'待刷新',
+    w?'<b>'+w.balance.toLocaleString('zh-CN')+' 点</b>'+(w.held?'<small>预留 '+w.held+' 点</small>':''):'—',
     '<button class="by-btn" type="button" data-grant="'+html(m.code)+'">管理授权</button>'];
   }));
  }
  function draw(){
   if(!active())return;
   const query=byId('by-service-find')?.value||'';
-  panel.innerHTML='<div class="by-sub"><h2>中台服务凭据</h2>'+badge('仅主管理员')+'</div>'+
-   '<p>请先确认服务商允许跨工作室代理调用。新版工作台默认使用已授权服务，保留已选的自有来源。请求经中台发送给服务商，成员看不到密钥。</p>'+
-   '<div class="by-service-pair">'+Object.entries(providerNames).map(([id,name])=>'<section><div class="by-sub"><h2>'+name+'</h2>'+
-    (state.readiness?.[id]==='unreadable'?badge('凭据无法读取，请核对权限或备份','danger'):state[id]?badge('已保存'):badge('未配置','quiet'))+'</div><p>'+(id==='qcc'?'本地查找免费。日常建档可开通工商基础查询，按需授权模糊搜索、签约核验和客户尽调。风险排查与报告共用有效结果。单价以中台套餐为准。':'仅使用方舟 Agent Plan。图片、合同和票据等识别材料也会经过中台。')+'</p>'+
-    '<div class="by-actions"><button class="by-btn" type="button" data-key="'+id+'">'+(state[id]?'更换':'配置')+name+'</button>'+
-    (state[id]?'<button class="by-btn danger" type="button" data-clear="'+id+'">停用并清除</button>':'')+'</div></section>').join('')+'</div>'+
-   '<div class="by-sub"><h2>工作室用量与权限</h2><input type="search" id="by-service-find" aria-label="筛选工作室" placeholder="工作室名称或柏应号" value="'+html(query)+'"></div>'+
-   '<p>每日按北京时间统计，0 次即关闭。按调用次数限制，实际费用请核对供应商账单。</p><div id="by-service-rows"></div>';
+  grants=new Map(state.grants.map(g=>[g.code,g]));
+  wallets=new Map(state.billing.studios.map(w=>[w.code,w]));
+  const settings=state.billing.settings;
+  const pricing=settings.enabled?'按量计费已启用':'按量计费已暂停';
+  panel.innerHTML='<div class="by-service-pair">'+Object.entries(providerNames).map(([id,name])=>{
+   const broken=state.readiness[id]==='unreadable',configured=state[id];
+   const scopes=Object.keys(settings.costs).filter(k=>price(k)>0);
+   const desc=id==='doubao'?(settings.doubaoPaid?price(id)+' 点 / 次':'免费使用'):(scopes.length?'查询 '+Math.min(...scopes.map(price))+' 点起':'全部查询已暂停');
+   return '<section class="by-provider '+id+'"><div class="by-sub"><h2>'+name+'</h2>'+
+    (broken?badge('凭据无法读取','danger'):configured?badge('凭据已保存','done'):badge('待配置凭据','wait'))+'</div>'+
+    '<strong>'+desc+'</strong><div class="by-sub"><small>'+state.grants.filter(g=>g[id]>0).length+' 家已授权</small>'+
+    '<div class="by-actions"><button class="by-btn" type="button" data-key="'+id+'">'+(configured?'更换':'配置')+name+'</button>'+
+    (configured?'<button class="by-btn danger" type="button" data-clear="'+id+'">停用并清除</button>':'')+'</div></div></section>';
+  }).join('')+'</div><section class="by-block"><div class="by-sub"><h2>工作室用量与权限</h2><input type="search" id="by-service-find" aria-label="筛选工作室" placeholder="工作室名称或柏应号" value="'+html(query)+'"></div>'+
+   '<div class="by-usage-note">'+badge(pricing,settings.enabled?'done':'wait')+'<p>'+(settings.enabled?'工作室主账号确认单价后才扣点。':'收费项目暂停，免费服务和免扣点工作室不受影响。')+'每日用量按北京时间重置。</p>'+
+   '<button type="button" class="by-btn" data-pricing>调整定价</button></div><div id="by-service-rows"></div></section>';
   byId('by-service-find').oninput=memberList;
   memberList();
  }
@@ -374,7 +418,7 @@ async function serviceSettings(el){
   const action=body.action;
   busy=true;
   try{
-   const request=api('/providers',body,true);
+   const request=api('/providers',{...body,serviceCenter:true},true);
    body=undefined;
    const status=await request;
    if(!active())return;
@@ -402,20 +446,19 @@ async function serviceSettings(el){
  function authorize(code){
   const m=data.members.find(member=>member.code===code);
   if(!m)return;
-  const g=lookup(code);
+  const g=lookup(code),w=wallets.get(code);
+  if(!w)return toast('工作室状态已变更，请刷新。',true);
   const limit=id=>'<label>'+providerNames[id]+'每日上限（次）<input type="number" inputmode="numeric" name="'+id+'" step="1" min="0" max="1000" value="'+html(g[id])+'" required '+(!state[id]||m.revoked?'disabled':'')+'></label>';
   const topic=m.revoked?'revokedGrant':!state.qcc&&!state.doubao?'noService':'grant';
-  modal(topic,'管理服务授权','<p>'+html(m.name)+' · '+html(code)+'。每天每项最多 1000 次，填 0 关闭。已用次数当天保留。'+(m.revoked?'工作室已解除，仅可关闭授权。':'')+'</p><form>'+limit('doubao')+limit('qcc')+
+  modal(topic,'管理服务授权','<p>'+html(m.name)+' · '+html(code)+'。每天每项最多 1000 次，填 0 关闭。已用次数当天保留。'+(m.revoked?'工作室已解除，仅可关闭授权。':'')+'</p><form><label>计费方式<select name="mode" '+(m.revoked?'disabled':'')+'><option value="standard">按服务定价</option><option value="free" '+(w.free?'selected':'')+'>免扣点</option></select></label>'+
+   '<small data-mode-hint></small><div class="by-limits">'+limit('doubao')+limit('qcc')+'</div>'+
    '<fieldset id="by-scopes"><legend>企查查允许的查询</legend><p>工商基础查询需提供企业全称。模糊搜索需单独勾选，每页最多 5 家，翻页可能另行收费。风险排查与综合报告单独授权，同一企业可复用有效结果。</p>'+Object.entries(sceneNames).map(([key,label])=>checkbox(key,label,g.scenes.includes(key))).join('')+'</fieldset>'+
-   '<label class="by-check"><input type="checkbox" name="terms">已确认服务商允许向此工作室提供代理调用，知悉可能产生费用。</label>'+
    '<button class="by-btn main" type="submit">保存授权</button></form>');
   const form=dlg.querySelector('form'),scopes=byId('by-scopes');
   function update(){
    const enableQcc=!form.elements.qcc.disabled&&+form.elements.qcc.value>0;
    scopes.disabled=!enableQcc;scopes.hidden=!enableQcc;
-   const granting=enableQcc||(!form.elements.doubao.disabled&&+form.elements.doubao.value>0);
-   form.elements.terms.required=granting;
-   form.elements.terms.closest('label').hidden=!granting;
+   form.querySelector('[data-mode-hint]').textContent=form.elements.mode.value==='free'?'已授权服务由中台承担费用，额度和入网费不变。':'按各项服务定价执行。切回按量收费后需工作室主账号确认单价。';
   }
   form.oninput=update;update();
   form.onsubmit=e=>{
@@ -424,12 +467,15 @@ async function serviceSettings(el){
    const qcc=Number(v.qcc||0),doubao=Number(v.doubao||0);
    const scenes=Object.keys(sceneNames).filter(s=>qcc&&v[s]);
    if(qcc&&!scenes.length)return error(Error('开通企查查时，请至少勾选一项允许的查询。'));
-   void save({action:'grant',code,qcc,doubao,scenes,revision:g.revision});
+   const free=v.mode==='free',change=!m.revoked&&free!==w.free;
+   if(change&&!confirm('确认将「'+m.name+'」调整为'+(free?'免扣点？调用费用由中台承担。':'按服务定价？工作室主账号需重新确认收费。')))return;
+   void save({action:'grant',code,qcc,doubao,scenes,revision:g.revision,...(change?{billing:{free,revision:w.revision}}:{})});
   };
  }
  panel.onclick=e=>{
   const button=e.target.closest('button');if(!button||busy||!active())return;
   const {key,clear,grant}=button.dataset;
+  if(button.hasAttribute('data-pricing'))return el.parentNode.querySelector('[data-section=settings]').click();
   if(key)return credentials(key);
   if(grant)return authorize(grant);
   if(clear){
@@ -438,7 +484,7 @@ async function serviceSettings(el){
   }
  };
  try{
-  state=await api('/providers',{action:'status'},true);
+  state=await api('/providers',{action:'status',serviceCenter:true},true);
   draw();
  }catch(e){if(active())panel.textContent='无法读取服务配置，请检查中台版本和权限。'}
 }
@@ -450,9 +496,11 @@ async function render(){
  byId('by-time').textContent='更新于 '+datestr(data.now);
  if(page==='overview')el.innerHTML=overview();
  else if(page==='accounts')el.innerHTML=accounts();
- else if(page==='billing')await billingSettings(el);
- else if(page==='admission')await admissionSettings(el);
- else if(page==='services')await serviceSettings(el);
+ else if(page==='billing'||page==='services')await center(el);
+ else if(page==='templates'&&isOwner()){
+  el.innerHTML='<div id="by-templates"></div>';
+  await templatePanel({root:byId('by-templates'),request:body=>api('/templates',body,true),html,notify:toast,isOwner:isOwner()});
+ }
  else if(page==='releases'){
   if(!isOwner())return;
   el.innerHTML='<section class="by-block"><h2>工作台与应用</h2><p>首次为工作台启用 OTA 前，请通过线下可信渠道核对本网络的签名公钥指纹。变更信任根时需要重新核实。</p><div id="by-release"></div></section>';
@@ -565,7 +613,7 @@ async function updateActive(){
 setInterval(updateActive,60000);
 document.addEventListener('visibilitychange',updateActive);
 
-async function admissionSettings(el){
+async function admissionSettings(el,tab){
  if(!isOwner())return;
  el.innerHTML='<section class="by-block by-admit"><p role="status">正在核对开通设置…</p></section>';
  const panel=el.firstChild,who=admin;
@@ -609,22 +657,6 @@ async function admissionSettings(el){
    void send({action:'channel',channel:key,enabled,credentials},true);
   };
  }
- async function lookup(id){
-  try{
-   const r=await api('/admission',{action:'lookup',id},true);
-   if(!live())return;
-   const care=r.until&&r.status==='paid';
-   modal('admission','核对入网订单','<div class="by-admit"><b>'+html(r.name)+'　'+html(r.code)+'</b><p>'+html(titles[r.channel])+' · '+money(r.amountCents)+' · '+html(rows[r.status])+'</p><small>订单号　'+html(r.id)+'</small><small>渠道交易号　'+html(r.transaction||'待支付平台核对')+'</small>'+
-    (r.until?'<p>服务期至 '+datestr(r.until)+'</p>':'')+(care?'<details><summary>延长服务期或登记已完成的全额退款</summary><p>仅用于售后。补偿月份不会扣款。退款须先在支付渠道完成，登记后停止新业务，已有项目仍可履约。</p>'+
-    field('months','补偿月数','1','type="number" min="1" max="12"')+'<button class="by-btn" data-service="extend">免费延长</button>'+
-    field('txn','全额退款完成后，填入原渠道交易号')+'<button class="by-btn danger" data-service="refunded">登记已全额退款</button></details>':'')+'</div>');
-   for(const b of dlg.querySelectorAll('[data-service]'))b.onclick=()=>{
-    const kind=b.dataset.service,months=Number(dlg.querySelector('[name=months]').value);
-    if(!confirm(kind==='extend'?'确认免费延长 '+months+' 个月？':'已在支付平台核实全额退款成功？本操作只登记并停止新业务，不能发起退款。'))return;
-    void send({action:'aftercare',id:r.id,until:r.until,kind,confirm:true,months,transaction:dlg.querySelector('[name=txn]').value},true);
-   };
-  }catch(e){if(live())error(e)}
- }
  async function inspect(id){
   try{
    const data=await api('/admission',{action:'inspect',id},true);
@@ -637,19 +669,22 @@ async function admissionSettings(el){
  function draw(){
   panel.innerHTML='<div class="ad-head"><h2>协作网络</h2>'+(state.sandbox?badge('隔离测试环境','wait'):'')+badge(({free:'免费开通',invite:'仅限邀请',paid:'按方案收费'})[state.mode],'done')+'</div>'+
    '<p>已有成员保持原有权限。自助模式下，新成员先审核再开通，原号恢复不收费。独立工作台始终可用。</p>'+
-   '<h3>身份审核 · '+state.pending.length+'</h3>'+ (state.pending.length?table(['公开名称','类型','提交时间','操作'],state.pending.map(r=>[html(r.name),r.kind==='personal'?'个人':'企业 / 组织',datestr(r.created),'<button class="by-btn" data-inspect="'+r.id+'">查看材料</button>'])):'<p>没有待审申请</p>')+
-   '<h3>收款渠道</h3><div class="ad-gates">'+Object.entries(titles).map(([key,title])=>{
+   '<div data-pane="review"><h3>身份审核 · '+state.pending.length+'</h3>'+ (state.pending.length?table(['公开名称','类型','提交时间','操作'],state.pending.map(r=>[html(r.name),r.kind==='personal'?'个人':'企业 / 组织',datestr(r.created),'<button class="by-btn" data-inspect="'+r.id+'">查看材料</button>'])):'<p>没有待审申请</p>')+'</div>'+
+   '<div data-pane="channels"><h3>收款渠道</h3><div class="ad-gates">'+Object.entries(titles).map(([key,title])=>{
     const row=state.channels.find(c=>c.channel===key);
     return '<button type="button" class="by-btn" data-gate="'+key+'">'+title+badge(!row?'配置':row.enabled?'已启用':'已停用',row?.enabled?'done':'quiet')+'</button>';
-   }).join('')+'</div><p>仅保存凭据不会扣款。请先完成平台签约、商品配置与验收。停用后仍可核验原订单。</p>'+
-   '<form id="ad-settings"><h3>开通方式</h3><div class="ad-options">'+[['invite','仅限邀请'],['free','免费开通'],['paid','按方案收费']].map(([mode,text])=>'<label class="ad-check"><input type="radio" name="mode" value="'+mode+'" '+(state.mode===mode?'checked':'')+'>'+text+'</label>').join('')+'</div>'+
-   '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。网页按折后价收费。启用服务计费后，移动端在折后价上增加 20% 并计入渠道佣金。请核对「账单与开票 → 服务定价」的佣金。商店实价须与对应商品一致，不会自动修改。未绑定商品或未填写实价时，该商店的加价方案不可用。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
-   '<h3>资料识别与支持</h3><label class="ad-check"><input type="checkbox" name="ocr" '+(state.ocr?'checked':'')+'>允许用户单独同意后，用中台豆包提取证件名称</label><p>每天最多 100 次，每份工作台身份最多 3 次。请先配置豆包并核准资料处理范围。</p><div class="ad-contact">'+field('email','反馈邮箱',state.support.email,'type="email" required')+field('feishu','飞书联系链接（选填）',state.support.feishu,'type="url"')+'</div><button class="by-btn main">保存开通设置</button></form>'+
-   '<h3>最近订单</h3><p>遇到异常请凭订单号到对应商户平台核实。不要让用户再次付款。这里只展示最近 100 笔。</p><div class="by-actions"><input id="ad-lookup" aria-label="入网订单号" placeholder="粘贴完整订单号" maxlength="32"><button class="by-btn" data-look="">核对订单</button></div>'+table(['订单号','名称 / 柏应号','渠道','周期','金额','时间','状态'],state.orders.map(r=>['<button class="by-btn" data-look="'+html(r.id)+'">'+html(r.id)+'</button>',pair(r.name,r.code),titles[r.channel],r.months+' 个月',money(r.amountCents),datestr(r.created),badge(rows[r.status],r.status==='paid'?'done':'wait')]));
-  for(const b of panel.querySelectorAll('[data-look]'))b.onclick=()=>lookup(b.dataset.look||byId('ad-lookup').value.trim());
+   }).join('')+'</div><p>仅保存凭据不会扣款。请先完成平台签约、商品配置与验收。停用后仍可核验原订单。</p></div>'+
+   '<form id="ad-settings" data-pane="plans"><h3>开通方式</h3><div class="ad-options">'+[['invite','仅限邀请'],['free','免费开通'],['paid','按方案收费']].map(([mode,text])=>'<label class="ad-check"><input type="radio" name="mode" value="'+mode+'" '+(state.mode===mode?'checked':'')+'>'+text+'</label>').join('')+'</div>'+
+   '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。网页按折后价收费。启用服务计费后，移动端在折后价上增加 20% 并计入渠道佣金。请核对「服务与计费 → 服务定价」的佣金。商店实价须与对应商品一致，不会自动修改。未绑定商品或未填写实价时，该商店的加价方案不可用。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
+   '<h3>资料识别与支持</h3><label class="ad-check"><input type="checkbox" name="ocr" '+(state.ocr?'checked':'')+'>允许用户单独同意后，用中台豆包提取证件名称</label><p>每天最多 100 次，每份工作台身份最多 3 次。请先配置豆包并核准资料处理范围。</p><div class="ad-contact">'+field('email','反馈邮箱',state.support.email,'type="email" required')+field('feishu','飞书联系链接（选填）',state.support.feishu,'type="url"')+'</div><button class="by-btn main">保存开通设置</button></form>';
+  for(const item of panel.querySelectorAll('[data-pane]'))item.hidden=item.dataset.pane!==tab;
+  const review=byId('by-body').querySelector('[data-section=review]');
+  review.textContent='入网审核'+(state.pending.length?' · '+state.pending.length:'');
   for(const b of panel.querySelectorAll('[data-gate]'))b.onclick=()=>merchant(b.dataset.gate);
   for(const b of panel.querySelectorAll('[data-inspect]'))b.onclick=()=>inspect(b.dataset.inspect);
   const f=panel.querySelector('form'),plans=byId('ad-plans');
+  f.oninput=()=>{f.dataset.dirty=''};
+  f.addEventListener('click',e=>{if(e.target.closest('#ad-add,[data-remove]'))f.dataset.dirty=''});
   const boxes=()=>[...plans.querySelectorAll('fieldset')];
   function prices(){
    for(const box of boxes()){
@@ -674,7 +709,7 @@ async function admissionSettings(el){
 }
 
 // Same owner-only admission API, separate views for service billing and collaboration settlements.
-async function billingSettings(el){
+async function billingSettings(el,tab){
  if(!isOwner())return;
  el.innerHTML='<section class="by-block by-billing"><p role="status">正在核对服务账单…</p></section>';
  const panel=el.firstChild,who=admin;
@@ -683,8 +718,8 @@ async function billingSettings(el){
  const channels={wechat:'https://pay.wechatpay.cn/',alipay:'https://channelinvoice.alipay.com/'};
  const statuses={ordered:'待核验',paid:'已支付',refunded:'已退款',closed:'已关闭'};
  const invoiceStates={none:'未申请',requested:'待开票',returned:'已退回',issued:'已开票',store:'平台开票'};
- const tabs={orders:'订单记录',studios:'工作室计费',settings:'服务定价'};
- let current,tab='orders',query={filter:'',invoiceOnly:false,page:0},studioFilter='';
+ const titles=title,rows=statuses;
+ let current,query={filter:'',invoiceOnly:false,page:0};
  const points=n=>n.toLocaleString('zh-CN')+' 点';
  const field=(name,label,value='',attrs='')=>'<label>'+label+'<input name="'+name+'" value="'+html(value)+'" '+attrs+'></label>';
  const button=(key,value,text,primary=false)=>'<button type="button" class="by-btn'+(primary?' main':'')+'" data-'+key+'="'+html(value)+'">'+text+'</button>';
@@ -710,21 +745,21 @@ async function billingSettings(el){
  function get(q){return send({action:'billing',...q})}
  function draw(){
   const on=current.settings.enabled;
-  panel.innerHTML='<div class="bb-head"><div class="bb-tabs">'+Object.entries(tabs).map(([t,label])=>
-   '<button class="by-btn" aria-pressed="'+(t===tab)+'" data-section="'+t+'">'+label+'</button>').join('')+'</div>'+
-   badge(on?'按量计费已启用':'按量计费已暂停',on?'done':'quiet')+'</div><div class="bb-view"></div>';
-  for(const b of panel.querySelectorAll('[data-section]'))b.onclick=()=>{
-   if(busy||b.dataset.section===tab||!canLeaveTariff())return;
-   tab=b.dataset.section;draw();
-  };
+  panel.innerHTML='<div class="bb-view"></div>';
   const view=panel.querySelector('.bb-view');
-  if(tab==='orders')orders(view);
-  else if(tab==='studios')studios(view);
-  else tariff(view);
+  if(tab==='orders'){
+   const review=byId('by-body').querySelector('[data-section=review]');
+   review.textContent='入网审核'+(current.reviews?' · '+current.reviews:'');
+   orders(view);
+  }
+  else{
+   tariff(view);
+   view.querySelector('h2').insertAdjacentHTML('beforeend',' '+badge(on?'按量计费已启用':'按量计费已暂停',on?'done':'wait'));
+  }
  }
  function orders(view){
-  view.innerHTML='<form class="bb-search"><input aria-label="订单查询" name="term" placeholder="完整订单号、渠道交易号或柏应号" maxlength="256" value="'+html(query.filter)+'">'+
-   checkbox('pending','只看待开票',query.invoiceOnly)+'<button class="by-btn main">查询订单</button>'+button('clear','','清除')+'</form>'+
+  view.innerHTML='<h2>入网费与服务点充值</h2><form class="bb-search"><input aria-label="订单查询" name="term" placeholder="完整订单号、渠道交易号或柏应号" maxlength="256" value="'+html(query.filter)+'">'+
+   checkbox('pending','只看待开票'+(current.invoices?' · '+current.invoices:''),query.invoiceOnly)+'<button class="by-btn main">查询订单</button>'+button('clear','','清除')+'</form>'+
    table(['订单号 / 时间','工作室','项目','支付渠道','金额','支付状态','发票','操作'],current.orders.map(r=>[
     pair(r.id,datestr(r.created)),pair(r.name||'待接入',r.code),pair(type(r),r.kind==='credits'?points(r.points):r.title),
     html(title[r.channel]),'<b class="bb-money">'+money(r.amountCents)+'</b>',badge(statuses[r.status],r.status==='paid'?'done':'quiet'),
@@ -772,7 +807,9 @@ async function billingSettings(el){
     '<button class="by-btn main">登记已开票</button><button class="by-btn" type="button" data-return>退回补充</button></form>':'')+
    (refund?'<details><summary>登记全额退款</summary><p>只登记已完成的渠道退款，并收回 '+points(o.points)+'。不会向用户转账。余额不足时请联系财务。</p>'+
     '<form>'+field('transaction','输入原渠道交易号核对','','required maxlength="256" autocomplete="off"')+'<button class="by-btn danger">登记已全额退款</button></form></details>':'')+
-   (o.kind==='membership'&&o.status==='paid'?'<p>入网售后请在「入网与支付」凭订单号办理。</p>':'')+'</div>');
+   (o.kind==='membership'&&o.status==='paid'?'<button type="button" class="by-btn" data-care>入网售后</button>':'')+'</div>');
+  const care=dlg.querySelector('[data-care]');
+  if(care)care.onclick=()=>lookup(o.id);
   const form=dlg.querySelector('form');
   if(requested){
    const finish=issued=>{
@@ -792,26 +829,31 @@ async function billingSettings(el){
     void send({action:'billingRefund',id:o.id,transaction,confirmed:true},'已登记全额退款');
   };
  }
- function studios(view){
-  view.innerHTML='<div class="by-sub"><h2>工作室服务点</h2><input type="search" aria-label="筛选计费工作室" value="'+html(studioFilter)+'" placeholder="工作室名称或柏应号"></div>'+
-   '<p>工作室默认遵循「服务定价」。设为免扣点后，已授权的豆包、企查查都不扣点。入网费、已有余额和每日限额保持不变。</p><div class="bb-members"></div>';
-  const search=view.querySelector('input'),list=view.querySelector('.bb-members');
-  function drawMembers(){
-   studioFilter=search.value;
-   const term=studioFilter.trim().toLowerCase();
-   const members=current.studios.filter(s=>(s.name+' '+s.code).toLowerCase().includes(term));
-   list.innerHTML=table(['工作室 / 柏应号','计费方式','可用服务点','预留服务点','操作'],members.map(s=>[
-    pair(s.name,s.code),badge(s.free?'免扣点':'按服务定价',s.free?'quiet':'done'),points(s.balance),points(s.held),
-    button('free',s.code,s.free?'按服务定价':'设为免扣点')]));
-   for(const b of list.querySelectorAll('[data-free]'))b.onclick=()=>{
-    const studio=members.find(m=>m.code===b.dataset.free);
-    if(!studio||busy)return;
-    const {name,code,revision,free}=studio;
-    if(confirm('确认将「'+name+'」('+code+') '+(free?'改为按服务定价？收费项目需主账号确认单价后才扣点。':'设为免扣点？调用费用将由中台承担。')))
-      void send({action:'billingFree',code,revision,free:!free},'工作室计费方式已更新');
+ async function lookup(id){
+  try{
+   const r=await api('/admission',{action:'lookup',id},true);
+   if(!live())return;
+   const care=r.until&&r.status==='paid';
+   modal('admission','核对入网订单','<div class="by-admit"><b>'+html(r.name)+'　'+html(r.code)+'</b><p>'+html(titles[r.channel])+' · '+money(r.amountCents)+' · '+html(rows[r.status])+'</p><small>订单号　'+html(r.id)+'</small><small>渠道交易号　'+html(r.transaction||'待支付平台核对')+'</small>'+
+    (r.until?'<p>服务期至 '+datestr(r.until)+'</p>':'')+(care?'<details><summary>延长服务期或登记已完成的全额退款</summary><p>仅用于售后。补偿月份不会扣款。退款须先在支付渠道完成，登记后停止新业务，已有项目仍可履约。</p>'+
+    field('months','补偿月数','1','type="number" min="1" max="12"')+'<button class="by-btn" data-service="extend">免费延长</button>'+
+    field('txn','全额退款完成后，填入原渠道交易号')+'<button class="by-btn danger" data-service="refunded">登记已全额退款</button></details>':'')+'</div>');
+   for(const b of dlg.querySelectorAll('[data-service]'))b.onclick=()=>{
+    const kind=b.dataset.service,months=Number(dlg.querySelector('[name=months]').value);
+    if(!confirm(kind==='extend'?'确认免费延长 '+months+' 个月？':'已在支付平台核实全额退款成功？本操作只登记并停止新业务，不能发起退款。'))return;
+    void aftercare({action:'aftercare',id:r.id,until:r.until,kind,confirm:true,months,transaction:dlg.querySelector('[name=txn]').value});
    };
-  }
-  search.oninput=drawMembers;drawMembers();
+  }catch(e){if(live())error(e)}
+ }
+ async function aftercare(body){
+  if(busy||!live())return;
+  busy=true;
+  try{
+   await api('/admission',body,true);
+   if(!live())return;
+   dlg.close();toast('入网售后已更新');
+  }catch(e){if(live())error(e);return}finally{busy=false}
+  await get(query);
  }
  function tariff(view){
   const settings=current.settings;
@@ -826,15 +868,13 @@ async function billingSettings(el){
    '<output></output>'+button('remove','','移除')+'</div><div class="bb-grid">'+
    Object.entries(stores).map(([id,name])=>field(id,name+' 商品 ID',p[id],'maxlength="128"')+
     input(id+'Cents',name+' 商店实价（元）',p[id+'Cents']?p[id+'Cents']/100:'','min=".01" step=".01"')).join('')+'</div></fieldset>';
-  view.innerHTML='<form id="by-tariff"><section><h2>服务用量定价</h2><p>网页充值 1 元兑换 100 点，服务点不过期。启用前须核实官方价格和跨工作室商用许可，未获授权的服务不可勾选。</p>'+
+  view.innerHTML='<form id="by-tariff"><section><h2>服务用量定价</h2><p>网页充值 1 元兑换 100 点，服务点不过期。调价后，工作室主账号须重新确认单价。</p>'+
    '<div class="bb-doubao"><div class="bb-choice">'+checkbox('doubaoPaid','豆包按次扣点',settings.doubaoPaid===true)+'<span role="status"></span></div>'+
-   '<p>默认免费，已获授权的工作室可直接使用，仍受每日额度限制。收费与否都需遵守服务商的授权范围。</p>'+
+   '<p>默认免费，已获授权的工作室可直接使用，仍受每日额度限制。</p>'+
    '<div class="bb-paid-fields">'+input('doubao','每次成功调用扣点',settings.doubao,'required min="1" max="1000000" step="1"')+
-   checkbox('doubaoAuthorized','已取得豆包跨工作室有偿服务许可',settings.doubaoAuthorized)+
-   '<small>确认有偿许可后再开启收费。任务可能多次调用，工作室主账号确认单价后才会扣点。</small></div></div>'+
+   '<small>任务可能多次调用，工作室主账号确认单价后才会扣点。</small></div></div>'+
    '<h3>企查查</h3><p>填写实际套餐的人民币单价，留空暂停该项。按成本加 20% 后向上取整到 1 点。风险排查和报告共用查询结果。</p>'+
    '<div class="bb-costs">'+costs.map(k=>'<div>'+input(k,sceneNames[k]+'（元/'+(k==='fuzzy'?'页':'次')+'）',scaled(settings.costs[k],10000),'step=".0001" min=".0001" max="1000"')+'<output></output></div>').join('')+'</div>'+
-   checkbox('qccAuthorized','已核对企查查价格，已获跨工作室有偿服务许可',settings.qccAuthorized)+
    '</section>'+
    '<section><h2>移动端佣金与加价</h2><p>同时影响充值和入网。移动价 = 网页价 × 1.2 ÷（1 − 佣金率），向上取整到分。根据实际渠道协议填写，留空关闭该端，0 表示无佣金。只显示参考下限，不会更改商店商品。</p>'+
    '<div class="bb-grid">'+Object.entries(places).map(([id,name])=>input(id,name+' 佣金（%）',scaled(settings.fees[id],100),'min="0" max="60" step=".01"')).join('')+'</div></section>'+
@@ -851,8 +891,6 @@ async function billingSettings(el){
    const paid=form.elements.doubaoPaid.checked;
    form.querySelector('.bb-paid-fields').hidden=!paid;
    form.elements.doubao.disabled=!paid;
-   form.elements.doubaoAuthorized.disabled=!paid;
-   form.elements.doubaoAuthorized.required=paid;
    form.querySelector('.bb-choice [role=status]').textContent=!paid?'免费':form.elements.enabled.checked?'按次收费':'计费暂停';
    for(const k of costs){
     const field=form.elements[k],cost=price(k,10000);
@@ -878,14 +916,14 @@ async function billingSettings(el){
   };
   form.onsubmit=e=>{
    e.preventDefault();
-   const doubaoPaid=form.elements.doubaoPaid.checked,qccAuthorized=form.elements.qccAuthorized.checked;
-   const hasPaid=doubaoPaid||qccAuthorized&&costs.some(k=>price(k,10000)!=null);
+   const doubaoPaid=form.elements.doubaoPaid.checked;
+   const hasPaid=doubaoPaid||costs.some(k=>price(k,10000)!=null);
    const enabled=form.elements.enabled.checked&&hasPaid;
    const doubao=doubaoPaid?Number(value('doubao')):settings.doubao;
    const notice=!doubaoPaid?'豆包免费。':enabled?'豆包每次成功调用扣 '+points(doubao)+'。':'豆包收费已选，计费暂停期间普通工作室无法调用。';
    const effect=enabled?'保存后收费项目需主账号确认单价。':!hasPaid?'没有收费项目，将暂停计费和充值。':'暂停计费和充值，保留已付款订单。';
    if(!confirm(notice+effect+'确认保存定价并更新移动端报价？'))return;
-   void send({action:'billingSettings',revision:settings.revision,enabled,qccAuthorized,doubaoPaid,doubaoAuthorized:doubaoPaid&&form.elements.doubaoAuthorized.checked,
+   void send({action:'billingSettings',revision:settings.revision,enabled,doubaoPaid,
     costs:Object.fromEntries(costs.map(k=>[k,price(k,10000)])),doubao,fees:fees(),
     plans:plans().map(box=>({id:box.dataset.pack,title:value('title',box),points:Number(value('points',box)),
       apple:value('apple',box),appleCents:price('appleCents',100,box)||0,huawei:value('huawei',box),huaweiCents:price('huaweiCents',100,box)||0}))
@@ -894,4 +932,166 @@ async function billingSettings(el){
   preview();
  }
  await get(query);
+}
+
+// Hub contract library. Document data lives only in this view and on the hub.
+async function templatePanel({root,request,html,notify,isOwner}){
+ if(!isOwner){root.innerHTML='<p class="by-blank">请由主管理员管理合同模板。</p>';return}
+ const q=selector=>root.querySelector(selector);
+ const button=(text,action,kind='')=>'<button type="button" class="by-btn '+kind+'" data-tpl="'+action+'">'+text+'</button>';
+ const label=role=>role==='通用'?role:'我方'+role;
+ const fileIcon='<svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.65" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 0v6h6M8 12h7M8 16h5"/></svg>';
+ const party={name:'单位名称',taxId:'税号',address:'注册地址',phone:'开票电话',bank:'开户银行',bankAccount:'银行账号',representative:'签约代表',mailAddress:'邮寄地址',contactName:'收件人',contactPhone:'联系手机',email:'邮箱',postcode:'邮编'};
+ const bindings=[['','手工填写'],...['partyA','partyB'].flatMap(p=>Object.entries(party).map(([k,v])=>[p+'.'+k,(p==='partyA'?'甲方':'乙方')+' · '+v])),['project.name','项目名称'],['contract.name','合同名称'],['contract.bodyNumber','合同正文编号'],['contract.signDate','签约日期'],
+  ...Object.entries({gross:'含税总价',net:'不含税总价',grossUpper:'含税大写',netUpper:'不含税大写',taxRate:'税率（含 %）',depositRate:'首款比例（含 %）',deposit:'首款金额',depositUpper:'首款大写',balanceRate:'尾款比例（含 %）',balance:'尾款金额',balanceUpper:'尾款大写'}).map(([k,v])=>['finance.'+k,v])];
+ const busy=on=>{root.inert=on;root.setAttribute('aria-busy',String(on))};
+ let items=[],role='',query='',draft,mark,working=false,dirty=false;
+ root.innerHTML='<section class="by-block tpl-library"><div class="tpl-heading"><div><h2>共享模板库 <span data-count></span></h2><p>已接入的工作室可在「合同 → 模板库」同步。每次只新增版本，保留本地模板和历史合同。</p></div>'+
+  button('＋ 上传模板','upload','main')+'</div><div class="tpl-search"><div>'+['','甲方','乙方','通用'].map(r=>'<button type="button" data-role="'+r+'" aria-pressed="'+(!r)+'">'+(r?label(r):'全部')+'</button>').join('')+'</div><input type="search" placeholder="搜索模板名称" aria-label="搜索模板名称"></div><div class="tpl-list" aria-live="polite"><p role="status">正在加载模板…</p></div></section>'+
+  '<input type="file" hidden accept=".docx" aria-label="选择 Word 模板"><dialog class="tpl-editor" aria-labelledby="tpl-title"></dialog>';
+ const dialog=q('.tpl-editor'),file=q('input[type="file"]');
+ function display(){
+  const list=items.filter(item=>(!role||role===item.role)&&item.name.toLocaleLowerCase().includes(query));
+  q('[data-count]').textContent=items.filter(i=>i.enabled).length+' 份已发布';
+  q('.tpl-list').innerHTML=list.length?list.map(item=>'<article data-id="'+html(item.id)+'"><span class="tpl-file">'+fileIcon+'</span><div class="tpl-identity"><h3>'+html(item.name)+'</h3><small>'+label(item.role)+' · v'+item.revision+' · '+html(datestr(item.updated))+'</small></div>'+
+   '<div class="tpl-fieldcount"><strong>'+item.fieldCount+'</strong> 个待填项<small>'+item.boundCount+' 项可自动带入</small></div>'+
+   '<span class="tpl-state'+(item.enabled?'':' off')+'">'+(item.enabled?'已发布':'已停用')+'</span><div class="tpl-actions">'+button('查看与编辑','edit')+button(item.enabled?'停用':'重新发布','toggle','tpl-link')+'</div></article>').join(''):
+   '<div class="by-blank">'+(items.length?'没有符合条件的模板。':'上传一份 .docx 文件，选择我方角色并核对待填项后发布。')+'</div>';
+ }
+ function diagnostic(text){
+  if(dialog.open)q('.tpl-warning').textContent=text;
+  else notify(text,true);
+ }
+ async function run(task){
+  if(working)return;
+  working=true;busy(true);if(dialog.open)dialog.inert=true;
+  try{await task()}catch(e){diagnostic(e.message)}
+  finally{working=false;busy(false);dialog.inert=false}
+ }
+ function preview(){
+  const spans=new Map();
+  draft.fields.forEach((f,i)=>{
+   const key=f.part+':'+f.paragraph;
+   if(!spans.has(key))spans.set(key,[]);
+   spans.get(key).push({...f,i});
+  });
+  q('.tpl-preview').innerHTML=draft.info.paragraphs.map((p,n)=>{
+   if(!p.text.trim()&&!spans.has(p.part+':'+p.index))return '';
+   let position=0,out='';
+   for(const f of (spans.get(p.part+':'+p.index)||[]).sort((a,b)=>a.start-b.start)){
+    out+=html(p.text.slice(position,f.start))+'<mark data-mark="'+f.i+'" title="'+html(f.label)+'">'+html(f.original)+'</mark>';position=f.start+f.original.length;
+   }
+   return '<p data-para="'+n+'">'+out+html(p.text.slice(position))+'</p>';
+  }).join('');
+ }
+ function fields(){
+  mark=null;q('[data-tpl="add"]').disabled=true;
+  q('[data-field-count]').textContent=draft.fields.length;
+  q('.tpl-fields').innerHTML=draft.fields.length?draft.fields.map((f,i)=>'<div data-field="'+i+'"><div><button type="button" class="tpl-locate" data-tpl="locate" title="定位原文">'+(i+1)+'  ·  '+html(f.original.slice(0,48))+'</button>'+
+    button('移除','remove','tpl-link')+'</div><input aria-label="第 '+(i+1)+' 项名称" maxlength="80" data-prop="label" value="'+html(f.label)+'" placeholder="填写字段名称"><select aria-label="第 '+(i+1)+' 项来源" data-prop="binding">'+
+    bindings.map(([key,title])=>'<option value="'+key+'"'+(f.binding===key?' selected':'')+'>'+title+'</option>').join('')+'</select></div>').join(''):
+   '<p>尚未设置待填项。选中原文中的占位文字，点击「设为待填项」。</p>';
+  preview();
+ }
+ function focusField(index,source){
+  for(const el of dialog.querySelectorAll('.tpl-current'))el.classList.remove('tpl-current');
+  const row=q('[data-field="'+index+'"]'),anchor=q('[data-mark="'+index+'"]');
+  row?.classList.add('tpl-current');anchor?.classList.add('tpl-current');
+  (source?anchor:row)?.scrollIntoView({block:'center'});
+ }
+ function edit(){
+  dialog.innerHTML='<div class="tpl-heading"><div><h2 id="tpl-title">'+(draft.id?'编辑合同模板':'发布合同模板')+'</h2><p>核对原文与待填项。发布前请移除真实签章、账号及客户信息。</p></div>'+button('关闭','close')+'</div>'+
+   '<div class="tpl-meta"><label>模板名称<input required maxlength="80" value="'+html(draft.name)+'" data-name></label><label>适用角色<select data-side>'+['甲方','乙方','通用'].map(r=>'<option value="'+r+'"'+(r===draft.role?' selected':'')+'>'+label(r)+'</option>').join('')+'</select></label>'+button('替换 Word','replace')+'</div>'+
+   '<div class="tpl-body"><div><div class="tpl-heading"><strong>原文定位</strong>'+button('设为待填项','add')+'</div><p>拖选单段文字新增字段，点击高亮查看填写来源。</p><div class="tpl-preview" tabindex="0"></div></div>'+
+   '<div><div class="tpl-heading"><strong>待填项 · <span data-field-count></span></strong></div><p>设置显示名称和来源。金额比例自带百分号。</p><div class="tpl-fields"></div></div></div>'+
+   '<div class="tpl-foot"><div><p class="tpl-warning" role="alert"></p><small>'+(draft.enabled?'已接入的工作室可同步此版本。':'保存后仍为停用状态，重新发布后方可同步。')+'</small></div>'+button(!draft.enabled?'保存修改':draft.id?'保存并发布新版':'确认发布','save','main')+'</div>';
+  fields();
+  if(!dialog.open&&root.isConnected)dialog.showModal();
+ }
+ function close(){dialog.close();dialog.innerHTML='';draft=null;mark=null;dirty=false}
+ function discard(){if(!working&&(!dirty||confirm('放弃本次未保存的修改？')))close()}
+ dialog.oncancel=e=>{e.preventDefault();discard()};
+ function selection(){
+  const s=window.getSelection();
+  const p=(s?.anchorNode?.nodeType===1?s.anchorNode:s?.anchorNode?.parentElement)?.closest('[data-para]');
+  if(!p||!dialog.contains(p)||!p.contains(s.focusNode)||s.isCollapsed){mark=null;q('[data-tpl="add"]').disabled=true;return}
+  const range=s.getRangeAt(0),before=range.cloneRange();before.selectNodeContents(p);before.setEnd(range.startContainer,range.startOffset);
+  const para=draft.info.paragraphs[Number(p.dataset.para)],original=range.toString(),start=before.toString().length;
+  mark={part:para.part,paragraph:para.index,start,original};q('[data-tpl="add"]').disabled=!original.length;
+ }
+ dialog.onpointerup=e=>{if(e.target.closest('.tpl-preview'))selection()};
+ dialog.onkeyup=e=>{if(e.target.closest('.tpl-preview'))selection()};
+ dialog.oninput=e=>{
+  dirty=true;
+  if(e.target.hasAttribute('data-name'))draft.name=e.target.value;
+  if(e.target.hasAttribute('data-side'))draft.role=e.target.value;
+  if(e.target.dataset.prop)draft.fields[Number(e.target.closest('[data-field]').dataset.field)][e.target.dataset.prop]=e.target.value;
+ };
+ q('.tpl-search input').oninput=e=>{query=e.target.value.trim().toLocaleLowerCase();display()};
+ file.onchange=()=>{
+  const picked=file.files[0];file.value='';if(!picked)return;
+  if(!/\.docx$/i.test(picked.name)||picked.size>4194304)return diagnostic('请选择 4 MB 以内的 .docx 模板。');
+  void run(async()=>{
+   const content=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+    reader.onerror=()=>reject(Error('文件读取失败，请重新选择。'));reader.readAsDataURL(picked);
+   });
+   const result=await request({action:'inspect',content});
+   draft={...(dialog.open?draft:{name:picked.name.slice(0,-5).slice(0,80),role:'甲方',enabled:true}),content,...result};
+   dirty=true;edit();
+  });
+ };
+ root.onclick=e=>{
+  if(working)return;
+  const b=e.target.closest('button'),anchor=e.target.closest('[data-mark]');
+  if(anchor&&!window.getSelection()?.toString())return focusField(anchor.dataset.mark,false);
+  if(!b)return;
+  if(b.hasAttribute('data-role')){
+   role=b.dataset.role;
+   for(const el of root.querySelectorAll('[data-role]'))el.setAttribute('aria-pressed',String(el===b));
+   display();return;
+  }
+  const action=b.dataset.tpl,item=items.find(t=>t.id===b.closest('article')?.dataset.id);
+  if(action==='close')return discard();
+  if(action==='upload'||action==='replace'){
+   if(action==='upload'||confirm('替换将按新文件重新识别待填项，保存后生效。是否继续？'))file.click();
+   return;
+  }
+  if(action==='locate'||action==='remove'){
+   const index=Number(b.closest('[data-field]').dataset.field);
+   if(action==='locate')return focusField(index,true);
+   draft.fields.splice(index,1);dirty=true;fields();return;
+  }
+  if(action==='add'&&mark){
+   if(draft.fields.length>=200||mark.original.length>4000)return diagnostic('最多 200 个待填项，每项最多 4000 字。');
+   if(draft.fields.some(f=>f.part===mark.part&&f.paragraph===mark.paragraph&&f.start<mark.start+mark.original.length&&mark.start<f.start+f.original.length))
+    return diagnostic('选区与已有待填项重叠，请重新选择。');
+   draft.fields.push({...mark,id:crypto.randomUUID(),binding:'',label:'待填写（'+(draft.fields.length+1)+'）',enabled:true});
+   dirty=true;fields();focusField(draft.fields.length-1,false);q('.tpl-warning').textContent='';return;
+  }
+  if(action==='edit')return void run(async()=>{
+   const details=await request({action:'detail',id:item.id,revision:item.revision});
+   draft={...item,...details};dirty=false;edit();
+  });
+  if(action==='toggle'){
+   const note=item.enabled?'停用后将不再向工作室提供此模板，已同步的副本保留。':'重新发布后，已接入的工作室可同步此模板。';
+   if(confirm('「'+item.name+'」'+note+'是否继续？'))void run(async()=>{
+    ({items}=await request({action:'enable',id:item.id,revision:item.revision,enabled:!item.enabled}));
+    display();notify(item.enabled?'已停止分发此模板。':'模板已重新发布。');
+   });
+   return;
+  }
+  if(action==='save'){
+   const {id,revision,enabled,name,role:side,content,fields:values}=draft;
+   if(!name.trim()||values.some(f=>!f.label.trim()))return diagnostic('请填写模板名称和每个待填项的名称。');
+   if(!values.length&&!confirm('此模板尚无待填项，仍要保存吗？'))return;
+   void run(async()=>{
+    ({items}=await request({action:'save',id,revision,enabled,name,role:side,content,fields:values}));
+    close();display();notify(enabled?'模板已发布，工作室可在合同模板库同步。':'已保存，模板仍处于停用状态。');
+   });
+  }
+ };
+ try{({items}=await request({action:'list'}));display()}
+ catch(e){q('.tpl-list').innerHTML='<p role="alert">'+html(e.message)+'</p>'}
 }

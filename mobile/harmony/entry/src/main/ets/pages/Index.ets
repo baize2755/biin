@@ -1639,6 +1639,21 @@ struct Index {
   }
 
   @Builder
+  productLinks() {
+    Row() {
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+        Text('关于柏应').fontSize(15).fontColor($r('app.color.accent')).textAlign(TextAlign.Center)
+      }.layoutWeight(1).constraintSize({ minHeight: 48 }).accessibilityText('关于柏应')
+        .onClick(() => { router.pushUrl({ url: 'pages/ProductInfo' }); })
+      Divider().vertical(true).height(16).color($r('app.color.contract_line'))
+      Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+        Text('隐私政策').fontSize(15).fontColor($r('app.color.accent')).textAlign(TextAlign.Center)
+      }.layoutWeight(1).constraintSize({ minHeight: 48 }).accessibilityText('隐私政策')
+        .onClick(() => { router.pushUrl({ url: 'pages/ProductInfo', params: { privacy: true } }); })
+    }.width('100%').constraintSize({ maxWidth: 420 }).margin({ top: 12 })
+  }
+
+  @Builder
   loginView() {
     Scroll(this.loginScroller) {
       Column() {
@@ -1673,6 +1688,7 @@ struct Index {
             .constraintSize({ minHeight: 48 }).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
             .enabled(this.ready && !this.busy).onClick(() => { this.unlock(); })
         }
+        this.productLinks()
       }.width('100%').constraintSize({ maxWidth: 480 }).padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT, bottom: this.safeBottom + 28 })
     }.width('100%').height('100%').align(Alignment.Top)
   }
@@ -2230,6 +2246,7 @@ struct Index {
         LedgerMenuRow({ title: '帮助与反馈', subtitle: '使用咨询、问题反馈与商务合作', leadingIcon: $r('sys.symbol.doc_text'),
           onChoose: () => { router.pushUrl({ url: 'pages/NetworkEnrollment', params: { support: true } }); } })
       }.width('100%').borderRadius(20).clip(true)
+      this.productLinks()
     }
   }
   @Builder
