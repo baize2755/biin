@@ -2,6 +2,7 @@
   "src": [
     "pages/Index",
     "pages/SetupGuide",
+    "pages/ProductInfo",
     "pages/Leads",
     "pages/Workbench",
     "pages/Contracts",

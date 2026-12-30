@@ -93,7 +93,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await admin.locator('input[name=password]').fill(pw);
  await admin.locator('input[name=check]').fill(pw);
  await click(admin,'开通并登录');
- await click(admin,'服务授权');
+ await click(admin,'服务与计费');
  const form=admin.locator('#by-dialog');
  async function setKey(provider,key,second){
   await click(admin,'配置'+provider);
@@ -108,7 +108,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(admin,'管理授权');
  await form.locator('[name=qcc]').fill('3');
  await form.locator('[name=doubao]').fill('1');
- await form.locator('[name=terms]').check();
+ assert.equal(await form.locator('[name=terms]').count(),0);
  await click(form,'保存授权');
  await wait(form,'开通企查查时，请至少勾选一项允许的查询。');
  for(const [id,purpose] of Object.entries({search:'工商基础查询',fuzzy:'企业模糊搜索',verify:'企业信息核验',identity:'客户身份识别',risk:'合作风险排查',report:'综合调查报告'})){
@@ -215,8 +215,8 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(dialog,'改用企业模糊搜索');
  assert.equal(await dialog.getByLabel('企业搜索词').inputValue(),'示例映像');
  assert.equal(await dialog.getByRole('button',{name:'确认查询'}).isDisabled(),true);
- await ask();
- await dialog.getByText(/未授权|授权已变更/).waitFor();
+ await dialog.getByText(/未获授权或定价已暂停/).waitFor();
+ assert.equal(await dialog.getByRole('checkbox').count(),0);assert.ok(await dialog.getByRole('button',{name:'确认查询'}).isDisabled());
  assert.deepEqual(queries,[]);
  await dialog.getByLabel('查询用途').selectOption('search');
  await dialog.getByLabel('企业全称',{exact:true}).fill(company.name);
@@ -224,8 +224,8 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await wait(dialog,company.name);
  await click(dialog,'填写核验资料');
  assert.equal(await dialog.getByLabel('统一社会信用代码').inputValue(),company.creditCode);
- await ask();
- await dialog.locator('[role=alert]').waitFor();
+ await dialog.getByText(/未获授权或定价已暂停/).waitFor();
+ assert.ok(await dialog.getByRole('button',{name:'确认查询'}).isDisabled());
  assert.deepEqual(queries,['search']);
  await dialog.getByLabel('查询用途').selectOption('identity');
  await wait(dialog,'本工作室使用中台服务免扣点');
@@ -321,7 +321,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(admin,'管理授权');
  await form.locator('[name=qcc]').fill('4');
  await form.locator('[name=verify]').check();
- await form.locator('[name=terms]').check();
+ assert.equal(await form.locator('[name=terms]').count(),0);
  await click(form,'保存授权');
  await form.waitFor({state:'hidden'});
  await click(opc,'公司与设置');
@@ -352,7 +352,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await form.locator('[name=qcc]').fill('7');
  await form.locator('[name=fuzzy]').check();
  assert.equal(await form.locator('[name=search]').isChecked(),false);
- await form.locator('[name=terms]').check();
+ assert.equal(await form.locator('[name=terms]').count(),0);
  await click(form,'保存授权');
  await form.waitFor({state:'hidden'});
  await opc.evaluate(()=>window.filmledger.opc('/providers',{action:'source',provider:'qcc',source:'hub',confirmed:true}));
@@ -367,8 +367,8 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await checkIcon();
  await click(lead,'核查企业');
  await dialog.getByLabel('企业全称',{exact:true}).fill(company.name);
- await ask();
- await dialog.getByText(/未授权|授权已变更/).waitFor();
+ await dialog.getByText(/未获授权或定价已暂停/).waitFor();
+ assert.equal(await dialog.getByRole('checkbox').count(),0);assert.ok(await dialog.getByRole('button',{name:'确认查询'}).isDisabled());
  await dialog.getByLabel('本地查找').fill('示例映像');
  await click(dialog,'改用企业模糊搜索');
  const keyword=dialog.getByLabel('企业搜索词'),cards=dialog.locator('.qcc-result article');
@@ -401,7 +401,7 @@ test('Chromium · 工作台查询和中台服务授权、限额及撤权', {time
  await click(cards.nth(1),'填写核验资料');
  assert.equal(await dialog.getByLabel('企业全称',{exact:true}).inputValue(),'示例映像香港有限公司');
  assert.equal(await dialog.getByLabel('统一社会信用代码').inputValue(),'');
- assert.equal(await dialog.getByRole('checkbox').isChecked(),false);
+ assert.equal(await dialog.getByRole('checkbox').count(),0);
  await dialog.getByLabel('查询用途').selectOption('fuzzy');
  await ask();
  await dialog.getByText(/复用已有结果/).waitFor();

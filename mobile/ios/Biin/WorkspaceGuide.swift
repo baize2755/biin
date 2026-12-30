@@ -5,6 +5,7 @@ struct WorkspaceGuide: View {
     let topic: GuideTopic
     let client: NativeClient?
     var ready = false
+    var offline: (title: String, attention: String, steps: String)? = nil
     @State private var presented = false
     @Environment(\.scenePhase) private var phase
 
@@ -17,10 +18,10 @@ struct WorkspaceGuide: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .accessibilityLabel("\(topic.guidance.title)使用提示")
+        .accessibilityLabel("\((offline ?? topic.guidance).title)使用提示")
         .accessibilityIdentifier("native-guide-\(topic.rawValue)")
         .sheet(isPresented: $presented) {
-            GuideSheet(topic: topic, client: client)
+            GuideSheet(topic: topic, client: offline == nil ? client : nil, info: offline ?? topic.guidance)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .opacity(phase == .active ? 1 : 0)
@@ -39,6 +40,7 @@ struct WorkspaceGuide: View {
 private struct GuideSheet: View {
     let topic: GuideTopic
     let client: NativeClient?
+    let info: (title: String, attention: String, steps: String)
     @Environment(\.dismiss) private var dismiss
     @State private var canAsk = false
     @State private var asking = false
@@ -49,7 +51,6 @@ private struct GuideSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    let info = topic.guidance
                     paragraph("注意事项", icon: "lightbulb", text: info.attention)
                     paragraph("操作指引", icon: "list.bullet", text: info.steps)
                     if !advice.isEmpty {
@@ -80,7 +81,7 @@ private struct GuideSheet: View {
                 .frame(maxWidth: 620, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
-            .navigationTitle(topic.guidance.title + "提示")
+            .navigationTitle(info.title + "提示")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

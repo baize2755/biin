@@ -43,7 +43,7 @@ test('柏应 · 审核、付费、开通与老用户直达',{timeout:165000},asy
  await ops.goto(hub.issueSetup());
  for(const [k,v] of [['运营账号','owner'],['设置密码',firstOwnerForm.password],['再次输入密码',firstOwnerForm.password]])await ops.getByLabel(k,{exact:true}).fill(v);
  await btn(ops,'开通并登录').click();
- await btn(ops,'入网与支付').click();
+ await btn(ops,'入网与订单').click();await btn(ops,'入网方案').click();
  await ops.getByLabel('反馈邮箱').fill('help@example.invalid');
  await ops.getByLabel('按方案收费').check();
  await btn(ops,'保存开通设置').click();
@@ -71,7 +71,7 @@ test('柏应 · 审核、付费、开通与老用户直达',{timeout:165000},asy
  await page.locator('.en-agree input').check();
  await btn(page,'提交审核').click();
  await btn(page,'查看进度').waitFor();
- await btn(ops,'刷新').click();await btn(ops,'查看材料').click();await btn(ops,'审核通过').click();
+ await ops.locator('[data-section=review]').click();await btn(ops,'查看材料').click();await btn(ops,'审核通过').click();
  await ops.getByText('没有待审申请').waitFor();
  await btn(page,'查看进度').click();await page.locator('.en-price').last().click();
  await shoot(page,'checkout');

@@ -104,7 +104,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
     if(body.revision!==cfg.revision)fail('设置已更新，请刷新。',409);
     const next=settings(body);
     billing.validatePlans(next.plans);
-    if(next.ocr&&!canRecognize())fail('请先在服务授权配置豆包并核实使用许可，或关闭自动识别。',409);
+    if(next.ocr&&!canRecognize())fail('请先在「服务与计费」配置豆包，或关闭自动识别。',409);
     next.revision=cfg.revision+1;
     if(next.mode==='paid'&&!available().length)fail('请先配置并启用至少一种支付渠道。');
     run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify(next));

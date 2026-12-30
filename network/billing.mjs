@@ -7,7 +7,7 @@ const stores=['apple','huawei'];
 const prices=['search','fuzzy','identity','verify','risk'];
 const labels={search:'企业工商信息',fuzzy:'企业模糊搜索',identity:'客户身份识别',verify:'企业信息核验',risk:'综合风险排查',doubao:'豆包助手'};
 const initial={
-  revision:0,enabled:false,qccAuthorized:false,doubaoAuthorized:false,doubaoPaid:false,
+  revision:0,enabled:false,doubaoPaid:false,
   costs:{search:2000,fuzzy:1000,identity:30000,verify:10000,risk:60000},doubao:10,
   fees:{android:null,ios:null,harmony:null},
   plans:[1000,5000,10000].map(points=>({id:'points-'+points,title:points+' 服务点',points,apple:'',huawei:'',appleCents:0,huaweiCents:0}))
@@ -17,8 +17,8 @@ const conflict=message=>fail(message,409);
 const ceiling=(a,b)=>Math.ceil(a/b);
 const sandbox=process.env.BIIN_STORE_SANDBOX==='1';
 function rates(cfg){
-  const value={doubao:!cfg.doubaoPaid?0:cfg.doubaoAuthorized?cfg.doubao:null};
-  for(const k of prices)value[k]=cfg.qccAuthorized&&cfg.costs[k]!=null?ceiling(cfg.costs[k]*12,1000):null;
+  const value={doubao:cfg.doubaoPaid?cfg.doubao:0};
+  for(const k of prices)value[k]=cfg.costs[k]!=null?ceiling(cfg.costs[k]*12,1000):null;
   return value;
 }
 export function mobilePrice(cents,fee){
@@ -26,9 +26,9 @@ export function mobilePrice(cents,fee){
 }
 function parse(body,previous){
   if(body.revision!==previous.revision)conflict('服务单价已更新，请刷新后核对。');
-  const {enabled,qccAuthorized,doubaoAuthorized,doubaoPaid=previous.doubaoPaid}=body;
+  const {enabled,doubaoPaid=previous.doubaoPaid}=body;
   if(typeof doubaoPaid!=='boolean')fail('请核对豆包收费方式。');
-  if([enabled,qccAuthorized,doubaoAuthorized].some(x=>typeof x!=='boolean'))fail('请核对收费方式与服务商授权。');
+  if(typeof enabled!=='boolean')fail('请核对收费方式。');
   const costs={},fees={};
   for(const k of prices)costs[k]=obj(body.costs)[k]===null?null:number(body.costs[k],labels[k]+'成本',1,10000000);
   for(const k of ['ios','harmony','android'])fees[k]=obj(body.fees)[k]===null?null:number(body.fees[k],'渠道费率',0,6000);
@@ -48,9 +48,8 @@ function parse(body,previous){
     }
     return plan;
   });
-  if(enabled&&doubaoPaid&&!doubaoAuthorized)fail('开启豆包扣点前，请核对并确认商用许可。');
-  if(enabled&&!doubaoPaid&&!(qccAuthorized&&Object.values(costs).some(Boolean)))fail('请先核实可用于对外服务的供应商授权与定价。');
-  return {enabled,revision:previous.revision+1,qccAuthorized,doubaoAuthorized,doubaoPaid,costs,fees,plans,doubao:number(body.doubao,'单次豆包点数',1,1000000)};
+  if(enabled&&!doubaoPaid&&!Object.values(costs).some(Boolean))fail('请至少设置一个收费项目的价格。');
+  return {enabled,revision:previous.revision+1,doubaoPaid,costs,fees,plans,doubao:number(body.doubao,'单次豆包点数',1,1000000)};
 }
 function validateIds(a,b){
   for(const k of stores){
@@ -94,7 +93,11 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
   // No old supplier or wallet flag implies consent to charge for Doubao.
   const settings=()=>{
     const saved=get("SELECT value FROM config WHERE key='service-billing'");
-    return saved?{doubaoPaid:false,...JSON.parse(saved.value)}:initial;
+    if(!saved)return initial;
+    // Older consoles stored supplier declarations alongside the actual price switches.
+    // Discard the declarations without enabling billing or resetting any paused items.
+    const {qccAuthorized,doubaoAuthorized,...prices}=JSON.parse(saved.value);
+    return {doubaoPaid:false,...prices};
   };
   const wallet=code=>get('SELECT * FROM by_wallet WHERE code=?',code)||{total:0,revision:0,free:0,accepted:-1};
   const ensure=code=>run('INSERT OR IGNORE INTO by_wallet(code) VALUES(?)',code);
@@ -107,9 +110,8 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     run('DELETE FROM by_hold WHERE created<?',Date.now()-300000);
   }
   cleanup();
-  function summary(code,cfg=settings()){
-    const w=wallet(code),h=held(code),pricing=rates(cfg);
-    const grants=get('SELECT qcc,doubao,scenes FROM by_grants WHERE code=?',code);
+  function quote(cfg,grants){
+    const pricing=rates(cfg);
     if(!grants?.doubao)pricing.doubao=null;
     const scenes=grants?.qcc?JSON.parse(grants.scenes):[];
     for(const k of prices)if(!scenes.includes(k)&&!(k==='risk'&&scenes.includes('report')))pricing[k]=null;
@@ -118,6 +120,11 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     // Changing daily limits or adding free Doubao does not change the paid scope.
     const scope=['doubao',...prices].reduce((mask,k,i)=>pricing[k]>0?mask+2**i:mask,0);
     const revision=cfg.revision*64+scope;
+    return {pricing,scope,revision};
+  }
+  function summary(code,cfg=settings()){
+    const w=wallet(code),h=held(code);
+    const {pricing,scope,revision}=quote(cfg,get('SELECT qcc,doubao,scenes FROM by_grants WHERE code=?',code));
     const paidAccess=cfg.enabled&&!w.free&&scope!==0;
     return {code,enabled:cfg.enabled,paidAccess,free:!!w.free,balance:w.total-h,held:h,revision,
       accepted:w.accepted===revision,rates:pricing};
@@ -133,7 +140,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     cleanup();
     const k=scene==='report'?'risk':scene;
     const s=summary(code);
-    if(!Object.hasOwn(s.rates,k)||s.rates[k]==null)conflict('该项服务暂未开放，请联系运营方核对服务商授权和价格。');
+    if(!Object.hasOwn(s.rates,k)||s.rates[k]==null)conflict('该查询未获授权或已暂停定价，请联系运营方。');
     // Only an explicit zero is free. Missing rates and missing grants stay blocked.
     if(s.free||s.rates[k]===0)return null;
     if(!s.enabled)conflict('企业服务计费尚未启用，请联系运营方。');
@@ -326,7 +333,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       // Old membership checkout quotes must be reloaded when a commission changes.
       const admission=config();
       run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify({...admission,revision:admission.revision+1}));
-      log('billing.pricing',{revision:next.revision,enabled:next.enabled,qcc:next.qccAuthorized,doubao:next.doubaoAuthorized,doubaoPaid:next.doubaoPaid,rates:rates(next),fees:next.fees});
+      log('billing.pricing',{revision:next.revision,enabled:next.enabled,doubaoPaid:next.doubaoPaid,rates:rates(next),fees:next.fees});
     }else if(body.action==='billingFree'){
       const code=memberCode(body.code);
       if(!member(code)||typeof body.free!=='boolean'||wallet(code).revision!==body.revision)conflict('请刷新工作室及计费模式。');
@@ -354,15 +361,18 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       const note=str(body.note??'','结果说明',160,!body.issued);
       run('UPDATE by_invoice SET status=?,number=?,note=?,details=NULL WHERE id=?',status,num,note,id);
       log('invoice.'+status,{id});
-    }else if(body.action!=='billing')fail('未知账单操作。');
+    }else if(!['billing','serviceCenter'].includes(body.action))fail('未知账单操作。');
     cleanup();
     const cfg=settings();
     const studios=all(`SELECT m.code,json_extract(m.profile,'$.name') name,coalesce(w.free,0) free,
-      coalesce(w.revision,0) revision,coalesce(w.total,0)-coalesce(h.n,0) balance,coalesce(h.n,0) held
-      FROM members m LEFT JOIN by_wallet w ON m.code=w.code LEFT JOIN
+      g.qcc,g.doubao,g.scenes,coalesce(w.accepted,-1) accepted,coalesce(w.revision,0) revision,coalesce(w.total,0)-coalesce(h.n,0) balance,coalesce(h.n,0) held
+      FROM members m LEFT JOIN by_grants g ON g.code=m.code LEFT JOIN by_wallet w ON m.code=w.code LEFT JOIN
       (SELECT code,sum(points) n FROM by_hold GROUP BY code) h ON m.code=h.code
-      ORDER BY m.created DESC`).map(r=>({...r,free:!!r.free}));
-    return {settings:cfg,rates:rates(cfg),studios,...history(body)};
+      ORDER BY m.created DESC`).map(({accepted,qcc,doubao,scenes,...r})=>({...r,free:!!r.free,confirmed:accepted===quote(cfg,{qcc,doubao,scenes}).revision}));
+    if(body.action==='serviceCenter')return {settings:cfg,rates:rates(cfg),studios};
+    return {settings:cfg,rates:rates(cfg),studios,...history(body),
+      reviews:get("SELECT count(*) n FROM by_enrollment WHERE status='review'").n,
+      invoices:get("SELECT count(*) n FROM by_invoice WHERE status='requested'").n};
   }
   return {admin,serve,settings,summary,reserve,settle,validatePlans:plans=>validateIds(settings().plans,plans)};
 }

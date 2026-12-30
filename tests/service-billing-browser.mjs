@@ -76,17 +76,17 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  assert.equal(await wallet.locator('.sb-rates').getByText('暂未开放').count(),5);
  await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));
  await shot(work,'web-doubao-free');
- await click(ops,'账单与开票');
+ await click(ops,'服务与计费');
  await click(ops,'服务定价');
  const form=ops.locator('#by-tariff');
  const paid=form.locator('[name=doubaoPaid]'),permission=form.locator('[name=doubaoAuthorized]');
  assert.equal(await paid.isChecked(),false);
  assert.equal(await permission.isVisible(),false);
- assert.equal(await permission.isDisabled(),true);
+ assert.equal(await permission.count(),0);
  await form.locator('.bb-choice').getByText('免费').waitFor();
  if(process.env.BIIN_BILLING_SHOTS)await ops.locator('#by-toast').waitFor({state:'hidden'});
  await shot(ops,'hub-doubao-free');
- await form.locator('[name=qccAuthorized]').check();
+ assert.equal(await form.locator('[name=qccAuthorized]').count(),0);
  await form.locator('[name=android]').fill('0');
  await form.locator('[name=ios]').fill('30');
  await form.locator('[name=enabled]').check();
@@ -151,7 +151,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await wallet.locator('.sb-consent input').check();
  await click(wallet,'提交开票申请');
  await wallet.getByText('开票中').waitFor();
- await click(ops,'订单记录');await ops.locator('.bb-search [name=pending]').check();await click(ops,'查询订单');
+ await click(ops,'入网与订单');await ops.locator('.bb-search [name=pending]').check();await click(ops,'查询订单');
  await button(ops,'办理开票').waitFor();
  assert.equal((await ops.content()).includes('test@example.invalid'),false);
  await ops.locator('#by-toast').waitFor({state:'hidden'});
@@ -185,10 +185,28 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await dialog.getByLabel('输入原渠道交易号核对').fill('demo'+charges.at(-1).id);
  await click(dialog,'登记已全额退款');await dialog.waitFor({state:'hidden'});
  await click(wallet,'刷新账单');await wallet.getByText('1,000',{exact:true}).waitFor();
- await click(ops,'工作室计费');await click(ops,'设为免扣点');await button(ops,'按服务定价').waitFor();
+ await click(ops,'服务与计费');
+ const mode=async value=>{
+  await click(ops,'管理授权');
+  await dialog.locator('[name=mode]').selectOption(value);
+  await click(dialog,'保存授权');await dialog.waitFor({state:'hidden'});
+  await ops.locator('#by-service-rows').getByText(value==='free'?'免扣点':'按服务定价',{exact:true}).first().waitFor();
+ };
+ // A concurrent fee-mode update must roll back the quota change too.
+ await click(ops,'管理授权');
+ const before=hub.providers.admin({action:'status'},'test').grants.find(g=>g.code===code);
+ const studio=hub.enrollment.admin({action:'billing'},'test').studios.find(w=>w.code===code);
+ await dialog.locator('[name=mode]').selectOption('free');
+ await dialog.locator('[name=doubao]').fill('123');
+ hub.enrollment.admin({action:'billingFree',code,free:false,revision:studio.revision},'test');
+ await click(dialog,'保存授权');
+ await dialog.getByText(/请刷新工作室及计费模式/).waitFor();
+ assert.deepEqual(hub.providers.admin({action:'status'},'test').grants.find(g=>g.code===code),before);
+ await click(dialog,'×');await Promise.all([ops.waitForResponse(r=>r.url().endsWith('/admin/providers')),click(ops,'刷新')]);
+ await mode('free');
  await click(wallet,'刷新账单');await wallet.getByText(/服务免扣点/).waitFor();
  assert.equal(await button(wallet,'充值服务点').count(),0);
- await click(ops,'按服务定价');await button(ops,'设为免扣点').waitFor();
+ await mode('standard');
  await click(ops,'服务定价');
  const savePrice=async()=>{
   const old=await form.elementHandle();
@@ -196,9 +214,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
   await old.waitForElementState('hidden');
  };
  await paid.check();
- await permission.waitFor();
- assert.ok(await permission.evaluate(e=>e.required&&!e.validity.valid));
- await permission.check();
+ assert.equal(await permission.count(),0);
  await form.locator('[name=doubao]').fill('15');
  await savePrice();
  assert.equal(await paid.isChecked(),true);
@@ -206,7 +222,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await wallet.locator('.sb-rates').getByText('15 点 / 次').waitFor();
  await button(wallet,'同意以上单价并启用扣点').waitFor();
  await paid.uncheck();await savePrice();
- assert.equal(await permission.isChecked(),false);
+ assert.equal(await permission.count(),0);
  assert.equal(await form.locator('[name=enabled]').isChecked(),true);
  await click(wallet,'刷新账单');
  await wallet.locator('.sb-rates').getByText('免费').waitFor();
@@ -214,7 +230,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await ops.locator('#by-toast').waitFor({state:'hidden'});
  await ops.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
  await shot(ops,'hub-pricing');await narrow(ops,320);
- await click(ops,'订单记录');await narrow(ops,390);
+ await click(ops,'入网与订单');await narrow(ops,390);
  // Synthetic membership fixture isolates the read-only inclusive VAT preview.
  await ops.setViewportSize({width:1440,height:960});
  await ops.route(origin+'/admin/admission',async route=>{

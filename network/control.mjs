@@ -344,6 +344,15 @@ export function createControl({hub,upgrade,get,all,run,commit,audit,invitation,d
       audit('ops:'+s.username,'admin-logout',{});return reply(200,{ok:true});
     }
     if(!post&&p==='/admin/state')return reply(200,state(s));
+    if(post&&p==='/admin/templates'){
+      if(s.role!=='owner')forbidden();
+      const body=await json(req,7*1024*1024);
+      return reply(200,commit(()=>{
+        const latest=session(req);
+        if(!latest||latest.role!=='owner'||latest.key!==s.key)forbidden();
+        return hub.templates.admin(body,latest.username);
+      }));
+    }
     if(post&&p==='/admin/admission'){
       if(s.role!=='owner')forbidden();
       const body=await json(req,65536);
@@ -359,7 +368,17 @@ export function createControl({hub,upgrade,get,all,run,commit,audit,invitation,d
       return reply(200,commit(()=>{
         const latest=session(req);
         if(!latest||latest.role!=='owner')forbidden();
-        return hub.providers.admin(body,latest.username);
+        const result=hub.providers.admin(body,latest.username);
+        // A single owner transaction covers quota, scope and an optional billing
+        // change. A stale wallet revision must also roll back the grant.
+        if(body.action==='grant'&&Object.hasOwn(body,'billing')){
+          const {free,revision}=body.billing||{};
+          hub.enrollment.admin({action:'billingFree',code:body.code,free,revision},latest.username);
+        }
+        if(body.serviceCenter===true){
+          result.billing=hub.enrollment.billing.admin({action:'serviceCenter'},latest.username);
+        }
+        return result;
       }));
     }
     if(post&&p==='/admin/command'){

@@ -132,15 +132,16 @@ final class TodayHeader extends LinearLayout {
         else loadCity(city, false);
     }
 
-    static LayerDrawable dawn(MainActivity host) {
+    static LayerDrawable dawn(android.content.Context host) {
+        int canvas = host.getColor(R.color.canvas);
         GradientDrawable sky = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{host.getColor(R.color.dawn_start), host.getColor(R.color.dawn_end)});
         GradientDrawable mist = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{host.canvas, host.canvas & 0xffffff, host.canvas});
+                new int[]{canvas, canvas & 0xffffff, canvas});
         LayerDrawable layer = new LayerDrawable(new GradientDrawable[]{sky, mist});
         for (int i = 0; i < 2; i++) {
             layer.setLayerGravity(i, Gravity.TOP | Gravity.FILL_HORIZONTAL);
-            layer.setLayerHeight(i, host.dp(305));
+            layer.setLayerHeight(i, Math.round(305 * host.getResources().getDisplayMetrics().density));
         }
         return layer;
     }

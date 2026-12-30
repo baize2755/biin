@@ -121,8 +121,8 @@
 .bw-home .bw-bar button:hover span{color:#26396d}
 .bw-home .bw-bar strong{font-family:Inter,Arial,sans-serif;font-size:min(21px,calc(152cqw / var(--chars)));white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.025em;line-height:1.2}
 .bw-home .bw-bar em{font-style:normal;font-size:.74em;margin-right:.14em}
-.bw-home .bw-flows button{color:#087868}
-.bw-home .bw-flows button+button{color:#374ea6}
+.bw-home .bw-flows button{color:var(--biin-income)}
+.bw-home .bw-flows button+button{color:var(--biin-violet)}
 .bw-home .bw-flows button span{font-size:15px;color:inherit;font-weight:550}
 .bw-flows span svg{width:20px;height:20px;stroke-width:2.2}
 .bw-home .bw-flows strong{font-size:min(35px,calc(152cqw / var(--chars)))}

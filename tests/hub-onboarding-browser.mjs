@@ -327,9 +327,9 @@ test('Chromium · 柏应中台 HTTPS 私密开通、刷新、退出和再次登�
     await button('详情').click();
     await help('协作单详情');
     await button('×').click();
-    await button('服务授权').click();
+    await button('服务与计费').click();
     await button('配置企查查').waitFor();
-    await help('服务授权');
+    await help('服务与计费');
     await page.locator('[data-grant="' + first.code + '"]').click();
     assert.match(await help('管理服务授权'), /尚未配置/);
     await button('×').click();

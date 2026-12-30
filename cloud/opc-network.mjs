@@ -46,7 +46,7 @@ async function hubRequest(origin,route,op,envelope){
  const local=url.protocol==='http:';
  const probe=route==='/health';
  // Timeouts bound a single attempt. Never replay a chargeable or mutating operation.
- const large=['cost','costFile','finance'].includes(op)||op==='providers'&&envelope?.data?.action==='use';
+ const large=['cost','costFile','finance'].includes(op)||op==='providers'&&['use','templates'].includes(envelope?.data?.action);
  const timeout=op==='enroll'||op==='providers'&&envelope?.data?.action==='billing'?50000:large?240000:op==='releases/file'?60000:12500;
  const options={agent:false,method:probe?'GET':'POST',headers:probe?{}:{'content-type':'application/json'},signal:AbortSignal.timeout(timeout)};
  if(local&&!(Number(url.port)>1023))fail('本机柏应须使用独立端口。');
@@ -526,7 +526,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
    if(Buffer.byteLength(JSON.stringify(envelope))>12*1024*1024)fail('中台单次传输上限为 12 MB，请分批选择。',413);
    try{
      const result=await remote(c.origin,'providers',envelope);
-     if(identity!==providerIdentity()||(data.action==='grants'&&result?.grants?.code!==c.code)||
+     if(identity!==providerIdentity()||(data.action==='templates'&&result?.code!==c.code)||(data.action==='grants'&&result?.grants?.code!==c.code)||
         (data.action==='billing'&&['status','invoice','accept'].includes(data.request.action)&&result?.code!==c.code))
        fail('柏应号与当前授权不一致，请重新核对接入身份。',403);
      return result;

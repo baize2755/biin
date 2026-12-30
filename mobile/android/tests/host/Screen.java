@@ -24,7 +24,7 @@ import static org.junit.Assert.assertTrue;
 final class Screen {
     private final View root;
 
-    Screen(MainActivity activity) {
+    Screen(android.app.Activity activity) {
         root = activity.findViewById(android.R.id.content);
         assertNotNull(root);
     }
@@ -203,9 +203,12 @@ final class Screen {
                 canvas.translate((width - w) / 2f, (height - h) / 2f);
                 decor.draw(canvas);
             }
-            Path output = Files.createDirectories(Path.of(directory)).resolve(name + ".png");
+            // Export directly from the native bitmap for forms that only accept JPEG.
+            boolean jpg = name.endsWith(".jpg");
+            Path output = Files.createDirectories(Path.of(directory)).resolve(jpg ? name : name + ".png");
             try (var stream = Files.newOutputStream(output)) {
-                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream));
+                assertTrue(bitmap.compress(jpg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG,
+                        jpg ? 96 : 100, stream));
             }
         } catch (IOException failure) {
             throw new AssertionError(failure);

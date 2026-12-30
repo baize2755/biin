@@ -20,7 +20,7 @@ function priceText(status:Service,scene:Scene){
  const tariff=status.source==='hub'&&status.billing;
  if(tariff){
   const points=tariff.rates[scene==='report'?'risk':scene];
-  if(points==null)return '此项暂未开放，请联系中台运营方。';
+  if(points==null)return '此项未获授权或定价已暂停，请联系运营方核对「服务与计费」。';
   if(tariff.free)return '本工作室使用中台服务免扣点';
   if(!tariff.enabled)return '计费服务已暂停，请联系中台运营方。';
   return points+' 点 / '+(scene==='fuzzy'?'页':'次')+' · '+(tariff.accepted?'可用 '+tariff.balance+' 点':'请主账号在「服务点与订单」确认单价');
@@ -180,7 +180,9 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
   ...localNames.filter(n=>n?.toLowerCase().includes(match)),
   ...localBrands.filter(b=>b.brand.toLowerCase().includes(match)).map(b=>b.company)
  ])).filter(Boolean).slice(0,5):[];
- const configured=status?.source==='hub'?!status.problem:status?.configured;
+ const tariff=status?.source==='hub'?status.billing:undefined;
+ const closed=!!tariff&&tariff.rates[scene==='report'?'risk':scene]==null;
+ const configured=status?.source==='hub'?!status.problem&&!closed:status?.configured;
  const page=result?.pageIndex??1;
  const via=status?.source==='hub'?'通过柏应中台':'使用工作台自有凭据';
  return <dialog ref={dialog} className="qcc-dialog" data-biin-panel="company-query" aria-label="企业查询" onCancel={e=>{e.stopPropagation();e.preventDefault();if(!lock.current)close()}}>
@@ -215,7 +217,7 @@ function CompanyDialog({scene:initial,keyword='',creditCode='',localNames=[],loc
       <span>{fuzzy?'同意'+via+'向企查查提交搜索词，查询第 1 页':'已核对企业全称，同意'+via+'调用企查查'}{scene==='verify'&&'，由'+(status.source==='hub'?'中台':'本工作台')+'核对信用代码'}，{status.source==='hub'&&status.billing?.free?'本工作室免扣点。':'本次查询可能收费。'}</span>
      </label>
      <small>优先复用 24 小时内的有效结果，最多调用一次。</small>
-    </div>:status?<p>{status.problem||'请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。'}</p>:!error&&<p>正在读取服务来源…</p>}
+    </div>:status?(status.problem||!closed)&&<p>{status.problem||'请在「公司与设置 → 企业核验与服务来源」配置企查查或选择中台授权。'}</p>:!error&&<p>正在读取服务来源…</p>}
     <button type="submit" className="qcc-query" disabled={!confirmed||!configured||query.length<2||query.length>160}><Search size={16}/>{pending?'正在查询…':'确认查询'}</button>
    </fieldset>
   </form>

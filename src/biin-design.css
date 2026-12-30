@@ -1,12 +1,18 @@
-/* Shared workspace and desktop renderer. The star never floats over a field. */
-.app-shell,.biin-star-panel{--biin-indigo:#354da4;--biin-mint:#08786d;--biin-wash:linear-gradient(112deg,#eeeefe 0%,#edf6fc 49%,#e1f6f0 100%)}
+/* Shared workspace and desktop palette. Native dialogs and portal content may sit outside .app-shell. */
+:root{
+ --biin-ink:#192d47;--biin-copy:#445875;--biin-muted:#526584;
+ --biin-indigo:#354da4;--biin-hover:#293e8b;--biin-focus:#5368c4;--biin-violet:#5945a6;--biin-income:#23599d;
+ --biin-pale:#edf1ff;--biin-selected:#dfe6ff;--biin-tint:#f5f7fd;
+ --biin-line:#dde4f2;--biin-edge:#c5d1ed
+}
+.app-shell,.biin-star-panel{--biin-wash:linear-gradient(112deg,#eeeefe 0%,#edf6fc 49%,#e1f6f0 100%)}
 .app-shell .main-shell{background:linear-gradient(105deg,#ebeffb 0%,#eaf6f6 100%) top / 100% 185px no-repeat,var(--bg)}
 .app-shell .topbar{background:rgba(255,255,255,.96)}
 body button.biin-star-trigger{display:inline-grid;place-items:center;align-self:center;vertical-align:middle;flex:none;width:44px;height:44px;min-width:44px;min-height:44px;cursor:pointer;border-radius:50%;border:0;background:transparent;padding:0;box-shadow:none}
 body button.biin-star-trigger svg{width:24px;height:24px;transition:transform .22s}
 body button.biin-star-trigger:hover,body button.biin-star-trigger:focus-visible{background:#edf0ff}
 body button.biin-star-trigger:hover svg{transform:rotate(-9deg) scale(1.07)}
-body button.biin-star-trigger:focus-visible,.biin-star-panel button:focus-visible{outline:3px solid #217a84;outline-offset:-2px}
+body button.biin-star-trigger:focus-visible,.biin-star-panel button:focus-visible{outline:3px solid var(--biin-focus);outline-offset:-2px}
 dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;color:#192d47;max-width:calc(100vw - 28px);width:424px;max-height:calc(100dvh - 38px);margin:auto;box-shadow:0 22px 88px #081f4530;text-align:left;overscroll-behavior:contain}
 .biin-star-panel::backdrop{background:rgba(19,34,65,.32)}
 .biin-star-inner{background:var(--biin-wash) 0 0/100% 105px no-repeat;padding:12px 24px 26px;position:relative}
@@ -18,7 +24,7 @@ dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;col
 .biin-star-inner header button:hover{background:#fff9}
 .biin-star-inner h2{font-size:24px;line-height:1.4;margin:8px 0 22px}
 .biin-star-inner h3{color:#203853;display:flex;gap:7px;align-items:center;font-size:16px;margin:16px 0 5px}
-.biin-star-inner h3 svg{width:18px;height:18px;color:var(--biin-mint)}
+.biin-star-inner h3 svg{width:18px;height:18px;color:var(--biin-indigo)}
 .biin-star-inner p{font-size:15px;line-height:1.75;margin:0;color:#445875}
 .biin-star-inner section,.biin-star-inner footer{margin-top:20px}
 .biin-star-inner section{background:#f1f3fc;padding:15px;border-radius:16px;color:var(--biin-indigo);font-size:14px}
@@ -84,10 +90,10 @@ dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;col
 }
 :is(.baice-shell,dialog) button:hover:enabled{--ws-action-hover:#324793}
 .baice-shell .op-net .op-rail .op-planner svg:first-child{stroke:#e4edff}
-.baice-shell .acrm :is(.acrm-nav,.acrm-detail-nav)>button[aria-current]{background:var(--biin-indigo)}
+.baice-shell .acrm :is(.acrm-nav,.acrm-detail-nav)>button[aria-current=page]{background:var(--biin-indigo);color:#fff}
 .baice-shell .heading-actions .button:not(.biin-project-add){border-radius:13px}
 .baice-shell :is(.ac-calendar,.ac-dlg){
- --ac-ink:#1d3050;--ac-dim:#526584;--ac-green:var(--biin-indigo);--ac-line:var(--line);--ac-soft:#f2f5ff
+ --ac-ink:#1d3050;--ac-dim:#526584;--ac-accent:var(--biin-indigo);--ac-line:var(--line);--ac-soft:#f2f5ff
 }
 .baice-shell .ac-calendar.ac-mini{border-radius:20px;margin-bottom:0;padding:18px 22px 21px}
 .baice-shell .ac-calendar .ac-day{background:#f8f9fd;border-color:#edf0f8;border-radius:12px}
@@ -95,7 +101,7 @@ dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;col
 .baice-shell .ac-calendar .ac-day.ac-selected{background:#eff3ff;border-color:#5368c4;box-shadow:inset 0 0 0 .5px #5368c4}
 .baice-shell .ac-calendar .ac-today .ac-day-select b{background:var(--biin-indigo)}
 .baice-shell .ac-calendar .ac-btn{border-radius:13px}
-.baice-shell .drv{--drv-green:var(--biin-indigo)}
+.baice-shell .drv{--drv-accent:var(--biin-indigo)}
 .baice-shell .drv .drv-nav button[aria-pressed=true],.baice-shell .drv .drv-list button[aria-pressed=true]{
  color:var(--biin-indigo);background:#edf1ff;border-color:#dce4fc
 }
