@@ -11,6 +11,7 @@
         android:theme="@style/AppTheme" android:usesCleartextTraffic="false"
         android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/no_data_transfer">
+        <activity android:name=".ProductInfoActivity" android:exported="false" />
         <activity android:name=".SetupActivity" android:exported="false" android:process=":guide" />
         <activity android:name=".wxapi.WXPayEntryActivity" android:exported="true"
             android:launchMode="singleTop" android:excludeFromRecents="true"

@@ -285,6 +285,10 @@ public class WorkspaceUITest {
         screen.click("我的");
         assertTrue(screen.texts().contains("快速办理"));
         screen.capture("profile");
+        assertTrue(screen.hasAction("关于柏应"));
+        screen.click("隐私政策");
+        assertEquals(ProductInfoActivity.class.getName(),
+                org.robolectric.Shadows.shadowOf(host).getNextStartedActivity().getComponent().getClassName());
         assertTrue(web.writes.isEmpty());
     }
 

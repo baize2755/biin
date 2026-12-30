@@ -332,6 +332,10 @@ public final class MainActivity extends Activity {
         Button setup = button("查看部署教程", false);
         setup.setOnClickListener(view -> startActivity(new Intent(this, SetupActivity.class)));
         addBlock(panel, setup, 12, -2);
+        TextView privacyHint = text("连接前，请先阅读隐私政策。", 14, muted, false);
+        privacyHint.setGravity(Gravity.CENTER);
+        addBlock(panel, privacyHint, 24, -2);
+        addProductLinks(panel);
         Runnable submit = () -> {
             WorkspaceOrigin destination = WorkspaceOrigin.parse(input.getText().toString());
             if (destination == null) {
@@ -657,6 +661,7 @@ public final class MainActivity extends Activity {
         addBlock(panel, support, 16, -2);
         Button workspaces = button("工作空间与退出", false);
         addBlock(panel, workspaces, 16, -2);
+        addProductLinks(panel);
         workspaces.setOnClickListener(view -> manageWorkspace());
         setHeader("我的", false, false);
         showPanel(panel);
@@ -683,11 +688,28 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void addProductLinks(LinearLayout panel) {
+        LinearLayout links = new LinearLayout(this);
+        links.setGravity(Gravity.CENTER);
+        for (boolean policy : new boolean[]{false, true}) {
+            Button link = button(policy ? "隐私政策" : "关于柏应", false);
+            link.setTextSize(14);
+            link.setBackground(buttonBackground(android.graphics.Color.TRANSPARENT));
+            link.setOnClickListener(v -> ProductInfoActivity.open(this, policy));
+            links.addView(link, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        addBlock(panel, links, 12, -2);
+    }
+
     private void manageWorkspace() {
         if (busy || origin == null) return;
         protectDraft(() -> new AlertDialog.Builder(this).setTitle(origin.toString())
-                .setItems(new String[]{"切换工作空间", "退出登录", "返回工作台"}, (dialog, choice) -> {
+                .setItems(new String[]{"切换工作空间", "退出登录", "返回工作台", "隐私政策"}, (dialog, choice) -> {
                     if (choice == 2) return;
+                    if (choice == 3) {
+                        ProductInfoActivity.open(this, true);
+                        return;
+                    }
                     new AlertDialog.Builder(this).setTitle(choice == 0 ? "切换工作空间" : "退出登录")
                             .setMessage("这会结束当前设备上的工作空间会话。")
                             .setNegativeButton("取消", null)
@@ -865,6 +887,7 @@ public final class MainActivity extends Activity {
         Button change = button("切换工作空间", false);
         addBlock(panel, change, 7, -2);
         change.setOnClickListener(view -> logout(true));
+        addProductLinks(panel);
         showPanel(panel);
     }
 
