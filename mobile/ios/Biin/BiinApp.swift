@@ -162,6 +162,11 @@ private struct ConnectionRoot: View {
                     .controlSize(.large)
                     .disabled(checking || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("workspace-connect")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 32) { ProductInformationLinks() }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 4) { ProductInformationLinks() }
+                    }
+                    .frame(maxWidth: .infinity)
                     Divider()
                     SetupGuide()
                 }
@@ -291,6 +296,7 @@ private struct WorkspaceShell: View {
     @State private var showingWeb = false
     @State private var webTopic = GuideTopic.general
     @State private var showExitOptions = false
+    @State private var loginInfo: ProductInfoPage?
     @State private var showWebDialog = false
     @State private var promptValue = ""
 
@@ -345,7 +351,8 @@ private struct WorkspaceShell: View {
             if active { browser.invalidateNativeRequests(forget: true) }
         }
         .onChange(of: browser.isDashboard) { _, dashboard in
-            if !dashboard { showingWeb = false }
+            if dashboard { loginInfo = nil }
+            else { showingWeb = false }
         }
         .onChange(of: browser.dialog?.id) { _, _ in
             if case let .input(initial)? = browser.dialog?.kind { promptValue = initial }
@@ -394,6 +401,7 @@ private struct WorkspaceShell: View {
                             .allowsHitTesting(false)
                     }
                 }
+                .navigationDestination(item: $loginInfo) { ProductInformation(page: $0) }
                 .navigationTitle(browser.isDashboard ? "工作台" : "工作室登录")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -416,6 +424,10 @@ private struct WorkspaceShell: View {
                             if browser.isDashboard {
                                 Button { open(.quickEntry) } label: { Label("记一笔业务", systemImage: "square.and.pencil") }
                                 Button(action: browser.printPage) { Label("打印此页", systemImage: "printer") }
+                            } else {
+                                ForEach(ProductInfoPage.allCases, id: \.self) { page in
+                                    Button { loginInfo = page } label: { page.label }
+                                }
                             }
                             Button { Task { await browser.reload() } } label: { Label("重新载入", systemImage: "arrow.clockwise") }
                             Button { showExitOptions = true } label: { Label("工作台连接", systemImage: "arrow.left.arrow.right") }
@@ -454,6 +466,7 @@ private struct WorkspaceShell: View {
                         Label("返回工作台当前页面", systemImage: "rectangle.on.rectangle")
                     }
                 }
+                Section { ProductInformationLinks() }
                 Section("本机") {
                     Toggle("设备锁", isOn: Binding(get: { usesDeviceLock }, set: setDeviceLock))
                     LabeledContent("当前工作台", value: browser.address.displayName)

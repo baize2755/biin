@@ -2,6 +2,36 @@ import XCTest
 
 final class BiinUITests: XCTestCase {
     @MainActor
+    func testOfflineAboutAndPolicyBeforeConnection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-biin.workspace-origin", "", "-biin.device-lock", "NO",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let about = app.descendants(matching: .any).matching(identifier: "biin-about-link").firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 10))
+        if !about.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "biin-privacy-link").firstMatch.exists)
+        about.tap()
+        let developer = app.staticTexts["杭州推拉摇移文化传媒有限公司"]
+        XCTAssertTrue(developer.waitForExistence(timeout: 5))
+        let email = app.buttons["biin-copy-email"]
+        XCTAssertTrue(email.label.contains("liutong@foomym.com"))
+        email.tap()
+        XCTAssertTrue(app.staticTexts["隐私联系邮箱 · 已复制"].waitForExistence(timeout: 3))
+        let policy = app.descendants(matching: .any).matching(identifier: "biin-about-privacy").firstMatch
+        if !policy.isHittable { app.swipeUp() }
+        policy.tap()
+        XCTAssertTrue(app.navigationBars["柏应隐私政策"].waitForExistence(timeout: 5))
+        XCTAssertTrue(developer.exists)
+        XCTAssertTrue(app.staticTexts["工作室与柏应分别处理什么"].exists)
+        app.buttons["native-guide-settings"].tap()
+        XCTAssertTrue(app.buttons["native-guide-close"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["native-guide-generate"].exists)
+        app.buttons["native-guide-close"].tap()
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+    }
+
+    @MainActor
     func testLaunchRejectsUntrustedOriginBeforeLoadingTheWorkspace() {
         let app = XCUIApplication()
         app.launchArguments = ["-biin.workspace-origin", "", "-biin.device-lock", "NO"]
@@ -22,6 +52,22 @@ final class BiinUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    @MainActor
+    func testProfileOpensLocalPolicy() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let profile = app.tabBars.buttons["我的"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let info = app.descendants(matching: .any)
+        XCTAssertTrue(info.matching(identifier: "biin-about-link").firstMatch.waitForExistence(timeout: 5))
+        info.matching(identifier: "biin-privacy-link").firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["柏应隐私政策"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["杭州推拉摇移文化传媒有限公司"].exists)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+    }
+
     @MainActor
     func testNativeTabsOpenAProjectAndCreateALead() {
         let app = XCUIApplication()
