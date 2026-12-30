@@ -18,8 +18,8 @@ android {
         applicationId 'com.biin.workspace.android'
         minSdk 26
         targetSdk 35
-        versionCode 402
-        versionName '0.4.2'
+        versionCode 403
+        versionName '0.4.3'
         buildConfigField 'String', 'WECHAT_APP_ID', paymentId('BIIN_WECHAT_APP_ID', /wx[a-zA-Z0-9]{16}/)
         buildConfigField 'String', 'WECHAT_MERCHANT_ID', paymentId('BIIN_WECHAT_MERCHANT_ID', /[0-9]{8,20}/)
         buildConfigField 'String', 'ALIPAY_APP_ID', paymentId('BIIN_ALIPAY_APP_ID', /[0-9]{16}/)
