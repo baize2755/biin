@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util';
 import {editParagraph,editedInfo,writeRevisedDocx} from './template-text.mjs';
 import fs from 'node:fs';import path from 'node:path';import crypto from 'node:crypto';
-import {OWNER} from './store.mjs';import {inspectDocx,detectBlanks,validateAnchors,fillDocx} from './docx.mjs';import {AISettings} from './doubao.mjs';import {sha256} from './archive.mjs';
+import {OWNER} from './store.mjs';import {sharedTemplate,inspectDocx,detectBlanks,validateAnchors,fillDocx} from './docx.mjs';import {AISettings} from './doubao.mjs';import {sha256} from './archive.mjs';
 // Data writes use the existing revision, validation, audit and month-lock path.
 const DOCX='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export function contractServices({register,store,root,dialog,window:win,safeStorage,saveBytes,saveRecord,autoBackup,contractAI}){
@@ -63,4 +63,67 @@ export function contractServices({register,store,root,dialog,window:win,safeStor
  });
  register('contracts:signed',async id=>{const c=get(id,'contract'),d=await dialog.showOpenDialog(win(),{title:'归档已签署的原件（不执行电子签名）',properties:['openFile'],filters:[{name:'签署原件',extensions:['pdf','docx','jpg','jpeg','png']}]});if(d.canceled)return {canceled:true};const file=d.filePaths[0];if(fs.statSync(file).size>20*1024*1024)throw Error('签署原件不超过20MB');const bytes=fs.readFileSync(file),ext=path.extname(file).toLowerCase();if(ext==='.docx')inspectDocx(bytes);else if(ext==='.pdf'&&!bytes.subarray(0,5).equals(Buffer.from('%PDF-')))throw Error('不是有效PDF');else if(ext==='.png'&&bytes.readUInt32BE(0)!==0x89504e47)throw Error('不是有效PNG');else if(['.jpg','.jpeg'].includes(ext)&&bytes.readUInt16BE(0)!==0xffd8)throw Error('不是有效JPEG');const f=putFile(bytes,path.basename(file),ext==='.docx'?DOCX:ext==='.pdf'?'application/pdf':ext==='.png'?'image/png':'image/jpeg');const eventId=crypto.randomUUID();await saveRecord({id:eventId,kind:'contractEvent',contractId:c.id,eventType:'signed',date:new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Shanghai'}),note:'签署原件归档',outputHash:sha256(bytes),attachments:[f]});return {ok:true,eventId};});
  return {putFile};
+}
+
+// Download outside the ledger write queue. The manifest contains only hub
+// metadata. No local file or customer information travels back to the hub.
+export async function syncContractTemplates({opc,store,exclusive,saveOps,authorize}){
+ const reject=(message,status=409)=>{throw Object.assign(Error(message),{status})};
+ const identity=opc.providerIdentity();
+ if(!identity)reject('请先在「协作网络」连接柏应中台，再同步合同模板。',403);
+ const read=body=>opc.callProvider({action:'templates',...body},identity);
+ const {items}=await read({});
+ if(!Array.isArray(items)||items.length>500)reject('中台模板列表格式有误，请核对中台版本。');
+ const received=new Set();
+ for(const entry of items){
+  if(!entry||typeof entry.id!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(entry.id)||received.has(entry.id)||
+     !Number.isSafeInteger(entry.revision)||entry.revision<1||!Number.isInteger(entry.size)||entry.size<1||entry.size>4194304||
+     !/^[a-f0-9]{64}$/.test(entry.fingerprint)||!/^[a-f0-9]{64}$/.test(entry.sha256))reject('中台模板清单校验失败，请稍后重试。');
+  received.add(entry.id);
+ }
+ const downloaded=()=>new Set(store.snapshot().records.filter(r=>r.kind==='contractTemplate').map(r=>r.librarySource?.fingerprint));
+ const existing=downloaded(),pending=items.filter(item=>!existing.has(item.fingerprint)),batch=[];
+ let total=0;
+ for(const {id,revision,size,fingerprint,sha256:expected} of pending){
+  if(batch.length>=10||total+size>16*1024*1024)break;
+  const {item}=await read({id,revision,fingerprint});
+  let parsed;
+  try{parsed=sharedTemplate(item)}catch{reject('中台模板原件或待填项校验失败，请联系运营方检查。',422)}
+  if(item.id!==id||item.revision!==revision||parsed.bytes.length!==size||parsed.fingerprint!==fingerprint||parsed.info.sha256!==expected)
+   reject('中台模板已变化，请重新同步。');
+  total+=size;
+  batch.push({...parsed,revision});
+ }
+ return exclusive(async()=>{
+  await authorize();
+  if(opc.providerIdentity()!==identity)reject('工作台连接已变化，请重新同步。',403);
+  const saved=downloaded(),ops=[],files=[];
+  try{
+   for(const {template,bytes,fingerprint,revision} of batch){
+    if(saved.has(fingerprint))continue;
+    const id=crypto.randomUUID(),key=OWNER+'/'+id,at=new Date().toISOString(),file=store.filePath(key);
+    const name=template.name.replace(/[<>:"/\\|?*]/g,'_')+'.docx';
+    const upload={id,name,mime:DOCX,size:bytes.length,at};
+    fs.writeFileSync(file,bytes,{mode:0o600,flag:'wx',flush:true});
+    files.push({id,file});
+    store.sqlite.prepare('INSERT INTO ledger_uploads(id,owner,name,mime,size,object_key,at) VALUES(?,?,?,?,?,?,?)').run(id,OWNER,name,DOCX,bytes.length,key,at);
+    ops.push({action:'save',record:{
+      id:crypto.randomUUID(),kind:'contractTemplate',name:template.name+' · 中台 v'+revision,role:template.role,fileId:id,
+      fields:template.fields,sha256:template.sha256,attachments:[upload],createdAt:at,
+      librarySource:{id:template.id,revision,fingerprint}
+    }});
+   }
+   if(ops.length)await saveOps(ops,store.revision(),'同步柏应中台合同模板');
+  }catch(error){
+   // Even if post-commit notifications fail, never remove a committed original.
+   const used=new Set(store.snapshot().records.filter(r=>r.kind==='contractTemplate').map(r=>r.fileId));
+   for(const {id,file} of files)if(!used.has(id)){
+    store.sqlite.prepare('DELETE FROM ledger_uploads WHERE id=? AND owner=?').run(id,OWNER);
+    fs.rmSync(file,{force:true});
+   }
+   if(error.status)throw error;
+   reject('合同模板未能保存，请检查工作台磁盘空间并重试。',422);
+  }
+  return {added:ops.length,total:items.length,remaining:pending.length-batch.length};
+ });
 }

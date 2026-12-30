@@ -180,7 +180,7 @@ window.filmledger=Object.freeze({cloud:true,workspaceFetch:nativeFetch,
   }
  }),
  get receipts(){return window.BAICE_STANDALONE&&!window.BAICE_AI?undefined:Object.freeze({recognize:d=>call('/api/receipts/recognize',d),status:()=>call('/api/receipts/status')})},
- contracts:Object.freeze({signatureJobs:contractId=>call('/api/contracts/signature-jobs?contractId='+encodeURIComponent(contractId)),
+ contracts:Object.freeze({syncTemplates:()=>call('/api/opc/templates',{}),signatureJobs:contractId=>call('/api/contracts/signature-jobs?contractId='+encodeURIComponent(contractId)),
  checkSignature:(contractId,eventId)=>call('/api/contracts/signature-check',{contractId,eventId}),
  retrySignature:jobId=>call('/api/projects/retry',{jobId}),uploadTemplate:file=>file instanceof File?fileCall('/api/contracts/upload-template',file):pickContract('upload-template','.docx'),templateInfo:id=>contract('template-info',id),editText:d=>contract('edit-text',d),saveText:d=>contract('save-text',d),checkFields:d=>contract('check-fields',d),analyze:d=>contract('analyze',d),aiStatus:()=>contract('ai-status'),aiSave:d=>contract('ai-save',d),aiImport:()=>pickContract('ai-import','.json,.zip'),aiTest:()=>contract('ai-test'),generate:async id=>saveDownload(await contract('generate',id)),signed:(id,file)=>file instanceof File?fileCall('/api/contracts/signed',file,id):pickContract('signed','.pdf,.docx,.jpg,.jpeg,.png',id)})
 });

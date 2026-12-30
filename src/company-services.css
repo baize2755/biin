@@ -138,7 +138,7 @@ button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
 .company-services .qcc-service{gap:8px;border:1px solid #dfe9ee;border-radius:16px;background:linear-gradient(115deg,#f7fafc,#f7fbfa);padding:10px 18px 17px}
 .qcc-provider-heading,.qcc-allowance{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .qcc-provider-heading .qcc-source{color:#5a6980;background:#e9edf2;font-weight:550;font-size:12px;border-radius:30px;padding:4px 9px}
-.qcc-provider-heading .qcc-source[data-enabled=true]{background:#dff2ec;color:#086655}
+.qcc-provider-heading .qcc-source[data-enabled=true]{background:var(--biin-pale);color:var(--biin-indigo)}
 .company-services button.qcc-manage{box-shadow:none;min-height:42px;margin-left:auto;font-weight:550;color:#2855a0;background:none;padding:5px 7px;font-size:13px;border:0}
 .company-services button.qcc-manage:hover{background:#e5edf9}
 .qcc-allowance{font-size:14px;font-variant-numeric:tabular-nums;gap:16px;color:#42546b}

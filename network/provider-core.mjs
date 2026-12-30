@@ -137,12 +137,14 @@ export function createProviders({db,directory,commit,audit,member,allowed,billin
     const check=()=>{
       const latest=grant(code);
       stillMember();
-      const cfg=billing().settings();
-      if(provider==='doubao'?cfg.doubaoPaid&&!cfg.doubaoAuthorized:!cfg.qccAuthorized)
-        fail('该项服务暂未开放，请联系运营方核对服务商授权和价格。',409);
       if(!record||!latest[provider]||member(code)?.revoked||latest.revision!==g.revision||
           (provider==='qcc'&&!latest.scenes.includes(body.input?.scene))||
           !Buffer.from(record.sealed).equals(Buffer.from(row(provider)?.sealed||[])))fail('中台未授权本次调用，或授权已变更。',403);
+      // Pausing an individual price also pauses cache reads, without
+      // treating an obsolete supplier declaration as an authorization gate.
+      const scene=body.input?.scene;
+      if(provider==='qcc'&&billing().settings().costs[scene==='report'?'risk':scene]==null)
+        fail('此项查询已暂停，请联系运营方检查服务定价。',409);
     };
     check();
     let hold;
