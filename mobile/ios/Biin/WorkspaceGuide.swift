@@ -153,7 +153,6 @@ private struct InsightConversation: View {
     @State private var pulse = false
     @State private var work: Task<Void, Never>?
     @State private var shown = Set<String>()
-    @State private var plain = Set<String>()
     private var busy: Bool { !pending.isEmpty || loading }
     private var history: InsightHistory? { client.snapshots?.insights }
     private var starters: [String] {
@@ -232,11 +231,12 @@ private struct InsightConversation: View {
         .task(id: turns.first?.id) {
             guard let first = turns.first else { return }
             do {
-                try await Task.sleep(for: .seconds(max(1, 600 + first.opened.timeIntervalSinceNow)))
-                turns.removeAll { -$0.opened.timeIntervalSinceNow >= 599 }
+                try await Task.sleep(for: .seconds(max(0.1, min(595, 595 + first.opened.timeIntervalSinceNow))))
+                turns.removeAll { !(0..<595).contains(-$0.opened.timeIntervalSinceNow) }
+                shown.formIntersection(turns.map(\.id))
             } catch {}
         }
-        .onDisappear { stop() }
+        .onDisappear { shown.removeAll(); stop() }
     }
 
     private func suggestions(_ questions: [String]) -> some View {
@@ -296,7 +296,7 @@ private struct InsightConversation: View {
                 if result.canAnalyze == true && result.shared == nil {
                     Button("请豆包分析汇总") { ask(turn.query, analyze: true) }.buttonStyle(.bordered)
                 }
-                suggestions(result.prompts ?? [])
+                if !masked { suggestions(result.prompts ?? []) }
             }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -306,7 +306,7 @@ private struct InsightConversation: View {
     private func facts(_ turn: InsightTurn, masked: Bool) -> some View {
         let r = turn.result
         let cards = r.cards ?? []
-        let useCards = !cards.isEmpty && !plain.contains(turn.id)
+        let useCards = !cards.isEmpty && !turn.plain
         if useCards {
             ForEach(cards.indices, id: \.self) { i in
                 let cell = cards[i]
@@ -336,7 +336,10 @@ private struct InsightConversation: View {
         }
         if !cards.isEmpty {
             Button(useCards ? "查看原文" : "查看卡片") {
-                if useCards { plain.insert(turn.id) } else { plain.remove(turn.id) }
+                if let index = turns.firstIndex(where: { $0.id == turn.id }) {
+                    turns[index].plain.toggle()
+                    history?.keep(turns)
+                }
             }.font(.footnote).frame(minHeight: 44).accessibilityIdentifier("insight-toggle-facts")
         }
     }
@@ -424,8 +427,7 @@ private struct InsightConversation: View {
             do {
                 let reply = try await get(payload)
                 guard let result = reply.insight, pending == id else { return }
-                let hidden = reply.amountPreference.map { UserDefaults.standard.bool(forKey: $0) } ?? true
-                turns.append(InsightTurn(id: id, query: query, result: result, hidden: hidden, analysis: result.analysis ?? ""))
+                turns.append(InsightTurn(id: id, query: query, result: result, amountPreference: reply.amountPreference, analysis: result.analysis ?? ""))
                 turns = Array(turns.suffix(10))
                 if clean(text) == query { text = "" }
                 withContext = true
@@ -460,7 +462,6 @@ private struct InsightConversation: View {
     private func clear() {
         turns.removeAll()
         shown.removeAll()
-        plain.removeAll()
         history?.clear()
         loading = true
         issue = ""

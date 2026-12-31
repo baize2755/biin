@@ -35,6 +35,10 @@ test('鸿蒙问答逐条切换原文，流式序号、跨工作室、过期和�
   const page = source('components/InsightConversation');
   assert.match(page,/查看原文/);
   assert.match(page,/查看卡片/);
+  assert.match(page,/仅显示这条金额/);
+  assert.match(page,/隐藏这条金额/);
+  assert.doesNotMatch(page,/this\.masking = false/);
+  assert.equal(new studio.ChatTurn('a','进展',{topic:'projects',cards:[{kind:'amount',value:'8000'}]}).sensitive(),true);
   assert.match(page,/this\.history\[0\]\.id/);
 });
 
@@ -139,4 +143,3 @@ test('出处按原答复打开日历、线索时间线和指定月份，工作�
   assert.match(source('pages/Leads'),/this.openDetail\(target, route.timeline === true\)/);
   assert.match(source('pages/Workbench'),/workspaceReadyScript\(.+this.sourceMonth/);
 });
-

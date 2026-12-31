@@ -34,14 +34,25 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  const headers={Cookie:(await page.context().cookies()).map(c=>c.name+'='+c.value).join('; ')};
  const records=[{kind:'contact',id:'c-sample',name:'杭州青岚品牌策划有限公司',role:'客户'},
   {kind:'contact',id:'s-sample',name:'山野创意设计工作室',role:'供应商'},
-  {kind:'project',id:'p-sample',name:'山海之间 · 品牌更新',status:'制作中',code:'P018',contactId:'c-sample',rate:6,contract:120000,budget:72000}];
+  {kind:'project',id:'p-sample',name:'山海之间 · 品牌更新',status:'制作中',code:'P018',contactId:'c-sample',rate:6,contract:120000,budget:72000},
+  {kind:'entry',id:'receipt-sample',type:'receive_advance',date:today,doc:'P018-001',amount:48000,
+   projectId:'p-sample',contactId:'c-sample',rate:0,evidence:'齐全'},
+  {kind:'entry',id:'vendor-sample',type:'prepay_vendor',date:today,doc:'P018-002',amount:9600,
+   projectId:'p-sample',contactId:'s-sample',rate:0,evidence:'齐全'}];
  const saved=await app.public(api,{method:'POST',headers,body:{revision:(await app.public(api,{headers})).data.revision,ops:records.map(record=>({action:'save',record}))}});
- assert.equal(saved.status,200);
+ assert.equal(saved.status,200,saved.data.error);
+ const calendarState=(await app.public('/ledger/api/calendar/state',{headers})).data;
+ const due=await app.public('/ledger/api/calendar/task',{method:'POST',headers,body:{
+   revision:calendarState.revision,projectId:'p-sample',title:'确认主视觉初稿',phase:'custom',start:today,end:today,
+   assigneeId:calendarState.participants[0].id,tentative:false
+ }});
+ assert.equal(due.status,200,due.data.error);
  await page.reload();await page.locator('.bw-home').waitFor();
  await nav('税务与月结');
  const tax=page.getByRole('region',{name:'智能税务提醒'});
  await b('提醒设置',tax).click();await tax.getByLabel('增值税纳税人身份').selectOption('general');
  await b('保存提醒设置',tax).click();await tax.locator('.tr29-row').first().waitFor();
+ if(await page.locator('.toast [aria-label="关闭提示"]').isVisible())await page.locator('.toast [aria-label="关闭提示"]').click();
  await shot('tax');await tax.locator('article button[aria-expanded]').first().click();await shot('tax-detail');
  await nav('合作方');await page.getByText(records[0].name,{exact:true}).first().waitFor();await shot('contacts');
  for(const width of [1180,870,390]){
@@ -161,7 +172,9 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('保存问答设置',star).click();
  await star.getByText(/已保存。只有需要分析时/).waitFor();
  await b('返回对话',star).click();
- await ask(today+' 有没有活？',/查询日期/);await shot('star-date');
+ await ask(today+' 有没有活？',/查询日期/);
+ assert.match(await article.innerText(),/确认主视觉初稿/);
+ await shot('star-date');
  const dateCount=queries;
  const dateArticle=star.locator('article').last();
  const dateSwitch=b('查看原文',dateArticle);
@@ -177,6 +190,7 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  assert.equal(await star.locator('article').last().getByText('查看原文').count(),1);
  await b('关闭操作提示',star).click();await nav('合作方');await b('小星星操作提示').click();
  await star.locator('article').last().waitFor();assert.equal(await star.locator('article').count(),2);
+ assert.equal(await star.locator('article').first().getByText('查看卡片').count(),1,'跨页保留已切换的原文');
  await ask('这周跟进哪些线索？',/需要跟进/);
  await shot('star-ask');
  const firstAnswer=Date.now();
@@ -186,12 +200,37 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await star.getByText(/可在日历中调整优先顺序/).first().waitFor();
  console.log('隔离浏览器 · 局域查询含输入和渲染（毫秒）',times.join(','),'模拟流式首段', firstDelta,'结束',Date.now()-firstAnswer);
  await shot('star-stream');await b('清空对话',star).click();
- await ask('本月回款多少？',/客户实收/);await shot('star-money');
+ await ask('本月回款多少？',/客户实收/);
+ assert.match(await article.locator('.is-board').innerText(),/48,000\.00/);
+ assert.match(await article.locator('.is-board').innerText(),/9,600\.00/);
+ await shot('star-money');
+ await b('查看原文',article).click();
+ assert.match(await article.locator('.is-facts').innerText(),/48,000\.00/);
+ assert.match(await article.locator('.is-facts').innerText(),/9,600\.00/);
+ await shot('star-money-plain');
+ await b('查看卡片',article).click();
  await page.setViewportSize({width:360,height:740});await shot('star-money-compact');
  assert.equal(await article.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  await page.setViewportSize({width:1440,height:920});
  await ask('本月税务还有什么？',/期限内/);
  await star.getByText('税务与月结',{exact:true}).click();await tax.waitFor();
+ await nav('工作台');await b('隐藏首页金额').click();
+ await b('小星星操作提示').click();
+ const reveal=star.getByRole('button',{name:'仅显示这条金额'});
+ await reveal.first().waitFor();
+ assert.equal(await reveal.count(),2);
+ const beforeVisibility=queries;
+ await reveal.first().click();
+ assert.equal(await star.locator('.is-board').count(),1);
+ assert.equal(await reveal.count(),1);
+ await b('隐藏这条金额',star).click();
+ assert.equal(await reveal.count(),2);
+ await reveal.last().click();await b('关闭操作提示',star).click();
+ await b('小星星操作提示').click();await reveal.first().waitFor();
+ assert.equal(await reveal.count(),2,'重开对话后金额重新隐藏');
+ assert.equal(queries,beforeVisibility);
+ await b('清空对话',star).click();
+ await b('关闭操作提示',star).click();await b('显示首页金额').click();
  assert.equal((await app.public('/ledger/api/mobile/insights',{method:'POST',headers:{...headers,Origin:'https://outside.invalid'},body:{action:'settings'}})).status,403);
  await page.setViewportSize({width:390,height:844});
  await page.evaluate(source=>window.eval(source),fs.readFileSync('mobile/shared/workspace.js','utf8'));
@@ -235,10 +274,12 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  assert.equal(await page.getByLabel('节点负责人').inputValue(),person.id);
  await page.getByLabel('档期状态').selectOption('confirmed');
  await shot('native-schedule');
+ assert.ok(await b('保存到项目').isDisabled(),'同日已有主视觉初稿，调整前必须确认档期');
+ await page.getByLabel('已核对档期，仍可安排').check();
  await b('保存到项目').click();
  await b('保存到项目').waitFor({state:'detached'});
  const dayReply=await native('insight',{action:'ask',id:randomUUID(),text:today+' 有没有活？'});
- assert.match(dayReply.insight.summary,/你有 1 项已确认/);
+ assert.match(dayReply.insight.summary,/你有 2 项已确认/);
  assert.equal((await native('studioAction',{operation:'day',id:'2026-02-31'})).status,400);
  assert.equal((await native('studioAction',{operation:'day',id:dayReply.insight.sources[0].id})).ok,true);
  const evidence=(await native('insight',{action:'ask',id:randomUUID(),text:'本月要催哪些票？'})).insight;

@@ -67,7 +67,8 @@ export class ChatTurn {
   }
 
   sensitive(): boolean {
-    if (['money', 'tax', 'pitch'].includes(text(this.result, 'topic'))) {
+    if (['money', 'tax', 'pitch'].includes(text(this.result, 'topic')) ||
+      recordArray(this.result, 'cards').some((item: DataRecord): boolean => item['kind'] === 'amount')) {
       return true;
     }
     const visible = this.query + JSON.stringify(this.result) + this.analysis;

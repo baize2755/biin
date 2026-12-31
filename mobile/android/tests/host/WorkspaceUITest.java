@@ -668,6 +668,33 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void revealingOneAnswerDoesNotUnmaskTheNextOrSurviveReopening() throws Exception {
+        screen.click("隐藏首页金额");
+        screen.click("记线索");
+        var form = dialog();
+        Screen.clickInDialog(form,"页面帮助");
+        var chat = dialog();
+        title(chat).setText("演示制作费用 2000 元");
+        Screen.clickInDialog(chat, "发送");idle();idle();
+        assertFalse(Screen.inDialog(chat,"演示制作费用 2000 元"));
+        Screen.clickInDialog(chat, "仅显示这条金额");
+        assertTrue(Screen.inDialog(chat,"演示制作费用 2000 元"));
+        title(chat).setText("提案费用 8000 元");
+        Screen.clickInDialog(chat, "发送");idle();idle();
+        assertFalse(Screen.inDialog(chat,"提案费用 8000 元"));
+        assertTrue(Screen.inDialog(chat,"演示制作费用 2000 元"));
+        Screen.clickInDialog(chat, "关闭");
+        Screen.clickInDialog(form,"页面帮助");idle();
+        var again=dialog();
+        assertFalse(Screen.inDialog(again,"演示制作费用 2000 元"));
+        Screen.clickInDialog(again, "仅显示这条金额");
+        assertTrue(Screen.inDialog(again,"提案费用 8000 元"));
+        Screen.clickInDialog(again,"隐藏这条金额");
+        assertFalse(Screen.inDialog(again,"提案费用 8000 元"));
+        assertEquals("guide",web.action);
+        assertEquals("insight",web.previousAction);
+    }
+
     @Test public void insightStartsOnRequestAndDoesNotIncludeDraft() throws Exception {
         screen.click("记线索");
         var form = dialog();

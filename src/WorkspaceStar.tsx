@@ -1,5 +1,5 @@
 import React,{useEffect,useState,useRef} from 'react';
-import {InsightPanel,type Scope,type Source,type Thread} from './InsightPanel';
+import {InsightPanel,insightLifespan,pruneTurns,type Scope,type Source,type Thread} from './InsightPanel';
 import {createPortal} from 'react-dom';
 import {X,CheckCircle2,Lightbulb,LoaderCircle} from 'lucide-react';
 import {isGuideTopic,pageGuide} from '../lib/page-guides.mjs';
@@ -54,12 +54,12 @@ function contextual(anchor:HTMLElement|null,fallback:string){
 
 type Props={page:string,form?:string,remote:boolean;account:string;projectId?:string;projectName?:string;go:(s:Source,period?:string)=>void};
 export default function WorkspaceStar({page,form,remote,account,projectId,projectName,go}:Props){
- const cache=useRef<Thread>({turns:[],at:0});
+ const cache=useRef<Thread>({turns:[]});
  const [pitch,share]=useState<{id:string;audience:string;title:string}>();
  const [lead,focus]=useState<{id:string;title:string}>();
  useEffect(()=>{
   const shared=(e:Event)=>share((e as CustomEvent).detail),privateLead=(e:Event)=>focus((e as CustomEvent).detail);
-  const reset=()=>{cache.current={turns:[],at:0}};
+  const reset=()=>{cache.current={turns:[]}};
   window.addEventListener('biin-pitch-context',shared);
   window.addEventListener('biin-lead-context',privateLead);
   window.addEventListener('biin-insights-reset',reset);
@@ -88,6 +88,17 @@ export default function WorkspaceStar({page,form,remote,account,projectId,projec
   return()=>{observer.disconnect();cancelAnimationFrame(frame)};
  },[]);
  useEffect(()=>setTopic(''),[page,form,host]);
+ useEffect(()=>{
+  if(topic)return;
+  let timer:ReturnType<typeof setTimeout>;
+  const prune=()=>{
+   const turns=pruneTurns(cache.current.turns);
+   cache.current={turns};
+   if(turns.length)timer=setTimeout(prune,Math.max(100,turns[0].at+insightLifespan-Date.now()));
+  };
+  prune();
+  return ()=>clearTimeout(timer);
+ },[topic]);
  const trigger=<button type="button" className="biin-star-trigger" aria-haspopup="dialog" aria-label="小星星操作提示"
   title="小星星 · 经营问答与操作提示" onPointerDown={()=>{
     const current=document.activeElement;

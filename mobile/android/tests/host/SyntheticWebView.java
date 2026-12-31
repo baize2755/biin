@@ -30,10 +30,17 @@ final class SyntheticWebView extends WebView {
     boolean draft;
     int moduleOpens, generated;
     boolean guideAvailable = true;
-    private String lastId, identityId;
+    private String identityId;
+    // Guide and resume are separate native channels and can complete in either order.
+    private static final class Request {
+        final String action;
+        final JSONObject payload;
+        boolean firstPoll = true;
+        Request(String action, JSONObject payload) { this.action=action; this.payload=payload; }
+    }
+    private final java.util.Map<String, Request> pending = new java.util.HashMap<>();
     boolean holdIdentity;
     int identityCalls;
-    private boolean firstPoll;
     private JSONObject failure;
 
     SyntheticWebView(MainActivity app) throws Exception {
@@ -73,12 +80,12 @@ final class SyntheticWebView extends WebView {
             identityCalls++;
             return;
         }
-        lastId = header.getString(0);
+        String lastId = header.getString(0);
         previousAction = action;
         action = header.getString(1);
-        firstPoll = true;
         String encoded = args.substring(start + PAYLOAD.length(), args.length() - 2);
         payload = new JSONObject(new JSONArray("[" + encoded + "]").getString(0));
+        assertTrue(pending.put(lastId,new Request(action,payload))==null);
         if (List.of("createLead", "createEvent", "markTax", "taxCalendar", "joinNetwork").contains(action)
                 || action.equals("billing") && !payload.optString("action").equals("status")
                 || action.equals("enroll") && !List.of("catalog", "support").contains(payload.optString("action"))) {
@@ -91,11 +98,15 @@ final class SyntheticWebView extends WebView {
         if (identityId != null && source.contains(identityId)) {
             return JSONObject.quote(holdIdentity ? "" : fixture.getJSONObject("cacheIdentity").toString());
         }
-        assertTrue(source.contains(lastId));
-        if (firstPoll || action.equals(holdNext)) {
-            firstPoll = false;
+        String id=pending.keySet().stream().filter(source::contains).findFirst().orElseThrow();
+        Request work=pending.get(id);
+        String action=work.action;
+        JSONObject payload=work.payload;
+        if (work.firstPoll || action.equals(holdNext)) {
+            work.firstPoll = false;
             return JSONObject.quote("");
         }
+        pending.remove(id);
         String key = action.equals("weather") && payload.length() == 0 ? "cities" : action;
         JSONObject response;
         if (failure != null) response = failure;
@@ -113,7 +124,9 @@ final class SyntheticWebView extends WebView {
             } else if (op.equals("settings")) {
                 value.put("canManage", false);
             }
-            response = new JSONObject().put("ok", true).put("insight", value);
+            if (op.equals("resume")) value.put("valid",true);
+            response = new JSONObject().put("ok", true).put("insight", value)
+                    .put("accountKey",fixture.getJSONObject("overview").getString("accountKey"));
         }
         else if (key.equals("guide")) {
             boolean ai = payload.getBoolean("generate");
@@ -138,7 +151,11 @@ final class SyntheticWebView extends WebView {
         if (source.contains("window.BiinMobile.take(")) return take(source);
         if (source.contains("window.BiinMobile.canLeave(")) return draft ? "false" : "true";
         if (source.contains("window.BiinMobile.open(")) moduleOpens++;
-        if (source.contains("window.BiinMobile.cancel(") || source.contains("window.BiinMobile.open(")
+        if (source.contains("window.BiinMobile.cancel(")) {
+            pending.keySet().removeIf(source::contains);
+            return "1";
+        }
+        if (source.contains("window.BiinMobile.open(")
                 || source.contains("window.BiinMobile.ready(")) return "1";
         throw new AssertionError("Unexpected script on synthetic WebView");
     }

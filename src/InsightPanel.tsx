@@ -11,7 +11,7 @@ type Reply={
  prompts:string[];sources:Source[];choices:Choice[];used:string;shared?:string[];asOf:string;canAnalyze:boolean;
  analysis?:string;running:boolean;
 };
-type Turn={query:string;id:string;reply?:Reply;analysis?:string;warning?:string;context:Scope};
+type Turn={query:string;id:string;at:number;plain?:boolean;reply?:Reply;analysis?:string;warning?:string;context:Scope};
 type Settings={revision:number;ready:boolean;canManage:boolean;origin:string;model:string;enabled:boolean;
  source:string;financial:boolean;modules:string[];charge:string;changed?:boolean};
 const options=[['calendar','排期'],['projects','项目'],['leads','线索'],['money','收支'],['tax','税务'],['pitch','共担']];
@@ -85,8 +85,7 @@ export function InsightSettings({inline=false}:{inline?:boolean}){
   {open&&content}
  </details>;
 }
-function InsightFacts({result:r}:{result:Reply}){
- const [plain,setPlain]=useState(false);
+function InsightFacts({result:r,plain,flip}:{result:Reply;plain:boolean;flip:()=>void}){
  const cards=r.cards??[],show=cards.length>0&&!plain;
  return <div className="is-facts">
    {show?<div className="is-board" role="group" aria-label="关键数据">
@@ -103,13 +102,22 @@ function InsightFacts({result:r}:{result:Reply}){
      {['leads','projects','calendar','tax'].includes(r.topic)&&r.lines.length>0&&
        <div className="is-events">{r.lines.slice(0,3).map((line,i)=><p key={i}>{line}</p>)}</div>}
    </>}
-   {cards.length>0&&<button type="button" className="is-toggle-facts" onClick={()=>setPlain(v=>!v)}>
+   {cards.length>0&&<button type="button" className="is-toggle-facts" onClick={flip}>
      {plain?<PanelsTopLeft size={13} aria-hidden="true"/>:<AlignLeft size={13} aria-hidden="true"/>}{plain?'查看卡片':'查看原文'}
    </button>}
  </div>;
 }
 
-export type Thread={turns:Turn[];at:number};
+export type Thread={turns:Turn[]};
+export const insightLifespan=595000;
+export function pruneTurns(rows:Turn[],now=Date.now()){
+ return rows.filter(t=>now>=t.at&&now-t.at<insightLifespan).slice(-16);
+}
+function isPrivate({query,reply:r,analysis}:Turn){
+ return !!r&&(privateData.includes(r.topic)||!!r.cards?.some(c=>c.kind==='amount'))||
+   /[¥￥$€£]|(?:RMB|CNY|人民币)\s*[\d０-９]|[\d０-９][\d０-９,.，．]*\s*(?:[亿万千]元?|元|块钱)/i
+     .test([query,r?.summary,...(r?.lines??[]),analysis,r?.notice,...(r?.prompts??[])].join(' '));
+}
 const hints=(scope:Scope)=>scope.pitch||scope.leadId?['我方承担多少？','我方垫付了多少？','我方服务费多少？']:
  scope.projectId?['这个项目的进度？','这单还有多少钱没回来？','本周排期？']:
  scope.page==='tax'?['本月税务还要核对什么？','本月要催哪些票？']:
@@ -121,12 +129,15 @@ export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
  const [turns,render]=useState<Turn[]>([]),[busy,spin]=useState(false),[config,settings]=useState(false),[help,explain]=useState(false);
  const [draft,input]=useState(''),[unscoped,reset]=useState(false),[error,report]=useState(''),[restoring,restore]=useState(!!cache.current.turns.length);
  const area=useRef<HTMLDivElement>(null),live=useRef<{id:string;ctrl:AbortController}|null>(null);
- const [masked,hide]=useState(()=>{try{return localStorage.getItem('biin.home.hideAmounts.'+account)==='1'}catch{return false}});
+ const [masked,hide]=useState(readPrivacy);
+ const [shown,reveal]=useState<string[]>([]);
+ function display(id:string){reveal(ids=>ids.includes(id)?ids.filter(k=>k!==id):[...ids.slice(-15),id])}
+ const concealed=(t:Turn)=>masked&&isPrivate(t)&&!shown.includes(t.id);
  const target=unscoped?{page:scope.page}:scope;
  const latest=turns.at(-1),previous=!unscoped?[...turns].reverse().find(t=>t.reply)?.id:undefined;
  function update(change:(prior:Turn[])=>Turn[]){
-  const next=change(cache.current.turns).slice(-16);
-  cache.current={turns:next,at:Date.now()};render(next);
+  const next=pruneTurns(change(cache.current.turns));
+  cache.current={turns:next};render(next);
  }
  function stop(detach=false){
    const current=live.current;
@@ -139,26 +150,39 @@ export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
    if(!detach){render(rows);spin(false)}
  }
  function clear(){
-   stop();update(()=>[]);input('');report('');reset(false);hide(readPrivacy());
+   stop();update(()=>[]);input('');report('');reset(false);reveal([]);hide(readPrivacy());
    void request({action:'forget'}).catch(()=>{});
  }
- function readPrivacy(){try{return localStorage.getItem('biin.home.hideAmounts.'+account)==='1'}catch{return false}}
+ function readPrivacy(){try{return localStorage.getItem('biin.home.hideAmounts.'+account)==='1'}catch{return true}}
+ useEffect(()=>{
+  const sync=(e:StorageEvent)=>{
+   if(e.key===null||e.key==='biin.home.hideAmounts.'+account){hide(readPrivacy());reveal([])}
+  };
+  const cover=()=>{if(document.hidden)reveal([])};
+  document.addEventListener('visibilitychange',cover);
+  window.addEventListener('storage',sync);
+  return ()=>{document.removeEventListener('visibilitychange',cover);window.removeEventListener('storage',sync)};
+ },[account]);
  useEffect(()=>{
   let current=true;
   const saved=cache.current;
+  saved.turns=pruneTurns(saved.turns);
   if(saved.turns.length){
    void request<{valid:boolean}>({action:'resume',ids:saved.turns.map(t=>t.id)}).then(r=>{
     if(!current)return;
-    if(r.valid&&saved===cache.current&&Date.now()-saved.at<600000)render(saved.turns);else update(()=>[]);
+    if(saved===cache.current)update(rows=>r.valid?rows:[]);
    }).catch(()=>{if(current)update(()=>[])}).finally(()=>{if(current)restore(false)});
   }
+  else restore(false);
   window.addEventListener('biin-insights-reset',clear);
   return ()=>{current=false;stop(true);window.removeEventListener('biin-insights-reset',clear)};
  },[]);
  useEffect(()=>{
    if(!turns.length)return;
-   const timer=setTimeout(clear,Math.max(0,600000-(Date.now()-cache.current.at)));
-   return ()=>clearTimeout(timer);
+   const trim=()=>{if(pruneTurns(cache.current.turns).length!==turns.length)update(t=>t)};
+   const timer=setTimeout(trim,Math.max(0,turns[0].at+insightLifespan+25-Date.now()));
+   document.addEventListener('visibilitychange',trim);
+   return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',trim)};
  },[turns]);
  useEffect(()=>{
   const root=area.current;
@@ -166,14 +190,14 @@ export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
   const last=root.lastElementChild as HTMLElement|null;
   if(last&&(!latest?.analysis||last.getBoundingClientRect().bottom<root.getBoundingClientRect().bottom+90))
    root.scrollTop=last.offsetTop-root.offsetTop;
- },[turns,config,help]);
+ },[latest?.id,latest?.reply,latest?.analysis,config,help]);
  async function ask(query:string,analyze?:boolean,override?:Scope){
   const text=query.trim();
   if(!text||restoring||live.current)return;
   const id=crypto.randomUUID(),ctrl=new AbortController(),context=override||target;
   live.current={id,ctrl};
   const patch=(changes:Partial<Turn>)=>update(prior=>prior.map(t=>t.id===id?{...t,...changes}:t));
-  update(prior=>[...prior,{query:text,id,context}]);
+  update(prior=>[...prior,{query:text,id,context,at:Date.now()}]);
   spin(true);report('');input('');settings(false);explain(false);
   try{
    const reply=await request<Reply>({action:'ask',id,text,analyze,previous,context},ctrl.signal);
@@ -199,13 +223,13 @@ export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
  }
  const guide=turns.length?help:true;
  const last=latest?.reply;
- const prompts=last?last.prompts:hints(target);
+ const prompts=latest&&concealed(latest)?[]:last?last.prompts:hints(target);
  return <div className="is-chat">
   <div className="is-tools">
    <button type="button" aria-label={config?'返回对话':'经营问答设置'} onClick={()=>settings(!config)} disabled={busy}>
     {config?<ArrowLeft size={18}/>:<Settings2 size={18}/>}{config?'返回':'设置'}
    </button>
-   {!config&&<button type="button" className="is-context" disabled={!scopeLabel&&!previous||busy} onClick={()=>reset(!unscoped)}>{unscoped||!scopeLabel&&!previous?'工作室':scopeLabel||last?.scope||'工作室'}{!unscoped&&(scopeLabel||previous)&&<X size={13}/>}</button>}
+   {!config&&<button type="button" className="is-context" disabled={!scopeLabel&&!previous||busy} onClick={()=>reset(!unscoped)}>{unscoped||!scopeLabel&&!previous?'工作室':scopeLabel||(latest&&concealed(latest)?'当前范围':last?.scope)||'工作室'}{!unscoped&&(scopeLabel||previous)&&<X size={13}/>}</button>}
    {turns.length>0&&!config&&<button type="button" title="这页怎么用" aria-label="这页怎么用" onClick={()=>explain(!help)}><BookOpen size={17}/></button>}
    <button type="button" title="清空对话" aria-label="清空对话" disabled={restoring||!turns.length} onClick={clear}><Trash2 size={16}/></button>
   </div>
@@ -215,15 +239,16 @@ export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
     <span>查排期、算回款、看线索进展</span>
    </div>}<div className="is-guide">{children}</div></div>}
    {!guide&&<div className="is-scroll" ref={area} role="log" aria-label="经营问答记录" aria-live="polite">
-    {turns.map(({id,query,reply:r,analysis,warning,context})=>{
-     const privateReply=masked&&(!!r&&(privateData.includes(r.topic)||!!r.cards?.some(c=>c.kind==='amount'))||
-       /[¥￥$€£]|\d[\d,，]*(?:\.\d+)?\s*[万亿千]?元/.test(query+' '+(r?.lines??[]).join(' ')));
+    {turns.map(turn=>{
+     const {id,query,reply:r,analysis,warning,context}=turn;
+     const privateReply=concealed(turn);
      return <article key={id}>
        <div className="is-q">{privateReply?'金额已隐藏':query}</div>
        {!r?<div className="is-thinking"><span className="is-orb"/>正在核对工作台…</div>:privateReply?
-         <button className="is-hint" type="button" onClick={()=>hide(false)}>本次显示经营金额</button>:<>
+         <button className="is-hint" type="button" onClick={()=>display(id)}>仅显示这条金额</button>:<>
          <small>{r.scope} · {r.period||'本次查询'} · {new Date(r.asOf).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} 核对</small>
-         <InsightFacts result={r}/>
+         <InsightFacts result={r} plain={!!turn.plain} flip={()=>update(all=>all.map(t=>t.id===id?{...t,plain:!t.plain}:t))}/>
+         {masked&&isPrivate(turn)&&<button type="button" className="is-hint" onClick={()=>display(id)}>隐藏这条金额</button>}
          {r.choices.length>0&&<div className="is-links">{r.choices.map((c,i)=><button key={i} type="button" disabled={busy}
           onClick={()=>void ask(c.text,undefined,c.projectId?{...target,projectId:c.projectId}:target)}>{c.label}</button>)}</div>}
          {r.notice&&<small>{r.notice}</small>}

@@ -126,8 +126,17 @@ enum NativeReplyTests {
         precondition(origin.sources?.compactMap { $0.target?.operation } == ["timeline","sourceProject","sourceReports","sourceEntries","sourceTax"])
         precondition(NativeSnapshots.key("insight", month: "", id: "turn") == nil)
         let snapshots = NativeSnapshots()
-        snapshots.insights.keep([InsightTurn(id: "turn", query: "今天安排", result: question, hidden: false)])
-        precondition(snapshots.insights.retrieve().count == 1)
+        let visibilityKey = "BIIN-insights-tests-" + UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: visibilityKey) }
+        var day = InsightTurn(id: "turn", query: "今天安排", result: question, amountPreference: visibilityKey)
+        let next = InsightTurn(id: "money", query: "收入", result: question, amountPreference: visibilityKey)
+        day.plain.toggle()
+        snapshots.insights.keep([day,next])
+        precondition(snapshots.insights.retrieve().map(\.plain) == [true,false])
+        precondition(snapshots.insights.retrieve().count == 2)
+        precondition(!next.hidden)
+        UserDefaults.standard.set(true,forKey: visibilityKey)
+        precondition(snapshots.insights.retrieve().allSatisfy(\.hidden))
         snapshots.clear()
         precondition(snapshots.insights.retrieve().isEmpty)
         let expected: Set<String> = [

@@ -254,7 +254,9 @@ struct InsightResult: Decodable, Sendable {
 struct InsightTurn: Identifiable, Sendable {
     let id, query: String
     let result: InsightResult
-    let hidden: Bool
+    let amountPreference: String?
+    var hidden: Bool { amountPreference.map { UserDefaults.standard.bool(forKey: $0) } ?? true }
+    var plain = false
     var analysis = ""
     var warning = ""
     let opened = Date()
@@ -271,8 +273,12 @@ final class InsightHistory {
         expiry?.cancel()
         items = Array(values.suffix(10))
         expiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(600)) } catch { return }
-            self?.items = []
+            while let first = self?.items.first {
+                let delay = max(0.1, min(595, 595 + first.opened.timeIntervalSinceNow))
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                if Task.isCancelled { return }
+                self?.items.removeAll { !(0..<595).contains(-$0.opened.timeIntervalSinceNow) }
+            }
         }
     }
     func clear() { items = []; expiry?.cancel(); expiry = nil }

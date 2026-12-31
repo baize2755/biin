@@ -41,6 +41,7 @@ final class NativeInsights {
         final String id, query;
         final JSONObject fact;
         final OverviewPrivacy privacy;
+        final long opened = android.os.SystemClock.elapsedRealtime();
         String notes = "", warning = "";
         boolean reveal, plain;
         Turn(String id, String query, JSONObject fact, OverviewPrivacy privacy) {
@@ -78,7 +79,19 @@ final class NativeInsights {
         parent.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
+    private void pruneHistory() {
+        expiry.removeCallbacksAndMessages(null);
+        long now = android.os.SystemClock.elapsedRealtime();
+        history.removeIf(t -> now < t.opened || now - t.opened >= 595000L);
+        if (!history.isEmpty()) {
+            long remaining = history.get(0).opened + 595000L - now;
+            expiry.postDelayed(() -> { pruneHistory(); if(visible)showHistory(); }, Math.max(100L,remaining));
+        }
+    }
+
     void mount(LinearLayout parent, String topic, String projectId, boolean allowLinks) {
+        pruneHistory();
+        for (Turn t : history) { t.reveal = false; t.privacy.refresh(); }
         this.allowLinks = allowLinks;
         unscoped = false;
         visible = true; page = topic; project = projectId; busy = false;
@@ -190,8 +203,7 @@ final class NativeInsights {
             Turn t = new Turn(id,question,r,new OverviewPrivacy(host,result.optString("accountKey")));
             history.add(t);
             if(history.size()>10)history.remove(0);
-            expiry.removeCallbacksAndMessages(null);
-            expiry.postDelayed(()->{history.clear();if(visible)showHistory();},600000);
+            pruneHistory();
             draft.setText("");
             t.notes = r.optString("analysis","");
             if (r.optBoolean("running")) {
@@ -295,6 +307,14 @@ final class NativeInsights {
         }
     }
 
+    private static boolean hasAmount(JSONArray cards) {
+        for (int i=0;cards!=null && i<cards.length();i++) {
+            JSONObject card=cards.optJSONObject(i);
+            if (card!=null && "amount".equals(card.optString("kind")))return true;
+        }
+        return false;
+    }
+
     private void showHistory() {
         if (!visible)return;
         transcript.removeAllViews();
@@ -308,14 +328,17 @@ final class NativeInsights {
             JSONObject r=t.fact;
             boolean latest=i==history.size()-1;
             String topic=r.optString("topic");
-            boolean hidden=t.privacy.hidden()&&!t.reveal;
-            if(hidden&&(topic.equals("money")||topic.equals("tax")||topic.equals("pitch")||r.has("shared")||!t.privacy.text(t.query).equals(t.query)||!t.privacy.text(r.toString()).equals(r.toString()))){
-                add(transcript,button("本次显示经营金额",()->{t.reveal=true;showHistory();}),6);
+            boolean privateAnswer=t.privacy.hidden() && (topic.equals("money")||topic.equals("tax")||topic.equals("pitch")||
+                    r.has("shared")||!t.privacy.text(t.query).equals(t.query)||!t.privacy.text(t.notes).equals(t.notes)||
+                    !t.privacy.text(r.toString()).equals(r.toString())||hasAmount(r.optJSONArray("cards")));
+            if(privateAnswer && !t.reveal) {
+                add(transcript,button("仅显示这条金额",()->{t.reveal=true;showHistory();}),6);
                 continue;
             }
             add(transcript,host.text(t.query,15,host.accent,true),14);
             add(transcript,host.text(r.optString("scope")+"  "+r.optString("period"),13,host.muted,false),3);
             facts(t);
+            if(privateAnswer)add(transcript,button("隐藏这条金额",()->{t.reveal=false;showHistory();}),6);
             if(!r.optString("notice").isEmpty())add(transcript,host.text(r.optString("notice"),13,host.muted,false),5);
             if(!t.notes.isEmpty())add(transcript,host.text("智能分析 · 供参考\n"+t.notes,15,host.accent,false),10);
             if(!t.warning.isEmpty())add(transcript,host.text(t.warning,13,host.errorTone,false),6);

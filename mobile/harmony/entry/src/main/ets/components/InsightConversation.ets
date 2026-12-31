@@ -19,6 +19,7 @@ export struct InsightConversation {
   @StorageLink('appVisible') private visible: boolean = true;
   @StorageLink('locked') private locked: boolean = true;
   @State private masking: boolean = true;
+  @State private revealed: string[] = [];
   @State private focusedScope: boolean = true;
   @State private history: ChatTurn[] = [];
   @State private question: string = '';
@@ -38,6 +39,7 @@ export struct InsightConversation {
 
   aboutToAppear(): void {
     this.scope = app.scope;
+    this.revealed = [];
     this.glow = true;
     this.resume();
   }
@@ -45,6 +47,7 @@ export struct InsightConversation {
   aboutToDisappear(): void {
     this.stopChat();
     this.scope = '';
+    this.revealed = [];
     this.history = [];
     this.policy = {};
     this.question = '';
@@ -399,11 +402,17 @@ export struct InsightConversation {
         [first ? $r('app.color.home_lilac') : $r('app.color.surface'), 1]] })
   }
 
+  private concealed(turn: ChatTurn): boolean {
+    return this.masking && turn.sensitive() && !this.revealed.includes(turn.id);
+  }
+
   @Builder
   response(turn: ChatTurn, latest: boolean) {
     Column({ space: 10 }) {
-      if (this.masking && turn.sensitive()) {
-        this.smallAction('本次显示经营金额', (): void => { this.masking = false; })
+      if (this.concealed(turn)) {
+        this.smallAction('仅显示这条金额', (): void => {
+          this.revealed = [turn.id].concat(this.revealed.slice(0, 9));
+        })
       } else {
         Text(turn.query).fontSize(16).lineHeight(24).fontColor($r('app.color.accent'))
           .fontWeight(FontWeight.Medium).width('100%')
@@ -427,6 +436,11 @@ export struct InsightConversation {
               turn.plain = !turn.plain;
               this.history = this.history.slice();
             })
+        }
+        if (this.masking && turn.sensitive()) {
+          this.smallAction('隐藏这条金额', (): void => {
+            this.revealed = this.revealed.filter((id: string): boolean => id !== turn.id);
+          })
         }
         if (text(turn.result, 'notice')) {
           Text(text(turn.result, 'notice')).fontSize(13).lineHeight(20).width('100%')
@@ -522,8 +536,8 @@ export struct InsightConversation {
         }
         ForEach(this.history.slice(0, 1), (turn: ChatTurn) => {
           this.response(turn, true)
-        }, (turn: ChatTurn): string => turn.id + ':' + turn.plain + ':' + turn.analysis.length + ':' + turn.warning)
-        if (!this.running && (!this.history.length || !this.masking || !this.history[0].sensitive())) {
+        }, (turn: ChatTurn): string => turn.id + ':' + turn.plain + ':' + this.concealed(turn) + ':' + turn.analysis.length + ':' + turn.warning)
+        if (!this.running && (!this.history.length || !this.concealed(this.history[0]))) {
           Scroll() {
             Row({ space: 10 }) {
               ForEach(this.defaults(), (q: string) => {
@@ -541,7 +555,7 @@ export struct InsightConversation {
             ForEach(this.history.slice(1), (turn: ChatTurn) => {
               Divider()
               this.response(turn, false)
-            }, (turn: ChatTurn): string => turn.id + ':' + turn.plain)
+            }, (turn: ChatTurn): string => turn.id + ':' + turn.plain + ':' + this.concealed(turn))
           }
         }
       }

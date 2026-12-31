@@ -194,8 +194,25 @@ test('三家工作室实走提案、样片、未中选分担和本人服务应�
    assert.equal(facts.status,200);
    assert.ok(facts.body.cards[0].value.includes(value));
    if(w===c)assert.ok(facts.body.cards.some(x=>x.value.includes('2,000')&&x.label.includes('服务')));
+   await choose(w.dialog,'小星星操作提示');
+   const star=w.page.locator('dialog.is-panel');
+   await star.getByLabel('问小星星').fill('我方承担多少？');
+   await choose(star,'发送问题');
+   const answer=star.locator('article').last();
+   await answer.getByLabel('关键数据').waitFor();
+   assert.ok((await answer.locator('.is-board').innerText()).includes(value));
+   if(w===c){
+     assert.match(await answer.locator('.is-board').innerText(),/2,000/);
+     await shot(w.page,'stars');
+   }
+   await choose(answer,'查看原文');
+   assert.ok((await answer.locator('.is-facts').innerText()).includes(value));
+   if(w===c){
+     assert.match(await answer.locator('.is-facts').innerText(),/2,000/);
+     await shot(w.page,'plain');
+   }
+   await choose(star,'关闭操作提示');
    assert.deepEqual(await w.getLedger(),w.baseline);
  }
  assert.deepEqual(errors,[]);
 });
-
