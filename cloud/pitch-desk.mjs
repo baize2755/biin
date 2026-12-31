@@ -101,4 +101,3 @@ export async function studioPitch({body,store,c,send,current}){
   if(!result.item)fail('请核对协作中台版本。',409);
   return {code,available,item:resolve(result.item)};
 }
-

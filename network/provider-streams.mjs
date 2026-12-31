@@ -78,4 +78,3 @@ export function providerStreams(){
     return {chunk:job.text.slice(offset),offset:job.text.length,done:job.done,...(job.done?{usage:job.usage}:{})};
   };
 }
-
