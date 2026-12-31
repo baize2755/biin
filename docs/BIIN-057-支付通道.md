@@ -1,10 +1,10 @@
 # 柏应协作网络收款配置与核验
 
-**版本状态**　这是 BIIN-057 的接入与验收说明。目前仅通过合成交易与本机工作台联调，未连真实商户、未扣款、未验证各商店审核环境。初始模式为「仅限邀请」。完成下面的商户、客户端、对账和异常处理验收后，再由负责人决定何时开放收费。
+**版本状态**　本说明包含 BIIN-067 的服务端通知更新。目前仅通过合成交易与本机工作台联调，未连真实商户、未扣款、未验证各商店审核环境。初始模式为「仅限邀请」。完成下面的商户、客户端、对账和异常处理验收后，再由负责人决定何时开放收费。
 
 ## 运营人员先做这几步
 
-1. 使用运营中台所有者账号打开「入网与支付」。先核对「资料识别与支持」里的客服邮箱、飞书公开联系链接。请勿填机器人地址。仅开启资料识别时才需要中台豆包能力。
+1. 使用运营中台所有者账号打开「入网与订单」。先核对「资料识别与支持」里的客服邮箱、飞书公开联系链接。请勿填机器人地址。仅开启资料识别时才需要中台豆包能力。
 2. 在「方案与折扣」添加一项或多项。每项填写名称、月数、人民币原价及实付比例。例如年费 199 元，月数填 12，实付 80% 则本次收取 159.20 元。会员期从领取柏应号开始，按自然月计算，每次购买一次扣款，到期不自动扣费。
 3. 在已签约的支付平台创建商品或开通相应产品。iOS 和鸿蒙要分别填写方案对应的商店商品 ID，每个平台内的不同方案使用不同商品。留空则该平台不显示此项。**使用 BIIN-058 后，按[服务定价和佣金设置](BIIN-058-企业服务与计费.md)填写各商店实价，最终标价须与对应渠道的中台报价一致**。修改中台价格不会同步修改商店价格，调整前先处理未结订单。
 4. 在「收款渠道」选择相应支付平台，按下表填完整组信息，首次先不勾选启用。只给中台配置一次。客户端、客户工作台、桌面程序无需接触收款私钥。应用包签名证书与支付凭据用途不同，不能混用。
@@ -17,14 +17,14 @@
 | --- | --- | --- |
 | Apple 内购 | 在 [App Store Connect 创建非续期订阅](https://developer.apple.com/help/app-store-connect/manage-subscriptions/create-non-renewing-subscriptions)，配置中国大陆人民币价格、期限说明、商品审核。为 App Store Server API 创建内购密钥。 | 应用 Bundle ID、签发者 Issuer ID、密钥 Key ID、内购私钥文件的 PEM 内容、[Apple Root CA - G3](https://www.apple.com/certificateauthority/) 根证书 PEM。 |
 | 华为应用内支付 | 完成商户签约、[非续期订阅接入](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/iap-integrate-nonrenewable/)、商品配置与审核，开通 IAP 服务端接口权限。此版面向中国站点。 | 数字应用 App ID、[IAP 密钥签发者 Issuer ID、Key ID、私钥](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/iap-jwt-description/)以及[华为验签说明](https://developer.huawei.com/consumer/cn/doc/harmonyos-references/iap-verifying-signature/)指定的 Huawei CBG Root CA G2 根证书 PEM。 |
-| 微信支付 | 使用直连商户，将对应应用与商户号绑定。分别开通 [App 支付](https://github.com/wechatpay-apiv3/wechatpay-go/blob/main/docs/payments/app/AppApi.md) 和 [Native 扫码支付](https://github.com/wechatpay-apiv3/wechatpay-go/blob/main/docs/payments/native/NativeApi.md)。这一版每渠道只保存一组配置，请确认同一 App ID 和商户号具备两个产品的权限。 | App ID、商户号、商户 API 证书序列号、微信支付公钥 ID、商户 HTTPS 通知地址、商户 API 私钥 PEM、微信支付公钥 PEM。使用[微信支付公钥模式](https://github.com/wechatpay-apiv3/wechatpay-java)，不能把商户自己的公钥填到「支付平台公钥」。 |
+| 微信支付 | 使用直连商户，将对应应用与商户号绑定。分别开通 [App 支付](https://github.com/wechatpay-apiv3/wechatpay-go/blob/main/docs/payments/app/AppApi.md) 和 [Native 扫码支付](https://github.com/wechatpay-apiv3/wechatpay-go/blob/main/docs/payments/native/NativeApi.md)。这一版每渠道只保存一组配置，请确认同一 App ID 和商户号具备两个产品的权限。 | App ID、商户号、商户 API 证书序列号、微信支付公钥 ID、32 位 APIv3 密钥、商户 API 私钥 PEM、微信支付公钥 PEM。使用[微信支付公钥模式](https://github.com/wechatpay-apiv3/wechatpay-java)，不能把商户自己的公钥填到「支付平台公钥」。 |
 | 支付宝 | 国内直连商户完成 APP 支付、电脑网站支付签约并关联同一应用。使用 [RSA2 普通公钥模式](https://github.com/alipay/alipay-sdk-nodejs-all)，将应用公钥配置在支付宝侧。 | 16 位应用 App ID、以 2088 开头的收款方 PID、应用私钥 PEM、支付宝公钥 PEM。网页收款主体由签约应用关联关系确定，请核实 PID 对应的实际收款账户。 |
 
 **私钥交给谁**　仅由运营中台所有者通过受保护的管理入口填写。不要发到聊天、工单、日志、仓库或普通工作台。PEM 文本包含首尾标记及中间所有行。Apple、华为使用 P-256 服务端密钥。微信和支付宝使用至少 2048 位的 RSA。根证书若为二进制 DER，请先在可信电脑用证书工具导出 PEM。中台验证字段、密钥格式及根证书有效期，保存成功不代表商户权限已开通。
 
-**应用端还需要匹配**　Android 构建时须设置公开参数 `BIIN_WECHAT_APP_ID`、`BIIN_WECHAT_MERCHANT_ID`、`BIIN_ALIPAY_APP_ID`。包名、正式应用签名和支付平台的应用登记须一致。iOS 和鸿蒙须使用各自商店认可的上架包及对应商品。改动原生功能或构建配置需要重新发客户端，升级两台服务器无法替代发版。
+**应用端还需要匹配**　Android 正式包绑定经确认的微信移动应用和商户公开标识。支付宝另需签约并设置 `BIIN_ALIPAY_APP_ID` 后发版。包名、正式应用签名和支付平台的应用登记须一致。iOS 和鸿蒙须使用各自商店认可的上架包及对应商品。改动原生功能或构建配置需要重新发客户端，升级两台服务器无法替代发版。
 
-**微信通知地址**　请使用商户已有、受控的公网 HTTPS 通知接收服务，不能填中台管理登录地址、用户工作台地址或自拟的站内接口。不得包含账号、查询参数或片段。此版本的支付适配器主动向平台查单，不提供入站支付通知服务。若没有合格的接收服务，微信先保持停用。通知到达、客户端 SDK 成功、支付截图都不能单独触发开通。
+**服务端通知**　[配置与核对步骤](BIIN-067-收款通知.md)。验签通过后按原订单向平台查单。平台通知、客户端 SDK 结果或支付截图均不能单独作为开通凭据。
 
 ## 应用审核与沙盒
 

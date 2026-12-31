@@ -479,7 +479,7 @@ export function openHub(directory,config={}) {
     list:()=>all("SELECT m.code,m.admin,m.revoked,COALESCE(p.suspended,0) AS suspended,json_extract(m.profile,'$.name') AS name FROM members m LEFT JOIN by_permissions p ON m.code=p.code ORDER BY m.code"),
     close:()=>{hub.enrollment.close();db.close()}
   };
-  hub.enrollment=createEnrollment({db,directory,commit,audit,run,get,all,providers:hub.providers,gateway:config.gateway,
+  hub.enrollment=createEnrollment({db,origin,directory,commit,audit,run,get,all,providers:hub.providers,gateway:config.gateway,
     issue:(row,pub)=>{
       const ticket=invitation({issuer:'self-service'}).split('#join=')[1];
       const joined=claim({ticket,name:row.name,city:row.city},pub);
@@ -516,6 +516,8 @@ export function hubServer(hub) {
   }
   const server=createServer({maxHeaderSize:8192},async(req,res)=>{
     try{
+      const notification=/^\/payments\/(wechat|alipay|apple|huawei)\/notify$/.exec(req.url);
+      if(notification&&req.method==='POST')return await hub.enrollment.handleNotification(req,res,notification[1]);
       // Ephemeral routing diagnostic. No persistent identifier or invitation is exposed.
       if(['/health','/v1/join','/admin/session'].includes(req.url))res.setHeader('x-biin-instance',instance);
       const health=req.method==='GET'&&req.url==='/health';

@@ -369,3 +369,52 @@ test('只确认过企查查时，后增收费豆包不能沿用旧报价确认�
  await a.use('doubao');
  assert.equal((await a.bill()).balance,90);
 });
+
+test('通知查单与客户端并发只入账一次，重启可继续核对，异号和先到的退款不能充值',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ f.set(prices);
+ const {order}=await a.buy();
+ const insert=(o,txn,kind='paid')=>f.hub.db.prepare(`INSERT INTO by_payment_notice
+ (id,channel,orderId,txn,amountCents,kind,state,created,due) VALUES(?,?,?,?,?,?,?,?,0)`)
+ .run(key(),o.channel,o.id,txn,o.amountCents,kind,kind==='paid'?'pending':'refund',Date.now());
+ insert(order,'demo-'+order.id);
+ insert(order,'demo-'+order.id);
+ f.restart();
+ async function finish(){
+  for(let n=0;n<140;n++){
+   if(!f.hub.db.prepare("SELECT 1 FROM by_payment_notice WHERE state='pending'").get())return;
+   await new Promise(r=>setTimeout(r,50));
+  }
+  assert.fail('通知超时');
+ }
+ await finish();
+ await a.verify(order);
+ assert.equal((await a.bill()).balance,100);
+ assert.equal((await a.bill()).ledger.length,1);
+ const another=(await a.buy()).order;
+ insert(another,'different');
+ await finish();
+ assert.equal((await a.bill()).balance,100);
+ const status=f.admin('status');
+ assert.equal(status.paymentReviews[0].orderId,another.id);
+ insert(another,'demo-'+another.id,'refund');
+ await assert.rejects(a.verify(another),conflict);
+ assert.equal((await a.bill()).balance,100);
+ const {id}=status.paymentReviews[0];
+ assert.throws(()=>f.admin('resolveNotification',{id}),conflict);
+ f.admin('resolveNotification',{id,confirmed:true});
+ assert.throws(()=>f.admin('resolveNotification',{id,confirmed:true}),conflict);
+ assert.equal(f.admin('status').paymentReviews.length,1);
+});
+
+test('微信通知丢失时按新订单查单，服务点与客户端核对复用原订单',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ f.set(prices);
+ const {order}=await a.buy();
+ assert.equal(f.hub.db.prepare('UPDATE by_payment_scan SET due=0 WHERE id=?').run(order.id).changes,1);
+ for(let i=0;i<65&&(await a.bill()).balance===0;i++)await new Promise(r=>setTimeout(r,100));
+ assert.equal((await a.bill()).balance,100);
+ assert.equal(f.hub.db.prepare('SELECT 1 FROM by_payment_scan WHERE id=?').get(order.id),undefined);
+ await a.verify(order);
+ assert.equal((await a.bill()).balance,100);
+});

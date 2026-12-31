@@ -25,6 +25,14 @@ android {
         buildConfigField 'String', 'ALIPAY_APP_ID', paymentId('BIIN_ALIPAY_APP_ID', /[0-9]{16}/)
     }
 
+    // Public bindings of the distributed APK. Signing keys stay on the merchant server.
+    buildTypes {
+        release {
+            buildConfigField 'String', 'WECHAT_APP_ID', '"wx8694179e49bb8c87"'
+            buildConfigField 'String', 'WECHAT_MERCHANT_ID', '"1672233374"'
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

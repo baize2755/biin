@@ -59,11 +59,15 @@ function gatewayKeys(channel, config) {
     if (channel === 'wechat') {
       checkConfig(matches(config.appId,/^wx[a-z0-9]{16}$/i) && matches(config.mchId,/^[0-9]{6,32}$/)
         && matches(config.serialNo,/^[a-fA-F0-9]{8,64}$/) && matches(config.publicKeyId,/^PUB_KEY_ID_\d{6,64}$/));
+      // Orders created before notification support have no APIv3 key.
+      checkConfig(config.apiV3Key === undefined || matches(config.apiV3Key,/^[a-zA-Z0-9]{32}$/));
+    } else {
+      checkConfig(matches(config.appId,/^[0-9]{16}$/) && matches(config.sellerId,/^2088[0-9]{12}$/));
+    }
+    if (channel === 'wechat' || config.notifyUrl !== undefined) {
       const notify = new URL(config.notifyUrl);
       checkConfig(notify.protocol === 'https:' && !notify.username && !notify.password
         && !notify.search && !notify.hash && matches(config.notifyUrl,/^https:\/\/[^\s?#]{1,248}$/));
-    } else {
-      checkConfig(matches(config.appId,/^[0-9]{16}$/) && matches(config.sellerId,/^2088[0-9]{12}$/));
     }
     return {privateKey, publicKey};
   } catch { checkConfig(false) }
@@ -72,6 +76,12 @@ function gatewayKeys(channel, config) {
 export function validateGateway(channel, config) {
   gatewayKeys(channel, config);
   return true;
+}
+
+export function merchantNotificationKey(channel, config) {
+  checkConfig((channel === 'wechat' || channel === 'alipay') && config?.notifyUrl
+    && (channel !== 'wechat' || config.apiV3Key));
+  return gatewayKeys(channel, config).publicKey;
 }
 
 function validateOrder(order) {
@@ -99,7 +109,8 @@ async function request(url, options) {
     requireMatch(size <= 256 * 1024);
     chunks.push(chunk);
   }
-  return {headers:response.headers, body:new TextDecoder('utf-8', {fatal:true}).decode(Buffer.concat(chunks))};
+  const raw = Buffer.concat(chunks);
+  return {headers:response.headers, raw, body:new TextDecoder('utf-8', {fatal:true}).decode(raw)};
 }
 
 async function safely(order, config, operation) {
@@ -121,16 +132,23 @@ function expiry(order) {
 
 const chinaTime = ms => new Date(ms + 8 * 3600000).toISOString().slice(0,19);
 const rsaSign = (key, data) => sign('sha256', Buffer.from(data), key).toString('base64');
-const rsaVerify = (key, data, signature) => matches(signature,/^[A-Za-z0-9+/]+={0,2}$/)
-  && verify('sha256', Buffer.from(data), key, Buffer.from(signature,'base64'));
+export const rsaVerify = (key, data, signature) => matches(signature,/^[A-Za-z0-9+/]+={0,2}$/)
+  && verify('sha256', typeof data === 'string' ? Buffer.from(data) : data, key, Buffer.from(signature,'base64'));
 
 // Direct merchant, domestic Alipay, public-key mode (RSA2).
 const aliEndpoint = 'https://openapi.alipay.com/gateway.do';
-const aliBinding = (order, config) => sha256([config.appId, config.sellerId, order.id, order.platform, 'CNY', order.amountCents].join('|'));
+export const aliBinding = (order, config) => sha256([config.appId, config.sellerId, order.id, order.platform, 'CNY', order.amountCents].join('|'));
 
-function aliForm(config, keys, method, content) {
+export function aliCents(amount) {
+  requireMatch(matches(amount,/^\d{1,10}(?:\.\d{1,2})?$/));
+  const [whole, fraction = ''] = amount.split('.');
+  return Number(whole)*100 + Number(fraction.padEnd(2,'0'));
+}
+
+function aliForm(config, keys, method, content, notifyUrl) {
   const params = {app_id:config.appId, method, charset:'utf-8', format:'JSON', sign_type:'RSA2',
     timestamp:chinaTime(Date.now()).replace('T',' '), version:'1.0', biz_content:JSON.stringify(content)};
+  if (notifyUrl) params.notify_url = notifyUrl;
   const names = Object.keys(params).sort();
   const signature = rsaSign(keys.privateKey, names.map(k => k + '=' + params[k]).join('&'));
   params.sign = signature;
@@ -144,7 +162,7 @@ function aliCreate(order, config, keys) {
     ...(app ? {seller_id:config.sellerId} : {}),
     total_amount:Math.floor(order.amountCents/100) + '.' + String(order.amountCents % 100).padStart(2,'0'),
     time_expire:chinaTime(expiry(order)).replace('T',' '), passback_params:aliBinding(order, config)
-  });
+  },config.notifyUrl);
   return app ? {orderInfo:form} : {url:aliEndpoint + '?' + form};
 }
 
@@ -169,13 +187,20 @@ async function aliCheck(order, config, keys) {
     && (tx.trans_currency === undefined || tx.trans_currency === 'CNY')
     && (tx.settle_currency === undefined || tx.settle_currency === 'CNY')
     && (tx.currency === undefined || tx.currency === 'CNY')
-    && matches(tx.total_amount,/^\d{1,10}(?:\.\d{1,2})?$/));
-  const [whole, fraction = ''] = tx.total_amount.split('.');
-  requireMatch(Number(whole)*100 + Number(fraction.padEnd(2,'0')) === order.amountCents);
+    && aliCents(tx.total_amount) === order.amountCents);
   return tx.trade_no;
 }
 
 // WeChat Pay API v3, direct merchant with pinned WeChat Pay public key (not platform certificate mode).
+export function verifyWechatMessage(config, publicKey, header, raw) {
+  const timestamp = header('timestamp'), random = header('nonce'), type = header('signature-type');
+  requireMatch(header('serial') === config.publicKeyId && matches(timestamp,/^\d{10}$/)
+    && (type == null || type === 'WECHATPAY2-SHA256-RSA2048')
+    && Math.abs(seconds()-Number(timestamp)) <= 300 && matches(random,/^[\x21-\x7e]{1,128}$/)
+    && rsaVerify(publicKey, Buffer.concat([Buffer.from(timestamp+'\n'+random+'\n'),raw,Buffer.from('\n')]),
+      header('signature')));
+}
+
 async function wxCall(config, keys, path, data) {
   const method = data ? 'POST' : 'GET';
   const body = data ? JSON.stringify(data) : '';
@@ -185,11 +210,7 @@ async function wxCall(config, keys, path, data) {
     + '",timestamp="' + ts + '",serial_no="' + config.serialNo + '",signature="' + signature + '"';
   const result = await request('https://api.mch.weixin.qq.com' + path, {method, body:data ? body : undefined,
     headers:{'Content-Type':'application/json',Accept:'application/json',Authorization:auth,'Wechatpay-Serial':config.publicKeyId}});
-  const header = name => result.headers.get('wechatpay-' + name);
-  const timestamp = header('timestamp'), random = header('nonce');
-  requireMatch(header('serial') === config.publicKeyId && matches(timestamp,/^\d{10}$/)
-    && Math.abs(seconds()-Number(timestamp)) <= 300 && matches(random,/^[\x21-\x7e]{1,128}$/)
-    && rsaVerify(keys.publicKey, [timestamp,random,result.body,''].join('\n'), header('signature')));
+  verifyWechatMessage(config, keys.publicKey, name => result.headers.get('wechatpay-' + name), result.raw);
   return JSON.parse(result.body);
 }
 
@@ -268,7 +289,7 @@ function hasExtension(cert, oid) {
   });
 }
 
-function verifiedReceipt(jws, root, apple) {
+export function verifiedReceipt(jws, root, apple) {
   requireMatch(matches(jws,/^[\w-]+\.[\w-]+\.[\w-]+$/));
   const [header, payload, signature] = jws.split('.');
   const {alg,x5c,crit} = decode(header);
@@ -301,12 +322,12 @@ async function appleCheck(order, config, keys, proof) {
     && tx.bundleId === config.bundleId && tx.productId === order.productId && tx.transactionId === proof.transactionId
     && tx.appAccountToken?.toLowerCase() === accountToken(order.id)
     && tx.currency === 'CNY' && tx.price === order.amountCents*10 && tx.quantity === 1
-    && tx.inAppOwnershipType === 'PURCHASED' && tx.revocationDate == null && tx.revocationReason == null);
+    && tx.inAppOwnershipType === 'PURCHASED' && tx.revocationDate == null && tx.revocationReason == null && tx.revocationType == null && tx.revocationPercentage == null);
   paidDuringOrder(order,tx.purchaseDate);
   return tx.transactionId;
 }
 
-async function huaweiCheck(order, config, keys, proof) {
+export async function queryHuaweiOrder(config, proof, keys = gatewayKeys('huawei',config)) {
   if (!matches(proof?.purchaseOrderId,/^[\x21-\x7e]{1,256}$/) || !matches(proof?.purchaseToken,/^[\x21-\x7e]{1,256}$/))
     throw new PaymentError('请在原设备恢复华为应用内支付的购买记录。',400);
   const body = JSON.stringify({purchaseOrderId:proof.purchaseOrderId,purchaseToken:proof.purchaseToken});
@@ -315,7 +336,14 @@ async function huaweiCheck(order, config, keys, proof) {
   const result = JSON.parse(response.body);
   requireMatch(result.responseCode === '0');
   const tx = verifiedReceipt(result.jwsPurchaseOrder, keys.root, false);
-  requireMatch(tx.environment === (storeSandbox ? 'SANDBOX' : 'NORMAL') && tx.productType === (order.kind === 'credits' ? '0' : '3')
+  requireMatch(tx.environment === (storeSandbox ? 'SANDBOX' : 'NORMAL') && tx.applicationId === config.appId
+    && tx.purchaseOrderId === proof.purchaseOrderId && tx.purchaseToken === proof.purchaseToken);
+  return tx;
+}
+
+async function huaweiCheck(order, config, keys, proof) {
+  const tx = await queryHuaweiOrder(config,proof,keys);
+  requireMatch(tx.productType === (order.kind === 'credits' ? '0' : '3')
     && tx.applicationId === config.appId && tx.productId === order.productId && tx.developerPayload === order.id
     && tx.purchaseOrderId === proof.purchaseOrderId && tx.purchaseToken === proof.purchaseToken
     && tx.currency === 'CNY' && tx.price === order.amountCents && (tx.quantity === undefined || tx.quantity === 1)

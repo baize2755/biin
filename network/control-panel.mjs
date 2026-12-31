@@ -32,6 +32,8 @@ const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='
 const tips={
  templates:['合同模板','上传 Word 文件，选择我方角色，检查待填位置和资料来源。发布后，工作室可以同步模板。','替换会生成新版本，停用可停止后续分发。已经同步的副本和已签合同会保留。'],
  billing:['入网与订单','入网费和服务点充值统一查单。在订单详情中处理开票、退款登记和入网售后。','在「入网审核」查看新申请。「入网方案」设置周期和联系方式。「收款渠道」管理商户信息。'],
+ channels:['收款渠道','选择渠道配置商户凭据。微信和支付宝下单时自动带上通知地址。Apple 和华为需复制地址到平台后台。完成测试后再启用。','收到通知后，在「订单与开票」核对支付状态。标记「已核对」只移除待办，不会退款、扣回服务点或调整会员期。'],
+ merchant:['配置收款渠道','首次配置或更换凭据时填写完整一组，粘贴 PEM 时保留首尾标记和换行。只切换启用状态时可留空。','先在隔离环境验证支付、取消、重复通知和退款。保存成功不代表已通过平台验收。不要分享私钥或截图。'],
  admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有付费订单经支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
  link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
  setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
@@ -74,6 +76,7 @@ const helpButton=topic=>'<button type="button" class="by-star" aria-label="小�
 const closeHelp=()=>byId('by-help')?.close();
 function showHelp(topic){
  if(topic==='members'&&!canInvite())topic='browse';
+ if(topic==='billing'&&section==='channels')topic='channels';
  if(!Object.hasOwn(tips,topic)||byId('by-help'))return;
  const [title,step,note]=tips[topic];
  // A separate native dialog keeps the current form, focus and pending confirmation intact.
@@ -341,7 +344,7 @@ Object.assign(logKeys,{qcc:'企查查每日上限',doubao:'豆包每日上限',s
 // Two work areas. Grant, quota and charge mode share one studio record.
 let section='';
 const sections={services:{access:'工作室权限',settings:'服务定价'},billing:{orders:'订单与开票',review:'入网审核',plans:'入网方案',channels:'收款渠道'}};
-function center(el){
+function center(el,orderId=''){
  if(!isOwner())return;
  const choices=sections[page];
  if(!Object.hasOwn(choices,section))section=Object.keys(choices)[0];
@@ -354,7 +357,7 @@ function center(el){
   section=key;center(el);
  };
  if(section==='access')return serviceSettings(area);
- if(section==='orders'||section==='settings')return billingSettings(area,section);
+ if(section==='orders'||section==='settings')return billingSettings(area,section,orderId);
  return admissionSettings(area,section);
 }
 async function serviceSettings(el){
@@ -523,6 +526,8 @@ function modal(topic,title,content){
  if(!dlg.open)dlg.showModal();
 }
 dlg.onclose=()=>{closeHelp();dlg.innerHTML=''};
+const discardMerchant=()=>!dlg.querySelector('.ad-merchant[data-dirty]')||(!busy&&confirm('渠道设置尚未保存，确认放弃修改？'));
+dlg.oncancel=e=>{if(!discardMerchant())e.preventDefault()};
 const error=e=>{if(dlg.open)dlg.querySelector('.by-error').textContent=e.message;else toast(e.message,true)};
 let busy=false;
 async function submit(body){
@@ -558,7 +563,7 @@ function act(action,id){
    const input=byId('by-secret');input.select();
    navigator.clipboard?.writeText(input.value).then(()=>{dlg.querySelector('[data-act=copy]').textContent='已复制'}).catch(()=>{input.select()});return;
  }
- if(action==='close'){dlg.close();return}
+ if(action==='close'){if(discardMerchant())dlg.close();return}
  if(action==='prev'||action==='next'){offset+=action==='prev'?-30:30;updateList();return}
  if(action==='invite')return form('invite','分配柏应号',inviteDestination()+'<label>指定六位号码（可留空）<input name="code" inputmode="numeric" maxlength="6" pattern="[1-9][0-9]{5}" placeholder="留空时，领取后自动分配"></label><label>备注（只有中台可见）<input name="note" maxlength="48" placeholder="如工作室简称"></label>'+(isOwner()?checkbox('invite','允许该工作室邀请新成员'):'')+'<p>拥有邀请权限的工作室仍然不能登录中台。</p>',v=>({action,code:v.code,note:v.note,invite:!!v.invite}),'生成一次性邀请');
  if(action==='account')return form('account','新增运营账号','<label>登录账号<input required name="username" minlength="3" maxlength="40" placeholder="以字母开头，至少三位"></label>'+selectRole()+'<p>这两种角色都可以查看网络委托金额，请核对人员身份。</p>',v=>({action,...v}),'生成激活链接');
@@ -618,12 +623,19 @@ async function admissionSettings(el,tab){
  el.innerHTML='<section class="by-block by-admit"><p role="status">正在核对开通设置…</p></section>';
  const panel=el.firstChild,who=admin;
  const live=()=>panel.isConnected&&admin===who&&isOwner();
- const titles={apple:'Apple 内购',huawei:'华为应用内支付',wechat:'微信支付',alipay:'支付宝'};
- const keys={apple:['bundleId','issuerId','keyId','privateKey','rootCert'],huawei:['appId','issuerId','keyId','privateKey','rootCert'],
- wechat:['appId','mchId','serialNo','publicKeyId','notifyUrl','privateKey','publicKey'],alipay:['appId','sellerId','privateKey','publicKey']};
- const names={bundleId:'应用 Bundle ID',appId:'应用 App ID',issuerId:'签发者 Issuer ID',keyId:'密钥 Key ID',privateKey:'服务端签名私钥 PEM',rootCert:'平台根证书 PEM',publicKey:'支付平台公钥 PEM',mchId:'商户号',serialNo:'商户证书序列号',publicKeyId:'微信支付公钥 ID',notifyUrl:'商户通知地址 HTTPS',sellerId:'收款方 PID'};
- const rows={refunded:'已登记退款',paid:'已核验',ordered:'待核验',closed:'已关闭'};
+ const titles={wechat:'微信支付',alipay:'支付宝',apple:'Apple 内购',huawei:'华为应用内支付'};
+ const keys={apple:['bundleId','appAppleId','issuerId','keyId','privateKey','rootCert'],huawei:['appId','issuerId','keyId','privateKey','rootCert'],
+ wechat:['appId','mchId','serialNo','publicKeyId','apiV3Key','privateKey','publicKey'],alipay:['appId','sellerId','privateKey','publicKey']};
+ const names={bundleId:'应用 Bundle ID',appAppleId:'数字 Apple ID（选填）',appId:'应用 App ID',issuerId:'签发者 Issuer ID',keyId:'密钥 Key ID',privateKey:'服务端签名私钥 PEM',rootCert:'平台根证书 PEM',publicKey:'支付平台公钥 PEM',mchId:'商户号',serialNo:'商户证书序列号',publicKeyId:'微信支付公钥 ID',apiV3Key:'APIv3 密钥（32 位字母或数字）',sellerId:'收款方 PID'};
+ const setup={
+  wechat:'用同一商户号和 App ID 开通 App 支付与 Native 扫码支付。填写商户 API 私钥和微信支付公钥，另填 APIv3 密钥用于解密通知。',
+  alipay:'用同一应用签约 App 支付和电脑网站支付。选择 RSA2 普通公钥模式，核对收款方 PID，粘贴应用私钥和支付宝公钥。',
+  apple:'在 App Store Connect 创建内购密钥，使用 Apple Root CA - G3 根证书。数字 Apple ID 可在正式环境额外核对应用。',
+  huawei:'开通中国站点 IAP 服务端接口，填写数字 App ID、IAP 密钥和 Huawei CBG Root CA G2 根证书。'
+ };
+ const statuses={paid:'支付已核验',refund:'退款通知',review:'需核对',test:'测试通知',ignored:'已忽略',pending:'待核验'};
  let state;
+ const notification=key=>state.notifications?.find(n=>n.channel===key);
  const send=async(body,dialog=false)=>{
   if(busy||!live())return;
   busy=true;
@@ -631,7 +643,7 @@ async function admissionSettings(el,tab){
    const next=await api('/admission',body,true);
    if(!live())return;
    if(dialog)dlg.close();
-   state=next;draw();toast('已更新入网设置');
+   state=next;draw();toast(body.action==='resolveNotification'?'已标记核对，订单和权益未变':body.action==='channel'?'已保存渠道设置':'已更新入网设置');
   }catch(e){if(live())error(e)}finally{busy=false}
  };
  const field=(key,title,value='',extra='')=>'<label>'+title+'<input name="'+key+'" value="'+html(value)+'" '+extra+'></label>';
@@ -641,21 +653,89 @@ async function admissionSettings(el,tab){
   field('apple','Apple 商品 ID',p.apple)+field('appleCents','Apple 价（元）',p.appleCents?(p.appleCents/100).toFixed(2):'','type="number" min=".01" step=".01"')+
   field('huawei','华为商品 ID',p.huawei)+field('huaweiCents','华为价（元）',p.huaweiCents?(p.huaweiCents/100).toFixed(2):'','type="number" min=".01" step=".01"')+'<output></output><button class="by-btn danger" type="button" data-remove>移除</button></fieldset>';
  function merchant(key){
-  const existing=state.channels.find(r=>r.channel===key);
-  modal('admission',titles[key],'<form class="by-admit" autocomplete="off"><p>只填写服务端凭据。保存后加密存放，页面不回显。更换凭据须填写整组。'+
-   (['apple','huawei'].includes(key)?'请先在应用商店创建非自动续期商品，并核对人民币价格。':'请先开通对应的应用及网页支付产品。')+'</p>'+
-   keys[key].map(k=>['privateKey','publicKey','rootCert'].includes(k)?'<label>'+names[k]+'<textarea name="'+k+'" rows="3" spellcheck="false" autocomplete="off"></textarea></label>':field(k,names[k],'','autocomplete="off"')).join('')+
-   '<label class="ad-check"><input name="enabled" type="checkbox" '+(existing?.enabled?'checked':'')+'>启用此渠道，可接受真实付款</label><button class="by-btn main">保存渠道</button></form>');
+  const existing=state.channels.find(r=>r.channel===key),update=notification(key)?.needsUpdate;
+  const store=key==='apple'||key==='huawei';
+  const labels=keys[key].map(k=>{
+   // Keep the original PEM line breaks. Single-line password fields strip them on paste.
+   if(['privateKey','publicKey','rootCert'].includes(k))return '<label>'+names[k]+'<textarea name="'+k+'" rows="2" spellcheck="false" autocomplete="off"></textarea></label>';
+   const rule=k==='apiV3Key'?' pattern="[a-zA-Z0-9]{32}" title="请填写 32 位英文字母或数字"':k==='appAppleId'?' pattern="[0-9]{1,16}" inputmode="numeric" title="请填写 1 至 16 位数字"':'';
+   return field(k,names[k],'','type="password" autocomplete="off" spellcheck="false"'+rule);
+  }).join('');
+  modal('merchant',titles[key],'<form class="by-admit ad-merchant" autocomplete="off"><p>'+setup[key]+
+   (store?' 入网绑定非续期商品，充值绑定消耗型商品。核对商品 ID 和人民币实价。':'')+'</p>'+
+   (update?'<p class="ad-warning">原配置需要更新才能接收通知，请重新填写整组凭据。</p>':'')+
+   '<details '+(!existing||update?'open':'')+'><summary>'+(existing?'更换商户凭据':'填写商户凭据')+'</summary>'+
+   '<p>请填写整组凭据，PEM 保留首尾标记与换行。保存后加密存放，不再显示。'+(existing&&!update?'仅切换启用状态可留空。':'')+'</p>'+
+   '<div class="ad-credentials">'+labels+'</div></details>'+
+   '<label class="ad-check"><input name="enabled" type="checkbox" '+(existing?.enabled?'checked':'')+'>'+
+   (state.sandbox?'启用此渠道，仅供隔离测试':'启用此渠道，可接受真实付款')+'</label><button class="by-btn main">保存渠道</button></form>');
   const f=dlg.querySelector('form');
-  f.onsubmit=e=>{
+  f.oninput=()=>{f.dataset.dirty='';dlg.querySelector('.by-error').textContent=''};
+  f.onsubmit=async e=>{
    e.preventDefault();
+   if(busy||!live())return;
    const pairs=keys[key].map(k=>[k,f.elements[k].value.trim()]);
-   const enabled=f.elements.enabled.checked;
-   if(enabled&&!confirm('请确认已完成商户审核、实机验单和退款演练。开启收费模式后可发起真实交易。'))return;
-   const credentials=pairs.some(([,v])=>v)?Object.fromEntries(pairs):undefined;
-   for(const k of keys[key])f.elements[k].value='';
-   void send({action:'channel',channel:key,enabled,credentials},true);
+   const enabled=f.elements.enabled.checked,replace=pairs.some(([,v])=>v);
+   if(!existing||replace||(enabled&&update)){
+    const missing=pairs.find(([k,v])=>k!=='appAppleId'&&!v);
+    if(missing){
+     f.querySelector('details').open=true;
+     const input=f.elements[missing[0]];
+     input.setCustomValidity('请填写'+names[missing[0]]+'。');
+     input.reportValidity();input.setCustomValidity('');
+     return;
+    }
+   }
+   if(enabled&&!state.sandbox&&!confirm('请确认已完成商户审核、实机验单和退款演练。启用后可接受真实付款。'))return;
+   const credentials=replace?Object.fromEntries(pairs.filter(([,v])=>v)):undefined;
+   const save=f.querySelector('.main');
+   save.disabled=true;save.textContent='正在保存…';
+   await send({action:'channel',channel:key,enabled,credentials},true);
+   save.disabled=false;save.textContent='保存渠道';
   };
+ }
+ function channels(){
+  const usage={
+   wechat:'下单时自动发送。退款通知需另行配置，可使用同一地址。',
+   alipay:'下单时自动发送。退款可能没有通知，请核对平台账单。',
+   apple:'复制到 App Store Server Notifications V2 的'+(state.sandbox?'沙盒':'正式')+'环境。',
+   huawei:state.sandbox?'请使用独立的华为沙盒测试账号。':'复制到华为 IAP 正式环境的关键事件通知 V3。'
+  };
+  const reviews=state.paymentReviews||[];
+  return '<div data-pane="channels"><p>中台自动生成各渠道的通知地址。先保存凭据，完成测试后再启用。停用后仍可核验原订单。</p>'+
+   '<div class="ad-gates">'+Object.entries(titles).map(([key,title])=>{
+    const row=state.channels.find(c=>c.channel===key),n=notification(key);
+    const url=n?.notifyUrl?.startsWith('https://')?n.notifyUrl:'';
+    const status=n?.lastAt?'最近通知 · '+datestr(n.lastAt)+' · '+(statuses[n.lastStatus]||'已接收'):'暂无通知';
+    const blocked=state.sandbox&&['wechat','alipay'].includes(key);
+    return '<section class="ad-gate" aria-label="'+title+'"><div class="ad-channel"><b>'+title+'</b>'+
+     badge(!row?'未配置':!row.enabled?'已停用':blocked||n?.needsUpdate?'暂不可用':'已启用',row?.enabled&&!blocked&&!n?.needsUpdate?'done':'quiet')+(n?.needsUpdate?badge('需补录凭据','wait'):'')+
+     (n?.pendingReviews?badge(n.pendingReviews+' 条待核对','wait'):'')+'</div>'+
+     '<div class="ad-target">'+(url?'<code>'+html(url)+'</code><small>'+usage[key]+'</small>':'<p>暂无通知地址，请核对中台版本和公网 HTTPS 协作域名。</p>')+'</div>'+
+     '<small class="ad-last">'+(blocked?'隔离测试环境停用此渠道':html(status))+'</small>'+
+     '<div class="ad-tools">'+(url?'<button type="button" class="by-btn" data-copy-url="'+key+'" aria-label="复制'+title+'通知地址">复制地址</button>':'')+
+     (!blocked?'<button type="button" class="by-btn" data-gate="'+key+'" aria-label="'+(row?'管理':'配置')+title+'">'+(row?'管理':'配置')+'</button>':'')+'</div></section>';
+   }).join('')+'</div>'+
+   (reviews.length?'<section class="ad-reviews"><h3>待核对通知</h3><p>请核实渠道账单和原订单。标记「已核对」只移除待办，不会发起或登记退款，也不会调整服务点和会员期。</p>'+
+    reviews.map((r,i)=>'<div class="ad-review"><div><b>'+html(titles[r.channel])+' · '+(r.kind==='refund'?'退款通知':'交易待核对')+'</b> <small>'+datestr(r.created)+'</small>'+
+     '<p>'+(r.orderId?'订单号 '+html(r.orderId):'未匹配到订单，请查渠道账单')+'</p></div>'+
+     '<strong>'+(Number.isSafeInteger(r.amountCents)?(r.kind==='refund'?'退款金额 ':'通知金额 ')+money(r.amountCents):'金额待核对')+'</strong>'+
+     '<div class="ad-tools">'+(r.orderId?'<button type="button" class="by-btn" data-find-order="'+html(r.orderId)+'">查订单</button>':'')+
+     '<button type="button" class="by-btn" data-resolve="'+i+'">已核对</button></div></div>').join('')+'</section>':'')+
+   '<details><summary>如何测试收款和处理退款</summary><p>使用独立测试中台和测试账号，Apple 与华为需在各自沙盒中测试。微信和支付宝不使用商店沙盒，真实付款演练须另行授权。</p>'+
+   '<p>测试支付、取消、重复通知和退款。刷新此页核对通知时间，再到「订单与开票」核对金额、交易号和支付状态。已扣款但待核验时只查原单，请勿重复付款。</p>'+
+   '<p>退款先在原渠道办理。确认全额到账并核对开票记录后，在订单详情登记服务点退款，或进入「入网售后」登记入网退款。部分退款请联系财务核对。</p></details></div>';
+ }
+ async function copyUrl(b){
+  const code=b.closest('.ad-gate').querySelector('code');
+  try{
+   await navigator.clipboard.writeText(code.textContent);
+   if(live())toast('已复制'+titles[b.dataset.copyUrl]+'通知地址');
+  }catch{
+   if(!live()||!code.isConnected)return;
+   window.getSelection()?.selectAllChildren(code);
+   toast('无法自动复制，请手动复制选中的通知地址。',true);
+  }
  }
  async function inspect(id){
   try{
@@ -667,13 +747,9 @@ async function admissionSettings(el,tab){
   }catch(e){if(live())error(e)}
  }
  function draw(){
-  panel.innerHTML='<div class="ad-head"><h2>协作网络</h2>'+(state.sandbox?badge('隔离测试环境','wait'):'')+badge(({free:'免费开通',invite:'仅限邀请',paid:'按方案收费'})[state.mode],'done')+'</div>'+
-   '<p>已有成员保持原有权限。自助模式下，新成员先审核再开通，原号恢复不收费。独立工作台始终可用。</p>'+
+  panel.innerHTML='<div class="ad-head"><h2>'+(tab==='channels'?'收款渠道':'协作网络')+'</h2>'+(state.sandbox?badge('隔离测试环境','wait'):'')+badge(({free:'免费开通',invite:'仅限邀请',paid:'按方案收费'})[state.mode],'done')+'</div>'+
+   (tab==='channels'?channels():'<p>已有成员保持原有权限。自助模式下，新成员先审核再开通，原号恢复不收费。独立工作台始终可用。</p>')+
    '<div data-pane="review"><h3>身份审核 · '+state.pending.length+'</h3>'+ (state.pending.length?table(['公开名称','类型','提交时间','操作'],state.pending.map(r=>[html(r.name),r.kind==='personal'?'个人':'企业 / 组织',datestr(r.created),'<button class="by-btn" data-inspect="'+r.id+'">查看材料</button>'])):'<p>没有待审申请</p>')+'</div>'+
-   '<div data-pane="channels"><h3>收款渠道</h3><div class="ad-gates">'+Object.entries(titles).map(([key,title])=>{
-    const row=state.channels.find(c=>c.channel===key);
-    return '<button type="button" class="by-btn" data-gate="'+key+'">'+title+badge(!row?'配置':row.enabled?'已启用':'已停用',row?.enabled?'done':'quiet')+'</button>';
-   }).join('')+'</div><p>仅保存凭据不会扣款。请先完成平台签约、商品配置与验收。停用后仍可核验原订单。</p></div>'+
    '<form id="ad-settings" data-pane="plans"><h3>开通方式</h3><div class="ad-options">'+[['invite','仅限邀请'],['free','免费开通'],['paid','按方案收费']].map(([mode,text])=>'<label class="ad-check"><input type="radio" name="mode" value="'+mode+'" '+(state.mode===mode?'checked':'')+'>'+text+'</label>').join('')+'</div>'+
    '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。网页按折后价收费。启用服务计费后，移动端在折后价上增加 20% 并计入渠道佣金。请核对「服务与计费 → 服务定价」的佣金。商店实价须与对应商品一致，不会自动修改。未绑定商品或未填写实价时，该商店的加价方案不可用。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
    '<h3>资料识别与支持</h3><label class="ad-check"><input type="checkbox" name="ocr" '+(state.ocr?'checked':'')+'>允许用户单独同意后，用中台豆包提取证件名称</label><p>每天最多 100 次，每份工作台身份最多 3 次。请先配置豆包并核准资料处理范围。</p><div class="ad-contact">'+field('email','反馈邮箱',state.support.email,'type="email" required')+field('feishu','飞书联系链接（选填）',state.support.feishu,'type="url"')+'</div><button class="by-btn main">保存开通设置</button></form>';
@@ -681,6 +757,18 @@ async function admissionSettings(el,tab){
   const review=byId('by-body').querySelector('[data-section=review]');
   review.textContent='入网审核'+(state.pending.length?' · '+state.pending.length:'');
   for(const b of panel.querySelectorAll('[data-gate]'))b.onclick=()=>merchant(b.dataset.gate);
+  for(const b of panel.querySelectorAll('[data-copy-url]'))b.onclick=()=>copyUrl(b);
+  for(const b of panel.querySelectorAll('[data-find-order]'))b.onclick=()=>{
+   if(busy||!live())return;
+   section='orders';void center(byId('by-body'),b.dataset.findOrder);
+   byId('by-body').querySelector('[data-section=orders]').focus();
+  };
+  for(const b of panel.querySelectorAll('[data-resolve]'))b.onclick=()=>{
+   if(busy||!live())return;
+   const r=state.paymentReviews[b.dataset.resolve];
+   if(confirm('确认已核对'+titles[r.channel]+'的渠道账单和订单？标记后移除此条待办，不会退款或调整权益。'))
+    void send({action:'resolveNotification',id:r.id,confirmed:true});
+  };
   for(const b of panel.querySelectorAll('[data-inspect]'))b.onclick=()=>inspect(b.dataset.inspect);
   const f=panel.querySelector('form'),plans=byId('ad-plans');
   f.oninput=()=>{f.dataset.dirty=''};
@@ -709,7 +797,7 @@ async function admissionSettings(el,tab){
 }
 
 // Same owner-only admission API, separate views for service billing and collaboration settlements.
-async function billingSettings(el,tab){
+async function billingSettings(el,tab,orderId=''){
  if(!isOwner())return;
  el.innerHTML='<section class="by-block by-billing"><p role="status">正在核对服务账单…</p></section>';
  const panel=el.firstChild,who=admin;
@@ -719,7 +807,7 @@ async function billingSettings(el,tab){
  const statuses={ordered:'待核验',paid:'已支付',refunded:'已退款',closed:'已关闭'};
  const invoiceStates={none:'未申请',requested:'待开票',returned:'已退回',issued:'已开票',store:'平台开票'};
  const titles=title,rows=statuses;
- let current,query={filter:'',invoiceOnly:false,page:0};
+ let current,query={filter:orderId,invoiceOnly:false,page:0};
  const points=n=>n.toLocaleString('zh-CN')+' 点';
  const field=(name,label,value='',attrs='')=>'<label>'+label+'<input name="'+name+'" value="'+html(value)+'" '+attrs+'></label>';
  const button=(key,value,text,primary=false)=>'<button type="button" class="by-btn'+(primary?' main':'')+'" data-'+key+'="'+html(value)+'">'+text+'</button>';
