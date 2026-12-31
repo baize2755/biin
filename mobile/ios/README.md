@@ -1,4 +1,4 @@
-# 柏应 iOS 0.4.2（402）
+# 柏应 iOS 0.4.3（403）
 
 这是 iPhone 和 iPad 的 SwiftUI 开发工程，部署目标为 iOS 17。使用 Xcode 26 构建后，iOS 26 上的 TabView、导航栏、工具栏和系统弹层使用平台的 Liquid Glass。同一套系统控件在较早的 iOS 版本显示相应的平台样式。
 
