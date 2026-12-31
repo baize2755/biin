@@ -146,6 +146,10 @@ export function pitchPacket(form: DataRecord, reply: DataRecord, audience: strin
     }
     checked[key] = value;
   }
+  if (checked['people'] !== undefined) {
+    const plan = sharePreview(values['people'], checked['budgetCents'], text(reply, 'code'));
+    if (plan.error) throw new LedgerError(plan.error);
+  }
   payload['kind'] = text(form, 'kind');
   payload['audience'] = audience;
   payload['requestId'] = requestId;
@@ -167,18 +171,65 @@ export function pendingScreening(record: DataRecord): boolean {
   return Object.keys(info).length > 0 && !text(info, 'confirmedAt');
 }
 
-export function shareHint(lines: string): string {
-  const rows: string[] = lines.split(/[\n,，;；]+/).filter((l: string): boolean => !!l.trim());
-  const members: string[] = [];
-  let sum: number = 0;
-  for (const row of rows) {
-    const m = row.trim().match(/^([1-9]\d{5})[\s:：]+(\d+(?:\.\d{1,2})?)%?$/);
-    if (!m || !Number.isFinite(Number(m[2])) || Number(m[2]) <= 0) return '每行填 6 位柏应号和比例，如 123456 10';
-    if (members.includes(m[1])) return '伙伴柏应号重复';
-    members.push(m[1]);
-    sum += Math.round(Number(m[2]) * 100);
+export interface SharePreview {
+  error: string;
+  codes: string[];
+  bps: number[];
+  caps: number[];
+  budget: number;
+}
+
+export function sharePreview(lines: string, budget: string = '', self: string = ''): SharePreview {
+  const result: SharePreview = { error: '', codes: ['我方'], bps: [10000], caps: [], budget: 0 };
+  // A newly added row contains a blank separator until both fields are
+  // complete. Never treat such a row as a choice to fund the bid alone.
+  const rows: string[] = lines ? lines.split(/[\n,，;；]/) : [];
+  if (rows.length > 12) {
+    result.error = '最多邀请 12 位伙伴';
+    return result;
   }
-  return sum >= 10000 ? '请为发起方留出承担比例' : '发起方承担 ' + String((10000 - sum) / 100) + '%';
+  for (const row of rows) {
+    const m = row.trim().match(/^([1-9]\d{5})[\s:：]+((?:0|[1-9]\d*)(?:\.\d{1,2})?)%?$/);
+    if (!m || !Number.isFinite(Number(m[2])) || Number(m[2]) <= 0) {
+      result.error = '请填写 6 位柏应号和比例，比例最多两位小数';
+      return result;
+    }
+    if (result.codes.includes(m[1]) || m[1] === self) {
+      result.error = m[1] === self ? '我方份额会自动计算，无需填写自己的柏应号' : '伙伴柏应号重复';
+      return result;
+    }
+    result.codes.push(m[1]);
+    const bps = Math.round(Number(m[2]) * 100);
+    result.bps[0] -= bps;
+    result.bps.push(bps);
+  }
+  if (result.bps[0] <= 0) result.error = '请为发起方留出承担比例';
+  if (result.error || !budget) return result;
+  if (!/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(budget) || Number(budget) <= 0) {
+    result.error = '金额须大于 0，最多九位整数和两位小数';
+    return result;
+  }
+  // Match splitCents in lib/partnership-money.mjs, including equal remainders.
+  result.budget = Math.round(Number(budget) * 100);
+  const order: number[] = [];
+  const rests: number[] = [];
+  let remaining = result.budget;
+  for (let i = 0; i < result.bps.length; i++) {
+    const numerator = result.budget * result.bps[i];
+    const cents = Math.floor(numerator / 10000);
+    result.caps.push(cents);
+    rests.push(numerator % 10000);
+    order.push(i);
+    remaining -= cents;
+  }
+  order.sort((a: number, b: number): number => rests[b] - rests[a] || a - b);
+  for (let i = 0; i < remaining; i++) result.caps[order[i]]++;
+  return result;
+}
+
+export function shareHint(lines: string): string {
+  const plan = sharePreview(lines);
+  return plan.error || '发起方承担 ' + String(plan.bps[0] / 100) + '%';
 }
 
 export function splitLines(item: DataRecord): DataRecord[] {

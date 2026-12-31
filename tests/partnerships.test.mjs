@@ -401,6 +401,8 @@ test('比稿 · 双重身份、独立共担与服务款、落选、垫付和退�
 test('比稿 · 发起方兜底、拒绝后换约、另议增量、仅供应商隔离、争议冻结',t=>{
   const {a,b,c,d,base,step,view,submit,accept,proposal}=opportunity(t,'owner');
   step(b,'declineTerms',{note:'请核对费用'});
+  assert.equal(view(c).todo,'');
+  assert.equal(view(a).todo,'调整约定');
   assert.throws(()=>step(c,'approveTerms',{confirmed:true}),/邀请/);
   const terms={budgetCents:1000000,loss:'owner',confirmed:true,invitees:base.invitees};
   step(a,'terms',terms);

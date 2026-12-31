@@ -68,3 +68,10 @@
 .pitch-share{border-top:1px solid var(--pi-rule);padding:9px 0;font-size:13px}
 .pitch-form>.pitch-actions{justify-content:flex-end;position:sticky;bottom:0;background:var(--pi-sheet);padding:8px 0}
 @media(max-width:560px){.pitch-dialog{padding:0 14px 14px;border-radius:17px}.pitch-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.pitch-dialog button,.pitch-actions button{min-height:42px}.pitch-grid .pitch-card button.pitch-stage{min-height:34px;top:9px}.acrm-panel>.pitch-grid{padding:10px}.pitch-dialog nav button{flex-basis:28%}}
+.pitch-people .pitch-party{display:grid;gap:3px}
+.pitch-people .pitch-party small{font-size:12px;font-weight:500;max-width:65%}
+.pitch-people .pitch-party .pitch-row:last-child{min-height:20px;font-size:12px}
+.pitch-estimate{background:linear-gradient(110deg,var(--pi-bg),#f0efff);border-radius:13px;padding:11px 14px;color:var(--pi-main);font-variant-numeric:tabular-nums}
+.pitch-estimate p{font-size:12px;font-weight:400;margin-top:2px}
+.pitch-share b{flex:1 1 120px;min-width:0}
+.pitch-share strong{font-variant-numeric:tabular-nums}

@@ -49,6 +49,16 @@ test('工作室约定用服务端表单，不遗漏同意及版本，不携带�
   assert.equal(studio.shareHint(values.people),'发起方承担 60%');
   assert.match(studio.shareHint('234567 10,234567 30'),/重复/);
   assert.match(studio.shareHint('234567 100'),/留出/);
+  assert.match(studio.sharePreview(' ',values.budgetCents).error,/填写/);
+  assert.match(studio.sharePreview('123456 1',values.budgetCents,'123456').error,/我方/);
+  const {splitCents}=await import('../../../lib/partnership-money.mjs');
+  for(const total of [1,2,3,5,18,37,1000000,99999999999]){
+    for(const lines of ['',values.people,'234567 50','234567 33.33,345678 33.33','234567 99.99']){
+      const preview=studio.sharePreview(lines,(total/100).toFixed(2),'123456');
+      assert.equal(preview.error,'');
+      assert.deepEqual(preview.caps,splitCents(total,preview.bps.map(bps=>({bps}))));
+    }
+  }
   assert.throws(()=>studio.pitchPacket(form,{code:'123456',lead},'network','',values,'id'),/请确认/);
   values.confirmed='true';
   const request=studio.pitchPacket(form,{code:'123456',lead},'network','',values,'id');

@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {createPortal} from 'react-dom';
+import {splitCents} from '../lib/partnership-money.mjs';
 import {ArrowLeft,ArrowRight,ArrowUpRight,CalendarDays,ChevronRight,FileClock,Plus,RefreshCw,Users,X} from 'lucide-react';
 
 export const leadStages:Record<string,string>={brief:'需求沟通',proposal:'准备方案',submitted:'已提交',waiting:'待反馈',paused:'暂停',won:'已中选',lost:'未中选',cancelled:'已取消',converted:'已转商机',archived:'已归档'};
@@ -27,52 +28,84 @@ export function Stage({stage,open}:{stage:string;open?:()=>void}){
  const text=leadStages[stage]||stage;
  return open?<button type="button" className="pitch-stage" data-phase={stage} aria-label={text+'，查看推进时间线'} onClick={open}>{text}<ChevronRight size={12}/></button>:<span className="pitch-stage" data-phase={stage}>{text}</span>;
 }
-function PartnerLines({value,members,onChange}:{value:string;members:Member[];onChange:(v:string)=>void}){
- const [rows,change]=useState(()=>value?value.split('\n').map(s=>s.split(' ')):[] as string[][]);
- function apply(next:string[][]){change(next);onChange(next.map(r=>r.join(' ')).join('\n'))}
- const left=10000-rows.reduce((v,r)=>v+Math.round(Number(r[1])*100),0);
- return <div className="pitch-people"><div className="pitch-row"><strong>合伙人</strong><span>我方承担 {Number.isFinite(left)?left/100:'—'}%</span></div>
-  {rows.map(([code,share],i)=><div className="pitch-row" key={i}>
-    <input aria-label={'伙伴柏应号 '+(i+1)} list="pitch-members" maxLength={6} placeholder="6 位柏应号" required pattern="[1-9][0-9]{5}" inputMode="numeric" value={code} onChange={e=>apply(rows.map((r,j)=>i===j?[e.target.value,share]:r))}/>
-    <input type="number" aria-label={'承担比例 '+(i+1)} min=".01" max="99.99" step=".01" required placeholder="承担比例" value={share} onChange={e=>apply(rows.map((r,j)=>i===j?[code,e.target.value]:r))}/><span>%</span>
-    <button type="button" aria-label="移除伙伴" onClick={()=>apply(rows.filter((_,j)=>i!==j))}><X size={15}/></button>
+function memberName(code:string,self:string,members:Member[]){
+ if(code===self)return '我方';
+ const name=members.find(m=>m.code===code)?.name;
+ return name&&name!==code?name+' · '+code:code;
+}
+type Plan={left:number;rows:string[][];caps:number[];error:string;solo:boolean};
+function preview(values:Record<string,string>,self:string):Plan{
+ const rows=values.people?values.people.split('\n').map(s=>s.split(' ')):[];
+ const shares=rows.map(r=>({bps:Math.round(Number(r[1])*100)}));
+ const left=10000-shares.reduce((v,m)=>v+m.bps,0);
+ const budget=/^(?:0|[1-9]\d{0,8})(?:\.\d{1,2})?$/.test(values.budgetCents)?Math.round(Number(values.budgetCents)*100):0;
+ const codes=rows.map(row=>row[0]).filter(Boolean);
+ const error=codes.includes(self)?'我方份额会自动计算，无需填写自己的柏应号。':
+   new Set(codes).size!==codes.length?'同一位伙伴只需添加一次。':
+   left<=0?'请为发起方保留份额，伙伴比例合计须低于 100%。':
+   rows.some(r=>r[0]&&!/^[1-9]\d{5}$/.test(r[0]))?'请填写 6 位柏应号。':
+   rows.some(r=>r[1]&&(!/^(?:0|[1-9]\d?)(?:\.\d{1,2})?$/.test(r[1])||Number(r[1])<=0))?'比例应大于 0，最多两位小数。':
+   values.budgetCents&&!budget?'请填写大于 0 的金额，最多九位整数和两位小数。':'';
+ const caps=!error&&budget&&rows.every(([code,share])=>code&&share)?splitCents(budget,[{bps:left},...shares]):[];
+ return {rows,left,caps,error,solo:values.loss==='owner'};
+}
+function PartnerLines({plan,members,onChange}:{plan:Plan;members:Member[];onChange:(v:string)=>void}){
+ const {rows,left,caps,error,solo}=plan;
+ function apply(next:string[][]){onChange(next.map(r=>r.join(' ')).join('\n'))}
+ return <div className="pitch-people">
+  <div className="pitch-row"><strong>合伙人</strong><button type="button" disabled={rows.length>=12} onClick={()=>apply([...rows,['','']])}><Plus size={14}/> 添加伙伴</button></div>
+  {rows.map(([code,share],i)=><div className="pitch-party" key={i}>
+    <div className="pitch-row">
+      <input aria-label={'伙伴柏应号 '+(i+1)} list="pitch-members" maxLength={6} placeholder="6 位柏应号" required pattern="[1-9][0-9]{5}" inputMode="numeric" value={code} onChange={e=>apply(rows.map((r,j)=>i===j?[e.target.value.trim(),share]:r))}/>
+      <input type="number" aria-label={'承担比例 '+(i+1)} min=".01" max="99.99" step=".01" inputMode="decimal" required placeholder="承担比例" value={share} onChange={e=>apply(rows.map((r,j)=>i===j?[code,e.target.value]:r))}/><span>%</span>
+      <button type="button" aria-label={'移除伙伴 '+(i+1)} onClick={()=>apply(rows.filter((_,j)=>i!==j))}><X size={15}/></button>
+    </div>
+    <div className="pitch-row"><small>{members.find(m=>m.code===code)?.name||'伙伴 '+(i+1)}</small>
+      {!!caps.length&&<span>{solo?'中选后上限':'承担上限'} {money(caps[i+1])}</span>}</div>
   </div>)}
   <datalist id="pitch-members">{members.map(m=><option key={m.code} value={m.code}>{m.name}</option>)}</datalist>
-  {rows.length<12&&<button type="button" onClick={()=>apply([...rows,['','']])}><Plus size={14}/> 添加伙伴</button>}
+  <div className="pitch-estimate" aria-live="polite">
+   {error?<p role="alert">{error}</p>:<>
+    <div className="pitch-row"><b>我方承担 {left/100}%</b>{!!caps.length&&<strong>{solo?'中选后上限':'承担上限'} {money(caps[0])}</strong>}</div>
+    <p>{!rows.length?'暂未邀请合伙人，仍可单独采购伙伴的服务。':solo?'未中选或取消时由我方承担全部已确认投入'+(caps.length?'，上限 '+money(caps.reduce((a,b)=>a+b,0)):'')+'。':'未中选也按上述比例分担。实际金额以验收为准。'}</p>
+   </>}
+  </div>
  </div>;
 }
-function PitchForm({action,back,submit,busy,members}:{action:Action;back:()=>void;submit:(values:Record<string,string>)=>void;busy:boolean;members:Member[]}){
+function PitchForm({action,back,submit,busy,members,self}:{action:Action;back:()=>void;submit:(values:Record<string,string>)=>void;busy:boolean;members:Member[];self:string}){
  const [values,change]=useState(()=>Object.fromEntries(action.fields.map(f=>[f.key,f.value])));
- const send=(e:FormEvent)=>{e.preventDefault();e.stopPropagation();submit(values)};
+ const plan=preview(values,self);
+ const send=(e:FormEvent)=>{e.preventDefault();e.stopPropagation();if(!plan.error)submit(values)};
  return <form className="pitch-form" onSubmit={send}>
   <h3>{action.label}</h3>
   {action.hint&&<p>{action.hint}</p>}
   {action.fields.map(f=>{
-    const update=(v:string)=>change({...values,[f.key]:v});
+    const update=(v:string)=>change({...values,...('confirmed' in values?{confirmed:'false'}:{}),[f.key]:v});
     const common={required:f.required,value:values[f.key]||'',name:f.key};
-    if(f.key==='people')return <PartnerLines key={f.key} members={members} value={values[f.key]} onChange={update}/>;
+    if(f.key==='people')return <PartnerLines key={f.key} members={members} plan={plan} onChange={update}/>;
     return <label key={f.key} className={'pitch-'+f.kind}>
       {f.kind!=='check'&&<span>{f.label}</span>}
-      {f.kind==='check'?<><input type="checkbox" required checked={values[f.key]==='true'} onChange={e=>update(String(e.target.checked))}/>{f.label}</>:
+      {f.kind==='check'?<><input type="checkbox" required name={f.key} checked={values[f.key]==='true'} onChange={e=>update(String(e.target.checked))}/>{f.label}</>:
        f.kind==='long'?<textarea rows={3} {...common} onChange={e=>update(e.target.value)}/>:
-       f.kind==='choice'?<select {...common} onChange={e=>update(e.target.value)}>{f.options.map(a=><option key={a.value} value={a.value}>{a.label}</option>)}</select>:
+       f.kind==='choice'?<select {...common} onChange={e=>update(e.target.value)}>{f.options.map(a=><option key={a.value} value={a.value}>{(f.key==='assignee'||f.key==='to')&&a.value===a.label?memberName(a.value,self,members):a.label}</option>)}</select>:
        <input {...common} list={f.label.includes('柏应号')?'pitch-members':undefined} autoComplete="off" type={f.kind==='amount'?'number':f.kind} min={f.kind==='amount'?0.01:f.kind==='number'?1:undefined} step={f.kind==='amount'?.01:undefined} onChange={e=>update(e.target.value)}/>}
     </label>;
   })}
   {!action.fields.some(f=>f.key==='people')&&<datalist id="pitch-members">{members.map(m=><option key={m.code} value={m.code}>{m.name}</option>)}</datalist>}
-  <div className="pitch-actions"><button type="button" onClick={back} disabled={busy}>返回</button><button className="pitch-primary" disabled={busy}>{busy?'正在提交…':'确认 · '+action.label}</button></div>
+  <div className="pitch-actions"><button type="button" onClick={back} disabled={busy}>返回</button><button className="pitch-primary" disabled={busy||!!plan.error}>{busy?'正在提交…':'确认 · '+action.label}</button></div>
  </form>;
 }
-function Content({p,tab,select,show}:{p:Pitch;tab:Tab;select:(t:Tab)=>void;show:(a:Action)=>void}){
+function Content({p,tab,select,show,members}:{p:Pitch;members:Member[];tab:Tab;select:(t:Tab)=>void;show:(a:Action)=>void}){
  const labelsOf=(section:string,id='')=>p.forms.filter(a=>a.section===section&&a.subject===id);
  const actions=(section:string,id='')=>labelsOf(section,id).length>0&&<div className="pitch-actions">{labelsOf(section,id).map((a,i)=><button type="button" className={i===0?'pitch-primary':''} onClick={()=>show(a)} key={a.label}>{a.label}</button>)}</div>;
  const rows=(items:TextRow[],section='')=>items.map((e,i)=><article key={e.id||i}><strong>{e.title}</strong><p>{e.text}</p>{section&&actions(section,e.id)}</article>);
  const own=p.mine,has=p.partner;
  const scope=p.code==='local';
- const title=has?scope?'本工作室投入':labels[p.agreement]:'服务任务';
+ const title=scope?'本工作室投入':p.rounds.length?labels[p.agreement]:'服务任务';
+ const person=(code:string)=>memberName(code,p.code,members);
  return <>
   <div className="pitch-hero"><div className="pitch-row"><Stage stage={p.stage}/><span>{title}</span></div>
-    <h3>{p.title}</h3><div>{[p.next,p.due,p.assignee&&p.assignee!=='local'?'负责人 '+p.assignee:''].filter(Boolean).join(' · ')||'暂无下一步安排'}</div>
+    <h3>{p.title}</h3><div>{[p.next,p.due,p.assignee&&p.assignee!=='local'?'负责人 '+person(p.assignee):''].filter(Boolean).join(' · ')||'暂无下一步安排'}</div>
     {p.todo&&<b>{p.todo}</b>}{p.issue&&<strong>异议核对中 · {p.issue.note}</strong>}
   </div>
   <nav aria-label="线索详情">{(Object.keys(tabs) as Tab[]).filter(t=>t!=='agreement'||p.rounds.length).map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>select(t)}>{tabs[t]}</button>)}</nav>
@@ -91,9 +124,10 @@ function Content({p,tab,select,show}:{p:Pitch;tab:Tab;select:(t:Tab)=>void;show:
   {tab==='agreement'&&<>
     {p.rounds.map((r,i)=><article key={i}><div className="pitch-row"><strong>{p.display.headings[i].title}</strong><span>{labels[r.state]}</span></div>
      <p>{r.loss==='owner'?'未中选或取消由发起方独自承担':'未中选或取消仍按比例共担已确认投入'}</p>
-     {r.shares.map((s,j)=><div className="pitch-row pitch-share" key={s.code}><b>{s.code===p.code?'我方':s.code} · {s.bps/100}%</b><span>{labels[s.state]}</span><strong>{r.state==='active'?money(r.amounts[j]):'上限 '+money(r.caps[j])}</strong></div>)}
+     {r.shares.map((s,j)=><div className="pitch-row pitch-share" key={s.code}><b>{person(s.code)} · {r.solo?'原比例 ':''}{s.bps/100}%</b><span>{labels[s.state]}</span><strong>{r.state==='active'?money(r.amounts[j]):'上限 '+money(r.caps[j])}</strong></div>)}
+     {r.solo&&<p>原约定为中选后按比例分担。当前按约定由发起方承担全部已确认投入。</p>}
      {r.lines.map(l=><details key={l.id}><summary>{p.display.tasks.find(t=>t.id===l.id)?.title} · 分担明细</summary>
-       {l.cents.map((v,k)=><div key={k}>{r.shares[k].code===p.code?'我方':r.shares[k].code} · {money(v)}</div>)}</details>)}</article>)}
+       {l.cents.map((v,k)=><div key={k}>{person(r.shares[k].code)} · {money(v)}</div>)}</details>)}</article>)}
      {actions('agreement')}<p>接受前请核对各方比例与上限。补充约定只适用于后续支出。</p>
   </>}
   {tab==='payments'&&<><p>仅用于协作对账。正数待承担，垫付款、补款和服务费分别核对。不会自动付款或入账。</p>
@@ -162,7 +196,7 @@ export function PitchDialog({link,close}:{link:Link;close:()=>void}){
    </header>
    {!form&&!link.id&&<nav aria-label="投入范围"><button type="button" aria-pressed={scope==='local'} onClick={()=>setScope('local')}>工作室内部</button><button type="button" aria-pressed={scope==='network'} onClick={()=>setScope('network')}>协作网络</button></nav>}
    {busy&&!form&&<p role="status">正在读取线索…</p>}
-   {form?<PitchForm action={form} busy={busy} members={partners} back={back} submit={submit}/>:p?<Content p={p} tab={tab} select={select} show={show}/>:data&&<>
+   {form?<PitchForm action={form} self={data?.code||''} busy={busy} members={partners} back={back} submit={submit}/>:p?<Content p={p} members={partners} tab={tab} select={select} show={show}/>:data&&<>
     <div className="pitch-hero"><h3>{data.lead?.title||'前期投入'}</h3><p>{!data.lead?'此项目没有关联已立项的原线索。':scope==='local'?'外部采购、内部酬劳或只记工时。这里的记录留在本工作室。':'与伙伴分担提案、设计或打样成本。接受邀请前不产生共担义务。'}</p>
      {data.forms?.map(f=><button type="button" className="pitch-primary" onClick={()=>show(f)} key={f.kind}>{f.label}<ArrowUpRight size={16}/></button>)}</div>
     {scope==='local'&&data.available&&<button type="button" onClick={()=>setScope('network')}>查看协作网络投入 <ChevronRight size={15}/></button>}
@@ -184,7 +218,7 @@ export default function PitchBoard({members}:{members:Member[]}){
    request({kind:picking?'sources':'list',audience:'network',offset,search:picking?search:''}).then(d=>{if(live)set(d)}).catch(e=>{if(live)warn(e.message)});
    return ()=>{live=false};
  },[offset,reload,picking,picking?search:'']);
- const list=(result?.items||[]).filter(p=>picking||(!filter||p.stage===filter)&&[p.title,p.owner,p.next].join('').includes(search))
+ const list=(result?.items||[]).filter(p=>picking||(!filter||p.stage===filter)&&[p.title,p.owner,memberName(p.owner,p.code,members),p.next].join('').includes(search))
    .sort((a,b)=>Number(!!b.todo)-Number(!!a.todo)||(a.due||'9999').localeCompare(b.due||'9999'));
  return <section className="pitch pitch-board">
    <div className="pitch-row"><h3>{picking?'选择工作室线索':'协作线索'}</h3>
@@ -198,7 +232,7 @@ export default function PitchBoard({members}:{members:Member[]}){
       <button type="button" className="pitch-face" onClick={()=>open(picking?{leadId:p.id,network:true,members}:{id:p.id,network:true,members})}>
         <strong>{p.title}</strong>
         <span>{picking?p.owner:p.todo||p.next||'查看详情'}</span>
-        {!picking&&<small><CalendarDays size={13}/>{p.due||'未排期'} · {p.owner===p.code?'我发起':p.owner}</small>}
+        {!picking&&<small><CalendarDays size={13}/>{p.due||'未排期'} · {p.owner===p.code?'我发起':memberName(p.owner,p.code,members)}</small>}
       </button>
       {!picking&&<Stage stage={p.stage} open={()=>open({id:p.id,network:true,timeline:true,members})}/>}
     </article>)}</div>}

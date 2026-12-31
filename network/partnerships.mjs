@@ -397,7 +397,7 @@ function pitchView(p,code,short=false) {
   const totals=balances(p);
   const me=totals.people.find(a=>a.code===code);
   const entries=p.entries.filter(e=>partner||e.to===code);
-  const todo=invited?.state==='pending'?'确认约定':
+  const todo=last.state==='pending'&&invited?.state==='pending'?'确认约定':
     entries.some(e=>e.to===code&&e.state==='pending')?'确认收付':
     tasks.some(t=>t.vendor===code&&t.state==='invited')?'确认任务':
     tasks.some(t=>t.vendor===code&&['accepted','revision'].includes(t.state))?'交付任务':

@@ -185,6 +185,7 @@ struct Pitches {
     if (!this.editing() || this.busy || !this.authorized()) return;
     const next: Record<string, string> = {};
     for (const k of Object.keys(this.values)) next[k] = this.values[k];
+    if (key !== 'confirmed' && next['confirmed'] === 'true') next['confirmed'] = 'false';
     next[key] = value;
     this.values = next;
   }
@@ -280,6 +281,7 @@ struct Pitches {
       }
       ForEach(recordArray(this.action, 'fields'), (field: DataRecord) => {
         PitchControl({ field: field, value: this.values[text(field, 'key')] || '',
+          budget: this.values['budgetCents'] || '', selfCode: text(this.reply, 'code'), solo: this.values['loss'] === 'owner',
           change: (v: string): void => { this.updateValue(text(field, 'key'), v); } })
       }, (field: DataRecord): string => String(this.actionId) + text(field, 'key'))
       this.primary('确认 · ' + text(this.action, 'label'), () => { this.submit(); })
@@ -352,6 +354,15 @@ struct Pitches {
           this.metric('验收后待付', amountText(item, 'outstanding'), false)
         }.width('100%')
         this.hint('工时估值 ' + amountText(item, 'estimated') + '，不计现金分担。服务费与合伙承担分开核对。')
+      }.width('100%').padding(18).borderRadius(20).backgroundColor($r('app.color.surface'))
+    }
+    if (Number(objectAt(item, 'mine')['service']) > 0) {
+      Column({ space: 10 }) {
+        Row({ space: 12 }) {
+          this.metric('我方服务应收', amountText(objectAt(item, 'mine'), 'service'), true)
+          this.metric('服务已收', amountText(objectAt(item, 'mine'), 'collected'), false)
+        }.width('100%')
+        this.hint('服务收入单列，不抵扣我方合伙份额。')
       }.width('100%').padding(18).borderRadius(20).backgroundColor($r('app.color.surface'))
     }
     if (text(item, 'linkedProject') || text(item, 'project')) {
