@@ -686,9 +686,11 @@ public class WorkspaceUITest {
         idle();
         idle();
         assertTrue(Screen.inDialog(chat, "1月2日 · 周六"));
+        screen.capture("insight-cards", false, chat);
         var lastRequest = web.payload;
         Screen.clickInDialog(chat, "查看原文");
         assertTrue(Screen.inDialog(chat, "已核对两项安排"));
+        screen.capture("insight-original", false, chat);
         Screen.clickInDialog(chat, "查看卡片");
         assertTrue(Screen.inDialog(chat, "1月2日 · 周六"));
         assertTrue(lastRequest == web.payload);

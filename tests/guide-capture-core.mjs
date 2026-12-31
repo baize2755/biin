@@ -35,6 +35,7 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   const text=name=>page.getByText(name,{exact:true}).first();
   const center=locator=>locator.evaluate(el=>el.scrollIntoView({block:'center'}));
   async function capture(id,target,label,caption,bounds){
+    if(process.env.BIIN_CAPTURE_LOG)t.diagnostic('核对图例 '+id);
     await target.waitFor();
     await settle();
     const area=typeof bounds==='function'?await bounds():bounds;
@@ -43,7 +44,7 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
     const box=await target.boundingBox();
     const x=(box.x+box.width/2-area.x)/area.width*100;
     const y=(box.y+box.height/2-area.y)/area.height*100;
-    assert(x>2&&x<98&&y>2&&y<98,id+' action outside capture');
+    assert(x>2&&x<98&&y>2&&y<98,id+' action outside capture '+x+','+y);
     // Catch credentials, the fixture owner and development origins before a screenshot can be published.
     const privateText=await page.evaluate(({area,owner})=>{
       const visible=rect=>rect.width>0&&rect.height>0&&rect.x<area.x+area.width&&
@@ -79,7 +80,7 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   await capture('navigation',btn('收起侧栏'),'收起侧栏','点这里切换图标模式，也可以拖动侧栏右侧边缘。',clip(0,288,0,904));
   await capture('first',btn('记线索'),'记线索','客户刚发来需求，在首页就能记下来。',clip(76,370));
   await capture('morning',btn('隐藏首页金额'),'小眼睛','点小眼睛隐藏金额，点右上方天气可选择城市或使用当前位置。',clip(76,390));
-  await capture('star',btn('小星星操作提示'),'小星星','点右上角的小星星，查看当前页面的填写提示和注意事项。',clip(0,288));
+  await capture('star',btn('小星星操作提示'),'小星星','点小星星查经营数据，或查看这页的填写提示。',clip(0,288));
   if(process.env.BIIN_GUIDE_CAPTURE_HOME==='1'){
     const manifest=new URL('core.json',out);
     const current=JSON.parse(fs.readFileSync(manifest,'utf8'));
@@ -103,17 +104,52 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
     const supplier={id:'s-guide-a',kind:'contact',name:'样片灯光工作室',role:'供应商'};
     const headers={Cookie:(await page.context().cookies(app.origin+'/ledger/api/data')).map(c=>c.name+'='+c.value).join('; ')};
     const api='/ledger/api/data';
+    const payment={kind:'entry',id:'pay-guide-a',doc:'YW-001',date:'2026-04-21',type:'receive_advance',
+      contactId:customer.id,projectId:project.id,amount:18000,evidence:'无需发票'};
     const current=await app.public(api,{headers});
     assert.equal(current.status,200);
     const updated=await app.public(api,{method:'POST',headers,body:{
-      revision:current.data.revision,ops:[customer,supplier,companion,project].map(record=>({action:'save',record}))
+      revision:current.data.revision,ops:[customer,supplier,companion,project,payment].map(record=>({action:'save',record}))
     }});
     assert.equal(updated.status,200);
+    for(const [title,phase,next] of [['夏日海报设计','waiting','等客户选稿'],['礼盒包装改版','proposal','确认打样'],['门店展陈提案','submitted','约反馈时间']]){
+      const run=async body=>{
+        const response=await app.public('/ledger/api/crm',{method:'POST',headers,body});
+        assert.equal(response.status,200);return response.data;
+      };
+      const {id}=await run({action:'save_lead',title});
+      await run({action:'touch_lead',id,phase,next,note:'收到第一轮需求'});
+    }
     await page.reload();
     await page.locator('.sidebar').waitFor();
   }
   await seed();
+  await btn('小星星操作提示').click();
+  const star=page.locator('dialog.is-panel');
+  await star.getByLabel('问小星星').fill('2026 年 4 月客户实收多少？');
+  await btn('发送问题',star).click();
+  const flip=btn('查看原文',star);
+  await flip.waitFor();
+  assert.match(await star.locator('.is-facts').innerText(),/18,000/);
+  await capture('askStudio',flip,'查看原文','金额、日期和数量可以按条切换。切换不重新请求，也不消耗点数。',async()=>{
+    const box=await star.locator('.is-facts').boundingBox();
+    return clip(2*Math.floor((box.y-8)/2),2*Math.ceil((box.height+16)/2),2*Math.floor((box.x-10)/2),2*Math.ceil((box.width+20)/2));
+  });
+  await btn('关闭操作提示',star).click();
   await nav('商务与客户');
+  await btn('线索池').click();
+  const stage=btn('准备方案，查看推进时间线');
+  await stage.waitFor();
+  await capture('pitchStage',stage,'准备方案','点彩色阶段看推进时间线，点标题看线索详情。',async()=>{
+    const box=await page.locator('.pitch-card').first().boundingBox();
+    return clip(2*Math.floor((box.y-92)/2),2*Math.ceil((box.height+108)/2));
+  });
+  await stage.click();
+  await capture('pitch',btn('前期投入与协作'),'前期投入与协作','在这条线索下登记投入，或与协作网络的伙伴一起负责。',async()=>{
+    const box=await page.locator('dialog.acrm-dialog').boundingBox();
+    return clip(2*Math.floor(box.y/2),2*Math.ceil(Math.min(box.height,390)/2),2*Math.floor(box.x/2),2*Math.ceil(box.width/2));
+  });
+  await page.keyboard.press('Escape');
   await capture('lead',btn('从材料识别'),'从材料识别','把聊天截图或客户需求书整理成一条线索。',clip(78,280));
   await btn('从材料识别').click();
   await capture('material',btn('上传材料'),'上传材料','选择截图或文档，也可以从云盘选择或粘贴聊天。',clip(86,306,212,756));
@@ -137,6 +173,7 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   await btn('关闭日历弹窗').click();
   await nav('合同中心');
   await capture('contracts',btn('新建合同'),'新建合同','选择关联项目和签约角色，开始准备合同。',clip(168,408));
+  await near('incoming',btn('审查对方合同'),'审查对方合同','选择客户或供应商拟好的文件，关联项目并核对我方角色。',246);
   await nav('协作网络');
   await capture('network',page.getByPlaceholder('粘贴运营方发来的完整邀请'),'邀请链接','粘贴运营方发来的完整邀请，核对公开名称后再加入。',clip(260,406));
   await nav('工作云盘');
@@ -157,7 +194,7 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   await nav('财务报表');
   await capture('reports',btn('银行流水'),'银行流水','切换到银行流水页，查看当期银行收支。',clip(78,224));
   await nav('合作方');
-  await capture('contacts',btn('登记合作方'),'登记合作方','登记客户或供应商，方便以后对账。',clip(78,390));
+  await capture('contacts',btn('示例饮品的信息报告'),'信息报告','点报告图标查看这个合作方已有的企业信息报告。',clip(78,436));
   await nav('税务与月结');
   async function near(id,target,label,caption,height=310){
     await center(target);
@@ -193,6 +230,10 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   await capture('assets',btn('记录设备购置'),'记录设备购置','首次录入设备时，从购置业务开始。',clip(164,360));
 
   await nav('公司与设置');
+  await capture('settingsIndex',page.getByRole('button',{name:/数据与升级.*版本/}),'数据与升级','可从这里定位版本、备份和维护操作。',async()=>{
+    const nav=await page.locator('.settings-nav').boundingBox();
+    return clip(Math.floor(nav.y)-8,2*Math.ceil(nav.height/2)+16);
+  });
   await near('billing',text('服务点与订单'),'服务点与订单','用主账号核对收费标准和余额，可按原订单申请开票。',300);
   await near('settings',text('旧账启用'),'旧账启用','在录入第一笔业务前接续已有余额。',314);
   await near('backup',btn('导出完整备份'),'导出完整备份','核对身份并设置独立备份密码，等待后台校验。',326);
