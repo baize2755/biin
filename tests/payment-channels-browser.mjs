@@ -80,6 +80,13 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  assert.deepEqual(calls.at(-1),{action:'resolveNotification',id:'a'.repeat(64),confirmed:true});
 
  await open('wechat');
+ assert.equal(await field('wechatScenes').count(),3);
+ const scenes=dialog.locator('input[name=wechatScenes]');
+ assert.equal(await scenes.nth(2).isDisabled(),true);
+ assert.equal(await scenes.nth(2).isChecked(),false);
+ await scenes.nth(0).uncheck();await scenes.nth(1).uncheck();
+ await save.click();assert.equal(calls.at(-1).action,'resolveNotification');
+ await scenes.nth(0).check();
  for(const [width,height] of [[320,640],[390,844],[844,390],[1440,960]])await checkSize(width,height);
  assert.equal(await field('notifyUrl').count(),0);
  assert.equal(await field('apiV3Key').getAttribute('type'),'password');
@@ -104,6 +111,10 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  const saved=calls.at(-1);
  assert.equal(saved.channel,'wechat');
  assert.equal(saved.enabled,false);
+ assert.deepEqual(saved.wechatScenes,['web']);
+ status.wechatH5Ready=true;
+ status.notifications[0].needsUpdate=false;
+ status.channels[0].wechatScenes=['web'];
  assert.equal(saved.credentials.apiV3Key,key);
  assert.equal(saved.credentials.privateKey,pem);
  assert.equal('notifyUrl' in saved.credentials,false);
@@ -112,6 +123,12 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  await save.click();
  await dialog.waitFor({state:'hidden'});
  assert.deepEqual(calls.at(-1),{action:'channel',channel:'alipay',enabled:false});
+ await open('wechat');
+ assert.equal(await scenes.nth(0).isChecked(),true);
+ assert.equal(await scenes.nth(1).isChecked(),false);
+ await scenes.nth(2).check();
+ await save.click();await dialog.waitFor({state:'hidden'});
+ assert.deepEqual(calls.at(-1),{action:'channel',channel:'wechat',enabled:false,wechatScenes:['web','h5']});
  await open('apple');
  await field('appAppleId').fill('invalid');
  assert.equal(await field('appAppleId').evaluate(el=>el.validity.patternMismatch),true);

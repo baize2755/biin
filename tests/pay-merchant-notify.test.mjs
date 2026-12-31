@@ -46,8 +46,8 @@ function wxRequest(changes={},event='TRANSACTION.SUCCESS',resourceChanges={},off
 }
 const parseWx = (request,config=wx) => parseMerchantNotification('wechat',config,request);
 
-test('WeChat authenticates the exact bytes, decrypts APP and Native, and separates refund outcomes',async ()=>{
-  for (const trade_type of ['NATIVE','APP']) {
+test('WeChat authenticates the exact bytes, decrypts APP, Native and H5, and separates refund outcomes',async ()=>{
+  for (const trade_type of ['NATIVE','APP','MWEB']) {
     const request = wxRequest({trade_type});
     assert.deepEqual(await parseWx(request),paid);
     assert.deepEqual(await parseWx(request),paid);

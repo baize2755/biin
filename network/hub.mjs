@@ -516,6 +516,7 @@ export function hubServer(hub) {
   }
   const server=createServer({maxHeaderSize:8192},async(req,res)=>{
     try{
+      if(req.url==='/payments/wechat/checkout/')return await hub.enrollment.cashier.handle(req,res);
       const notification=/^\/payments\/(wechat|alipay|apple|huawei)\/notify$/.exec(req.url);
       if(notification&&req.method==='POST')return await hub.enrollment.handleNotification(req,res,notification[1]);
       // Ephemeral routing diagnostic. No persistent identifier or invitation is exposed.

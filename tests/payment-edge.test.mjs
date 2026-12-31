@@ -12,10 +12,11 @@ import {createEdge,permitted} from '../deploy/cloud/front.mjs';
 const website=new URL('https://biin.work'),hub=new URL('https://hub-biin.bzhome.site:9443');
 const admin=new URL('https://admin.example.test:9443');
 const route=channel=>'/payments/'+channel+'/notify';
+const checkout='/payments/wechat/checkout/';
 const channels=['wechat','alipay','apple','huawei'];
 const type=channel=>channel==='alipay'?'application/x-www-form-urlencoded;charset=utf-8':'application/json; charset=UTF-8';
 
-test('Only four exact payment routes are available on the hub and the primary website',()=>{
+test('Only four exact payment notification routes are available on the hub and the primary website',()=>{
  for(const domain of [hub,website]){
   const check=(url,method='POST',headers={})=>permitted({url,method,headers:{host:domain.host,'content-type':type('wechat'),...headers}},domain,domain===hub);
   for(const channel of channels){
@@ -37,7 +38,24 @@ test('Only four exact payment routes are available on the hub and the primary we
     new URL('https://'+host),false),0);
 });
 
-test('Two isolated TLS edges preserve notification bytes, strip credentials and never redirect',async t=>{
+test('WeChat checkout has its own domain, exact route, methods, payload size and trusted relay',()=>{
+ const relayIP='192.0.2.15',clientIP='203.0.113.10';
+ const check=({domain=website,method='GET',url=checkout,headers={},socketIP=relayIP,relay=relayIP}={})=>
+  permitted({method,url,headers:{host:domain.host,'x-biin-browser-ip':clientIP,...headers},socket:{remoteAddress:socketIP}},
+   domain,domain===hub,relay);
+ for(const domain of [new URL('https://www.biin.work'),new URL('https://biin.work:8443'),admin])
+  assert.equal(check({domain}),404);
+ for(const url of [checkout+'?a=b',checkout.slice(0,-1),checkout+'prepare',checkout+'/',checkout.replace('checkout','Checkout')])
+  assert.notEqual(check({url}),0);
+ for(const method of ['HEAD','PUT','OPTIONS','DELETE'])assert.notEqual(check({method}),0);
+ assert.equal(check({headers:{'content-length':'1'}}),400);
+ assert.equal(check({domain:hub,socketIP:'::ffff:'+relayIP}),0);
+ for(const relay of ['',clientIP])assert.equal(check({domain:hub,relay}),403);
+ assert.equal(check({domain:hub,socketIP:clientIP,headers:{'x-real-ip':relayIP,'x-forwarded-for':relayIP}}),403);
+ assert.equal(check({domain:hub,headers:{'x-biin-browser-ip':'invalid'}}),403);
+});
+
+async function edges(t,relayIP){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'biin-payment-edge-')),cwd=process.cwd();
  const servers=[];
  const listen=async server=>{
@@ -51,30 +69,36 @@ test('Two isolated TLS edges preserve notification bytes, strip credentials and 
   '-subj','/CN=biin.work','-addext','subjectAltName=DNS:biin.work,DNS:www.biin.work,DNS:'+hub.hostname+',DNS:'+admin.hostname,
   '-keyout','tls.key','-out','tls.crt'],{cwd:dir,stdio:'ignore'});
  const ca=fs.readFileSync(path.join(dir,'tls.crt'));
- let responseStatus=200;
+ const state={responseStatus:200,trust:true};
  const received=[];
  const backend=await listen(http.createServer(async(req,res)=>{
   const parts=[];for await(const part of req)parts.push(part);
   received.push({headers:req.headers,method:req.method,path:req.url,raw:Buffer.concat(parts)});
   const channel=req.url.split('/')[2];
-  res.writeHead(responseStatus,{'x-biin-payment-endpoint':channel,'content-type':'text/plain; charset=utf-8',
+  res.writeHead(state.responseStatus,{'x-biin-payment-endpoint':channel,'content-type':'text/plain; charset=utf-8',
+   'content-security-policy':"default-src 'none'; script-src 'nonce-demo'",
    'location':'https://example.invalid','set-cookie':'ignored=1','x-internal-test':'private'});
-  res.end(responseStatus===200?'success':'failure');
+  res.end(state.responseStatus===200?'success':'failure');
  }));
  let ingress,relay;
  try{
   process.chdir(dir);
-  ingress=createEdge({BIIN_TLS_ROLE:'hub',BAOYING_ORIGIN:hub.origin,BAOYING_ADMIN_ORIGIN:admin.origin,BIIN_UPSTREAM_PORT:backend}).server;
+  ingress=createEdge({BIIN_TLS_ROLE:'hub',BAOYING_ORIGIN:hub.origin,BAOYING_ADMIN_ORIGIN:admin.origin,
+   BIIN_WECHAT_H5_RELAY_IP:relayIP,BIIN_UPSTREAM_PORT:backend}).server;
   relay=createEdge({BIIN_TLS_ROLE:'workspace',BAICE_PUBLIC_ORIGIN:website.origin,BIIN_UPSTREAM_PORT:backend}).server;
  }finally{process.chdir(cwd)}
  const intakePort=await listen(ingress),relayPort=await listen(relay);
  const original=https.request.bind(https),outbound=[];
- let trust=true;
  // Only the test transport changes destination and CA, leaving SNI and Host intact.
  t.mock.method(https,'request',(opts,callback)=>{
   outbound.push(opts);
-  return original({...opts,hostname:'127.0.0.1',port:intakePort,ca:trust?ca:[]},callback);
+  return original({...opts,hostname:'127.0.0.1',port:intakePort,ca:state.trust?ca:[]},callback);
  });
+ return {intakePort,relayPort,original,ca,outbound,received,state};
+}
+
+test('Two isolated TLS edges preserve notification bytes, strip credentials and never redirect',async t=>{
+ const {intakePort,relayPort,original,ca,outbound,received,state}=await edges(t);
  const wxHeaders={'wechatpay-timestamp':'1111111111','wechatpay-signature':'sample','wechatpay-nonce':'nonce',
   'wechatpay-serial':'PUB_KEY_ID_00000000','wechatpay-signature-type':'WECHATPAY2-SHA256-RSA2048'};
  const extra={'x-internal-test':'test','x-real-ip':'192.0.2.88','x-forwarded-for':'192.0.2.44','wechatpay-extra':'bad',
@@ -115,17 +139,17 @@ test('Two isolated TLS edges preserve notification bytes, strip credentials and 
  assert.equal((await post('wechat',{raw:Buffer.alloc(262145),chunked:true})).status,413);
  assert.equal(outbound.length,4);
  assert.equal(received.length,4);
- responseStatus=400;
+ state.responseStatus=400;
  const rejected=await post('alipay');
  assert.equal(rejected.status,400);assert.equal(rejected.headers['x-biin-payment-endpoint'],'alipay');
- responseStatus=307;
+ state.responseStatus=307;
  const redirect=await post('wechat');
  assert.equal(redirect.status,502);assert.equal(redirect.headers.location,undefined);
- trust=false;
+ state.trust=false;
  assert.equal((await post('apple')).status,502);
  assert.equal(received.length,6);
- trust=true;
- responseStatus=200;
+ state.trust=true;
+ state.responseStatus=200;
  // Every forwarded request reaches the hub from one socket peer. Ignore spoofed IPs
  // for the counter and keep the other channels available.
  for(let i=1;i<=120;i++){
@@ -133,4 +157,58 @@ test('Two isolated TLS edges preserve notification bytes, strip credentials and 
   assert.equal(r.status,i===120?429:200);
  }
  assert.equal((await post('apple',{domain:hub,port:intakePort})).status,200);
+});
+
+test('The two TLS edges relay only cashier data, replacing browser IP claims and discarding credentials',async t=>{
+ const {relayPort,intakePort,original,ca,outbound,received,state}=await edges(t,'127.0.0.1');
+ const ua='Mozilla/5.0 (iPhone) Mobile Safari';
+ const headers={'user-agent':ua,cookie:'session=must-stay-local','x-real-ip':'192.0.2.18',
+  'x-biin-browser-ip':'203.0.113.7','x-forwarded-for':'192.0.2.1','x-internal-test':'private',
+  'wechatpay-signature':'discard',referer:'https://biin.work/ledger/'};
+ async function visit({method='POST',domain=website,servername=domain.hostname,extra={},raw='{}',chunked=false}={}){
+  const req=original({hostname:'127.0.0.1',port:domain===website?relayPort:intakePort,servername,ca,
+   method,path:checkout,agent:false,signal:AbortSignal.timeout(5000),headers:{host:domain.host,...headers,
+    ...(method==='POST'?{'content-type':'application/json',origin:website.origin}:{}),...extra}});
+  const response=once(req,'response');
+  if(method==='GET')req.end();
+  else if(chunked){req.write(raw.slice(0,1));req.end(raw.slice(1))}
+  else req.end(raw);
+  const [res]=await response;
+  const finished=once(res,'end');res.resume();await finished;
+  return {status:res.statusCode,headers:res.headers};
+ }
+ for(const action of ['offer','inspect','prepare']){
+  const method=action==='offer'?'GET':'POST';
+  const raw=method==='GET'?'':JSON.stringify({action,ticket:'D'.repeat(43)});
+  const result=await visit({method,raw,chunked:action==='inspect'});
+  assert.equal(result.status,200);
+  for(const k of ['set-cookie','location','x-internal-test'])assert.equal(result.headers[k],undefined);
+  assert.equal(result.headers['referrer-policy'],'origin');
+  assert.equal(result.headers['x-frame-options'],'DENY');
+  assert.equal(result.headers['cache-control'],'no-store');
+  assert.match(result.headers['content-security-policy'],/nonce-demo/);
+  const upstream=outbound.at(-1);
+  assert.equal(upstream.hostname,hub.hostname);assert.equal(upstream.servername,hub.hostname);
+  assert.equal(upstream.rejectUnauthorized,true);assert.equal(upstream.path,checkout);
+  const kept={host:hub.host,'x-biin-browser-ip':'127.0.0.1','user-agent':ua,'content-length':raw.length,
+    ...(method==='POST'?{'content-type':'application/json',origin:website.origin}:{})};
+  assert.deepEqual(upstream.headers,kept);
+  assert.deepEqual(received.at(-1),{method,path:checkout,raw:Buffer.from(raw),headers:{...kept,
+   'content-length':String(raw.length),connection:'close','x-forwarded-proto':'https','x-real-ip':'127.0.0.1'}});
+ }
+ assert.equal((await visit({domain:admin})).status,404);
+ assert.equal((await visit({servername:'www.biin.work'})).status,421);
+ for(const extra of [{origin:'https://www.biin.work'},{origin:'null'},{authorization:'discard'},
+   {'proxy-authorization':'discard'},{'content-encoding':'gzip'},{origin:[website.origin,website.origin]}])
+  assert.equal((await visit({extra})).status,403);
+ assert.equal((await visit({extra:{'content-type':'text/plain'}})).status,415);
+ for(const chunked of [false,true])assert.equal((await visit({chunked,raw:'x'.repeat(257)})).status,413);
+ assert.equal(outbound.length,3);assert.equal(received.length,3);
+ state.responseStatus=302;
+ const redirect=await visit({method:'GET'});
+ assert.equal(redirect.status,502);
+ assert(!redirect.headers.location);
+ state.responseStatus=200;state.trust=false;
+ assert.equal((await visit()).status,502);
+ assert.equal(received.length,4);
 });

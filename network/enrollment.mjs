@@ -1,5 +1,6 @@
 // Only the hub sets prices, approves identities, verifies transactions and issues codes.
 import {createNotifications} from './pay-notifications.mjs';
+import {createWechatCashier} from './wechat-cashier.mjs';
 import {createBilling,mobilePrice} from './billing.mjs';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
@@ -10,6 +11,12 @@ import {validateGateway,createPayment,verifyPayment} from './payment-gateways.mj
 
 const sandbox=process.env.BIIN_STORE_SANDBOX==='1';
 const policies={web:['wechat','alipay'],android:['wechat','alipay'],ios:['apple'],harmony:['huawei']};
+const wechatProducts=['web','android','h5'];
+function validateWechatScenes(value){
+ const selected=Array.isArray(value)?wechatProducts.filter(p=>value.includes(p)):[];
+ if(!selected.length||selected.length!==value.length)fail('请至少选择一个有效的微信收款场景，不能重复选择。');
+ return selected;
+}
 const stores=['apple','huawei'];
 const channels=[...stores,'wechat','alipay'];
 const dayMs=86400000;
@@ -73,10 +80,22 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
  const checkout=oid=>get('SELECT * FROM by_checkout WHERE id=?',oid);
  const active=pub=>get('SELECT code FROM members WHERE pub=? AND revoked=0',pub)?.code;
  const end=code=>get('SELECT until_ms FROM by_term WHERE code=?',code)?.until_ms;
- const available=()=>all('SELECT channel,sealed FROM by_channel WHERE enabled=1').filter(r=>!notices.needsUpdate(r.channel,r.sealed)).map(r=>r.channel);
- const exposed=row=>{const {id,planId,amountCents,channel,productId,appAccountToken,developerPayload,platform,expiresAt}=JSON.parse(row.metadata);
-  const {points,title,revision}=JSON.parse(row.metadata);
-  return {id,planId,amountCents,channel,productId,...(points?{points,title,revision}:{}),appAccountToken,developerPayload,platform,expiresAt,payload:{productId,appAccountToken,developerPayload,sandbox}}};
+ function wechatScenes(){
+  const row=get("SELECT value FROM config WHERE key='wechat-scenes'");
+  if(!row)return ['web','android']; // Existing merchants never implicitly opt into H5.
+  try{return validateWechatScenes(JSON.parse(row.value))}catch{return []} // Never widen a damaged setting.
+ }
+ function available(scene){
+  return all('SELECT channel,sealed FROM by_channel WHERE enabled=1').filter(r=>{
+   if(r.channel==='wechat'){
+    const scenes=wechatScenes();
+    if(!scenes.some(s=>(!scene||scene===s)&&(s!=='h5'||cashier.ready)))return false;
+   }
+   return !notices.needsUpdate(r.channel,r.sealed);
+  }).map(r=>r.channel);
+ }
+ const exposed=row=>{const {id,planId,amountCents,channel,productId,appAccountToken,developerPayload,platform,expiresAt,wechatH5,points,title,revision}=JSON.parse(row.metadata);
+  return {id,planId,amountCents,channel,productId,...(wechatH5?{wechatH5:true}:{}),...(points?{points,title,revision}:{}),appAccountToken,developerPayload,platform,expiresAt,payload:{productId,appAccountToken,developerPayload,sandbox}}};
  function vault(){
   const file=path.join(directory,'admission.secret');
   if(!fs.existsSync(file)&&!get('SELECT 1 FROM by_channel LIMIT 1')&&!get('SELECT 1 FROM by_enrollment WHERE evidence IS NOT NULL LIMIT 1'))
@@ -88,7 +107,12 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
  function read(x){try{return JSON.parse(vault().decryptString(Buffer.from(x)))}catch{fail('中台无法读取受保护的资料，请核对备份。',409)}}
  // Identity OCR is independently opt-in and never debits a studio wallet.
  const canRecognize=()=>!!get("SELECT 1 FROM by_providers WHERE name='doubao'");
- const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,gateway,policies,available,checkout,exposed});
+ const cashier=createWechatCashier({config,origin,checkout,available,read,gateway,get,run});
+ const startPayment=(order,credentials)=>order.wechatH5?cashier.open(order):gateway.createPayment(order,read(credentials));
+ // An unopened checkout has no transaction at WeChat to verify.
+ const checkPayment=(order,credentials,proof)=>order.wechatH5&&!order.wechatStarted?
+  {paid:false,closed:order.expiresAt<=Date.now()}:gateway.verifyPayment(order,read(credentials),proof);
+ const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,policies,available,checkout,exposed,startPayment,checkPayment});
  const production=gateway.validateGateway===validateGateway;
  const notices=createNotifications({db,run,get,all,commit,origin,sandbox,seal,read,checkout,production,
   async settle(row,proof,expected){
@@ -132,15 +156,28 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    case 'channel':{
     const {channel,enabled,credentials}=body;
     if(!channels.includes(channel)||typeof enabled!=='boolean')fail('请核对渠道。');
+    const scoped=Object.hasOwn(body,'wechatScenes');
+    if(scoped&&channel!=='wechat')fail('只有微信支付可以设置微信收款场景。');
+    const scenes=scoped?validateWechatScenes(body.wechatScenes):null;
+    if(enabled&&channel==='wechat'&&(scenes??wechatScenes()).includes('h5')&&!cashier.ready)fail('请先配置微信 H5 收银台。',409);
+    let sealed;
     if(credentials){
      const cfg={...obj(credentials)};
      if(production&&!stores.includes(channel))cfg.notifyUrl=notices.url(channel);
      if(production&&channel==='wechat'&&!(typeof cfg.apiV3Key==='string'&&/^[a-zA-Z0-9]{32}$/.test(cfg.apiV3Key)))fail('请填写 32 位 APIv3 密钥。');
      if(channel==='apple'&&cfg.appAppleId!==undefined&&!/^\d{1,16}$/.test(cfg.appAppleId))fail('请核对 Apple 数字应用 ID。');
      gateway.validateGateway(channel,cfg);
-     run('INSERT OR REPLACE INTO by_channel VALUES(?,?,?)',channel,+enabled,seal(cfg));
-    }else if(!run('UPDATE by_channel SET enabled=? WHERE channel=?',+enabled,channel).changes)fail('请先保存商户信息。');
-    log('channel',{channel,enabled});break;
+     sealed=seal(cfg);
+    }
+    const save=()=>{
+     if(sealed)run('INSERT OR REPLACE INTO by_channel VALUES(?,?,?)',channel,+enabled,sealed);
+     else if(!run('UPDATE by_channel SET enabled=? WHERE channel=?',+enabled,channel).changes)fail('请先保存商户信息。');
+     if(scenes)run("INSERT OR REPLACE INTO config VALUES('wechat-scenes',?)",JSON.stringify(scenes));
+     log('channel',{channel,enabled,...(scenes?{wechatScenes:scenes}:{})});
+    };
+    // The HTTP control layer already encloses the owner check and writes in a transaction.
+    if(db.isTransaction)save();else commit(save);
+    break;
    }
    case 'inspect':
    case 'decide':{
@@ -181,13 +218,14 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    case 'status':break;
    default:fail('未知入网管理操作。');
   }
-  return {...config(),sandbox,...notices.summary(),channels:all('SELECT channel,enabled FROM by_channel'),
+  return {...config(),sandbox,wechatH5Ready:cashier.ready,...notices.summary(),channels:all('SELECT channel,enabled FROM by_channel')
+   .map(r=>r.channel==='wechat'?{...r,wechatScenes:wechatScenes()}:r),
    pending:all("SELECT id,name,kind,created FROM by_enrollment WHERE status='review' ORDER BY created LIMIT 100"),
    orders:all('SELECT o.id,o.created,o.channel,o.status,o.metadata,a.name,a.code FROM by_checkout o LEFT JOIN by_enrollment a ON a.pub=o.pub WHERE NOT EXISTS(SELECT 1 FROM by_credit b WHERE b.id=o.id) ORDER BY o.created DESC LIMIT 100')
     .map(({metadata,...r})=>({...r,amountCents:JSON.parse(metadata).amountCents,months:JSON.parse(metadata).months}))};
  }
- function catalog(pub,platform){
-  const cfg=config(),row=find(pub),enabled=available();
+ function catalog(pub,platform,wechatH5){
+  const cfg=config(),row=find(pub),enabled=available(wechatH5?'h5':platform);
   const usable=policies[platform].filter(c=>enabled.includes(c));
   const store=policies[platform].find(c=>stores.includes(c));
   const tariff=billing.settings();
@@ -203,32 +241,34 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    }
    return [{id,title,months,priceCents,amountCents,productId:store?p[store]:''}];
   });
-  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&canRecognize(),support:cfg.support,plans,channels:usable,
+  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&canRecognize(),support:cfg.support,plans,channels:usable,...(wechatH5?{wechatH5:true}:{}),
    ...(row?{application:{status:row.status,identityType:row.kind,name:row.name,city:row.city,reason:row.reason,order:row.order_id?exposed(checkout(row.order_id)):undefined}}:{})};
  }
  async function order(pub,body){
-  const {revision,platform,channel,planId}=body;
+  const {revision,platform,channel,planId,wechatH5}=body;
   const data=commit(()=>{
    const row=find(pub);
    if(row?.status==='ordered'){
     const old=checkout(row.order_id),order=JSON.parse(old.metadata);
     if(channel!==order.channel||planId!==order.planId||platform!==order.platform)fail('请在原渠道核对未完成订单，避免重复扣费。',409);
+    if(channel==='wechat'&&(!!order.wechatH5!==!!wechatH5||!available(wechatH5?'h5':platform).includes(channel)))fail('请从原微信收款场景核对未完成订单。',409);
     if(!stores.includes(channel)&&order.expiresAt<=Date.now())fail('付款窗口已到期，请先查询支付结果。',409);
     return {order,credentials:old.credentials};
    }
-   const offer=catalog(pub,platform),plan=offer.plans.find(p=>p.id===planId);
+   const offer=catalog(pub,platform,wechatH5),plan=offer.plans.find(p=>p.id===planId);
    if(row?.status!=='approved'||offer.mode!=='paid'||!plan||offer.revision!==revision||!offer.channels.includes(channel))fail('请核对审核状态及最新方案。',409);
    const credentials=get('SELECT sealed FROM by_channel WHERE channel=? AND enabled=1',channel).sealed;
    const createdAt=Date.now();
    const order={id:id(),channel,platform,planId,title:plan.title,productId:plan.productId,amountCents:plan.amountCents,months:plan.months,createdAt,expiresAt:createdAt+1800000};
+   if(channel==='wechat'&&wechatH5)order.wechatH5=true;
    run("INSERT INTO by_checkout VALUES(?,?,?,?,?,NULL,'ordered',?)",order.id,pub,channel,JSON.stringify(order),credentials,createdAt);
    run("UPDATE by_enrollment SET status='ordered',order_id=? WHERE pub=?",order.id,pub);
    audit('enroll','checkout',{id:order.id,amountCents:order.amountCents,channel});return {order,credentials};
   });
-  const payload=await gateway.createPayment(data.order,read(data.credentials));
+  const payload=await startPayment(data.order,data.credentials);
   const {appAccountToken,developerPayload}=payload;
   if(checkout(data.order.id)?.status!=='ordered')fail('订单已处理，请刷新。',409);
-  run('UPDATE by_checkout SET metadata=? WHERE id=?',JSON.stringify({...data.order,appAccountToken,developerPayload}),data.order.id);
+  if(!data.order.wechatH5)run('UPDATE by_checkout SET metadata=? WHERE id=?',JSON.stringify({...data.order,appAccountToken,developerPayload}),data.order.id);
   return {order:{...exposed(checkout(data.order.id)),payload}};
  }
  async function verify(pub,body,expected){
@@ -240,7 +280,7 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   if(order.platform!==body.platform)fail('请使用原支付平台核对订单。',409);
   if(order.channel==='apple'&&(typeof proof.transactionId!=='string'||!/^\d{1,32}$/.test(proof.transactionId)))fail('请从 App Store 恢复购买。');
   if(order.channel==='huawei')for(const k of ['purchaseOrderId','purchaseToken'])str(proof[k],'华为购买凭据',256);
-  const result=await gateway.verifyPayment(order,read(old.credentials),proof);
+  const result=await checkPayment(order,old.credentials,proof);
   return commit(()=>{
    const latest=checkout(old.id);
    if(latest.status==='paid')return {paid:true};
@@ -263,17 +303,18 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
  async function serve(pub,body){
   const {platform,action}=obj(body);
   if(typeof platform!=='string'||!Object.hasOwn(policies,platform))fail('未知客户端。');
+  if(body.wechatH5!==undefined&&(typeof body.wechatH5!=='boolean'||body.wechatH5&&platform!=='web'))fail('请核对微信收款场景。');
   const cfg=config();
   if(action==='support')return cfg.support;
   const code=active(pub);
-  if(code&&action==='catalog')return catalog(pub,platform);
+  if(code&&action==='catalog')return catalog(pub,platform,body.wechatH5);
   if(code&&action==='activate')return snapshot(code);
   if(code&&action==='verify'&&find(pub)?.order_id===body.orderId)return verify(pub,body);
   if(code)fail('已接入，请返回协作网络。',409);
   purge();
   const row=find(pub);
   if(row?.status==='joined')fail('接入已解除，请通过原号恢复。',409);
-  if(action==='catalog')return catalog(pub,platform);
+  if(action==='catalog')return catalog(pub,platform,body.wechatH5);
   if(action==='activate')return commit(()=>{
    const payment=row?.status==='paid'?checkout(row.order_id):null;
    if(!(payment?.status==='paid'&&payment.pub===pub)&&!(cfg.mode==='free'&&row?.status==='approved'))fail('请先完成身份审核和开通确认。',409);
@@ -287,14 +328,14 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   if(action==='order')return order(pub,body);
   if(action==='withdraw'){
    if(!row||!['approved','review','rejected'].includes(row.status))fail('申请无法撤回。',409);
-   run('DELETE FROM by_enrollment WHERE pub=?',pub);return catalog(pub,platform);
+   run('DELETE FROM by_enrollment WHERE pub=?',pub);return catalog(pub,platform,body.wechatH5);
   }
   if(cfg.mode==='invite'||row&&!['rejected'].includes(row.status))fail('请核对开通方式或申请状态。',409);
   if(action==='apply'){
    const image=document(body),name=str(body.name,'公开名称',50),city=str(body.city??'','城市',40,false),legalName=str(body.legalName,'证件姓名或企业名称',120);
    if(get("SELECT count(*) AS n FROM by_enrollment WHERE status='review'").n>=300)fail('申请较多，请联系运营方。',429);
    run("INSERT OR REPLACE INTO by_enrollment VALUES(?,?,?,?,?,'review',?,?,'',NULL,NULL)",pub,id(),name,city,body.identityType,Date.now(),seal({legalName,image}));
-   return catalog(pub,platform);
+   return catalog(pub,platform,body.wechatH5);
   }
   if(action==='recognize'&&cfg.ocr&&canRecognize()){
    const image=document(body),day=Math.floor(Date.now()/dayMs);
@@ -304,5 +345,5 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   }
   fail('当前未开放自动识别，请手动填写。',409);
  }
- return {serve,admin,billing,end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
+ return {serve,admin,billing,cashier,end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
 }

@@ -3989,6 +3989,10 @@ dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;col
 @media(max-width:1030px){.op-net .en-wrap{grid-template-columns:1fr;padding:22px;gap:20px}.op-net .en-hero{min-height:130px}.op-net .en-hero img{right:1%;width:min(36%,170px)}.op-net .en-list{gap:16px}.op-net .en-story{gap:22px}}
 @media(max-width:560px){.op-net .en-wrap{padding:16px 12px;border-radius:22px}.op-net .en-story{padding:0 5px}.op-net .en-card{padding:20px 15px}.op-net .en-hero h2{font-size:clamp(21px,6.1vw,28px)}.op-net .en-hero img{right:-5%;width:36%}.op-net .en-list>div{gap:10px}.op-net .en-list p{font-size:13px}.op-net .en-list b{font-size:15px}.op-net .en-welcome{flex-wrap:wrap}.op-net .en-welcome>div{min-width:145px}.op-net .en-card .en-fields{grid-template-columns:1fr}}
 
+.en-handoff{display:grid;justify-items:start;gap:8px}
+.en-handoff a.en-pay{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:10px 16px;border-radius:12px;background:#3c4eab;color:white;text-decoration:none}
+.en-handoff p{margin:0;line-height:1.6}
+
 /* Workspace reading hierarchy. Keep service actions and their native focus targets. */
 .app-shell :is(.settings-index,.balance-focus,.tr29,.up32) {
  --focus-wash:linear-gradient(115deg,#e9efff,#f0edff 52%,#e7f7fa);

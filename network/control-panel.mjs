@@ -33,7 +33,7 @@ const tips={
  templates:['合同模板','上传 Word 文件，选择我方角色，检查待填位置和资料来源。发布后，工作室可以同步模板。','替换会生成新版本，停用可停止后续分发。已经同步的副本和已签合同会保留。'],
  billing:['入网与订单','入网费和服务点充值统一查单。在订单详情中处理开票、退款登记和入网售后。','在「入网审核」查看新申请。「入网方案」设置周期和联系方式。「收款渠道」管理商户信息。'],
  channels:['收款渠道','选择渠道配置商户凭据。微信和支付宝下单时自动带上通知地址。Apple 和华为需复制地址到平台后台。完成测试后再启用。','收到通知后，在「订单与开票」核对支付状态。标记「已核对」只移除待办，不会退款、扣回服务点或调整会员期。'],
- merchant:['配置收款渠道','首次配置或更换凭据时填写完整一组，粘贴 PEM 时保留首尾标记和换行。只切换启用状态时可留空。','先在隔离环境验证支付、取消、重复通知和退款。保存成功不代表已通过平台验收。不要分享私钥或截图。'],
+ merchant:['配置收款渠道','首次配置或更换凭据时填写完整一组，粘贴 PEM 时保留首尾标记和换行。只调整收款场景或启用状态时，凭据可留空。微信的三种产品须分别审核。','先在隔离环境验证支付、取消、重复通知和退款。保存成功不代表已通过平台验收。不要分享私钥或截图。'],
  admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有付费订单经支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
  link:['管理员开通链接','把负责人私下发给你的完整开通链接粘贴到输入框，再验证。','只使用本中台签发的链接。链接过期或已用过时，请向签发人重新领取。'],
  setup:['开通柏应中台','账号用英文字母开头，共 3–40 位。密码用 12–128 位，包含英文字母和数字，再输入一次。','这是首位主管理员。请妥善保存登录资料，不要与其他成员共用账号。'],
@@ -628,7 +628,7 @@ async function admissionSettings(el,tab){
  wechat:['appId','mchId','serialNo','publicKeyId','apiV3Key','privateKey','publicKey'],alipay:['appId','sellerId','privateKey','publicKey']};
  const names={bundleId:'应用 Bundle ID',appAppleId:'数字 Apple ID（选填）',appId:'应用 App ID',issuerId:'签发者 Issuer ID',keyId:'密钥 Key ID',privateKey:'服务端签名私钥 PEM',rootCert:'平台根证书 PEM',publicKey:'支付平台公钥 PEM',mchId:'商户号',serialNo:'商户证书序列号',publicKeyId:'微信支付公钥 ID',apiV3Key:'APIv3 密钥（32 位字母或数字）',sellerId:'收款方 PID'};
  const setup={
-  wechat:'用同一商户号和 App ID 开通 App 支付与 Native 扫码支付。填写商户 API 私钥和微信支付公钥，另填 APIv3 密钥用于解密通知。',
+  wechat:'仅选择微信已批准的支付产品。各场景共用商户号、App ID 和通知地址，适用于协作入网和服务点充值。',
   alipay:'用同一应用签约 App 支付和电脑网站支付。选择 RSA2 普通公钥模式，核对收款方 PID，粘贴应用私钥和支付宝公钥。',
   apple:'在 App Store Connect 创建内购密钥，使用 Apple Root CA - G3 根证书。数字 Apple ID 可在正式环境额外核对应用。',
   huawei:'开通中国站点 IAP 服务端接口，填写数字 App ID、IAP 密钥和 Huawei CBG Root CA G2 根证书。'
@@ -652,6 +652,20 @@ async function admissionSettings(el,tab){
   field('discount','实付 %',p.discount,'type="number" step="1" min="1" max="100" required')+
   field('apple','Apple 商品 ID',p.apple)+field('appleCents','Apple 价（元）',p.appleCents?(p.appleCents/100).toFixed(2):'','type="number" min=".01" step=".01"')+
   field('huawei','华为商品 ID',p.huawei)+field('huaweiCents','华为价（元）',p.huaweiCents?(p.huaweiCents/100).toFixed(2):'','type="number" min=".01" step=".01"')+'<output></output><button class="by-btn danger" type="button" data-remove>移除</button></fieldset>';
+ const wxProducts=[
+  ['web','电脑扫码','Native 支付 · 网页、Mac 和 Windows'],
+  ['android','安卓应用','APP 支付 · 在柏应 App 内调起微信'],
+  ['h5','手机浏览器','H5 支付 · 仅微信外，需审核 biin.work']
+ ];
+ const wxSelection=row=>row?.wechatScenes??['web','android'];
+ function wxOptions(row){
+  const selected=wxSelection(row);
+  return '<div class="ad-scenes" role="group" aria-label="微信收款场景"><strong>收款场景</strong>'+
+   wxProducts.map(([id,label,desc])=>'<label class="ad-check"><input type="checkbox" name="wechatScenes" value="'+id+'"'+
+    (selected.includes(id)?' checked':'')+(id==='h5'&&!state.wechatH5Ready&&!selected.includes(id)?' disabled':'')+'>'+
+    '<span><b>'+label+'</b><small>'+desc+'</small></span></label>').join('')+
+   (!state.wechatH5Ready?'<small>手机收银台尚未就绪，H5 暂不可用。电脑扫码和安卓支付不受影响。</small>':'')+'</div>';
+ }
  function merchant(key){
   const existing=state.channels.find(r=>r.channel===key),update=notification(key)?.needsUpdate;
   const store=key==='apple'||key==='huawei';
@@ -663,9 +677,10 @@ async function admissionSettings(el,tab){
   }).join('');
   modal('merchant',titles[key],'<form class="by-admit ad-merchant" autocomplete="off"><p>'+setup[key]+
    (store?' 入网绑定非续期商品，充值绑定消耗型商品。核对商品 ID 和人民币实价。':'')+'</p>'+
+   (key==='wechat'?wxOptions(existing):'')+
    (update?'<p class="ad-warning">原配置需要更新才能接收通知，请重新填写整组凭据。</p>':'')+
    '<details '+(!existing||update?'open':'')+'><summary>'+(existing?'更换商户凭据':'填写商户凭据')+'</summary>'+
-   '<p>请填写整组凭据，PEM 保留首尾标记与换行。保存后加密存放，不再显示。'+(existing&&!update?'仅切换启用状态可留空。':'')+'</p>'+
+   '<p>请填写整组凭据，PEM 保留首尾标记与换行。保存后加密存放，不再显示。'+(existing&&!update?'仅调整场景或启用状态可留空。':'')+'</p>'+
    '<div class="ad-credentials">'+labels+'</div></details>'+
    '<label class="ad-check"><input name="enabled" type="checkbox" '+(existing?.enabled?'checked':'')+'>'+
    (state.sandbox?'启用此渠道，仅供隔离测试':'启用此渠道，可接受真实付款')+'</label><button class="by-btn main">保存渠道</button></form>');
@@ -674,6 +689,15 @@ async function admissionSettings(el,tab){
   f.onsubmit=async e=>{
    e.preventDefault();
    if(busy||!live())return;
+   const scope={};
+   if(key==='wechat'){
+    scope.wechatScenes=Array.from(f.querySelectorAll('[name=wechatScenes]:checked'),x=>x.value);
+    if(!scope.wechatScenes.length){
+     const first=f.querySelector('[name=wechatScenes]');
+     first.setCustomValidity('请至少选择一种收款场景。要全部暂停，请关闭下方的渠道开关。');
+     first.reportValidity();first.setCustomValidity('');return;
+    }
+   }
    const pairs=keys[key].map(k=>[k,f.elements[k].value.trim()]);
    const enabled=f.elements.enabled.checked,replace=pairs.some(([,v])=>v);
    if(!existing||replace||(enabled&&update)){
@@ -690,13 +714,13 @@ async function admissionSettings(el,tab){
    const credentials=replace?Object.fromEntries(pairs.filter(([,v])=>v)):undefined;
    const save=f.querySelector('.main');
    save.disabled=true;save.textContent='正在保存…';
-   await send({action:'channel',channel:key,enabled,credentials},true);
+   await send({action:'channel',channel:key,enabled,credentials,...scope},true);
    save.disabled=false;save.textContent='保存渠道';
   };
  }
  function channels(){
   const usage={
-   wechat:'下单时自动发送。退款通知需另行配置，可使用同一地址。',
+   wechat:'三种场景共用此通知地址，下单时自动带入。退款通知可另配同一地址。',
    alipay:'下单时自动发送。退款可能没有通知，请核对平台账单。',
    apple:'复制到 App Store Server Notifications V2 的'+(state.sandbox?'沙盒':'正式')+'环境。',
    huawei:state.sandbox?'请使用独立的华为沙盒测试账号。':'复制到华为 IAP 正式环境的关键事件通知 V3。'
@@ -711,6 +735,7 @@ async function admissionSettings(el,tab){
     return '<section class="ad-gate" aria-label="'+title+'"><div class="ad-channel"><b>'+title+'</b>'+
      badge(!row?'未配置':!row.enabled?'已停用':blocked||n?.needsUpdate?'暂不可用':'已启用',row?.enabled&&!blocked&&!n?.needsUpdate?'done':'quiet')+(n?.needsUpdate?badge('需补录凭据','wait'):'')+
      (n?.pendingReviews?badge(n.pendingReviews+' 条待核对','wait'):'')+'</div>'+
+     (key==='wechat'&&row?'<small class="ad-scope">已选场景　'+(wxProducts.filter(([id])=>wxSelection(row).includes(id)).map(([,t])=>t).join(' · ')||'请重新选择')+'</small>':'')+
      '<div class="ad-target">'+(url?'<code>'+html(url)+'</code><small>'+usage[key]+'</small>':'<p>暂无通知地址，请核对中台版本和公网 HTTPS 协作域名。</p>')+'</div>'+
      '<small class="ad-last">'+(blocked?'隔离测试环境停用此渠道':html(status))+'</small>'+
      '<div class="ad-tools">'+(url?'<button type="button" class="by-btn" data-copy-url="'+key+'" aria-label="复制'+title+'通知地址">复制地址</button>':'')+

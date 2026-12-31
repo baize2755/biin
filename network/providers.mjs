@@ -341,6 +341,7 @@ import {
   verify,
   X509Certificate
 } from "node:crypto";
+import { BlockList, isIP } from "node:net";
 var platforms = { apple: ["ios"], huawei: ["harmony"], wechat: ["android", "web"], alipay: ["android", "web"] };
 var storeSandbox = process.env.BIIN_STORE_SANDBOX === "1";
 var pending = () => ({ paid: false });
@@ -409,13 +410,13 @@ function merchantNotificationKey(channel, config) {
   return gatewayKeys(channel, config).publicKey;
 }
 function validateOrder(order) {
-  if (!order || !Object.hasOwn(platforms, order.channel) || !platforms[order.channel].includes(order.platform) || !matches(order.id, /^[a-f0-9]{32}$/) || !Number.isSafeInteger(order.amountCents) || order.amountCents <= 0 || order.amountCents > 2147483647 || !Number.isSafeInteger(order.createdAt) || order.createdAt < 1 || order.createdAt > Date.now() + 3e5 || order.currency !== void 0 && order.currency !== "CNY" || ["apple", "huawei"].includes(order.channel) && !matches(order.productId, /^[\w.-]{1,128}$/)) {
+  if (!order || !Object.hasOwn(platforms, order.channel) || !platforms[order.channel].includes(order.platform) || order.wechatH5 != null && (typeof order.wechatH5 !== "boolean" || order.wechatH5 && (order.channel !== "wechat" || order.platform !== "web")) || !matches(order.id, /^[a-f0-9]{32}$/) || !Number.isSafeInteger(order.amountCents) || order.amountCents <= 0 || order.amountCents > 2147483647 || !Number.isSafeInteger(order.createdAt) || order.createdAt < 1 || order.createdAt > Date.now() + 3e5 || order.currency !== void 0 && order.currency !== "CNY" || ["apple", "huawei"].includes(order.channel) && !matches(order.productId, /^[\w.-]{1,128}$/)) {
     throw new PaymentError("请核对订单金额、商品和支付平台。", 400);
   }
 }
-async function request(url, options) {
+async function request(url, options, allowNotFound = false) {
   const response = await fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(1e4) });
-  if (!response.ok || !response.body) {
+  if (!response.ok && !(allowNotFound && response.status === 404) || !response.body) {
     await response.body?.cancel();
     throw new PaymentError("支付平台暂未完成核验，请稍后重新查询原订单。", 503);
   }
@@ -427,7 +428,7 @@ async function request(url, options) {
     chunks.push(chunk);
   }
   const raw = Buffer.concat(chunks);
-  return { headers: response.headers, raw, body: new TextDecoder("utf-8", { fatal: true }).decode(raw) };
+  return { status: response.status, headers: response.headers, raw, body: new TextDecoder("utf-8", { fatal: true }).decode(raw) };
 }
 async function safely(order, config, operation) {
   validateOrder(order);
@@ -509,31 +510,60 @@ function verifyWechatMessage(config, publicKey, header, raw) {
     header("signature")
   ));
 }
-async function wxCall(config, keys, path3, data) {
+async function wxCall(config, keys, path4, data, allowNotFound = false) {
   const method = data ? "POST" : "GET";
   const body = data ? JSON.stringify(data) : "";
   const ts = seconds(), value = nonce();
-  const signature2 = rsaSign(keys.privateKey, [method, path3, ts, value, body, ""].join("\n"));
+  const signature2 = rsaSign(keys.privateKey, [method, path4, ts, value, body, ""].join("\n"));
   const auth = 'WECHATPAY2-SHA256-RSA2048 mchid="' + config.mchId + '",nonce_str="' + value + '",timestamp="' + ts + '",serial_no="' + config.serialNo + '",signature="' + signature2 + '"';
-  const result = await request("https://api.mch.weixin.qq.com" + path3, {
-    method,
-    body: data ? body : void 0,
-    headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: auth, "Wechatpay-Serial": config.publicKeyId }
-  });
+  const result = await request(
+    "https://api.mch.weixin.qq.com" + path4,
+    {
+      method,
+      body: data ? body : void 0,
+      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: auth, "Wechatpay-Serial": config.publicKeyId }
+    },
+    allowNotFound
+  );
   verifyWechatMessage(config, keys.publicKey, (name) => result.headers.get("wechatpay-" + name), result.raw);
-  return JSON.parse(result.body);
+  return { status: result.status, data: JSON.parse(result.body) };
+}
+var localAddresses = new BlockList();
+for (const [address, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+  ["224.0.0.0", 3]
+])
+  localAddresses.addSubnet(address, prefix);
+for (const [address, prefix] of [["::", 96], ["fc00::", 7], ["fe80::", 10], ["ff00::", 8]])
+  localAddresses.addSubnet(address, prefix, "ipv6");
+function wxSceneInfo(ip) {
+  const family = typeof ip === "string" && isIP(ip);
+  if (!family || ip.includes("%") || localAddresses.check(ip, family === 6 ? "ipv6" : "ipv4"))
+    throw new PaymentError("未获取到有效的付款设备地址，请重新打开收银台。", 400);
+  return { payer_client_ip: ip, h5_info: { type: "Wap" } };
 }
 async function wxCreate(order, config, keys) {
-  const app = order.platform === "android";
-  const prepay = await wxCall(config, keys, "/v3/pay/transactions/" + (app ? "app" : "native"), {
+  const app = order.platform === "android", h5 = order.wechatH5 === true;
+  const { data: prepay } = await wxCall(config, keys, "/v3/pay/transactions/" + (app ? "app" : h5 ? "h5" : "native"), {
     appid: config.appId,
     mchid: config.mchId,
     out_trade_no: order.id,
     description: subject(order),
     notify_url: config.notifyUrl,
+    ...h5 ? { scene_info: wxSceneInfo(order.payerClientIp) } : {},
     amount: { total: order.amountCents, currency: "CNY" },
     time_expire: chinaTime(expiry(order)) + "+08:00"
   });
+  if (h5) {
+    requireMatch(matches(prepay.h5_url, /^https:\/\/wx\.tenpay\.com\/cgi-bin\/mmpayweb-bin\/checkmweb\?[a-zA-Z0-9_.~%=&+\/-]{1,2048}$/) && !new URL(prepay.h5_url).searchParams.has("redirect_url"));
+    return { h5Url: prepay.h5_url };
+  }
   if (!app) {
     requireMatch(matches(prepay.code_url, /^weixin:\/\/wxpay\/bizpayurl\?[a-zA-Z0-9_.~%=&+-]{1,512}$/));
     return { codeUrl: prepay.code_url };
@@ -551,11 +581,23 @@ async function wxCreate(order, config, keys) {
   };
 }
 async function wxCheck(order, config, keys) {
-  const tx = await wxCall(config, keys, "/v3/pay/transactions/out-trade-no/" + order.id + "?mchid=" + config.mchId);
+  const h5 = order.wechatH5 === true;
+  const { status, data: tx } = await wxCall(
+    config,
+    keys,
+    "/v3/pay/transactions/out-trade-no/" + order.id + "?mchid=" + config.mchId,
+    void 0,
+    h5
+  );
+  if (h5 && status === 404) {
+    requireMatch(tx.code === "ORDER_NOT_EXIST");
+    return Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now() ? { paid: false, closed: true } : pending();
+  }
   requireMatch(tx.out_trade_no === order.id && tx.appid === config.appId && tx.mchid === config.mchId);
+  if (h5 && tx.trade_type !== void 0) requireMatch(tx.trade_type === "MWEB");
   if (["NOTPAY", "USERPAYING"].includes(tx.trade_state)) return pending();
   if (tx.trade_state === "CLOSED") return { paid: false, closed: true };
-  requireMatch(tx.trade_state === "SUCCESS" && tx.trade_type === (order.platform === "android" ? "APP" : "NATIVE") && tx.amount?.currency === "CNY" && tx.amount.total === order.amountCents && matches(tx.transaction_id, /^[0-9]{1,64}$/));
+  requireMatch(tx.trade_state === "SUCCESS" && tx.trade_type === (order.platform === "android" ? "APP" : h5 ? "MWEB" : "NATIVE") && tx.amount?.currency === "CNY" && tx.amount.total === order.amountCents && matches(tx.transaction_id, /^[0-9]{1,64}$/));
   return tx.transaction_id;
 }
 var accountToken = (id2) => id2.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
@@ -702,7 +744,7 @@ function wechat(config, publicKey, headers, raw) {
   const tx = JSON.parse(utf8.decode(plaintext));
   check(tx.mchid === config.mchId);
   if (paid) {
-    check(tx.appid === config.appId && tx.trade_state === "SUCCESS" && ["APP", "NATIVE"].includes(tx.trade_type) && tx.amount.currency === "CNY");
+    check(tx.appid === config.appId && tx.trade_state === "SUCCESS" && ["APP", "NATIVE", "MWEB"].includes(tx.trade_type) && tx.amount.currency === "CNY");
     return notification("paid", id2, tx.out_trade_no, tx.transaction_id, tx.amount.total);
   }
   check((tx.appid === void 0 || tx.appid === config.appId) && (tx.amount.currency === void 0 || tx.amount.currency === "CNY") && tx.refund_status === event_type.slice("REFUND.".length) && matches2(tx.refund_id, /^\d{1,64}$/));
@@ -1004,9 +1046,152 @@ function createNotifications({ db, run, get, all, commit, origin, sandbox: sandb
   } };
 }
 
-// network/billing.mjs
+// network/wechat-cashier.mjs
 import { randomBytes as randomBytes3 } from "node:crypto";
-import { fail as fail4, obj as obj2, str as str2, list, number as number3, memberCode as memberCode2 } from "./protocol.mjs";
+import { isIP as isIP2 } from "node:net";
+import { fail as fail4 } from "./protocol.mjs";
+var path2 = "/payments/wechat/checkout/";
+var site = "https://biin.work";
+var h5Link = /^https:\/\/wx\.tenpay\.com\/cgi-bin\/mmpayweb-bin\/checkmweb\?[^#\s]+$/;
+var escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var money = (cents) => "¥" + (cents / 100).toFixed(2);
+var mobile = (ua) => /iPhone|iPod|Android.+Mobile/i.test(ua) && !/MicroMessenger|BIINMobile|ArkWeb|; wv\)|Weibo|QQ\/|Electron/i.test(ua);
+function browser() {
+  const ticket = location.hash.slice(1);
+  if (!ticket) return;
+  history.replaceState(null, "", location.pathname);
+  const el = (id2) => document.getElementById(id2);
+  const say = (text) => el("hint").textContent = text;
+  el("offer").hidden = true;
+  el("bill").hidden = false;
+  async function send(action) {
+    const result = await fetch(location.pathname, {
+      method: "POST",
+      credentials: "omit",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ticket, action })
+    });
+    if (!result.ok) throw Error();
+    return result.json();
+  }
+  const button = el("pay");
+  function retry() {
+    say("暂时无法继续。请回到原工作台查询订单，未扣款时可继续原订单。");
+  }
+  send("inspect").then((data) => {
+    el("title").textContent = data.title;
+    el("price").textContent = data.amount;
+    el("order").textContent = "订单尾号 " + data.suffix;
+    say("请核对服务和金额，在微信内确认收款方。");
+    button.hidden = false;
+    button.onclick = async () => {
+      button.disabled = true;
+      say("正在连接微信…");
+      try {
+        const data2 = await send("prepare");
+        const u = new URL(data2.h5Url);
+        if (u.origin !== "https://wx.tenpay.com" || u.username || u.password || u.pathname !== "/cgi-bin/mmpayweb-bin/checkmweb") throw Error();
+        say("请回到原工作台查询付款结果。已扣款请勿重复支付。");
+        location.assign(data2.h5Url);
+      } catch {
+        retry();
+      }
+    };
+  }).catch(retry);
+}
+function page({ mode, plans, support }, nonce2, enabled) {
+  const rates2 = mode === "paid" ? plans.map((p) => "<li><span>" + escape(p.title) + " · " + p.months + " 个月</span><b>" + money(p.amountCents) + "</b></li>").join("") : "";
+  const help = escape(support?.email || "liutong@foomym.com");
+  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>柏应协作网络 · 微信支付</title><style nonce="' + nonce2 + '">*{box-sizing:border-box}body{margin:0;padding:7vh 18px;font:16px/1.7 system-ui,sans-serif;color:#172c50;background:linear-gradient(140deg,#eaeaff,#e5f6fb) fixed}main{max-width:490px;margin:auto}header{font-size:18px;font-weight:700;color:#3f51b5;margin:0 0 22px}section{padding:24px;border-radius:24px;background:#fff;box-shadow:0 10px 50px #35446b0d}h1{font-size:24px;line-height:1.4;margin:0 0 10px}p,footer{color:#425574;font-size:15px}ul{padding:0}li{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #e1e6ee}b{white-space:nowrap}button{font:inherit;border:0;background:#384dbb;color:white;width:100%;border-radius:14px;padding:14px;cursor:pointer}button:disabled{opacity:.55}a{color:#3049b0}footer{margin:22px 4px}strong{display:block;font-size:32px;overflow-wrap:anywhere}small{color:#53658a}</style><main><header>BIIN　柏应</header><section id="offer"><h1>柏应协作网络</h1><p>展示作品与报价，寻找制作伙伴，跟进委托、交付与验收。独立管理工作室业务无需入网。</p>' + (rates2 ? "<ul>" + rates2 + "</ul><p>以上为当前网页实付价。工作台管理员申请并通过审核后可选购，到期不自动续费。</p>" : "<p>" + (mode === "free" ? "目前可免费申请加入。" : "当前仅限邀请加入。") + "</p>") + "<p>" + (enabled ? "请在自己的工作台打开「协作网络」，确认订单后再到这里付款。" : "手机网页微信支付暂未开放。") + '</p><a href="https://www.biin.work/#payment">了解协作服务</a>　<a href="/ledger/access/">工作台登录</a></section><section id="bill" hidden><h1 id="title">核对订单</h1><strong id="price"></strong><small id="order"></small><p id="hint" role="status">请在手机系统浏览器内打开。</p><button id="pay" hidden>前往微信支付</button></section><footer>咨询、投诉或退款申请请发邮件至 <a href="mailto:' + help + '">' + help + '</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main><script nonce="' + nonce2 + '">(' + browser.toString() + ")()</script></html>";
+}
+function createWechatCashier({ origin, checkout, available, read, gateway, run, config }) {
+  const ready = origin === "https://hub-biin.bzhome.site:9443" && !!isIP2(process.env.BIIN_WECHAT_H5_RELAY_IP || "") || /^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(origin);
+  const tickets = /* @__PURE__ */ new Map(), inFlight = /* @__PURE__ */ new Set();
+  const enabled = () => ready && available("h5").includes("wechat");
+  function open(order) {
+    if (!enabled() || !order.wechatH5 || order.platform !== "web" || order.channel !== "wechat") fail4("手机网页微信支付暂未开放。", 409);
+    const now = Date.now();
+    if (!(order.expiresAt > now + 6e4)) fail4("付款时间不足，请先查询原订单。", 409);
+    for (const [key, t] of tickets) if (t.expires <= now || t.id === order.id) tickets.delete(key);
+    if (tickets.size >= 4096) fail4("请稍后继续原订单。", 429);
+    const ticket = randomBytes3(32).toString("base64url");
+    tickets.set(ticket, { id: order.id, expires: Math.min(now + 3e5, order.expiresAt) });
+    return { cashierUrl: site + path2 + "#" + ticket };
+  }
+  function lookup(ticket) {
+    const t = tickets.get(ticket);
+    if (!t || t.expires <= Date.now() || !enabled()) fail4("请在原工作台重新核对订单。", 409);
+    const row = checkout(t.id);
+    if (!row || row.channel !== "wechat" || row.status !== "ordered") fail4("请核对原订单。", 409);
+    const order = JSON.parse(row.metadata);
+    if (order.id !== t.id || order.channel !== "wechat" || order.platform !== "web" || order.wechatH5 !== true || !(order.expiresAt > Date.now())) fail4("请核对原订单。", 409);
+    return { order, row };
+  }
+  async function prepare(ticket, payerClientIp) {
+    const { order, row } = lookup(ticket);
+    if (!isIP2(payerClientIp) || inFlight.has(order.id)) fail4("请重新核对订单。", 409);
+    wxSceneInfo(payerClientIp);
+    if (!(order.expiresAt > Date.now() + 6e4)) fail4("请重新核对订单。", 409);
+    tickets.delete(ticket);
+    inFlight.add(order.id);
+    try {
+      const credentials = read(row.credentials);
+      if (!order.wechatStarted && !run(
+        "UPDATE by_checkout SET metadata=? WHERE id=? AND status='ordered' AND metadata=?",
+        JSON.stringify({ ...order, wechatStarted: true }),
+        order.id,
+        row.metadata
+      ).changes) fail4("请核对原订单。", 409);
+      const { h5Url } = await gateway.createPayment({ ...order, payerClientIp }, credentials);
+      if (!enabled() || checkout(order.id)?.status !== "ordered" || order.expiresAt <= Date.now() || !h5Link.test(h5Url)) fail4("请核对原订单。", 409);
+      return { h5Url };
+    } finally {
+      inFlight.delete(order.id);
+    }
+  }
+  async function handle(req, res) {
+    if (!ready || req.url !== path2 || req.headers.cookie || req.headers.authorization || req.socket.remoteAddress !== "127.0.0.1") fail4("请在工作台内操作。", 404);
+    const nonce2 = randomBytes3(16).toString("hex");
+    const send = (type, content) => {
+      res.writeHead(200, {
+        "content-type": type + "; charset=utf-8",
+        "cache-control": "private, no-store",
+        "referrer-policy": "origin",
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; connect-src 'self'; style-src 'nonce-" + nonce2 + "'; script-src 'nonce-" + nonce2 + "'"
+      });
+      res.end(content);
+    };
+    if (req.method === "GET") return send("text/html", page(config(), nonce2, enabled()));
+    const ip = req.headers["x-biin-browser-ip"];
+    if (req.method !== "POST" || req.headers.origin !== site || req.headers["content-type"] !== "application/json" || !isIP2(ip || "") || !mobile(req.headers["user-agent"] || "")) fail4("请使用手机系统浏览器。", 403);
+    let raw = "";
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 256) fail4("请求过长。", 413);
+    }
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+    }
+    if (typeof body?.ticket !== "string" || !/^[-_a-zA-Z0-9]{43}$/.test(body.ticket) || !["inspect", "prepare"].includes(body.action)) fail4("请核对订单。", 400);
+    const { order } = lookup(body.ticket);
+    const result = body.action === "prepare" ? await prepare(body.ticket, ip) : {
+      title: order.kind === "credits" ? "柏应服务点 · " + order.points + " 点" : "协作网络 · " + order.months + " 个月",
+      amount: money(order.amountCents),
+      suffix: order.id.slice(-8)
+    };
+    send("application/json", JSON.stringify(result));
+  }
+  return { ready, open, prepare, handle };
+}
+
+// network/billing.mjs
+import { randomBytes as randomBytes4 } from "node:crypto";
+import { fail as fail5, obj as obj2, str as str2, list, number as number3, memberCode as memberCode2 } from "./protocol.mjs";
 var stores = ["apple", "huawei"];
 var prices = ["search", "fuzzy", "identity", "verify", "risk"];
 var labels = { search: "企业工商信息", fuzzy: "企业模糊搜索", identity: "客户身份识别", verify: "企业信息核验", risk: "综合风险排查", doubao: "豆包助手" };
@@ -1019,8 +1204,8 @@ var initial = {
   fees: { android: null, ios: null, harmony: null },
   plans: [1e3, 5e3, 1e4].map((points) => ({ id: "points-" + points, title: points + " 服务点", points, apple: "", huawei: "", appleCents: 0, huaweiCents: 0 }))
 };
-var newId = () => randomBytes3(16).toString("hex");
-var conflict = (message) => fail4(message, 409);
+var newId = () => randomBytes4(16).toString("hex");
+var conflict = (message) => fail5(message, 409);
 var ceiling = (a, b) => Math.ceil(a / b);
 var sandbox = process.env.BIIN_STORE_SANDBOX === "1";
 function rates(cfg) {
@@ -1034,35 +1219,35 @@ function mobilePrice(cents, fee) {
 function parse(body, previous) {
   if (body.revision !== previous.revision) conflict("服务单价已更新，请刷新后核对。");
   const { enabled, doubaoPaid = previous.doubaoPaid } = body;
-  if (typeof doubaoPaid !== "boolean") fail4("请核对豆包收费方式。");
-  if (typeof enabled !== "boolean") fail4("请核对收费方式。");
+  if (typeof doubaoPaid !== "boolean") fail5("请核对豆包收费方式。");
+  if (typeof enabled !== "boolean") fail5("请核对收费方式。");
   const costs = {}, fees = {};
   for (const k of prices) costs[k] = obj2(body.costs)[k] === null ? null : number3(body.costs[k], labels[k] + "成本", 1, 1e7);
   for (const k of ["ios", "harmony", "android"]) fees[k] = obj2(body.fees)[k] === null ? null : number3(body.fees[k], "渠道费率", 0, 6e3);
   const ids = /* @__PURE__ */ new Set();
   const plans = list(body.plans, 12, 1).map((p) => {
     const id2 = str2(obj2(p).id, "套餐编号", 32), points = number3(p.points, "服务点", 100, 1e6);
-    if (!/^[a-z0-9_-]+$/i.test(id2) || ids.has(id2) || points % 100) fail4("请核对套餐编号，点数须为 100 的倍数。");
+    if (!/^[a-z0-9_-]+$/i.test(id2) || ids.has(id2) || points % 100) fail5("请核对套餐编号，点数须为 100 的倍数。");
     ids.add(id2);
     const plan = { id: id2, points, title: str2(p.title, "套餐名称", 30) };
     for (const k of stores) {
       const sku = str2(p[k] ?? "", "商店商品编号", 128, false);
-      if (sku && !/^[a-zA-Z0-9._-]+$/.test(sku)) fail4("请核对商店商品编号。");
+      if (sku && !/^[a-zA-Z0-9._-]+$/.test(sku)) fail5("请核对商店商品编号。");
       const cents = number3(p[k + "Cents"] ?? 0, "商店实价", 0, 9999999);
       const minimum = mobilePrice(points, k === "apple" ? fees.ios : fees.harmony);
-      if (sku && (!minimum || cents < minimum)) fail4("请配置渠道费率并按商店实际售价填入，不能低于含佣金和加价的价格。");
+      if (sku && (!minimum || cents < minimum)) fail5("请配置渠道费率并按商店实际售价填入，不能低于含佣金和加价的价格。");
       plan[k] = sku;
       plan[k + "Cents"] = cents;
     }
     return plan;
   });
-  if (enabled && !doubaoPaid && !Object.values(costs).some(Boolean)) fail4("请至少设置一个收费项目的价格。");
+  if (enabled && !doubaoPaid && !Object.values(costs).some(Boolean)) fail5("请至少设置一个收费项目的价格。");
   return { enabled, revision: previous.revision + 1, doubaoPaid, costs, fees, plans, doubao: number3(body.doubao, "单次豆包点数", 1, 1e6) };
 }
 function validateIds(a, b) {
   for (const k of stores) {
     const ids = [...a, ...b].map((p) => p[k]).filter(Boolean);
-    if (ids.length !== new Set(ids).size) fail4("会员和服务点须分别使用不同的商店商品编号。");
+    if (ids.length !== new Set(ids).size) fail5("会员和服务点须分别使用不同的商店商品编号。");
   }
 }
 var schema3 = `
@@ -1093,7 +1278,7 @@ var orderSelect = `SELECT o.id,o.created,o.channel,o.txn,o.metadata,o.status,
  i.status invoiceStatus, i.number invoiceNumber, i.note invoiceNote ` + ownerJoin;
 var pageIndex = (x) => number3(x ?? 0, "页码", 0, 1e7);
 var pageSize = 20;
-function createBilling({ db, run, get, all, commit, audit, config, read, seal, gateway, policies: policies2, available, checkout, exposed }) {
+function createBilling({ db, run, get, all, commit, audit, config, read, seal, policies: policies2, available, checkout, exposed, startPayment, checkPayment }) {
   db.exec(schema3);
   const settings2 = () => {
     const saved = get("SELECT value FROM config WHERE key='service-billing'");
@@ -1150,7 +1335,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     if (!s.enabled) conflict("企业服务计费尚未启用，请联系运营方。");
     if (!s.accepted) conflict("请主账号在「公司与设置 → 服务点与订单」确认当前服务单价。");
     const points = s.rates[k];
-    if (s.balance < points) fail4("本次需 " + points + " 点，余额不足。请主账号打开「服务点与订单」核对。", 402);
+    if (s.balance < points) fail5("本次需 " + points + " 点，余额不足。请主账号打开「服务点与订单」核对。", 402);
     const id2 = newId();
     run("INSERT INTO by_hold VALUES(?,?,?,?,?,?)", id2, code, Date.now(), labels[k], points, s.revision);
     return id2;
@@ -1182,8 +1367,8 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     };
     return admin2 ? { ...row, code: r.code, name: r.name, transaction: r.txn || "" } : { ...row, productId: o.productId || "", appAccountToken: o.appAccountToken || "", developerPayload: o.developerPayload || "", sandbox };
   }
-  function history(body, code) {
-    const page = pageIndex(body.page), filters = [], args = [];
+  function history2(body, code) {
+    const page2 = pageIndex(body.page), filters = [], args = [];
     if (code) {
       filters.push("m.code=?");
       args.push(code);
@@ -1196,7 +1381,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
       if (body.invoiceOnly === true) filters.push("i.status='requested'");
     }
     const where = filters.length ? " WHERE " + filters.join(" AND ") : "";
-    const rows = all(orderSelect + where + " ORDER BY o.created DESC,o.rowid DESC LIMIT ? OFFSET ?", ...args, pageSize + 1, page * pageSize);
+    const rows = all(orderSelect + where + " ORDER BY o.created DESC,o.rowid DESC LIMIT ? OFFSET ?", ...args, pageSize + 1, page2 * pageSize);
     return { orders: rows.slice(0, pageSize).map((r) => record(r, !code)), hasMore: rows.length > pageSize };
   }
   function planFor(p, platform, cfg) {
@@ -1205,19 +1390,19 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     if (!amount2 || store && (!p[store] || p[store + "Cents"] < amount2)) return null;
     return { id: p.id, title: p.title, points: p.points, amountCents: store ? p[store + "Cents"] : amount2, productId: store ? p[store] : "" };
   }
-  function offer(code, platform) {
-    const cfg = settings2(), s = summary(code, cfg), enabled = available();
+  function offer(code, platform, wechatH5) {
+    const cfg = settings2(), s = summary(code, cfg), enabled = available(wechatH5 ? "h5" : platform);
     const channels3 = s.paidAccess ? policies2[platform].filter((k) => enabled.includes(k)) : [];
     const plans = channels3.length ? cfg.plans.map((p) => planFor(p, platform, cfg)).filter(Boolean) : [];
-    return { ...s, channels: plans.length ? channels3 : [], plans };
+    return { ...s, channels: plans.length ? channels3 : [], plans, ...wechatH5 ? { wechatH5: true } : {} };
   }
   function status(code, body) {
     cleanup();
-    const page = pageIndex(body.page), row = pending2(code);
-    const ledger = all("SELECT id,created,description,delta,coalesce(order_id,'') orderId FROM by_movement WHERE code=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?", code, pageSize + 1, page * pageSize);
-    const list3 = history(body, code);
+    const page2 = pageIndex(body.page), row = pending2(code);
+    const ledger = all("SELECT id,created,description,delta,coalesce(order_id,'') orderId FROM by_movement WHERE code=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?", code, pageSize + 1, page2 * pageSize);
+    const list3 = history2(body, code);
     return {
-      ...offer(code, body.platform),
+      ...offer(code, body.platform, body.wechatH5),
       ...list3,
       ledger: ledger.slice(0, pageSize),
       hasMore: list3.hasMore || ledger.length > pageSize,
@@ -1233,10 +1418,10 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
   }
   function invoice(code, body) {
     const id2 = str2(body.orderId, "订单号", 32), r = get(orderSelect + " WHERE o.id=? AND m.code=?", id2, code);
-    if (!r || r.status !== "paid" || !["wechat", "alipay"].includes(r.channel) || body.confirmed !== true) fail4("请核对已支付的本工作室订单。", 403);
+    if (!r || r.status !== "paid" || !["wechat", "alipay"].includes(r.channel) || body.confirmed !== true) fail5("请核对已支付的本工作室订单。", 403);
     if (r.invoiceStatus && r.invoiceStatus !== "returned") conflict("该订单已有开票记录。");
     const title = str2(body.title, "抬头", 120), taxId = str2(body.taxId ?? "", "税号", 18, false).toUpperCase(), email = str2(body.email, "收票邮箱", 140);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || taxId && !/^[A-Z0-9]{18}$/.test(taxId) || /[\r\n]/.test(title)) fail4("请核对发票抬头、税号和邮箱。");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || taxId && !/^[A-Z0-9]{18}$/.test(taxId) || /[\r\n]/.test(title)) fail5("请核对发票抬头、税号和邮箱。");
     run("INSERT OR REPLACE INTO by_invoice VALUES(?,?,?,'requested',NULL,NULL)", id2, Date.now(), seal({ title, taxId, email }));
     audit(code, "invoice.request", { id: id2, channel: r.channel });
   }
@@ -1249,12 +1434,12 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
       windowStart = minute;
     }
     const attempts = paymentAttempts.get(code) || 0;
-    if (attempts >= 30) fail4("付款核对过于频繁，请稍后查看原订单。", 429);
+    if (attempts >= 30) fail5("付款核对过于频繁，请稍后查看原订单。", 429);
     paymentAttempts.set(code, attempts + 1);
   }
   async function order(code, body, stillMember) {
-    const { platform, channel, planId, revision, requestId } = body;
-    if (body.confirmed !== true || typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{16,64}$/.test(requestId)) fail4("请确认充值并使用有效请求编号。");
+    const { platform, channel, planId, revision, requestId, wechatH5 } = body;
+    if (body.confirmed !== true || typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{16,64}$/.test(requestId)) fail5("请确认充值并使用有效请求编号。");
     const row = commit(() => {
       const existing = get("SELECT id FROM by_credit WHERE code=? AND request=?", code, requestId) || get("SELECT id FROM by_credit_retry WHERE code=? AND request=?", code, requestId);
       const current2 = pending2(code);
@@ -1263,11 +1448,12 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
         const prior = JSON.parse(current2.metadata);
         if (prior.channel !== channel || prior.platform !== platform || prior.planId !== planId || prior.revision !== revision)
           conflict("请先从原渠道核对未完成订单，请勿重复支付。");
+        if (channel === "wechat" && (!!prior.wechatH5 !== !!wechatH5 || !available(wechatH5 ? "h5" : platform).includes(channel))) conflict("请从原微信收款场景核对未完成订单。");
         if (!stores.includes(channel) && prior.expiresAt <= Date.now()) conflict("支付窗口已到期，请先核对付款结果。");
         if (!existing) run("INSERT INTO by_credit_retry VALUES(?,?,?)", code, requestId, current2.id);
         return current2;
       }
-      const s = offer(code, platform), p = s.plans.find((item) => item.id === planId);
+      const s = offer(code, platform, wechatH5), p = s.plans.find((item) => item.id === planId);
       if (!p || !s.channels.includes(channel) || revision !== s.revision) conflict("请核对工作室服务授权、套餐价格及可用渠道。");
       accept(code, body);
       const credentials = get("SELECT sealed FROM by_channel WHERE channel=? AND enabled=1", channel).sealed;
@@ -1286,6 +1472,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
         createdAt,
         expiresAt: createdAt + 18e5
       };
+      if (channel === "wechat" && wechatH5) o.wechatH5 = true;
       run("INSERT INTO by_checkout VALUES(?,?,?,?,?,NULL,'ordered',?)", id2, member(code).pub, channel, JSON.stringify(o), credentials, createdAt);
       run("INSERT INTO by_credit VALUES(?,?,?)", id2, code, requestId);
       audit(code, "billing.order", { id: id2, channel, points: p.points, amountCents: p.amountCents, revision });
@@ -1295,12 +1482,13 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     processing.add(row.id);
     try {
       const o = JSON.parse(row.metadata);
-      const payload = await gateway.createPayment(o, read(row.credentials));
+      const payload = await startPayment(o, row.credentials);
       stillMember();
       const { appAccountToken, developerPayload } = payload;
-      if (!run("UPDATE by_checkout SET metadata=? WHERE id=? AND status='ordered'", JSON.stringify({ ...o, appAccountToken, developerPayload }), o.id).changes)
-        conflict("订单状态已更新，请刷新。");
-      return { order: { ...exposed(checkout(o.id)), payload } };
+      if (!o.wechatH5) run("UPDATE by_checkout SET metadata=? WHERE id=? AND status='ordered'", JSON.stringify({ ...o, appAccountToken, developerPayload }), o.id);
+      const current2 = checkout(o.id);
+      if (current2?.status !== "ordered") conflict("订单状态已更新，请刷新。");
+      return { order: { ...exposed(current2), payload } };
     } finally {
       processing.delete(row.id);
     }
@@ -1308,10 +1496,10 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
   async function verify2(code, body, stillMember, expected) {
     const id2 = str2(body.orderId, "订单号", 32);
     const row = get("SELECT o.* FROM by_credit c JOIN by_checkout o ON o.id=c.id WHERE c.code=? AND c.id=?", code, id2);
-    if (!row) fail4("找不到该工作室的充值订单。", 404);
+    if (!row) fail5("找不到该工作室的充值订单。", 404);
     const o = JSON.parse(row.metadata), proof = obj2(body.proof ?? {});
     if (o.platform !== body.platform) conflict("请从原平台核对订单。");
-    if (o.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail4("请从 App Store 恢复购买记录。");
+    if (o.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail5("请从 App Store 恢复购买记录。");
     if (o.channel === "huawei") for (const k of ["purchaseOrderId", "purchaseToken"]) str2(proof[k], "华为购买凭据", 256);
     function paid(r) {
       if (o.channel === "apple" && proof.transactionId !== r.txn || o.channel === "huawei" && proof.purchaseOrderId !== r.txn)
@@ -1320,7 +1508,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     }
     if (row.status === "paid") return paid(row);
     if (row.status !== "ordered") return { paid: false, closed: true };
-    const result = await gateway.verifyPayment(o, read(row.credentials), proof);
+    const result = await checkPayment(o, row.credentials, proof);
     return commit(() => {
       stillMember();
       const current2 = checkout(id2);
@@ -1344,7 +1532,8 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
   }
   async function serve(code, body, stillMember) {
     const { action, platform } = obj2(body);
-    if (typeof platform !== "string" || !Object.hasOwn(policies2, platform)) fail4("请使用支持的客户端。");
+    if (typeof platform !== "string" || !Object.hasOwn(policies2, platform)) fail5("请使用支持的客户端。");
+    if (body.wechatH5 !== void 0 && (typeof body.wechatH5 !== "boolean" || body.wechatH5 && platform !== "web")) fail5("请核对微信收款场景。");
     stillMember();
     if (action !== "status" && body.expectedCode !== code) conflict("请重新核对工作室身份。");
     if (action === "order" || action === "verify") limitPayment(code);
@@ -1361,7 +1550,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
     return commit(() => {
       if (action === "accept") accept(code, body);
       else if (action === "invoice") invoice(code, body);
-      else if (action !== "status") fail4("未知服务点操作。");
+      else if (action !== "status") fail5("未知服务点操作。");
       return status(code, body);
     });
   }
@@ -1395,13 +1584,13 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
         log("invoice.view", { id: id2 });
         return read(invoice2.details);
       }
-      if (body.confirmed !== true || typeof body.issued !== "boolean") fail4("请确认真实的渠道处理结果。");
+      if (body.confirmed !== true || typeof body.issued !== "boolean") fail5("请确认真实的渠道处理结果。");
       const status2 = body.issued ? "issued" : "returned", num = body.issued ? str2(body.number, "发票号码", 40) : "";
-      if (num && !/^[A-Za-z0-9-]{6,40}$/.test(num)) fail4("请核对渠道返回的发票号码。");
+      if (num && !/^[A-Za-z0-9-]{6,40}$/.test(num)) fail5("请核对渠道返回的发票号码。");
       const note = str2(body.note ?? "", "结果说明", 160, !body.issued);
       run("UPDATE by_invoice SET status=?,number=?,note=?,details=NULL WHERE id=?", status2, num, note, id2);
       log("invoice." + status2, { id: id2 });
-    } else if (!["billing", "serviceCenter"].includes(body.action)) fail4("未知账单操作。");
+    } else if (!["billing", "serviceCenter"].includes(body.action)) fail5("未知账单操作。");
     cleanup();
     const cfg = settings2();
     const studios = all(`SELECT m.code,json_extract(m.profile,'$.name') name,coalesce(w.free,0) free,
@@ -1414,7 +1603,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
       settings: cfg,
       rates: rates(cfg),
       studios,
-      ...history(body),
+      ...history2(body),
       reviews: get("SELECT count(*) n FROM by_enrollment WHERE status='review'").n,
       invoices: get("SELECT count(*) n FROM by_invoice WHERE status='requested'").n
     };
@@ -1423,17 +1612,23 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, g
 }
 
 // network/enrollment.mjs
-import { randomBytes as randomBytes4 } from "node:crypto";
+import { randomBytes as randomBytes5 } from "node:crypto";
 import fs2 from "node:fs";
-import path2 from "node:path";
+import path3 from "node:path";
 import { cloudSecretStorage as cloudSecretStorage2 } from "../cloud/secrets.mjs";
-import { obj as obj3, fail as fail5, str as str3, number as number4, list as list2 } from "./protocol.mjs";
+import { obj as obj3, fail as fail6, str as str3, number as number4, list as list2 } from "./protocol.mjs";
 var sandbox2 = process.env.BIIN_STORE_SANDBOX === "1";
 var policies = { web: ["wechat", "alipay"], android: ["wechat", "alipay"], ios: ["apple"], harmony: ["huawei"] };
+var wechatProducts = ["web", "android", "h5"];
+function validateWechatScenes(value) {
+  const selected = Array.isArray(value) ? wechatProducts.filter((p) => value.includes(p)) : [];
+  if (!selected.length || selected.length !== value.length) fail6("请至少选择一个有效的微信收款场景，不能重复选择。");
+  return selected;
+}
 var stores2 = ["apple", "huawei"];
 var channels2 = [...stores2, "wechat", "alipay"];
 var dayMs = 864e5;
-var id = () => randomBytes4(16).toString("hex");
+var id = () => randomBytes5(16).toString("hex");
 var initial2 = {
   mode: "invite",
   revision: 0,
@@ -1443,46 +1638,46 @@ var initial2 = {
 };
 function settings(body) {
   const { mode, ocr, support } = body;
-  if (!["free", "invite", "paid"].includes(mode) || typeof ocr !== "boolean") fail5("请核对开通方式。");
+  if (!["free", "invite", "paid"].includes(mode) || typeof ocr !== "boolean") fail6("请核对开通方式。");
   const email = str3(obj3(support).email, "客服邮箱", 140), feishu = str3(support.feishu || "", "飞书链接", 500, false);
-  if (!/^[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(email)) fail5("请填写有效的客服邮箱。");
+  if (!/^[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(email)) fail6("请填写有效的客服邮箱。");
   if (feishu) {
     let url;
     try {
       url = new URL(feishu);
     } catch {
     }
-    if (!url || url.username || url.password || url.protocol !== "https:" || !/(^|\.)feishu\.cn$/.test(url.hostname) || url.port || /\/bot\/|webhook/i.test(feishu)) fail5("请使用飞书公开联系链接，不能使用机器人密钥。");
+    if (!url || url.username || url.password || url.protocol !== "https:" || !/(^|\.)feishu\.cn$/.test(url.hostname) || url.port || /\/bot\/|webhook/i.test(feishu)) fail6("请使用飞书公开联系链接，不能使用机器人密钥。");
   }
   const ids = /* @__PURE__ */ new Set(), plans = list2(body.plans, 12, mode === "paid" ? 1 : 0).map((p) => {
     const { id: id2, months, priceCents, discount } = obj3(p);
-    if (typeof id2 !== "string" || !/^[-_a-z0-9]{1,32}$/i.test(id2) || ids.has(id2)) fail5("方案编号重复或无效。");
+    if (typeof id2 !== "string" || !/^[-_a-z0-9]{1,32}$/i.test(id2) || ids.has(id2)) fail6("方案编号重复或无效。");
     ids.add(id2);
     number4(months, "方案月数", 1, 60);
     number4(priceCents, "价格", 1, 9999999);
     number4(discount, "实付比例", 1, 100);
     const amountCents = Math.round(priceCents * discount / 100);
-    if (!amountCents) fail5("折后价至少为 0.01 元。");
+    if (!amountCents) fail6("折后价至少为 0.01 元。");
     const plan = { id: id2, title: str3(p.title, "方案名称", 20), months, priceCents, amountCents, discount };
     for (const store of stores2) {
       plan[store + "Cents"] = number4(p[store + "Cents"] ?? 0, "商店实价", 0, 9999999);
       plan[store] = str3(p[store] ?? "", "商店商品编号", 128, false);
-      if (plan[store] && !/^[a-zA-Z0-9._-]+$/.test(plan[store])) fail5("请核对商店商品编号。");
+      if (plan[store] && !/^[a-zA-Z0-9._-]+$/.test(plan[store])) fail6("请核对商店商品编号。");
     }
     return plan;
   });
   for (const k of stores2) {
     const used = plans.map((p) => p[k]).filter(Boolean);
-    if (new Set(used).size !== used.length) fail5("不同方案请绑定不同的商店商品。");
+    if (new Set(used).size !== used.length) fail6("不同方案请绑定不同的商店商品。");
   }
   return { mode, plans, ocr, support: { email, feishu } };
 }
-function document(body) {
+function document2(body) {
   const { consent, identityType, image } = body;
-  if (consent !== true || !["personal", "company"].includes(identityType)) fail5("请确认身份及资料用途。");
-  if (typeof image !== "string" || image.length > 2097200 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(image)) fail5("请使用 1.5 MB 以内的 JPG 或 PNG 证件图片。");
+  if (consent !== true || !["personal", "company"].includes(identityType)) fail6("请确认身份及资料用途。");
+  if (typeof image !== "string" || image.length > 2097200 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(image)) fail6("请使用 1.5 MB 以内的 JPG 或 PNG 证件图片。");
   const bytes = Buffer.from(image.split(",")[1], "base64");
-  if (bytes.length < 128 || bytes.length > 1572864 || !bytes.toString("hex", 0, 8).startsWith(image.startsWith("data:image/png") ? "89504e470d0a1a0a" : "ffd8ff")) fail5("无法读取证件图片。");
+  if (bytes.length < 128 || bytes.length > 1572864 || !bytes.toString("hex", 0, 8).startsWith(image.startsWith("data:image/png") ? "89504e470d0a1a0a" : "ffd8ff")) fail6("无法读取证件图片。");
   return image;
 }
 function until(start, months) {
@@ -1506,17 +1701,33 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
   const checkout = (oid) => get("SELECT * FROM by_checkout WHERE id=?", oid);
   const active = (pub) => get("SELECT code FROM members WHERE pub=? AND revoked=0", pub)?.code;
   const end = (code) => get("SELECT until_ms FROM by_term WHERE code=?", code)?.until_ms;
-  const available = () => all("SELECT channel,sealed FROM by_channel WHERE enabled=1").filter((r) => !notices.needsUpdate(r.channel, r.sealed)).map((r) => r.channel);
+  function wechatScenes() {
+    const row = get("SELECT value FROM config WHERE key='wechat-scenes'");
+    if (!row) return ["web", "android"];
+    try {
+      return validateWechatScenes(JSON.parse(row.value));
+    } catch {
+      return [];
+    }
+  }
+  function available(scene) {
+    return all("SELECT channel,sealed FROM by_channel WHERE enabled=1").filter((r) => {
+      if (r.channel === "wechat") {
+        const scenes2 = wechatScenes();
+        if (!scenes2.some((s) => (!scene || scene === s) && (s !== "h5" || cashier.ready))) return false;
+      }
+      return !notices.needsUpdate(r.channel, r.sealed);
+    }).map((r) => r.channel);
+  }
   const exposed = (row) => {
-    const { id: id2, planId, amountCents, channel, productId, appAccountToken, developerPayload, platform, expiresAt } = JSON.parse(row.metadata);
-    const { points, title, revision } = JSON.parse(row.metadata);
-    return { id: id2, planId, amountCents, channel, productId, ...points ? { points, title, revision } : {}, appAccountToken, developerPayload, platform, expiresAt, payload: { productId, appAccountToken, developerPayload, sandbox: sandbox2 } };
+    const { id: id2, planId, amountCents, channel, productId, appAccountToken, developerPayload, platform, expiresAt, wechatH5, points, title, revision } = JSON.parse(row.metadata);
+    return { id: id2, planId, amountCents, channel, productId, ...wechatH5 ? { wechatH5: true } : {}, ...points ? { points, title, revision } : {}, appAccountToken, developerPayload, platform, expiresAt, payload: { productId, appAccountToken, developerPayload, sandbox: sandbox2 } };
   };
   function vault() {
-    const file = path2.join(directory, "admission.secret");
+    const file = path3.join(directory, "admission.secret");
     if (!fs2.existsSync(file) && !get("SELECT 1 FROM by_channel LIMIT 1") && !get("SELECT 1 FROM by_enrollment WHERE evidence IS NOT NULL LIMIT 1"))
-      fs2.writeFileSync(file, randomBytes4(32).toString("hex"), { mode: 384, flag: "wx", flush: true });
-    if (!fs2.existsSync(file) || !fs2.lstatSync(file).isFile() || process.platform !== "win32" && fs2.statSync(file).mode & 63) fail5("请检查中台入网凭据文件及备份。", 409);
+      fs2.writeFileSync(file, randomBytes5(32).toString("hex"), { mode: 384, flag: "wx", flush: true });
+    if (!fs2.existsSync(file) || !fs2.lstatSync(file).isFile() || process.platform !== "win32" && fs2.statSync(file).mode & 63) fail6("请检查中台入网凭据文件及备份。", 409);
     return cloudSecretStorage2(fs2.readFileSync(file, "utf8"));
   }
   const seal = (x) => vault().encryptString(JSON.stringify(x));
@@ -1524,11 +1735,14 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     try {
       return JSON.parse(vault().decryptString(Buffer.from(x)));
     } catch {
-      fail5("中台无法读取受保护的资料，请核对备份。", 409);
+      fail6("中台无法读取受保护的资料，请核对备份。", 409);
     }
   }
   const canRecognize = () => !!get("SELECT 1 FROM by_providers WHERE name='doubao'");
-  const billing = createBilling({ db, run, get, all, commit, audit, config, read, seal, gateway, policies, available, checkout, exposed });
+  const cashier = createWechatCashier({ config, origin, checkout, available, read, gateway, get, run });
+  const startPayment = (order2, credentials) => order2.wechatH5 ? cashier.open(order2) : gateway.createPayment(order2, read(credentials));
+  const checkPayment = (order2, credentials, proof) => order2.wechatH5 && !order2.wechatStarted ? { paid: false, closed: order2.expiresAt <= Date.now() } : gateway.verifyPayment(order2, read(credentials), proof);
+  const billing = createBilling({ db, run, get, all, commit, audit, config, read, seal, policies, available, checkout, exposed, startPayment, checkPayment });
   const production = gateway.validateGateway === validateGateway;
   const notices = createNotifications({
     db,
@@ -1549,7 +1763,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       if (credit) {
         const stillMember = () => {
           if (active(row.pub) !== credit.code || get("SELECT suspended FROM by_permissions WHERE code=?", credit.code)?.suspended)
-            fail5("请核对原充值工作室状态。", 403);
+            fail6("请核对原充值工作室状态。", 403);
         };
         stillMember();
         return billing.verify(credit.code, body, stillMember, expected);
@@ -1579,12 +1793,12 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     const cfg = config();
     switch (body.action) {
       case "settings": {
-        if (body.revision !== cfg.revision) fail5("设置已更新，请刷新。", 409);
+        if (body.revision !== cfg.revision) fail6("设置已更新，请刷新。", 409);
         const next = settings(body);
         billing.validatePlans(next.plans);
-        if (next.ocr && !canRecognize()) fail5("请先在「服务与计费」配置豆包，或关闭自动识别。", 409);
+        if (next.ocr && !canRecognize()) fail6("请先在「服务与计费」配置豆包，或关闭自动识别。", 409);
         next.revision = cfg.revision + 1;
-        if (next.mode === "paid" && !available().length) fail5("请先配置并启用至少一种支付渠道。");
+        if (next.mode === "paid" && !available().length) fail6("请先配置并启用至少一种支付渠道。");
         run("INSERT OR REPLACE INTO config VALUES('admission',?)", JSON.stringify(next));
         log("settings", { revision: next.revision, mode: next.mode });
         break;
@@ -1594,27 +1808,39 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
         break;
       case "channel": {
         const { channel, enabled, credentials } = body;
-        if (!channels2.includes(channel) || typeof enabled !== "boolean") fail5("请核对渠道。");
+        if (!channels2.includes(channel) || typeof enabled !== "boolean") fail6("请核对渠道。");
+        const scoped = Object.hasOwn(body, "wechatScenes");
+        if (scoped && channel !== "wechat") fail6("只有微信支付可以设置微信收款场景。");
+        const scenes2 = scoped ? validateWechatScenes(body.wechatScenes) : null;
+        if (enabled && channel === "wechat" && (scenes2 ?? wechatScenes()).includes("h5") && !cashier.ready) fail6("请先配置微信 H5 收银台。", 409);
+        let sealed;
         if (credentials) {
           const cfg2 = { ...obj3(credentials) };
           if (production && !stores2.includes(channel)) cfg2.notifyUrl = notices.url(channel);
-          if (production && channel === "wechat" && !(typeof cfg2.apiV3Key === "string" && /^[a-zA-Z0-9]{32}$/.test(cfg2.apiV3Key))) fail5("请填写 32 位 APIv3 密钥。");
-          if (channel === "apple" && cfg2.appAppleId !== void 0 && !/^\d{1,16}$/.test(cfg2.appAppleId)) fail5("请核对 Apple 数字应用 ID。");
+          if (production && channel === "wechat" && !(typeof cfg2.apiV3Key === "string" && /^[a-zA-Z0-9]{32}$/.test(cfg2.apiV3Key))) fail6("请填写 32 位 APIv3 密钥。");
+          if (channel === "apple" && cfg2.appAppleId !== void 0 && !/^\d{1,16}$/.test(cfg2.appAppleId)) fail6("请核对 Apple 数字应用 ID。");
           gateway.validateGateway(channel, cfg2);
-          run("INSERT OR REPLACE INTO by_channel VALUES(?,?,?)", channel, +enabled, seal(cfg2));
-        } else if (!run("UPDATE by_channel SET enabled=? WHERE channel=?", +enabled, channel).changes) fail5("请先保存商户信息。");
-        log("channel", { channel, enabled });
+          sealed = seal(cfg2);
+        }
+        const save = () => {
+          if (sealed) run("INSERT OR REPLACE INTO by_channel VALUES(?,?,?)", channel, +enabled, sealed);
+          else if (!run("UPDATE by_channel SET enabled=? WHERE channel=?", +enabled, channel).changes) fail6("请先保存商户信息。");
+          if (scenes2) run("INSERT OR REPLACE INTO config VALUES('wechat-scenes',?)", JSON.stringify(scenes2));
+          log("channel", { channel, enabled, ...scenes2 ? { wechatScenes: scenes2 } : {} });
+        };
+        if (db.isTransaction) save();
+        else commit(save);
         break;
       }
       case "inspect":
       case "decide": {
         const row = get("SELECT * FROM by_enrollment WHERE id=? AND status='review'", str3(body.id, "申请编号", 32));
-        if (!row) fail5("申请已处理或过期。", 409);
+        if (!row) fail6("申请已处理或过期。", 409);
         if (body.action === "inspect") {
           log("inspect", { id: row.id });
           return { ...read(row.evidence), identityType: row.kind, name: row.name };
         }
-        if (typeof body.approve !== "boolean") fail5("请选择审核结果。");
+        if (typeof body.approve !== "boolean") fail6("请选择审核结果。");
         const reason = body.approve ? "" : str3(body.reason, "退回原因", 100);
         run("UPDATE by_enrollment SET evidence=NULL,status=?,reason=? WHERE id=?", body.approve ? "approved" : "rejected", reason, row.id);
         log("review", { id: row.id, approved: body.approve });
@@ -1623,7 +1849,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       case "lookup":
       case "aftercare": {
         const id2 = str3(body.id, "订单号", 32), order2 = checkout(id2);
-        if (!order2 || get("SELECT 1 FROM by_credit WHERE id=?", id2)) fail5("未找到该笔入网订单。", 404);
+        if (!order2 || get("SELECT 1 FROM by_credit WHERE id=?", id2)) fail6("未找到该笔入网订单。", 404);
         const row = find(order2.pub), code = row?.code || "";
         const term = code ? end(code) : null;
         if (body.action === "lookup") {
@@ -1641,12 +1867,12 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
           };
         }
         if (!code || order2.status !== "paid" || row?.order_id !== id2 || row.status !== "joined" || !term || term !== body.until || body.confirm !== true)
-          fail5("请重新核对订单和会员期。", 409);
+          fail6("请重新核对订单和会员期。", 409);
         const refund = body.kind === "refunded";
-        if (!refund && body.kind !== "extend") fail5("未知的售后类型。");
+        if (!refund && body.kind !== "extend") fail6("未知的售后类型。");
         if (refund) {
-          if (get("SELECT 1 FROM by_invoice WHERE id=? AND status IN ('requested','issued')", id2)) fail5("请先核对原渠道开票与冲红记录。", 409);
-          if (str3(body.transaction, "渠道交易号", 256) !== order2.txn) fail5("渠道交易号不一致。", 409);
+          if (get("SELECT 1 FROM by_invoice WHERE id=? AND status IN ('requested','issued')", id2)) fail6("请先核对原渠道开票与冲红记录。", 409);
+          if (str3(body.transaction, "渠道交易号", 256) !== order2.txn) fail6("渠道交易号不一致。", 409);
           run("UPDATE by_checkout SET status='refunded' WHERE id=?", id2);
         }
         const next = refund ? Math.min(term, Date.now()) : until(Math.max(Date.now(), term), number4(body.months, "补偿月数", 1, 12));
@@ -1657,19 +1883,20 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       case "status":
         break;
       default:
-        fail5("未知入网管理操作。");
+        fail6("未知入网管理操作。");
     }
     return {
       ...config(),
       sandbox: sandbox2,
+      wechatH5Ready: cashier.ready,
       ...notices.summary(),
-      channels: all("SELECT channel,enabled FROM by_channel"),
+      channels: all("SELECT channel,enabled FROM by_channel").map((r) => r.channel === "wechat" ? { ...r, wechatScenes: wechatScenes() } : r),
       pending: all("SELECT id,name,kind,created FROM by_enrollment WHERE status='review' ORDER BY created LIMIT 100"),
       orders: all("SELECT o.id,o.created,o.channel,o.status,o.metadata,a.name,a.code FROM by_checkout o LEFT JOIN by_enrollment a ON a.pub=o.pub WHERE NOT EXISTS(SELECT 1 FROM by_credit b WHERE b.id=o.id) ORDER BY o.created DESC LIMIT 100").map(({ metadata, ...r }) => ({ ...r, amountCents: JSON.parse(metadata).amountCents, months: JSON.parse(metadata).months }))
     };
   }
-  function catalog(pub, platform) {
-    const cfg = config(), row = find(pub), enabled = available();
+  function catalog(pub, platform, wechatH5) {
+    const cfg = config(), row = find(pub), enabled = available(wechatH5 ? "h5" : platform);
     const usable = policies[platform].filter((c) => enabled.includes(c));
     const store = policies[platform].find((c) => stores2.includes(c));
     const tariff = billing.settings();
@@ -1692,49 +1919,52 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       support: cfg.support,
       plans,
       channels: usable,
+      ...wechatH5 ? { wechatH5: true } : {},
       ...row ? { application: { status: row.status, identityType: row.kind, name: row.name, city: row.city, reason: row.reason, order: row.order_id ? exposed(checkout(row.order_id)) : void 0 } } : {}
     };
   }
   async function order(pub, body) {
-    const { revision, platform, channel, planId } = body;
+    const { revision, platform, channel, planId, wechatH5 } = body;
     const data = commit(() => {
       const row = find(pub);
       if (row?.status === "ordered") {
         const old = checkout(row.order_id), order3 = JSON.parse(old.metadata);
-        if (channel !== order3.channel || planId !== order3.planId || platform !== order3.platform) fail5("请在原渠道核对未完成订单，避免重复扣费。", 409);
-        if (!stores2.includes(channel) && order3.expiresAt <= Date.now()) fail5("付款窗口已到期，请先查询支付结果。", 409);
+        if (channel !== order3.channel || planId !== order3.planId || platform !== order3.platform) fail6("请在原渠道核对未完成订单，避免重复扣费。", 409);
+        if (channel === "wechat" && (!!order3.wechatH5 !== !!wechatH5 || !available(wechatH5 ? "h5" : platform).includes(channel))) fail6("请从原微信收款场景核对未完成订单。", 409);
+        if (!stores2.includes(channel) && order3.expiresAt <= Date.now()) fail6("付款窗口已到期，请先查询支付结果。", 409);
         return { order: order3, credentials: old.credentials };
       }
-      const offer = catalog(pub, platform), plan = offer.plans.find((p) => p.id === planId);
-      if (row?.status !== "approved" || offer.mode !== "paid" || !plan || offer.revision !== revision || !offer.channels.includes(channel)) fail5("请核对审核状态及最新方案。", 409);
+      const offer = catalog(pub, platform, wechatH5), plan = offer.plans.find((p) => p.id === planId);
+      if (row?.status !== "approved" || offer.mode !== "paid" || !plan || offer.revision !== revision || !offer.channels.includes(channel)) fail6("请核对审核状态及最新方案。", 409);
       const credentials = get("SELECT sealed FROM by_channel WHERE channel=? AND enabled=1", channel).sealed;
       const createdAt = Date.now();
       const order2 = { id: id(), channel, platform, planId, title: plan.title, productId: plan.productId, amountCents: plan.amountCents, months: plan.months, createdAt, expiresAt: createdAt + 18e5 };
+      if (channel === "wechat" && wechatH5) order2.wechatH5 = true;
       run("INSERT INTO by_checkout VALUES(?,?,?,?,?,NULL,'ordered',?)", order2.id, pub, channel, JSON.stringify(order2), credentials, createdAt);
       run("UPDATE by_enrollment SET status='ordered',order_id=? WHERE pub=?", order2.id, pub);
       audit("enroll", "checkout", { id: order2.id, amountCents: order2.amountCents, channel });
       return { order: order2, credentials };
     });
-    const payload = await gateway.createPayment(data.order, read(data.credentials));
+    const payload = await startPayment(data.order, data.credentials);
     const { appAccountToken, developerPayload } = payload;
-    if (checkout(data.order.id)?.status !== "ordered") fail5("订单已处理，请刷新。", 409);
-    run("UPDATE by_checkout SET metadata=? WHERE id=?", JSON.stringify({ ...data.order, appAccountToken, developerPayload }), data.order.id);
+    if (checkout(data.order.id)?.status !== "ordered") fail6("订单已处理，请刷新。", 409);
+    if (!data.order.wechatH5) run("UPDATE by_checkout SET metadata=? WHERE id=?", JSON.stringify({ ...data.order, appAccountToken, developerPayload }), data.order.id);
     return { order: { ...exposed(checkout(data.order.id)), payload } };
   }
   async function verify2(pub, body, expected) {
     const old = checkout(str3(body.orderId, "订单号", 32));
-    if (!old || old.pub !== pub || get("SELECT 1 FROM by_credit WHERE id=?", old.id)) fail5("订单不存在。", 404);
+    if (!old || old.pub !== pub || get("SELECT 1 FROM by_credit WHERE id=?", old.id)) fail6("订单不存在。", 404);
     if (old.status === "paid") return { paid: true };
-    if (old.status !== "ordered" || find(pub)?.order_id !== old.id) fail5("订单已结束。", 409);
+    if (old.status !== "ordered" || find(pub)?.order_id !== old.id) fail6("订单已结束。", 409);
     const proof = obj3(body.proof || {}), order2 = JSON.parse(old.metadata);
-    if (order2.platform !== body.platform) fail5("请使用原支付平台核对订单。", 409);
-    if (order2.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail5("请从 App Store 恢复购买。");
+    if (order2.platform !== body.platform) fail6("请使用原支付平台核对订单。", 409);
+    if (order2.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail6("请从 App Store 恢复购买。");
     if (order2.channel === "huawei") for (const k of ["purchaseOrderId", "purchaseToken"]) str3(proof[k], "华为购买凭据", 256);
-    const result = await gateway.verifyPayment(order2, read(old.credentials), proof);
+    const result = await checkPayment(order2, old.credentials, proof);
     return commit(() => {
       const latest = checkout(old.id);
       if (latest.status === "paid") return { paid: true };
-      if (latest.status !== "ordered" || find(pub)?.order_id !== old.id) fail5("订单已变更，请刷新。", 409);
+      if (latest.status !== "ordered" || find(pub)?.order_id !== old.id) fail6("订单已变更，请刷新。", 409);
       if (result.paid !== true) {
         if (result.closed === true && !stores2.includes(old.channel)) {
           run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?", old.id);
@@ -1743,8 +1973,8 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
         return { paid: false, closed: result.closed === true };
       }
       const txn = str3(result.transactionId, "交易流水", 256);
-      if (expected && expected !== txn || get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", old.id)) fail5("交易流水或退款状态需要核对。", 409);
-      if (result.amountCents !== order2.amountCents || get("SELECT 1 FROM by_checkout WHERE channel=? AND txn=?", old.channel, txn)) fail5("交易金额或流水核对失败。", 409);
+      if (expected && expected !== txn || get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", old.id)) fail6("交易流水或退款状态需要核对。", 409);
+      if (result.amountCents !== order2.amountCents || get("SELECT 1 FROM by_checkout WHERE channel=? AND txn=?", old.channel, txn)) fail6("交易金额或流水核对失败。", 409);
       run("UPDATE by_checkout SET status='paid',txn=?,credentials=NULL WHERE id=?", txn, old.id);
       run("UPDATE by_enrollment SET status='paid' WHERE pub=?", pub);
       audit("enroll", "verified", { id: old.id, channel: old.channel });
@@ -1753,22 +1983,23 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
   }
   async function serve(pub, body) {
     const { platform, action } = obj3(body);
-    if (typeof platform !== "string" || !Object.hasOwn(policies, platform)) fail5("未知客户端。");
+    if (typeof platform !== "string" || !Object.hasOwn(policies, platform)) fail6("未知客户端。");
+    if (body.wechatH5 !== void 0 && (typeof body.wechatH5 !== "boolean" || body.wechatH5 && platform !== "web")) fail6("请核对微信收款场景。");
     const cfg = config();
     if (action === "support") return cfg.support;
     const code = active(pub);
-    if (code && action === "catalog") return catalog(pub, platform);
+    if (code && action === "catalog") return catalog(pub, platform, body.wechatH5);
     if (code && action === "activate") return snapshot(code);
     if (code && action === "verify" && find(pub)?.order_id === body.orderId) return verify2(pub, body);
-    if (code) fail5("已接入，请返回协作网络。", 409);
+    if (code) fail6("已接入，请返回协作网络。", 409);
     purge();
     const row = find(pub);
-    if (row?.status === "joined") fail5("接入已解除，请通过原号恢复。", 409);
-    if (action === "catalog") return catalog(pub, platform);
+    if (row?.status === "joined") fail6("接入已解除，请通过原号恢复。", 409);
+    if (action === "catalog") return catalog(pub, platform, body.wechatH5);
     if (action === "activate") return commit(() => {
       const payment = row?.status === "paid" ? checkout(row.order_id) : null;
-      if (!(payment?.status === "paid" && payment.pub === pub) && !(cfg.mode === "free" && row?.status === "approved")) fail5("请先完成身份审核和开通确认。", 409);
-      if (payment && get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", payment.id)) fail5("该订单有退款通知，请联系运营方。", 409);
+      if (!(payment?.status === "paid" && payment.pub === pub) && !(cfg.mode === "free" && row?.status === "approved")) fail6("请先完成身份审核和开通确认。", 409);
+      if (payment && get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", payment.id)) fail6("该订单有退款通知，请联系运营方。", 409);
       const code2 = issue(row, pub);
       if (payment) run("INSERT INTO by_term VALUES(?,?)", code2, until(Date.now(), JSON.parse(payment.metadata).months));
       run("UPDATE by_enrollment SET status='joined',code=? WHERE pub=?", code2, pub);
@@ -1777,25 +2008,25 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     if (action === "verify") return verify2(pub, body);
     if (action === "order") return order(pub, body);
     if (action === "withdraw") {
-      if (!row || !["approved", "review", "rejected"].includes(row.status)) fail5("申请无法撤回。", 409);
+      if (!row || !["approved", "review", "rejected"].includes(row.status)) fail6("申请无法撤回。", 409);
       run("DELETE FROM by_enrollment WHERE pub=?", pub);
-      return catalog(pub, platform);
+      return catalog(pub, platform, body.wechatH5);
     }
-    if (cfg.mode === "invite" || row && !["rejected"].includes(row.status)) fail5("请核对开通方式或申请状态。", 409);
+    if (cfg.mode === "invite" || row && !["rejected"].includes(row.status)) fail6("请核对开通方式或申请状态。", 409);
     if (action === "apply") {
-      const image = document(body), name = str3(body.name, "公开名称", 50), city = str3(body.city ?? "", "城市", 40, false), legalName = str3(body.legalName, "证件姓名或企业名称", 120);
-      if (get("SELECT count(*) AS n FROM by_enrollment WHERE status='review'").n >= 300) fail5("申请较多，请联系运营方。", 429);
+      const image = document2(body), name = str3(body.name, "公开名称", 50), city = str3(body.city ?? "", "城市", 40, false), legalName = str3(body.legalName, "证件姓名或企业名称", 120);
+      if (get("SELECT count(*) AS n FROM by_enrollment WHERE status='review'").n >= 300) fail6("申请较多，请联系运营方。", 429);
       run("INSERT OR REPLACE INTO by_enrollment VALUES(?,?,?,?,?,'review',?,?,'',NULL,NULL)", pub, id(), name, city, body.identityType, Date.now(), seal({ legalName, image }));
-      return catalog(pub, platform);
+      return catalog(pub, platform, body.wechatH5);
     }
     if (action === "recognize" && cfg.ocr && canRecognize()) {
-      const image = document(body), day2 = Math.floor(Date.now() / dayMs);
-      if (get("SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?", day2).n >= 100 || !run("INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3", day2, pub).changes) fail5("识别次数已用完，请手动填写。", 429);
+      const image = document2(body), day2 = Math.floor(Date.now() / dayMs);
+      if (get("SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?", day2).n >= 100 || !run("INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3", day2, pub).changes) fail6("识别次数已用完，请手动填写。", 429);
       return providers.recognize(body.identityType, image);
     }
-    fail5("当前未开放自动识别，请手动填写。", 409);
+    fail6("当前未开放自动识别，请手动填写。", 409);
   }
-  return { serve, admin, billing, end, mode: () => config().mode, handleNotification: notices.handleNotification, close: () => {
+  return { serve, admin, billing, cashier, end, mode: () => config().mode, handleNotification: notices.handleNotification, close: () => {
     clearInterval(timer);
     notices.close();
   } };
@@ -2058,7 +2289,7 @@ function sharedTemplate(input, { inspect = false } = {}) {
 }
 
 // network/contract-library.mjs
-import { fail as fail6 } from "./protocol.mjs";
+import { fail as fail7 } from "./protocol.mjs";
 function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
   db.exec(`CREATE TABLE IF NOT EXISTS by_contract_templates (
    id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
@@ -2074,7 +2305,7 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
     try {
       return sharedTemplate(input, options);
     } catch (error) {
-      fail6(error.message || "请核对 Word 模板和待填项。", 422);
+      fail7(error.message || "请核对 Word 模板和待填项。", 422);
     }
   };
   function publish(input, previous, actor) {
@@ -2085,7 +2316,7 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
     const data = [name, role, bytes, sha2563, JSON.stringify(fields), fingerprint, revision, (/* @__PURE__ */ new Date()).toISOString(), id2];
     if (previous) db.prepare("UPDATE by_contract_templates SET name=?,role=?,content=?,sha256=?,fields=?,fingerprint=?,revision=?,updated=? WHERE id=?").run(...data);
     else {
-      if (db.prepare("SELECT count(*) AS total FROM by_contract_templates").get().total >= 500) fail6("已达 500 份模板上限，请替换已有模板。", 409);
+      if (db.prepare("SELECT count(*) AS total FROM by_contract_templates").get().total >= 500) fail7("已达 500 份模板上限，请替换已有模板。", 409);
       db.prepare("INSERT INTO by_contract_templates(name,role,content,sha256,fields,fingerprint,revision,updated,id,enabled) VALUES (?,?,?,?,?,?,?,?,?,1)").run(...data);
     }
     audit(actor, previous ? "template-replace" : "template-add", { id: id2, role, revision, fields: fields.length });
@@ -2100,8 +2331,8 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
     if (action === "list") return { items: list3(false) };
     if (action === "inspect") return checked({ content: body.content }, { inspect: true });
     const previous = typeof id2 === "string" && id2 ? get(id2) : null;
-    if (!previous && !(action === "save" && id2 === void 0)) fail6("模板不存在，请刷新后重试。", 404);
-    if (previous && previous.revision !== revision) fail6("这份模板已有新版本，请刷新后再修改。", 409);
+    if (!previous && !(action === "save" && id2 === void 0)) fail7("模板不存在，请刷新后重试。", 404);
+    if (previous && previous.revision !== revision) fail7("这份模板已有新版本，请刷新后再修改。", 409);
     if (action === "detail") {
       const { info, template } = checked({ ...previous, content: Buffer.from(previous.content).toString("base64"), fields: JSON.parse(previous.fields) });
       return { info, fields: template.fields };
@@ -2112,16 +2343,16 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
         audit(actor, body.enabled ? "template-enable" : "template-disable", { id: id2, revision });
       }
     } else if (action === "save") {
-      if (previous && body.enabled !== !!previous.enabled) fail6("发布状态已变化，请刷新后再修改。", 409);
+      if (previous && body.enabled !== !!previous.enabled) fail7("发布状态已变化，请刷新后再修改。", 409);
       const content = previous && body.content === void 0 ? Buffer.from(previous.content).toString("base64") : body.content;
       publish({ id: previous?.id || randomUUID(), name: body.name, role: body.role, fields: body.fields, content }, previous, actor);
-    } else fail6("请选择有效的模板操作。");
+    } else fail7("请选择有效的模板操作。");
     return { items: list3(false) };
   }
   function serve(code, body) {
     if (body.id === void 0) return { code, items: list3(true) };
     const row = typeof body.id === "string" && get(body.id);
-    if (!row?.enabled || body.revision !== row.revision || body.fingerprint !== row.fingerprint) fail6("模板已更新或停用，请重新同步。", 409);
+    if (!row?.enabled || body.revision !== row.revision || body.fingerprint !== row.fingerprint) fail7("模板已更新或停用，请重新同步。", 409);
     return { code, item: { id: row.id, name: row.name, role: row.role, revision: row.revision, fields: JSON.parse(row.fields), content: Buffer.from(row.content).toString("base64") } };
   }
   return { admin, serve };

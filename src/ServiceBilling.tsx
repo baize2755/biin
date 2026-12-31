@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Wallet,ChevronRight,RefreshCw,ReceiptText,ArrowUpRight,ArrowDownLeft,Eye,EyeOff,Check} from 'lucide-react';
-import {isNative,Receipt} from './Enrollment';
+import {isNative,Receipt,webScene,webChannels,payTitle,canResume} from './Enrollment';
 
 const serviceNames={doubao:'豆包助手',search:'工商基础查询',fuzzy:'企业模糊搜索',verify:'企业信息核验',identity:'客户身份识别',risk:'合作风险排查'};
 export type ServiceRates=Record<keyof typeof serviceNames,number|null>;
@@ -9,12 +9,12 @@ const paymentState={ordered:'待核验',paid:'已支付',closed:'已关闭',refu
 const invoiceState={requested:'开票中',issued:'已开票',returned:'重新申请',none:'申请开票',store:'平台开票'};
 const tabs={orders:'我的订单',ledger:'使用明细',rates:'服务单价'};
 type Plan={id:string;title:string;points:number;amountCents:number};
-type Order={revision?:number;id:string;channel:string;platform:string;planId:string;amountCents:number;points:number;payload?:{url?:string;codeUrl?:string}};
+type Order={revision?:number;id:string;channel:string;platform:string;planId:string;amountCents:number;points:number;wechatH5?:boolean;payload?:{url?:string;codeUrl?:string;cashierUrl?:string}};
 type AccountOrder={
  id:string;kind:'credits'|'membership';title:string;points:number;amountCents:number;channel:string;created:number;
  status:keyof typeof paymentState;invoice:{status:keyof typeof invoiceState;number?:string;note?:string};
 };
-type Bill={
+type Bill={wechatH5?:boolean;
  code:string;balance:number;held:number;free:boolean;accepted:boolean;enabled:boolean;paidAccess?:boolean;revision:number;
  rates:ServiceRates;orders:AccountOrder[];plans:Plan[];pending?:Order;channels:string[];hasMore:boolean;
  ledger:{id:string;created:number;description:string;delta:number;orderId:string}[];
@@ -22,7 +22,7 @@ type Bill={
 const dateText=(n:number)=>new Date(n).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const points=(n:number)=>n.toLocaleString('zh-CN')+' 点';
 const amount=(n:number)=>'¥'+(n/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
-const request=(action:string,body:Record<string,unknown>={})=>window.filmledger.opc('/billing',{action,platform:'web',...body});
+const request=(action:string,body:Record<string,unknown>={})=>window.filmledger.opc('/billing',{action,platform:'web',...webScene(),...body});
 
 export default function ServiceBilling(){
  const [open,expand]=useState(false);
@@ -69,6 +69,7 @@ function ServiceAccount(){
   if(!/^\d{6}$/.test(b?.code)||!Number.isSafeInteger(b.balance)||!b.rates||![b.channels,b.orders,b.plans,b.ledger].every(Array.isArray)||
     !b.plans.every(p=>typeof p.id==='string'&&Number.isSafeInteger(p.points)&&p.points>0&&p.amountCents===p.points))
    throw Error('未能核对服务点与价格，请检查工作台和中台版本。');
+  b={...b,channels:webChannels(b)};
   setBill(b);setPage(index);agree(false);toggle(false);setInvoice('');
   select(b.plans[0]?.id||'');payVia(b.channels.find(v=>['wechat','alipay'].includes(v))||'');
  }
@@ -92,6 +93,8 @@ function ServiceAccount(){
  const buy=()=>run(async()=>{
   if(!bill||isNative()||(!pending&&(!consent||!canBuy)))return;
   const planId=pending?.planId||plan,method=pending?.channel||channel;
+  if(pending&&!canResume(pending))return;
+  if(method==='wechat'&&!bill.channels.includes(method))throw Error('此付款方式暂未开放，请先查询原订单。');
   if(!key.current)key.current=crypto.randomUUID();
   const intended=pending||chosen!;
   try{
@@ -146,8 +149,7 @@ function ServiceAccount(){
     <div><small>待核验 · {channels[pending.channel]}</small><h3>{amount(pending.amountCents)}　{points(pending.points)}</h3>
     <small>订单号 {pending.id}</small></div>
     {pending.platform==='web'?
-     <><Receipt order={pending}/><div className="sb-actions">
-      {!pending.payload?.url&&!pending.payload?.codeUrl&&<button onClick={buy}>继续原订单</button>}
+     <><Receipt order={pending} resume={buy}/><div className="sb-actions">
       <button onClick={verify} className="sb-main">查询付款结果</button>
      </div><p>已扣款请勿重复支付。请在此核对结果，到账后余额会自动更新。</p></>:
      <p>请在原购买设备的柏应应用内核对这笔订单。已扣款请勿重复支付。</p>}
@@ -157,7 +159,7 @@ function ServiceAccount(){
      <small>{v.title===v.points+' 服务点'?points(v.points):v.title+' · '+points(v.points)}</small><b>{amount(v.amountCents)}</b>
     </button>)}</div>
     <div className="sb-actions">{bill.channels.filter(v=>['wechat','alipay'].includes(v)).map(c=>
-     <button key={c} aria-pressed={channel===c} onClick={()=>{payVia(c);agree(false);key.current=''}}>{channel===c&&<Check size={15}/>}{channels[c]}</button>)}</div>
+     <button key={c} aria-pressed={channel===c} onClick={()=>{payVia(c);agree(false);key.current=''}}>{channel===c&&<Check size={15}/>}{payTitle(c)}</button>)}</div>
     {tariff}
     <label className="sb-consent"><input type="checkbox" checked={consent} onChange={e=>agree(e.target.checked)}/>我确认以上单价，同意下单后仅对收费项目按使用量扣点。服务点不过期，不可提现。</label>
     <div><button className="sb-main" disabled={!consent} onClick={buy}>确认支付　{amount(chosen.amountCents)}</button></div>
