@@ -36,6 +36,7 @@ const FILTERS: LeadFilter[] = [
 
 interface LeadRoute {
   section?: string;
+  timeline?: boolean;
   create?: boolean;
   leadId?: string;
   opportunityId?: string;
@@ -151,7 +152,7 @@ struct Leads {
       if (this.section === 'leads' && await this.refresh()) {
         if (route?.leadId) {
           const target = this.rows.find((lead: Lead) => lead.id === route.leadId);
-          if (target) this.openDetail(target);
+          if (target) this.openDetail(target, route.timeline === true);
           else this.notice = '这条线索已变更，或本账号没有查看权限。';
         } else if (route?.create) {
           this.startForm('new', true);

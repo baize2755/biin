@@ -121,6 +121,9 @@ enum NativeReplyTests {
         precondition(question.sources?.first?.target?.operation == "sharedPitch")
         precondition(question.sources?[1].target?.key == "2026-12")
         precondition(question.sources?.last?.target?.topic == .calendar)
+        let origin = try JSONDecoder().decode(InsightResult.self, from: Data(
+            #"{"sources":[{"page":"crm","id":"ld1","label":"线索","timeline":true},{"page":"projects","id":"p1","label":"项目详情"},{"page":"reports","label":"财务报表","month":"2026-11"},{"page":"entries","label":"流水","month":"2026-12","id":"p1"},{"page":"tax","label":"税务","month":"2026-12","id":"event"}]}"#.utf8))
+        precondition(origin.sources?.compactMap { $0.target?.operation } == ["timeline","sourceProject","sourceReports","sourceEntries","sourceTax"])
         precondition(NativeSnapshots.key("insight", month: "", id: "turn") == nil)
         let snapshots = NativeSnapshots()
         snapshots.insights.keep([InsightTurn(id: "turn", query: "今天安排", result: question, hidden: false)])

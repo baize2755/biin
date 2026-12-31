@@ -14,7 +14,7 @@ import { exportWorkbenchPdf } from '../services/WorkbenchPdf';
 import { allowedDownloadUrl, allowedWorkbenchUrl, isWorkbenchLogin, webLoadError } from '../core/WebPolicy';
 import { getWorkspaceSection, workspaceBackScript, workspaceUrl, workspaceReadyScript } from '../core/ContractWorkspace';
 
-interface WorkspaceParams { section?: string; projectId?: string; contractCode?: string; }
+interface WorkspaceParams { section?: string; projectId?: string; contractCode?: string; month?: string; }
 
 @Entry
 @Component
@@ -40,6 +40,7 @@ struct Workbench {
   private origin: string = '';
   private projectId: string = '';
   private contractCode: string = '';
+  private sourceMonth: string = '';
   private controller: webview.WebviewController = new webview.WebviewController();
   private downloads: WorkbenchDownloads | undefined = undefined;
   private promptResult: JsResult | undefined = undefined;
@@ -52,6 +53,7 @@ struct Workbench {
   aboutToAppear(): void {
     const params = router.getParams() as WorkspaceParams;
     this.section = getWorkspaceSection(params?.section || '').id;
+    this.sourceMonth = params && typeof params.month === 'string' ? params.month : '';
     this.projectId = params && typeof params.projectId === 'string' ? params.projectId : '';
     this.contractCode = params && typeof params.contractCode === 'string' ? params.contractCode : '';
     this.loadWorkbench();
@@ -131,7 +133,7 @@ struct Workbench {
     if (!this.active() || !this.attached || this.loadError) return;
     try {
       if (!allowedDownloadUrl(this.origin, this.controller.getUrl())) return;
-      const result: string = await this.controller.runJavaScript(workspaceReadyScript(this.section, this.projectId, this.contractCode));
+      const result: string = await this.controller.runJavaScript(workspaceReadyScript(this.section, this.projectId, this.contractCode, this.sourceMonth));
       if (run !== this.generation || !this.active()) return;
       if (/^"?1"?$/.test(result.trim())) { this.clearTimers(); this.progress = 100; this.loading = false; return; }
       if (attempt < 20) {
@@ -221,6 +223,7 @@ struct Workbench {
     this.section = '';
     this.projectId = '';
     this.contractCode = '';
+    this.sourceMonth = '';
     this.loadWorkbench();
   }
   @Builder

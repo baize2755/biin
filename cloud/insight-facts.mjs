@@ -242,7 +242,7 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     if(overdue.length)result.lines.unshift('截至 '+(today<to?today:to)+' 仍有 '+overdue.length+' 项已过参考日期（含以前期间）。');
     result.lines.push(evidence.year+' 年截至 '+evidence.asOf+' 凭证待补 '+evidence.missingCount+' 笔，待核对进项 '+evidence.pendingCount+' 笔。');
     result.notice='以税务提醒记录为准，登记完成不能代替申报回执。请向主管机关或专业人员核实。';
-    result.sources=[link('tax','税务与月结',pending[0]?.id)];result.prompts=['本月要催哪些票？','下月有哪些申报提醒？'];
+    result.sources=[{...link('tax','税务与月结',pending[0]?.id),month}];result.prompts=['本月要催哪些票？','下月有哪些申报提醒？'];
     result.stats=safeStats('税务提醒核对',{期限内待核对:pending.length,含历史逾期:overdue.length,缺凭证:evidence.missingCount,待核对进项:evidence.pendingCount});
     return result;
  }
@@ -437,7 +437,8 @@ function financial({store,projectId,result,range,q,month,visible,today}){
   if(from<company.settings.startDate)result.notice+=' 账套自 '+company.settings.startDate+' 启用，启用前的流水需另核对。';
   if(!wholePeriods&&balance)result.notice+=' 余额按该月期末展示。';
   result.stats=safeStats('收付核对（金额单位为分）',stats);
-  result.sources=[link('entries','核对收支',projectId),link(projectId?'projects':'reports',projectId?'项目详情':'财务报表',projectId)];
+  result.sources=[{...link('entries','核对收支',projectId),month},
+    projectId?link('projects','项目详情',projectId):{...link('reports','财务报表'),month}];
   result.prompts=['那上月呢？','为什么回款变少了？','本月税务还要核对什么？'];
   return result;
 }

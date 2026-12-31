@@ -208,16 +208,24 @@ struct InsightResult: Decodable, Sendable {
     struct Source: Decodable, Sendable {
         let page, label: String
         let id, month: String?
-        let pitch: Bool?
+        let pitch, timeline: Bool?
         var target: (operation: String, key: String, topic: GuideTopic)? {
             if let id, !id.isEmpty {
                 if page == "calendar" { return ("day", id, .calendar) }
+                if page == "projects" { return ("sourceProject", id, .project) }
+                if page == "crm", timeline == true { return ("timeline", id, .leads) }
+                if page == "crm", id == "opportunities", pitch != true { return ("opportunities", id, .leads) }
                 if pitch == true && (page == "crm" || page == "network") {
                     return (page == "crm" ? "localPitch" : "sharedPitch", id, page == "crm" ? .leads : .network)
                 }
                 if page == "tax", id == "evidence", let month, !month.isEmpty {
                     return ("proof", month, .tax)
                 }
+            }
+            if let month, !month.isEmpty {
+                if page == "entries" { return ("sourceEntries", id ?? "", .entries) }
+                if page == "reports" { return ("sourceReports", "", .general) }
+                if page == "tax" { return ("sourceTax", id ?? "", .tax) }
             }
             return nil
         }

@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
+    "pages/AnswerDay",
     "pages/SetupGuide",
     "pages/ProductInfo",
     "pages/Leads",

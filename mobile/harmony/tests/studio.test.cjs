@@ -108,3 +108,35 @@ test('线索时间线包括改期、报价和转商机，不重复计算沟通�
   assert.equal(old.phase,'brief');
   assert.equal(old.timeline.length,1);
 });
+
+test('出处按原答复打开日历、线索时间线和指定月份，工作台未接受定位时保留等待',()=>{
+  const vm=require('node:vm');
+  const {workspaceReadyScript}=core('ContractWorkspace');
+  for(const [section,month,project,shouldMove] of [
+    ['entries','2026-09','p-sample',true],['reports','2026-09','',true],
+    ['entries','2026-13','',false],['reports','2026-09/01','',false],['contacts','2026-09','',false]
+  ]){
+    const events=[];
+    const global={
+      document:{getElementById:()=>({children:[{}]}),querySelectorAll:()=>[],querySelector:()=>({})},
+      window:{location:{hash:'#'+section},__nativeCodeObserver:{},dispatchEvent:event=>{events.push(event);return events.length===1;}},
+      CustomEvent:class{constructor(type,options){this.type=type;this.detail={...options.detail};this.cancelable=options.cancelable;}}
+    };
+    const script=workspaceReadyScript(section,'p-sample','',month);
+    assert.equal(vm.runInNewContext(script,global),shouldMove?0:1);
+    assert.equal(vm.runInNewContext(script,global),1);
+    assert.equal(vm.runInNewContext(script,global),1);
+    assert.equal(events.length,shouldMove?2:0);
+    if(shouldMove){
+      assert.equal(events[0].type,'biin-native-period');
+      assert.equal(events[0].cancelable,true);
+      assert.deepEqual(events[0].detail,{section,month,id:project});
+    }
+  }
+  const panel=source('components/InsightConversation');
+  assert.match(panel,/validDisplayDay\(id\).*pages\/AnswerDay/);
+  assert.match(source('pages/AnswerDay'),/WorkspaceCalendar\(\{ active: this.active, requestedDay: this.day/);
+  assert.match(source('pages/Leads'),/this.openDetail\(target, route.timeline === true\)/);
+  assert.match(source('pages/Workbench'),/workspaceReadyScript\(.+this.sourceMonth/);
+});
+

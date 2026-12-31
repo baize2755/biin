@@ -3,6 +3,7 @@ import { appController as app } from '../services/AppController';
 import { amountPreferenceKey } from '../services/HomePreferences';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { recordArray } from '../core/ContractForms';
+import { validDisplayDay } from '../core/ProjectDisplay';
 import { ChatTurn, QUESTIONS, MODULE_KEYS, MODULE_TITLES, stringsOf } from '../core/Studio';
 
 @Component
@@ -274,9 +275,24 @@ export struct InsightConversation {
       return;
     }
     const pitch = source['pitch'] === true && (page === 'network' || page === 'crm');
-    const screen = pitch ? 'pages/Pitches' : page === 'tax' ? 'pages/TaxReminders' : page === 'crm' ? 'pages/Leads' :
+    const id = text(source, 'id');
+    const screen = page === 'calendar' && validDisplayDay(id) ? 'pages/AnswerDay' :
+      page === 'projects' && id ? 'pages/ProjectLifecycle' : pitch ? 'pages/Pitches' : page === 'tax' ? 'pages/TaxReminders' : page === 'crm' ? 'pages/Leads' :
       page === 'network' ? 'pages/Pitches' : 'pages/Workbench';
     const params: DataRecord = { section: page === 'crm' ? 'leads' : page };
+    if (page === 'calendar') params['day'] = id;
+    if (page === 'projects' && id) params['projectId'] = id;
+    if (page === 'entries' || page === 'reports') {
+      params['month'] = text(source, 'month');
+      if (page === 'entries' && id) params['projectId'] = id;
+    }
+    if (page === 'crm' && !pitch) {
+      if (id === 'opportunities') params['section'] = 'opportunities';
+      else if (source['timeline'] === true && id) {
+        params['leadId'] = id;
+        params['timeline'] = true;
+      }
+    }
     if (page === 'network' || pitch) {
       params['audience'] = page === 'network' ? 'network' : 'local';
       params['pitchId'] = text(source, 'id');

@@ -17,7 +17,8 @@ const part = (first, next) => {
 
 test('全部注册页面共用原生顶栏。独立滚动内容绑定控制器，网页和文件预览保留自身滚动', () => {
   const routes = JSON.parse(fs.readFileSync(path.join(main, 'resources/base/profile/main_pages.json'), 'utf8')).src;
-  assert.equal(new Set(routes).size, 23);
+  assert.equal(new Set(routes).size, 24);
+  assert.ok(routes.includes('pages/AnswerDay'));
   assert.ok(routes.includes('pages/IncomingReview'));
   assert.ok(routes.includes('pages/Pitches'));
   assert.ok(routes.includes('pages/ProductInfo'));

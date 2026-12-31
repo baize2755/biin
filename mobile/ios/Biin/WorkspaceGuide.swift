@@ -353,7 +353,11 @@ private struct InsightConversation: View {
         work = Task {
             defer { loading = false }
             do {
-                let reply = try await client.request("studioAction", ["operation": target.operation, "id": target.key])
+                var params: [String: Any] = ["operation": target.operation, "id": target.key]
+                if ["sourceEntries", "sourceTax", "sourceReports"].contains(target.operation) {
+                    params["month"] = source.month ?? ""
+                }
+                let reply = try await client.request("studioAction", params)
                 try Task.checkCancellation()
                 guard reply.ok else {
                     issue = reply.error.isEmpty ? "请刷新工作台后重试。" : reply.error

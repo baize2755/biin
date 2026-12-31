@@ -259,7 +259,22 @@ export default function FilmApp(){
    const project=records.find(row=>row.kind==='project'&&row.id===id);
    if(event.type==='biin-open-studio-action'){
     if(studioSheet||typeof id!=='string'||id.length>160)return;
-    if(operation==='day'){
+    if(operation==='sourceProject'){
+      if(!seeProject||!canPage('projects')||!project)return;
+      navigate('projects');
+      if(page==='projects'&&!agencyBook)setDetail(project);else addonRoute.current=project;
+    }else if(operation==='opportunities'){
+      if(!right('sales.read')||id!=='opportunities')return;
+      navigate('crm');setCrmStart({view:'opportunities',stamp:crypto.randomUUID()});
+    }else if(['sourceEntries','sourceTax','sourceReports'].includes(operation)){
+      const dest=operation==='sourceEntries'?'entries':operation==='sourceTax'?'tax':'reports';
+      const period=(event as CustomEvent).detail.period;
+      if(!canPage(dest)||!seeFinance||typeof period!=='string'||!/^20\d\d-(0[1-9]|1[012])$/.test(period))return;
+      if(dest==='entries'&&id&&(!seeProject||!project))return;
+      navigate(dest);setMonth(period);
+      if(dest==='entries'){setAgencyBook(id);setFilterProject(id);setCaseMode(false)}
+      if(dest==='tax')openTax(id);
+    }else if(operation==='day'){
       if(!canLink||!seeProject||!/^20\d\d-\d\d-\d\d$/.test(id))return;
       navigate('calendar');focusCalendar({day:id});
     }else if(operation==='proof'){
@@ -312,9 +327,20 @@ export default function FilmApp(){
    }
    event.preventDefault();
   }
+  function focusNativePeriod(event:Event){
+   const {section,month:target,id}=(event as CustomEvent).detail||{};
+   if(!event.cancelable||!native||loading||saving||busyRef.current||syncError||modal||detail||studioSheet||lifecycle||
+      !seeFinance||page!==section||!['entries','reports'].includes(page)||!canPage(page)||
+      typeof target!=='string'||!/^20\d\d-(0[1-9]|1[012])$/.test(target)||typeof id!=='string')return;
+   if(id&&(!seeProject||page!=='entries'||!records.some(r=>r.kind==='project'&&r.id===id)))return;
+   setMonth(target);
+   if(page==='entries'){setAgencyBook(id);setFilterProject(id);setCaseMode(false)}
+   event.preventDefault();
+  }
+  window.addEventListener('biin-native-period',focusNativePeriod);
   window.addEventListener('biin-open-project-action',openProjectAction);
   window.addEventListener('biin-open-studio-action',openProjectAction);
-  return()=>{window.removeEventListener('biin-open-project-action',openProjectAction);window.removeEventListener('biin-open-studio-action',openProjectAction)};
+  return()=>{window.removeEventListener('biin-native-period',focusNativePeriod);window.removeEventListener('biin-open-project-action',openProjectAction);window.removeEventListener('biin-open-studio-action',openProjectAction)};
  });
  function openReimbursements(id=''){setModal(null);setReimbursements({id});}
  function edit(r:Row){setCaseRoot('');

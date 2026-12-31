@@ -359,8 +359,21 @@ final class NativeInsights {
             operation="proof";
             key=link.optString("month");
         }
-        if(operation.isEmpty() || key.isEmpty()) { close.run();host.shortcut(route);return; }
+        else if("projects".equals(route) && !key.isEmpty()) operation="sourceProject";
+        else if("leads".equals(route) && link.optBoolean("timeline")) operation="timeline";
+        else if("leads".equals(route) && "opportunities".equals(key)) operation="opportunities";
+        else if(!link.optString("month").isEmpty()) {
+            operation=switch(route) {
+                case "entries" -> "sourceEntries";
+                case "reports" -> "sourceReports";
+                case "tax" -> "sourceTax";
+                default -> "";
+            };
+        }
+        boolean period="sourceEntries".equals(operation)||"sourceReports".equals(operation)||"sourceTax".equals(operation);
+        if(operation.isEmpty() || (!period && key.isEmpty())) { close.run();host.shortcut(route);return; }
         Map<String,Object> args=new HashMap<>();
+        if(period)args.put("month",link.optString("month"));
         args.put("operation",operation);args.put("id",key);
         busy=true;
         api.send("studioAction",args,reply->{

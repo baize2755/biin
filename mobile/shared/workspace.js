@@ -1066,11 +1066,15 @@
       }
       case 'studioAction': {
         const {operation,id=''}=input;
-        const permitted={schedule:admin && has('project.read') && has('project.write'),lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch,
+        const financeView=['sourceEntries','sourceReports','sourceTax'].includes(operation);
+        const permitted={sourceEntries:finance,sourceReports:finance,sourceTax:finance,sourceProject:has('project.read'),
+          opportunities:has('sales.read'),schedule:admin && has('project.read') && has('project.write'),lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch,
           sharedPitch:canPitch,localPitch:canPitch,day:admin&&has('project.read'),proof:finance};
         if (!currentStudio) throw failure(409,'请先升级工作台。');
         if(typeof operation!=='string'||!Object.hasOwn(permitted,operation)||typeof id!=='string'||id.length>160||
-           (!id&&operation!=='review')||Object.keys(input).some(k=>!['id','operation'].includes(k)))
+           (!id&&operation!=='review'&&!financeView)||Object.keys(input).some(k=>!['id','operation'].includes(k)&&!(financeView&&k==='month'))||
+           financeView&&(typeof input.month!=='string'||!/^20\d\d-(0[1-9]|1[012])$/.test(input.month))||
+           operation==='sourceReports'&&id||operation==='opportunities'&&id!=='opportunities')
           throw failure(400,'请重新打开工作台。');
         if(!permitted[operation])throw failure(403,'当前账号无权办理此业务。');
         if (!canLeave() || projectOpening) throw failure(409,'请先完成或关闭工作台中的表单。');
@@ -1090,9 +1094,9 @@
           }else if(operation==='schedule'){
             const target = (await call(signal,'calendar/state')).events?.find(e => e.id===id && e.kind==='task');
             if(!target?.editable || !target.start) throw failure(409,'节点已变化，请先刷新日历。');
-          }else if(id)await projectDetail(signal,id);
+          }else if(id&&!['sourceTax','opportunities'].includes(operation))await projectDetail(signal,id);
           if(signal.aborted||!canLeave())throw failure(409,'请先完成当前操作。');
-          const detail={operation,id,actor:actor.id};
+          const detail={operation,id,actor:actor.id,...(financeView?{period:input.month}:{})};
           if(window.dispatchEvent(new CustomEvent('biin-open-studio-action',{detail,cancelable:true})))
             throw failure(409,'工作台状态有变化，请刷新后再打开。');
           return {};
