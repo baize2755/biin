@@ -46,6 +46,7 @@ import {createReimbursementService} from './reimbursement-service.mjs';
 import {createExternalReimbursements,externalBodyLimit,externalRecognitionBodyLimit} from './external-reimbursements.mjs';
 import {createReimbursementBank} from './reimbursement-bank.mjs';
 import {createExternalReceiptOCR} from './external-receipt-ocr.mjs';
+import {createContractReview} from './contract-review.mjs';
 import {createInsights} from './insights.mjs';
 import {workspaceRequest,bindWorkspaceActor,dialogue,explainFacts} from './workspace-ai.mjs';
 import {askWorkspaceAI,workspaceConnectionId,initWorkspaceAI,workspaceAIStatus,manageWorkspaceAI,workspaceProjects,workspaceReceipts,workspaceContacts,workspaceContractAI} from './workspace-ai.mjs';
@@ -88,7 +89,7 @@ const hold=standalone?sourceHold(root):null;
 const workspaceSwapEnabled=standalone&&workerData?.workspaceSwapEnabled===true&&!!parentPort;
 let swapPending=workerData?.workspaceSwapPending===true,swapResult=workerData?.workspaceSwap,inFlight=0;
 function checkQuiet(allowed=1){
- if(inFlight>allowed||publishTimer||publishing||insights.busy()||assistantTasks.busy()||driveNaming?.busy()||
+ if(inFlight>allowed||publishTimer||publishing||insights.busy()||reviewService.busy()||assistantTasks.busy()||driveNaming?.busy()||
     store.sqlite.prepare("SELECT 1 FROM project_recognition_jobs WHERE state IN ('queued','running') LIMIT 1").get())
   throw fail('还有请求或后台任务正在处理，请等大家保存并退出后重试。',409);
 }
@@ -226,7 +227,7 @@ async function workspaceAPI(req,res,p,u,actor){
     const change=await bodyJSON(req,4096);
     if(change.action==='test')await discoverServices(actor);
     const result=await manageWorkspaceAI(change);
-    if(change.action==='clear'){insights.stopAll();assistantTasks.stopAll();driveNaming?.stopAll()}
+    if(change.action==='clear'){insights.stopAll();reviewService.stopAll();assistantTasks.stopAll();driveNaming?.stopAll()}
     return send(res,result);
    }
    if(p==='/api/project-planner'){
@@ -345,7 +346,16 @@ extraReferences=()=>[...assistantTasks.fileReferences(),...opc.worksReferences()
 const bank=createReimbursementBank(root);
 const reimbursements=createReimbursementService({store,saveOps,bank});
 const externalReimbursements=createExternalReimbursements({store,reimbursements,bank,recognizeFile:createExternalReceiptOCR(standalone?{localOnly:true}:receiptProvider)});
-contractServices({register:(name,fn)=>handlers.set(name,fn),store,root,window:()=>null,safeStorage,contractAI:standalone?workspaceContractAI():cloudContractAI(new AISettings(root,safeStorage),createContractProvider(ai),()=>context.headers||{}),dialog:{async showOpenDialog(){return context.file?{canceled:false,filePaths:[context.file]}:{canceled:true}}},saveRecord,autoBackup,saveBytes:async(bytes,name)=>({ok:true,download:{name,base64:Buffer.from(bytes).toString('base64')}})});
+const contractFiles=contractServices({register:(name,fn)=>handlers.set(name,fn),store,root,window:()=>null,safeStorage,contractAI:standalone?workspaceContractAI():cloudContractAI(new AISettings(root,safeStorage),createContractProvider(ai),()=>context.headers||{}),dialog:{async showOpenDialog(){return context.file?{canceled:false,filePaths:[context.file]}:{canceled:true}}},saveRecord,autoBackup,saveBytes:async(bytes,name)=>({ok:true,download:{name,base64:Buffer.from(bytes).toString('base64')}})});
+const reviewService=createContractReview({store,exclusive,putFile:contractFiles.putFile,status:workspaceAIStatus,
+ connection:workspaceConnectionId,terms:actor=>services.manage({action:'status'},actor.id),
+ ask:(opts,signal,actor)=>workspaceRequest(()=>{bindWorkspaceActor(actor);return askWorkspaceAI(opts)},signal),
+ save:async (record,command)=>{
+  const response=await dataRoute.POST(request('/api/data','POST',{revision:store.revision(),ops:[{action:'save',record}]}),'',undefined,command);
+  if(!response.ok)throw fail((await response.json()).error,response.status);
+  autoBackup();
+ }
+});
 function request(route,method='GET',body){return new Request('http://filmledger.local'+route,{method,headers:{'oai-authenticated-user-id':OWNER,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:typeof body==='string'?body:JSON.stringify(body)}:{})})}
 function secureEqual(a,b){return typeof a==='string'&&Buffer.byteLength(a)===Buffer.byteLength(b)&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b))}
 function fail(message,status=400){return Object.assign(Error(message),{status})}
@@ -763,6 +773,15 @@ async function route(req,res){
    const body=req.method==='POST'?await bodyJSON(req,8192):null;
    if(body?.action==='analyze'&&has(actor,'finance.write'))await discoverServices(actor);
    return send(res,await taxService({actor,body,month:u.searchParams.get('month'),authenticate:()=>requestActor(req)}));
+  }
+  if(p==='/api/mobile/contract-review'){
+    if(!standalone||!localActor(actor)||!actor.isWorkspaceOwner||!studioAdmin(actor)||scopedStaff(actor)||
+       req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从工作台主账号打开来稿审查。',403);
+    if(req.method!=='POST')throw fail('请使用 POST 请求。',405);
+    requireLocalOrigin(req);
+    if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+    const body=await bodyJSON(req,17*1024*1024);
+    return send(res,await reviewService.handle({actor,session:localSession(req).token,body,verify:()=>requestActor(req)}));
   }
   if(p==='/api/mobile/insights'){
     if(!localActor(actor)||req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从工作台内提问。',403);

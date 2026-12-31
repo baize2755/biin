@@ -15,7 +15,7 @@ const idOf=value=>{
   if(!/^[\w-]{12,84}$/.test(v))fail('请重新打开助手。');
   return v;
 };
-function sourceInfo(info,billing){
+export function sourceInfo(info,billing){
   const hub=info.origin==='hub',g=billing?.grants,rate=g?.billing||billing?.billing;
   const points=rate?.free?0:rate?.rates?.doubao;
   const fee=hub?Number.isInteger(points)?points===0?'当前免扣点':'成功一次 '+points+' 点':'按服务点与订单中的授权计费':'按自有 Agent Plan 套餐计量';

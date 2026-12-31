@@ -99,3 +99,17 @@ test('空 PATH 环境中的项目 PDF 及预览可用，不要求 Python 或系�
   await assert.rejects(readPortablePdf(pdf,{mode:'preview',page:2}),/页码/);
  }finally{process.env.PATH=original}
 });
+
+test('来稿 PDF 提取完整文字另排可填 Word，扫描页没有文字时明确停止',async()=>{
+ const {prepareIncoming,normalizeReview}=await import('../cloud/contract-screen.mjs');
+ const {inspectDocx}=await import('../desktop/docx.mjs');
+ const source=sample(['合同名称：设计服务合同','甲方：示例文化','乙方：_____','合同金额：8000 元']);
+ const input=await prepareIncoming(source,'合同.pdf');
+ assert.ok(input.pdf);
+ assert.equal(inspectDocx(input.word).paragraphs.length,4);
+ assert.equal(input.lines.length,4);
+ const review=normalizeReview(input,{fields:[],risks:[{title:'核对付款安排',level:'medium',quote:'合同金额',row:3,why:'未列付款日',suggest:'补足付款约定'}]});
+ assert.match(review.risks[0].location,/原 PDF 第 1 页/);
+ assert.equal(review.fields[0].original,'_____');
+ await assert.rejects(prepareIncoming(sample([]),'扫描版.pdf'),/无法完整读取/);
+});

@@ -115,7 +115,7 @@ async function limited(run){
  pending++;
  try{return await run()}finally{pending--}
 }
-async function generate({system,text='',images=[],max=5200,fetcher=fetch,responseFormat,timeout=180000}){
+async function generate({checkKeys=false,system,text='',images=[],max=5200,fetcher=fetch,responseFormat,timeout=180000}){
  const {key,ask}=modelConnection();
  if(typeof text!=='string'||text.length>160000||!Array.isArray(images)||images.length>18)fail('资料过多，请减少本次选择。',413);
  if(key&&(text.includes(key)||String(system).includes(key)))fail('本次内容可能含有密钥，已停止发送。');
@@ -138,7 +138,7 @@ async function generate({system,text='',images=[],max=5200,fetcher=fetch,respons
    if(planner)throw Object.assign(Error('需要完整的 JSON 对象。'),{status:422,workspaceSafe:true,invalidAssignment:true});
    fail('豆包返回的内容不完整，请减少资料或复核模型设置。',422);
   }
-  if(planner||responseFormat?.json_schema?.name==='biin_project_assessment_v1')rejectDuplicateKeys(reply.text);
+  if(checkKeys||planner||responseFormat?.json_schema?.name==='biin_project_assessment_v1')rejectDuplicateKeys(reply.text);
   return {result,model:PLAN_MODEL,usage:reply.usage};
  });
 }

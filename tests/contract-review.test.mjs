@@ -1,0 +1,93 @@
+import {test} from 'node:test';
+import {strict as assert} from 'node:assert';
+import {randomUUID} from 'node:crypto';
+import {firstOwnerFixture,firstOwnerForm} from './first-owner-https-fixture.mjs';
+import {sampleContract} from './contract-review-sample.mjs';
+import {prepareIncoming,normalizeReview,reviewPrompt} from '../cloud/contract-screen.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {sha256} from '../desktop/archive.mjs';
+import {createContractReview} from '../cloud/contract-review.mjs';
+
+test('来稿审查 · 逐字定位风险和字段，补空位，拒绝编造、重叠和非法绑定',async()=>{
+ const doc=await prepareIncoming(sampleContract(),'test.docx');
+ const risk={title:'核对付款安排',level:'high',row:3,quote:'甲方确认后付款',why:'没有时间',suggest:'补足时限'};
+ const field={row:4,original:'8000',label:'金额',binding:'__proto__'};
+ const result=normalizeReview(doc,{risks:[risk,risk,{...risk,quote:'编造'}],fields:[field,field,{...field,original:'8'}]});
+ assert.equal(result.risks.length,1);assert.equal(result.discarded,1);assert.equal(result.unmatched,2);
+ assert.equal(result.fields.length,2);assert.equal(result.fields[0].binding,'');
+ assert.throws(()=>normalizeReview(doc,{risks:[{...risk,quote:'未写在合同'}],fields:[]}),/无法核对/);
+ assert.throws(()=>normalizeReview(doc,{fields:[]}),/不完整/);
+ assert.match(reviewPrompt(doc,'乙方','客户').text,/甲方确认后付款/);
+ await assert.rejects(prepareIncoming(sampleContract(),'image.jpg'),/DOCX/);
+ await assert.rejects(prepareIncoming(Buffer.from('abc'),'malformed.docx'),/无法解析/);
+});
+test('中断与撤权 · 发起后撤权不产生原件或模板，不因重试重复调用',async()=>{
+ const owner={id:'studio',source:'local',isWorkspaceOwner:true,roles:['admin'],permissions:['accounts.manage','finance.read','finance.write','settings.manage','project.read']};
+ let who=owner,calls=0,files=0;
+ const answer=Promise.withResolvers(),started=Promise.withResolvers();
+ const worker=createContractReview({store:{snapshot:()=>({records:[]})},terms:()=>null,status:()=>({configured:true}),connection:()=>'fixture',ask:async()=>{calls++;started.resolve();return answer.promise},putFile(){files++},exclusive:async f=>f()});
+ const req=body=>worker.handle({body,actor:owner,session:'fixture',verify:async()=>who});
+ const {proof}=await req({action:'status'});
+ const request={action:'start',id:randomUUID(),content:sampleContract().toString('base64'),from:'供应商',role:'甲方',name:'设计.docx',proof,confirmed:true};
+ await assert.rejects(req({...request,confirmed:false}),/请先确认/);
+ await assert.rejects(req({...request,proof:'old'}),/已变化/);
+ await req(request);
+ await started.promise;
+ assert.equal((await req({...request,id:randomUUID()})).id,request.id);
+ who={...owner,isWorkspaceOwner:false};
+ answer.resolve({fields:[],risks:[]});
+ await new Promise(r=>setImmediate(r));
+ await assert.rejects(req({action:'read',id:request.id}),/主账号/);
+ assert.equal(calls,1);assert.equal(files,0);
+});
+test('真实 HTTPS 工作台 · 一次来稿、自动归库、再传去重、模板启用、重启保留与保密',async t=>{
+ const app=await firstOwnerFixture(t,{mockStudioModel:true});if(!app)return;
+ const create=async(path,body,headers={})=>app.public('/ledger/'+path,{method:'POST',body,headers});
+ const cookie=r=>r.headers['set-cookie'][0].split(';')[0];
+ const auth=await create('auth/setup',{token:await app.issue()});
+ const welcome=await create('auth/setup/complete',firstOwnerForm,{Cookie:cookie(auth)});
+ const headers={Cookie:cookie(welcome)};
+ const api=async(body,status=200)=>{
+  const response=await create('api/mobile/contract-review',body,headers);
+  assert.equal(response.status,status,response.data?.error);return response.data;
+ };
+ const get=async()=>(await app.public('/ledger/api/data',{headers})).data;
+ const save=async record=>create('api/data',{revision:(await get()).revision,ops:[{action:'save',record}]},headers);
+ const project={id:randomUUID(),kind:'project',name:'设计提案',contactId:'',status:'制作中',contract:0,budget:0,rate:6};
+ assert.equal((await save(project)).status,200);
+ const status=await api({action:'status'});
+ assert.ok(status.ready);
+ const bytes=sampleContract();
+ const input={action:'start',content:bytes.toString('base64'),projectId:project.id,name:'服务合同.docx',
+   id:randomUUID(),proof:status.proof,from:'客户',role:'乙方',confirmed:true};
+ await api({...input,projectId:'no-such'},409);
+ await api({...input,confirmed:false},400);
+ await api(input);
+ let result;
+ for(let n=0;n<60;n++){
+  result=await api({action:'read',id:input.id});
+  if(result.done)break;
+  await delay(35);
+ }
+ assert.ok(result.done);
+ const t1=result.item;
+ assert.equal(t1.fields,3);assert.equal(t1.total,3);
+ assert.equal(t1.review.sha,sha256(bytes));
+ assert.equal(t1.review.risks[0].level,'high');
+ assert.ok(t1.pending);assert.match(t1.review.note,/设计提案/);
+ const same=await api({...input,id:randomUUID()});
+ assert.equal(same.item.id,t1.id);assert.equal(same.item.reused,true);
+ let record=(await get()).records.find(r=>r.id===t1.id);
+ assert.equal(record.screening.projectId,project.id);
+ assert.equal((await save({...record,id:randomUUID()})).status,409);
+ assert.equal((await save({...record,screening:{...record.screening,confirmedAt:'fake'}})).status,200);
+ assert.equal((await api({action:'detail',id:t1.id})).pending,true);
+ const body={action:'confirm',id:t1.id,confirmed:true};
+ await api({...body,digest:'stale'},409);
+ const checked=await api({...body,digest:t1.digest});
+ assert.equal(checked.pending,false);
+ await app.restart();
+ const history=await api({action:'status',projectId:project.id});
+ assert.equal(history.total,1);assert.equal(history.recent[0].pending,false);
+ assert.doesNotMatch(app.logs(),/示例创意社|修改轮次没有上限/);
+});

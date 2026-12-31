@@ -7,7 +7,7 @@ let active=0;
 export async function readPortablePdf(bytes,{mode='receipt',type='',page=1}={}){
  if(!Buffer.isBuffer(bytes)||bytes.length>24*1024*1024||bytes.subarray(0,5).toString()!=='%PDF-')
   throw failure('PDF 内容无效或文件过大，请检查原件。');
- if(!['receipt','images','project','text','preview'].includes(mode))throw failure('PDF 读取方式无效。');
+ if(!['receipt','images','project','text','contract','preview'].includes(mode))throw failure('PDF 读取方式无效。');
  if(active>=4)throw failure('正在读取其他 PDF，请稍后再试。',429);
  active++;
  try{
