@@ -94,7 +94,7 @@ export async function studioPitch({body,store,c,send,current}){
       ...(item.rounds?{forms:presentPitch(item,code,origin),display:pitchText(item)}:{})};
   };
   if(q.kind==='list'){
-    if(!Array.isArray(result.items))fail('请升级协作中台后再查看线索。',409);
+    if(!Array.isArray(result.items)||q.board&&!result.board)fail('请升级协作中台后再查看线索。',409);
     const items=result.items.map(resolve);
     return {code,available,lead,items,more:result.more,forms:lead&&!items.length?presentPitch(null,code,lead):[]};
   }

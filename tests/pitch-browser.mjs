@@ -135,6 +135,9 @@ test('三家工作室实走提案、样片、未中选分担和本人服务应�
  assert.equal(await button(a.dialog,'外部采购').count(),0);
  for(const w of [b,c]){
    await board(w);
+   await w.page.getByLabel('按参与方式筛选').selectOption('mine');
+   await w.page.locator('.pitch-board').getByText('暂无符合条件的协作线索。').waitFor();
+   await w.page.getByLabel('按参与方式筛选').selectOption('todo');
    const card=w.page.locator('.pitch-card').filter({hasText:shared});
    await card.waitFor();
    assert.ok(!(await card.innerText()).includes(privateName));

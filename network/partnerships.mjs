@@ -261,6 +261,13 @@ const pitchSchema = `
   code TEXT NOT NULL, id TEXT NOT NULL REFERENCES agency_pitches(id), PRIMARY KEY(code,id)
  );
  CREATE INDEX IF NOT EXISTS by_pitch_readers ON agency_pitch_readers(id);
+ CREATE TABLE IF NOT EXISTS agency_pitch_board (
+  code TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL,
+  priority INTEGER NOT NULL, deadline TEXT NOT NULL, stage TEXT NOT NULL, assignee TEXT NOT NULL,
+  PRIMARY KEY(code,id), FOREIGN KEY(code,id) REFERENCES agency_pitch_readers(code,id) ON DELETE CASCADE
+ );
+ CREATE INDEX IF NOT EXISTS by_pitch_board ON agency_pitch_board(code,priority,deadline,id);
+ CREATE INDEX IF NOT EXISTS by_pitch_board_id ON agency_pitch_board(id);
  CREATE TABLE IF NOT EXISTS agency_pitch_ops (
   code TEXT NOT NULL, request TEXT NOT NULL, fingerprint TEXT NOT NULL,
   id TEXT NOT NULL REFERENCES agency_pitches(id), PRIMARY KEY(code,request)
@@ -291,7 +298,14 @@ const refId = v => str(v,'记录编号',100);
 export function cleanPitch(raw) {
   const x=obj(raw), kind=str(x.kind,'线索操作',20);
   const q={action:'pitch',kind};
-  if (kind==='list') return {...q,offset:number(x.offset??0,'分页',0,1_000_000),source:tiny(x.source,'来源',100)};
+  if (kind==='list') {
+    const query={...q,offset:number(x.offset??0,'分页',0,1_000_000),source:tiny(x.source,'来源',100)};
+    if(x.board!==undefined){
+      const b=obj(x.board);
+      query.board={stage:oneOf(b.stage??'',['',...pitchStages]),view:oneOf(b.view??'',['','todo','mine','owner']),through:when(b.through)};
+    }
+    return query;
+  }
   if (kind==='detail') return {...q,id:refId(x.id)};
   const requestId=str(x.requestId,'操作编号',80);
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(requestId)) fail('请重新生成操作编号。');
@@ -386,7 +400,7 @@ function balances(p) {
   return {parts,people,spent,paid,reserved:sum(parts,'reserved'),estimated:sum(parts,'estimated'),
     outstanding:spent-approvedPaid,prepaid:paid-approvedPaid,remaining:parts.at(-1).remaining};
 }
-function pitchView(p,code,short=false) {
+function pitchAudience(p,code) {
   const owner=p.owner===code;
   const last=p.rounds.at(-1);
   const invited=last.shares.find(s=>s.code===code);
@@ -394,18 +408,24 @@ function pitchView(p,code,short=false) {
   const open=partner||!!invited;
   const visibleTask=t=>partner||t.type==='member'&&t.vendor===code;
   const tasks=p.tasks.filter(visibleTask);
-  const totals=balances(p);
-  const me=totals.people.find(a=>a.code===code);
   const entries=p.entries.filter(e=>partner||e.to===code);
   const todo=last.state==='pending'&&invited?.state==='pending'?'确认约定':
     entries.some(e=>e.to===code&&e.state==='pending')?'确认收付':
     tasks.some(t=>t.vendor===code&&t.state==='invited')?'确认任务':
     tasks.some(t=>t.vendor===code&&['accepted','revision'].includes(t.state))?'交付任务':
     owner&&tasks.some(t=>t.state==='delivered')?'核对交付':
-    owner&&last.state==='declined'?'调整约定':p.issue&&partner?'核对异议':'';
+    owner&&last.state==='declined'&&!terminal(p.stage)?'调整约定':p.issue&&partner?'核对异议':'';
+  const due=open?p.due:tasks.find(t=>!closedTask(t))?.due||'';
+  return {owner,last,invited,partner,open,tasks,entries,todo,due,assignee:open?p.assignee:''};
+}
+
+function pitchView(p,code,short=false) {
+  const {owner,last,invited,partner,open,tasks,entries,todo,due,assignee}=pitchAudience(p,code);
+  const totals=balances(p);
+  const me=totals.people.find(a=>a.code===code);
   const base={id:p.id,version:p.version,title:p.title,stage:p.stage,updated:p.updated,owner:p.owner,code,
     source:owner?p.source:'',project:owner?p.project:'',partner,inviteState:invited?.state||'',todo,
-    due:open?p.due:tasks.find(t=>!closedTask(t))?.due||'',next:open?p.next:'',assignee:open?p.assignee:'',
+    due,assignee,next:open?p.next:'',
     mine:me||null,agreement:last.state,issue:partner?p.issue:null,
     ...(partner?{spent:totals.spent,reserved:totals.reserved,paid:totals.paid,remaining:totals.remaining,estimated:totals.estimated,
       outstanding:totals.outstanding,prepaid:totals.prepaid}:{})};
@@ -434,6 +454,7 @@ function newTerms(p,x,ctx) {
   // A new participant must not acquire read access to previously shared costs.
   if (old.length) pitchAssert(current.every(c=>old.includes(c))&&old.every(c=>c===p.owner||current.includes(c)),
     '已有投入的补充约定须保留原参与方，请另开线索邀请新伙伴。');
+  if(!current.includes(p.assignee))p.assignee=p.owner;
   p.rounds.push({id:randomUUID(),at:ctx.at,loss:x.loss,budgetCents:x.budgetCents,
     state:x.invitees.length?'pending':'active',shares:[
       {code:p.owner,bps:10000-sum(x.invitees,'bps'),state:'accepted',at:ctx.at},
@@ -508,6 +529,10 @@ function changePitch(p,x,ctx) {
         pitchAssert(r.state==='active'||x.stage==='cancelled','请先完成共担确认，或取消线索。');
       }
       pitchAssert(!x.assignee||r.shares.some(s=>s.code===x.assignee&&s.state==='accepted'),'请选择已接受的伙伴。');
+      if(x.stage==='cancelled'&&r.state==='pending'){
+        r.state='cancelled';
+        for(const s of r.shares)if(s.state==='pending')s.state='cancelled';
+      }
       p.stage=x.stage;
       p.due=terminal(p.stage)?'':x.due;
       p.next=terminal(p.stage)?'':x.next;
@@ -592,6 +617,44 @@ function changePitch(p,x,ctx) {
 }
 
 
+// Board order and filtering must use only what this reader can see. For
+// example, a supplier gets their own service due date, never the private
+// deadline of the bidding group. No amounts or free text are indexed.
+function indexPitch(write,p,code) {
+  const {todo,due,assignee}=pitchAudience(p,code);
+  write.run(code,p.id,p.version,todo?0:terminal(p.stage)?2:1,due||'9999-12-31',p.stage,assignee);
+}
+const boardWriter=db=>db.prepare('INSERT OR REPLACE INTO agency_pitch_board(code,id,revision,priority,deadline,stage,assignee) VALUES(?,?,?,?,?,?,?)');
+
+function listBoard(db,code,x) {
+  // Upgrade a restored or earlier dataset lazily. Only stale summaries are
+  // rebuilt. Reading a queue is never sufficient to gain access to a pitch.
+  const missing=db.prepare(`SELECT p.id,p.version,p.data FROM agency_pitch_readers a JOIN agency_pitches p ON p.id=a.id
+    LEFT JOIN agency_pitch_board b ON b.code=a.code AND b.id=a.id
+    WHERE a.code=? AND (b.id IS NULL OR b.revision<>p.version) LIMIT 40`);
+  const write=boardWriter(db);
+  for(let stale=missing.all(code);stale.length;stale=missing.all(code)){
+    for(const row of stale){
+      const item=JSON.parse(row.data);
+      pitchAssert(item.id===row.id&&item.version===row.version,'协作版本不一致，请核对线索记录。');
+      indexPitch(write,item,code);
+    }
+  }
+  const {view,stage,through}=x.board;
+  const where=['a.code=?','b.revision=p.version'],args=[code];
+  if(x.source){where.push('p.owner=? AND p.source=?');args.push(code,x.source)}
+  if(stage){where.push('b.stage=?');args.push(stage)}
+  if(through){where.push('b.deadline<=?');args.push(through)}
+  if(view==='mine'){where.push('b.assignee=?');args.push(code)}
+  if(view==='owner'){where.push('p.owner=?');args.push(code)}
+  if(view==='todo')where.push('b.priority=0');
+  const rows=db.prepare(`SELECT p.data FROM agency_pitch_board b
+    JOIN agency_pitch_readers a ON a.code=b.code AND a.id=b.id JOIN agency_pitches p ON p.id=a.id
+    WHERE ${where.join(' AND ')}
+    ORDER BY b.priority,b.deadline,p.updated DESC,b.id LIMIT 41 OFFSET ?`).all(...args,x.offset);
+  return {code,board:true,more:rows.length>40,items:rows.slice(0,40).map(a=>pitchView(JSON.parse(a.data),code,true))};
+}
+
 // Caller holds the hub's transaction, or the studio's local write transaction.
 // The local-only flag is never derived from the signed envelope.
 export function pitch(db, actorCode, raw, inTerm=()=>true, local=false) {
@@ -607,6 +670,7 @@ export function pitch(db, actorCode, raw, inTerm=()=>true, local=false) {
   const snapshot=p=>({code,item:pitchView(p,code)});
   if(x.kind==='detail')return snapshot(read(x.id));
   if(x.kind==='list'){
+    if(x.board)return listBoard(db,code,x);
     const rows=db.prepare('SELECT p.data FROM agency_pitches p JOIN agency_pitch_readers a ON a.id=p.id WHERE a.code=? '+
       "AND (?='' OR (p.owner=? AND p.source=?)) ORDER BY p.updated DESC,p.id LIMIT 41 OFFSET ?")
       .all(code,x.source,code,x.source,x.offset);
@@ -639,6 +703,7 @@ export function pitch(db, actorCode, raw, inTerm=()=>true, local=false) {
     pitchAssert(db.prepare('UPDATE agency_pitches SET project=?,version=?,updated=?,data=? WHERE id=? AND version=?')
       .run(p.project||null,p.version,at,JSON.stringify(p),p.id,x.version).changes);
   }
+  db.prepare('DELETE FROM agency_pitch_board WHERE id=?').run(data.id);
   if(['create','terms','task'].includes(x.kind)){
     const viewers=new Set([owner,...data.rounds.flatMap(r=>r.shares.map(s=>s.code)),
       ...data.tasks.filter(t=>t.type==='member').map(t=>t.vendor)]);
@@ -646,6 +711,9 @@ export function pitch(db, actorCode, raw, inTerm=()=>true, local=false) {
     const ins=db.prepare('INSERT INTO agency_pitch_readers(code,id) VALUES(?,?)');
     for (const who of viewers)ins.run(who,data.id);
   }
+  const write=boardWriter(db);
+  for(const reader of db.prepare('SELECT code FROM agency_pitch_readers WHERE id=?').all(data.id))
+    indexPitch(write,data,reader.code);
   db.prepare('INSERT INTO agency_pitch_ops(code,request,fingerprint,id) VALUES(?,?,?,?)').run(code,x.requestId,fingerprint,data.id);
   if(!local)db.prepare('INSERT INTO events(member,name,at,details) VALUES(?,?,?,?)')
     .run(code,'pitch-'+x.kind,at,JSON.stringify({id:data.id,version:data.version}));

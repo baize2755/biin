@@ -23,7 +23,7 @@ const request=(data:Record<string,unknown>):Promise<Result>=>window.filmledger.o
 const money=(n:number)=>'¥'+(n/100).toLocaleString('zh-CN',{maximumFractionDigits:2});
 const tabs={overview:'投入概况',tasks:'服务任务',agreement:'共担约定',payments:'收付核对',timeline:'推进时间线'};
 type Tab=keyof typeof tabs;
-const labels:Record<string,string>={pending:'待确认',active:'约定生效',declined:'已拒绝',accepted:'已接受'};
+const labels:Record<string,string>={pending:'待确认',active:'约定生效',declined:'已拒绝',accepted:'已接受',cancelled:'已取消'};
 export function Stage({stage,open}:{stage:string;open?:()=>void}){
  const text=leadStages[stage]||stage;
  return open?<button type="button" className="pitch-stage" data-phase={stage} aria-label={text+'，查看推进时间线'} onClick={open}>{text}<ChevronRight size={12}/></button>:<span className="pitch-stage" data-phase={stage}>{text}</span>;
@@ -213,30 +213,38 @@ export default function PitchBoard({members}:{members:Member[]}){
  const [result,set]=useState<Result>(),[offset,page]=useState(0),[reload,refresh]=useState(0);
  const [selected,open]=useState<Link>(),[filter,choose]=useState(''),[search,find]=useState('');
  const [error,warn]=useState(''),[picking,pick]=useState(false);
+ const [view,showView]=useState(''),[through,byDate]=useState('');
+ const clear=()=>{find('');page(0);choose('');showView('');byDate('')};
  useEffect(()=>{
    let live=true;set(undefined);warn('');
-   request({kind:picking?'sources':'list',audience:'network',offset,search:picking?search:''}).then(d=>{if(live)set(d)}).catch(e=>{if(live)warn(e.message)});
+   request({kind:picking?'sources':'list',audience:'network',offset,...(picking?{search}:{board:{stage:filter,view,through}})})
+    .then(d=>{if(live)set(d)}).catch(e=>{if(live)warn(e.message)});
    return ()=>{live=false};
- },[offset,reload,picking,picking?search:'']);
- const list=(result?.items||[]).filter(p=>picking||(!filter||p.stage===filter)&&[p.title,p.owner,memberName(p.owner,p.code,members),p.next].join('').includes(search))
-   .sort((a,b)=>Number(!!b.todo)-Number(!!a.todo)||(a.due||'9999').localeCompare(b.due||'9999'));
+ },[offset,reload,picking,picking?search:'',filter,view,through]);
+ const list=(result?.items||[]).filter(p=>picking||[p.title,p.owner,memberName(p.owner,p.code,members),p.next,
+   p.assignee&&memberName(p.assignee,p.code,members)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  return <section className="pitch pitch-board">
    <div className="pitch-row"><h3>{picking?'选择工作室线索':'协作线索'}</h3>
     <div className="pitch-actions"><button type="button" aria-label="刷新协作线索" onClick={()=>refresh(r=>r+1)}><RefreshCw size={15}/></button>
-    <button type="button" className="pitch-primary" onClick={()=>{pick(!picking);page(0);find('');choose('')}}>{picking?<ArrowLeft size={15}/>:<Plus size={15}/>}{picking?'返回协作线索':'邀请协作'}</button></div></div>
+    <button type="button" className="pitch-primary" onClick={()=>{pick(!picking);clear()}}>{picking?<ArrowLeft size={15}/>:<Plus size={15}/>}{picking?'返回协作线索':'邀请协作'}</button></div></div>
    <p>{picking?'此处仅本人可见。确认共享内容后才发出邀请。':'仅显示已共享的线索。点阶段看进展，点卡片核对任务、投入和共担。'}</p>
-   <div className="pitch-actions"><input type="search" aria-label="查找线索" value={search} onChange={e=>{find(e.target.value);page(0)}} placeholder={picking?'查找本地线索':'在本页搜索标题或柏应号'}/>
-    {!picking&&<select aria-label="按阶段筛选" value={filter} onChange={e=>choose(e.target.value)}><option value="">全部阶段</option>{Object.entries(leadStages).slice(0,8).map(([s,t])=><option value={s} key={s}>{t}</option>)}</select>}</div>
+   <div className="pitch-actions"><input type="search" aria-label="查找线索" value={search} maxLength={80} onChange={e=>{find(e.target.value);if(picking)page(0)}} placeholder={picking?'查找本地线索':'在本页搜索标题或柏应号'}/>
+    {!picking&&<>
+      <select aria-label="按阶段筛选" value={filter} onChange={e=>{choose(e.target.value);page(0)}}><option value="">全部阶段</option>{Object.entries(leadStages).slice(0,8).map(([s,t])=><option value={s} key={s}>{t}</option>)}</select>
+      <select aria-label="按参与方式筛选" value={view} onChange={e=>{showView(e.target.value);page(0)}}><option value="">全部协作</option><option value="todo">待我处理</option><option value="mine">我方负责</option><option value="owner">我发起的</option></select>
+      <label className="pitch-date">截至<input type="date" aria-label="截止日期及以前" value={through} onChange={e=>{byDate(e.target.value);page(0)}}/></label>
+      {!!(search||filter||view||through)&&<button type="button" onClick={clear}>清除筛选</button>}
+    </>}</div>
    {error?<p role="alert">{error}</p>:!result?<p>正在读取…</p>:!list.length?<p>{picking?'请先在「商务与客户」中记一条线索。':'暂无符合条件的协作线索。'}</p>:
     <div className="pitch-grid">{list.map(p=><article className="pitch-card" key={p.id}>
       <button type="button" className="pitch-face" onClick={()=>open(picking?{leadId:p.id,network:true,members}:{id:p.id,network:true,members})}>
         <strong>{p.title}</strong>
         <span>{picking?p.owner:p.todo||p.next||'查看详情'}</span>
-        {!picking&&<small><CalendarDays size={13}/>{p.due||'未排期'} · {p.owner===p.code?'我发起':memberName(p.owner,p.code,members)}</small>}
+        {!picking&&<small><CalendarDays size={13}/>{p.due||'未排期'} · {p.assignee?'负责人 '+memberName(p.assignee,p.code,members):p.owner===p.code?'我发起':memberName(p.owner,p.code,members)}</small>}
       </button>
       {!picking&&<Stage stage={p.stage} open={()=>open({id:p.id,network:true,timeline:true,members})}/>}
     </article>)}</div>}
-   {(!!offset||result?.more)&&<div className="pitch-row"><button type="button" disabled={!offset} onClick={()=>page(offset-(picking?30:40))}>上一页</button><button type="button" disabled={!result?.more} onClick={()=>page(offset+(picking?30:40))}>下一页</button></div>}
+   {(!!offset||result?.more)&&<div className="pitch-row"><button type="button" disabled={!offset} onClick={()=>page(offset-(picking?30:40))}>上一页</button><small>第 {Math.floor(offset/(picking?30:40))+1} 页</small><button type="button" disabled={!result?.more} onClick={()=>page(offset+(picking?30:40))}>下一页</button></div>}
    {selected&&<PitchDialog link={selected} close={()=>{open(undefined);refresh(n=>n+1)}}/>}
  </section>;
 }

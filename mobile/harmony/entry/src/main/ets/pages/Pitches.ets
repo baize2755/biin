@@ -5,6 +5,7 @@ import { PageGuide } from '../components/PageGuide';
 import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerStatus } from '../components/LedgerUI';
 import { PhaseChip } from '../components/PhaseChip';
 import { PitchControl } from '../components/PitchControl';
+import { calendarStart, calendarEnd, pickerDate, pickedValue } from '../core/DateFields';
 import { appController as app } from '../services/AppController';
 import { DataRecord, text } from '../core/LedgerCore';
 import { recordArray } from '../core/ContractForms';
@@ -19,6 +20,7 @@ interface PitchRoute {
   timeline?: boolean;
 }
 
+const BOARD_STAGES: string[] = ['', 'brief', 'proposal', 'submitted', 'waiting', 'paused', 'won', 'lost', 'cancelled'];
 const SECTIONS: string[] = ['overview', 'agreement', 'tasks', 'payments', 'timeline'];
 const TAB_NAMES: string[] = ['投入概况', '共担约定', '服务任务', '收付核对', '推进时间线'];
 
@@ -36,6 +38,9 @@ struct Pitches {
   @State private pitchId: string = '';
   @State private picking: boolean = false;
   @State private search: string = '';
+  @State private stage: string = '';
+  @State private view: string = '';
+  @State private through: string = '';
   @State private pageStart: number = 0;
   @State private tab: string = 'overview';
   @State private busy: boolean = false;
@@ -94,6 +99,9 @@ struct Pitches {
     this.signature = '';
     this.unique = '';
     this.search = '';
+    this.stage = '';
+    this.view = '';
+    this.through = '';
     this.error = '';
     this.busy = false;
     this.scope = '';
@@ -129,6 +137,10 @@ struct Pitches {
       else if (this.pitchId) query['id'] = this.pitchId;
       else if (this.leadId) query['leadId'] = this.leadId;
       else if (this.projectId) query['projectId'] = this.projectId;
+      else {
+        const board: DataRecord = { 'stage': this.stage, 'view': this.view, 'through': this.through };
+        query['board'] = board;
+      }
       const data = await app.client.workspacePost(PITCHES, query);
       if (!this.authorized() || this.generation !== seq) return;
       const rows = recordArray(data, 'items');
@@ -243,6 +255,7 @@ struct Pitches {
     } else if (!this.initialId && !this.projectId && !this.initialLead && (this.picking || this.leadId || this.pitchId)) {
       this.generation++;
       this.busy = false;
+      if (this.picking) this.pageStart = 0;
       this.picking = false;
       this.leadId = '';
       this.pitchId = '';
@@ -465,6 +478,52 @@ struct Pitches {
     }.width('100%').padding({ right: 12 }).borderRadius(18).backgroundColor($r('app.color.surface'))
   }
 
+  private filter(view: string, stage: string, through: string): void {
+    if (this.busy || this.editing() || !this.authorized()) return;
+    this.pageStart = 0;
+    this.view = view;
+    this.stage = stage;
+    this.through = through;
+    this.refresh();
+  }
+
+  private chooseThrough(): void {
+    this.getUIContext().showDatePickerDialog({
+      start: calendarStart(), end: calendarEnd(), selected: pickerDate(this.through),
+      lunar: false, showTime: false, mode: DatePickerMode.DATE,
+      onDateAccept: (date: Date): void => { this.filter(this.view, this.stage, pickedValue(date)); }
+    });
+  }
+
+  private stageOptions(): SelectOption[] {
+    return BOARD_STAGES.map((s: string): SelectOption => {
+      const option: SelectOption = { value: s ? stageLabel(s) : '全部阶段' };
+      return option;
+    });
+  }
+
+  @Builder
+  boardFilters() {
+    Scroll() {
+      Row({ space: 8 }) {
+        this.filterButton('全部协作', !this.view, () => { this.filter('', this.stage, this.through); })
+        this.filterButton('待我处理', this.view === 'todo', () => { this.filter('todo', this.stage, this.through); })
+        this.filterButton('我方负责', this.view === 'mine', () => { this.filter('mine', this.stage, this.through); })
+        this.filterButton('我发起的', this.view === 'owner', () => { this.filter('owner', this.stage, this.through); })
+      }
+    }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+    Row({ space: 8 }) {
+      Select(this.stageOptions()).value(this.stage ? stageLabel(this.stage) : '全部阶段')
+        .font({ size: 15 }).constraintSize({ minHeight: 44 }).enabled(!this.busy)
+        .onSelect((i: number): void => { this.filter(this.view, BOARD_STAGES[i] || '', this.through); })
+      this.filterButton(this.through ? '截至 ' + this.through : '截止日期', !!this.through, () => { this.chooseThrough(); })
+    }.width('100%')
+    if (this.view || this.stage || this.through) {
+      Button('清除筛选', { buttonStyle: ButtonStyleMode.TEXTUAL }).fontColor($r('app.color.accent'))
+        .fontSize(15).constraintSize({ minHeight: 44 }).onClick(() => { this.filter('', '', ''); })
+    }
+  }
+
   @Builder
   collection() {
     if (this.picking) {
@@ -481,12 +540,13 @@ struct Pitches {
       }, (form: DataRecord): string => JSON.stringify(form))
     } else {
       this.primary('从线索发起协作', () => { this.picking = true; this.pageStart = 0; this.refresh(); })
+      this.boardFilters()
     }
     ForEach(recordArray(this.reply, 'items'), (row: DataRecord) => {
       this.card(row)
     }, (row: DataRecord): string => JSON.stringify(row))
     if (!recordArray(this.reply, 'items').length && !this.leadId && !this.projectId) {
-      LedgerEmpty({ title: this.picking ? '暂无可选线索' : '暂无协作线索' })
+      LedgerEmpty({ title: this.picking ? '暂无可选线索' : this.view || this.stage || this.through ? '暂无符合条件的协作线索' : '暂无协作线索' })
     }
     if (this.pageStart > 0 || this.reply['more'] === true) {
       Row({ space: 8 }) {

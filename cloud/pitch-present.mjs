@@ -135,8 +135,8 @@ export function pitchText(p){
   const who=c=>c===p.code?'我方':c;
   const headings=p.rounds.map((r,i)=>({title:'第 '+(i+1)+' 轮 · '+currency(r.budgetCents),
     text:(r.loss==='owner'?'未中选或取消由发起方承担':'未中选或取消仍按比例共担')+'\n'+
-      r.shares.map((s,j)=>who(s.code)+'  '+s.bps/100+'%  '+
-        ({pending:'待确认',accepted:'已确认',declined:'已拒绝'}[s.state])+' · '+(r.state==='active'?'本轮 '+currency(r.amounts[j]):'上限 '+currency(r.caps[j]))).join('\n')}));
+      r.shares.map((s,j)=>who(s.code)+'  '+(r.solo?'原比例 ':'')+s.bps/100+'%  '+
+        ({pending:'待确认',accepted:'已确认',declined:'已拒绝',cancelled:'已取消'}[s.state])+' · '+(r.state==='active'?'本轮 '+currency(r.amounts[j]):'上限 '+currency(r.caps[j]))).join('\n')}));
   return {
     headings,
     statement:p.people.map(m=>({title:who(m.code)+' · 承担 '+currency(m.share),

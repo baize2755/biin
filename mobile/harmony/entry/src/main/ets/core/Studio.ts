@@ -37,7 +37,7 @@ export function stringsOf(row: DataRecord, key: string): string[] {
 
 export function stageLabel(key: string): string {
   const names: Record<string, string> = { 'brief': '需求沟通', 'proposal': '准备方案', 'submitted': '已提交',
-    'waiting': '待反馈', 'paused': '暂停', 'lost': '未中选', 'won': '已中选', 'converted': '已转商机', 'archived': '已归档' };
+    'waiting': '待反馈', 'paused': '暂停', 'cancelled': '已取消', 'lost': '未中选', 'won': '已中选', 'converted': '已转商机', 'archived': '已归档' };
   return names[key] || '跟进中';
 }
 

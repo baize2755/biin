@@ -450,3 +450,40 @@ test('比稿 · 中选唯一绑定、整数分、待确认期间和本地资料�
   assert.equal(view(c).project,'');
   assert.throws(()=>step(a,'link',{project:'second'}),/仅中选/);
 });
+
+test('线索队列 · 跨页按本人待办和可见期限排序，筛选不能推断合伙人的私有日期',t=>{
+  const {a,b,c,d,submit,step,base,proposal,accept,current,restart}=opportunity(t);
+  const list=(actor,board={},offset=0)=>submit(actor,{kind:'list',offset,board});
+  const id=current().id;
+  for(let i=0;i<42;i++)submit(a,{...base,requestId:randomUUID(),source:'other'+i,title:'海报'+i,
+    due:'2027-04-01',invitees:[]});
+  assert.equal(list(b,{view:'todo'}).items[0].id,id);
+  accept();
+  step(a,'stage',{stage:'proposal',assignee:b.code,note:'约定交稿',due:'2027-02-01'});
+  step(a,'task',{...proposal,type:'member',vendor:d.code,due:'2027-03-03'});
+  const first=list(a),second=list(a,{},40);
+  assert.ok(first.more&&!second.more);
+  assert.equal(first.items[0].id,id);
+  assert.equal(new Set([...first.items,...second.items].map(i=>i.id)).size,43);
+  assert.equal(list(b,{view:'todo'}).items.length,0);
+  assert.equal(list(b,{view:'mine'}).items[0].id,id);
+  assert.equal(list(c,{view:'mine'}).items.length,0);
+  assert.equal(list(c,{view:'owner'}).items.length,0);
+  assert.equal(list(a,{stage:'proposal'}).items.length,1);
+  assert.equal(list(b,{through:'2027-02-01'}).items[0].id,id);
+  assert.equal(list(d,{through:'2027-02-01'}).items.length,0);
+  assert.equal(list(d,{view:'todo'}).items[0].due,'2027-03-03');
+  assert.throws(()=>list(d,{through:'2027-02-31'}),/日期/);
+  assert.throws(()=>list(d,{view:'other'}),/选项/);
+  restart();
+  assert.equal(list(a,{view:'owner',stage:'proposal'}).items[0].id,id);
+});
+
+test('线索队列 · 尚未全员接受就取消，待确认和邀请同时消失',t=>{
+  const {a,b,submit,step,view}=opportunity(t);
+  step(a,'stage',{stage:'cancelled',note:'需求撤回'});
+  assert.equal(view(b).agreement,'cancelled');
+  assert.equal(view(b).todo,'');
+  assert.equal(submit(b,{kind:'list',board:{view:'todo'}}).items.length,0);
+  assert.throws(()=>step(b,'approveTerms',{confirmed:true}),/邀请/);
+});
