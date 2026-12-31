@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {taxDashboard,taxProfile,taxTimeline,taxToday,taxTodoItems} from '../lib/tax-reminders.mjs';
+import {taxDashboard,taxProfile,taxTimeline,taxToday,taxTodoItems,withPrivateTaxRows} from '../lib/tax-reminders.mjs';
 import {configureTaxProfile,validTaxProfile,validTaxCalendar,taxCalendarLabels} from '../lib/tax-profile.mjs';
 import {calendarRows} from '../lib/calendar.mjs';
 import {DEFAULTS,calculate,validateRecord} from '../lib/ledger.mjs';
@@ -217,6 +217,23 @@ test('九种税务事项按稳定类别选择，全局待办只含已选且进�
  records[0].taxCalendar={enabled:true,kinds:['vat']};
  assert.ok(!taxTodoItems(taxTimeline(records,today)).some(x=>x.target===vat));
  assert.ok(!calendarRows(records).some(x=>x.kind==='tax'));
+});
+test('更新税务选择只替换私有日历税务行，保留其他日程、日期和已登记状态',()=>{
+ const meeting=Object.freeze({kind:'task',id:'project-due',start:today,end:today,busy:true});
+ const events=Object.freeze([meeting,Object.freeze({kind:'tax',id:'tax:obsolete',start:today})]);
+ const records=books({dates:{[vat]:'2026-12-16'}});
+ records[0].taxCalendar={enabled:true,kinds:['vat']};
+ const next=withPrivateTaxRows(events,records,today);
+ assert.equal(next.find(r=>r.kind==='task'),meeting);
+ assert.ok(next.every(r=>r===meeting||r.id.startsWith('tax:vat-')&&r.busy===false&&r.editable===false));
+ assert.equal(next.find(r=>r.ref===vat).start,'2026-12-16');
+ assert.deepEqual(withPrivateTaxRows(next,records,today),next);
+ records[0].taxCalendar.enabled=false;
+ assert.deepEqual(withPrivateTaxRows(next,records,today),[meeting]);
+ records[0].taxCalendar.enabled=true;
+ records[0].taxReminders.done[vat]=today;
+ assert.equal(withPrivateTaxRows(next,records,today).find(r=>r.ref===vat).done,true);
+ assert.ok(!calendarRows(records).some(r=>r.kind==='tax'));
 });
 test('拒绝无权修改、未知类别、重复选择、非法开关，期限与历史不受影响',async()=>{
  for(const calendar of [null,{},false,{enabled:1,kinds:['vat']},{enabled:true,kinds:[]},

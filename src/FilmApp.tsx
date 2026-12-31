@@ -1,7 +1,7 @@
 import AttachmentPeek from './AttachmentPeek';
 import WorkspaceStar from './WorkspaceStar';
 import {TaxReminderBadge,TaxReminderSettings} from './TaxReminderDesk';
-import {taxProfileForMonth} from '../lib/tax-reminders.mjs';
+import {taxProfileForMonth,withPrivateTaxRows} from '../lib/tax-reminders.mjs';
 import {JointFinance,FinanceHighlight} from './JointFinance';
 import {TaxCityFields} from './TaxPortals';
 import {taxPortalFor} from '../lib/tax-portals.mjs';
@@ -107,6 +107,11 @@ export default function FilmApp(){
  const canLink=!!(cloud&&mode==='real'&&native&&identity?.roles?.includes('admin')&&manageAccounts&&right('settings.manage')&&seeFinance&&right('procurement.approve'));
  // Session-local only. A new identity or a different access level gets an empty calendar.
  const scheduleMemory=useMemo(()=>({current:null}),[identity,canLink,seeProject]);
+ // A committed settings change supersedes the tax rows of a warm agenda immediately.
+ // Keep all other appointments and the original revision until the full refresh returns.
+ const calendarTax=useMemo(()=>canLink&&seeProject&&!loading&&!syncError?
+   {revision,apply:(events:Row[])=>withPrivateTaxRows(events,formal)}:undefined,
+   [canLink,seeProject,loading,syncError,revision,formal]);
  const [modalTask,setModalTask]=useState<AITask>();
  const taskAccess=!!(canLink&&standalone&&(identity?.isWorkspaceOwner??identity?.username==='admin')&&writeFinance&&seeProject);
  useEffect(()=>{if(!modal)setModalTask(undefined)},[modal]);
@@ -417,7 +422,7 @@ export default function FilmApp(){
    return record.id;
  }}/>}
  {page==='network'&&canLink&&<OpcNetwork initialPartnershipId={openPartnership} budgetSeed={budgetSeed?.projectId===networkProject?budgetSeed:undefined} initialOrderId={openOrder} onWebsite={()=>setPage('website')} initialTab={openPartnership?'partnerships':showProfile?'own':orderTab?'jobs':insightPitch?'pitches':undefined} workspaceName={settings.workspaceName||''} key={openPartnership||openOrder||networkProject||(insightPitch?'pitches':'all')} records={formal} initialProjectId={networkProject||undefined} notify={notify} onBook={bookOrder}/>}
- {page==='calendar'&&canLink&&seeProject&&<CalendarDesk focusDay={focusDay} memory={scheduleMemory} key={identity?.id} onTax={openTax} notify={notify} onReload={()=>load(true)} onProject={(projectId:string)=>setLifecycle({projectId})} onOrders={()=>{setNetworkProject('');setShowProfile(false);setOrderTab(true);setPage('network')}}/>}
+ {page==='calendar'&&canLink&&seeProject&&<CalendarDesk focusDay={focusDay} memory={scheduleMemory} privateTax={calendarTax} key={identity?.id} onTax={openTax} notify={notify} onReload={()=>load(true)} onProject={(projectId:string)=>setLifecycle({projectId})} onOrders={()=>{setNetworkProject('');setShowProfile(false);setOrderTab(true);setPage('network')}}/>}
  {page==='drive'&&canLink&&<Drive taskAccess={taskAccess} key={driveProject||'all'} records={records} projectId={driveProject||undefined} notify={notify}/>}
  {page==='website'&&canLink&&<>
   <nav aria-label="门户导航"><button type="button" className="ws34-return" onClick={()=>navigate('settings')}><ChevronRight size={16}/>返回公司与设置</button></nav>
@@ -428,7 +433,7 @@ export default function FilmApp(){
   onOpenLedger={(id:string)=>{if(!seeFinance)return;setAgencyBook(id);setFilterProject(id);setCaseMode(false);setPage('entries');}}
   onRefresh={()=>{void load(true);}}/>:<section className="panel"><Empty title="广告经营在公司账套中使用" description="它使用已登录公司的客户和正式项目，不读取练习数据。"/></section>)}
  {page==='contracts'&&<ContractCenter reviewAccess={taskAccess} key={contractVisit} onAddon={(pid:string,aid:string)=>{const row=records.find(r=>r.id===pid&&r.kind==='project');if(row){setContractRoute(null);addonRoute.current={...row,_focusAddon:aid};setPage('projects')}}} onLifecycle={(id:string)=>{if(mode==='real')setLifecycle({projectId:id});else notify('全周期识别使用云端正式项目');}} initialProject={contractProject} route={contractRoute} records={records} settings={settings} mutate={mutate} reload={()=>load(true)} notify={notify} open={open} mode={mode} saving={saving}/> }
- {page==='overview'&&customHome&&<WorkspaceHome openTax={openTax} key={identity?.id} account={identity?.id} onPartnership={jumpPartnership} partnerData={partnerData} onOrder={jumpOrder} agenda={canLink&&seeProject?<CalendarMini memory={scheduleMemory} onTax={openTax} key={identity?.id+JSON.stringify(records.filter((r:Row)=>r.kind==='projectPlan').map((r:Row)=>[r.id,r.updatedAt,r.tasks?.length]))} notify={notify} onFull={()=>setPage('calendar')} onReload={()=>load(true)} onProject={(projectId:string)=>setLifecycle({projectId})} onOrders={()=>{setNetworkProject('');setOrderTab(true);setShowProfile(false);setPage('network')}}/>:null} month={month} setMonth={setMonth} records={records} calc={calc} rights={right('sales.read')&&right('sales.write')} network={canLink} go={(p:Page)=>{setNetworkProject('');setDriveProject('');setShowProfile(false);setOrderTab(p==='network');setAgencyProject('');setCrmStart(undefined);setPage(p)}} open={open} detail={setDetail} collaborate={collaborate} sales={(start:any)=>{setAgencyProject('');setCrmStart(start);setPage('crm')}} bill={openReimbursements}/>}
+ {page==='overview'&&customHome&&<WorkspaceHome openTax={openTax} key={identity?.id} account={identity?.id} onPartnership={jumpPartnership} partnerData={partnerData} onOrder={jumpOrder} agenda={canLink&&seeProject?<CalendarMini memory={scheduleMemory} privateTax={calendarTax} onTax={openTax} key={identity?.id+JSON.stringify(records.filter((r:Row)=>r.kind==='projectPlan').map((r:Row)=>[r.id,r.updatedAt,r.tasks?.length]))} notify={notify} onFull={()=>setPage('calendar')} onReload={()=>load(true)} onProject={(projectId:string)=>setLifecycle({projectId})} onOrders={()=>{setNetworkProject('');setOrderTab(true);setShowProfile(false);setPage('network')}}/>:null} month={month} setMonth={setMonth} records={records} calc={calc} rights={right('sales.read')&&right('sales.write')} network={canLink} go={(p:Page)=>{setNetworkProject('');setDriveProject('');setShowProfile(false);setOrderTab(p==='network');setAgencyProject('');setCrmStart(undefined);setPage(p)}} open={open} detail={setDetail} collaborate={collaborate} sales={(start:any)=>{setAgencyProject('');setCrmStart(start);setPage('crm')}} bill={openReimbursements}/>}
  {page==='overview'&&!customHome&&<>
  <div className="welcome-banner"><div><Badge tone="light"><span className="live-dot"/>{mode==='demo'?'示例项目 · 随时探索':'从零开始 · 有条不紊'}</Badge><h2>好作品，<span>也要有本好账。</span></h2><p>{records.filter(r=>r.kind==='entry').length?`本月已记录 ${entries.length} 笔业务，${calc.projects.length} 个项目在这里汇总。`:'从建立第一个项目开始，把每一笔收入和支出放到对的地方。'}</p><button onClick={()=>open('entry')}>记录一笔业务 <ArrowUpRight size={16}/></button></div><div className="banner-visual" aria-hidden="true"><div className="visual-orbit o1"/><div className="visual-orbit o2"/><div className="mini-sheet"><span><Clapperboard size={19}/> PROJECT / 001</span><i/><i/><i/><div><Check size={17}/> EVERY FRAME COUNTS</div></div><span className="float-chip"><CheckCheck size={17}/>账目，心中有数</span></div></div>
  <div className="stats-grid"><Metric title="本月确认收入" value={calc.pl.revenue} icon={TrendingUp} sub="不含增值税 · 按收入确认" color="violet"/><Metric title="本月项目毛利" value={calc.pl.grossProfit} icon={ChartNoAxesCombined} sub="收入 − 已结转制作成本" color="green"/><Metric title="期末银行余额" value={calc.balance.bank} icon={Wallet} sub="账面余额 · 需与银行核对" color="blue"/><Metric title="客户待收款" value={calc.balance.receivable} icon={ArrowDownLeft} sub="截至本月底 · 含税应收" color="orange"/></div>

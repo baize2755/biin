@@ -5,7 +5,7 @@ import {Sparkles,Tags,CalendarDays,CalendarPlus,Monitor,ChevronLeft,ChevronRight
 import {calendarToday,gridDays,shiftDay,betweenDays,covers,shiftProposal,timeOverlap,CAL_PHASES,CAL_KINDS} from '../lib/calendar.mjs';
 
 type Row=Record<string,any>;
-type Props={focusDay?:{day:string;event?:string};memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
+type Props={privateTax?:{revision:number;apply:(events:Row[])=>Row[]},focusDay?:{day:string;event?:string};memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
 type State={participants?:{id:string;name:string}[];aliases?:AliasData;events:Row[],projects:Row[],screen:Row|null,warning:string,orderSync:string,personalVersion:number,revision:number,crmVersion:number};
 const api=(op:string,body?:Row)=>(window as any).filmledger.calendar(op,body);
 const kinds:Row=CAL_KINDS,phases:Row=CAL_PHASES;
@@ -248,7 +248,9 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
  const [filter,setFilter]=useState(''),[edit,setEdit]=useState<Row|null>(null),[showScreen,setShowScreen]=useState(false);
  const [showNames,setShowNames]=useState(false);
  useEffect(()=>{if(!mini&&props.focusDay?.day){setKey(props.focusDay.day);setFilter('')}},[mini,props.focusDay]);
- const {data,loading,error,refresh}=useData(!!edit||showScreen||showNames,props.memory);
+ const {data:stored,loading,error,refresh}=useData(!!edit||showScreen||showNames,props.memory);
+ const data=useMemo(()=>stored&&props.privateTax&&props.privateTax.revision>stored.revision?
+   {...stored,events:props.privateTax.apply(stored.events)}:stored,[stored,props.privateTax]);
  const opened=useRef<Props['focusDay']>(undefined);
  useEffect(()=>{
   const target=props.focusDay;
