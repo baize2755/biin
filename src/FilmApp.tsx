@@ -58,7 +58,7 @@ import React,{useState,useEffect,useMemo,useRef} from 'react';
 import { Clapperboard, FolderOpen, ArrowLeftRight, Users, ReceiptText, ChartNoAxesCombined, Plus, Search, ChevronDown, ChevronRight, ArrowUpRight, ArrowDownLeft, X, Check, CheckCircle2, CircleAlert, Info, Download, Upload, MoreHorizontal, Wallet, Landmark, TrendingUp, FileText, Copy, Trash2, Pencil, RefreshCw, LockKeyhole, UnlockKeyhole, CalendarDays, Play, ArrowRight, Paperclip, Layers, Menu, CloudCheck, CloudOff, LoaderCircle, Printer, Package, ShieldCheck, CheckCheck, Filter, ExternalLink, RotateCcw, Banknote, Calculator, Bell, Dot } from 'lucide-react';
 import { VERSION,DEFAULTS,ACCOUNTS,TYPES,typeInfo,cents,yuan,money,monthOf,monthEnd,addMonth,calculate,validateRecord,demoRecords,recordDates } from '../lib/ledger.mjs';
 type Row = Record<string,any>;
-type MemberIdentity = {id?:string; source?:string; role?:string; roles?:string[]; permissions?:string[]; name?:string; displayName?:string; username?:string; isWorkspaceOwner?:boolean};
+type MemberIdentity = {assignedProjects?:string[]; id?:string; source?:string; role?:string; roles?:string[]; permissions?:string[]; name?:string; displayName?:string; username?:string; isWorkspaceOwner?:boolean};
 type Page = 'calendar'|'drive'|'website'|'network'|'accounts'|'crm'|'contracts'|'overview'|'projects'|'entries'|'contacts'|'people'|'invoices'|'assets'|'reports'|'tax'|'settings'|'guide';
 const PAGE_TITLES:any={calendar:['全局日历','查看排期和项目档期'],drive:['工作云盘','作品、项目资料与私人文件'],website:['门户网站','用能力和作品搭建对外主页'],network:['协作网络','同伙伴直接发起委托，跟进交付和对账。'],accounts:['账号与权限','按职责授权，并为外部身份指定所属公司。'],crm:['商务与客户','客户、报价、制作和结算共享同一个项目。'],contracts:['合同中心','一份原件，一条项目线，管理每次签约与履约。'],overview:['工作台','把创作留给你，把账目理清楚。'],projects:['项目管理','从第一笔定金，到最后一笔结算。'],entries:['收支与报销','选对场景，剩下的交给账本。'],contacts:['合作方','谁欠公司，公司欠谁，一眼看清。'],people:['工资与劳务','正式员工与独立劳务，分别记录。'],invoices:['发票与凭证','发票、抵扣、附件，各有着落。'],assets:['固定资产','记录设备原值，按月自动计算折旧。'],reports:['财务报表','从真实业务，自动汇成每一张报表。'],tax:['税务与月结','先检查、再核对，最后锁定月份。'],settings:['公司与设置','管理品牌、门户、工作台偏好和账务设置。'],guide:['使用指南','查看工作台的常用操作。']};
 const prettyMonth=(m:string)=>m.replace('-',' 年 ')+' 月';
@@ -143,6 +143,9 @@ export default function FilmApp(){
  }
  const logo=useBrandLogo(canLink);
  const addonRoute=useRef<Row|null>(null);
+ const [focusDay,focusCalendar]=useState<{day:string}>();
+ const [insightPitch,focusPitch]=useState(false);
+ useEffect(()=>{if(page!=='calendar')focusCalendar(undefined);if(page!=='network')focusPitch(false)},[page]);
  const [materialProject,showMaterials]=useState(''),[openOrder,pickOrder]=useState('');
  const partnerData=usePartnerData(canLink,()=>load(true));
  const [openPartnership,pickPartnership]=useState('');
@@ -314,7 +317,25 @@ export default function FilmApp(){
   checks={alerts.length} mobileOpen={mobileNav} onClose={closeNavigation}
   demo={mode==='demo'} switchMode={seeFinance&&!standalone?changeMode:undefined}/>
  <main className="main-shell">
- <header className="topbar"><button className="icon-button mobile-menu" aria-label="打开导航" aria-controls="workspace-navigation" aria-expanded={mobileNav} onClick={()=>setMobileNav(true)}><Menu size={21}/></button><div className="breadcrumb"><span>{page==='website'?'公司与设置':'工作空间'}</span><ChevronRight size={14} aria-hidden="true"/><b>{PAGE_TITLES[page][0]}</b></div>{['projects','entries','contacts','people','invoices','assets'].includes(page)&&<div className="global-search"><Search size={16}/><input aria-label="搜索当前页面" placeholder="搜索当前页面…" value={search} onChange={e=>setSearch(e.target.value)}/><kbd>Ctrl K</kbd></div>}{seeFinance&&!loading&&!syncError&&<TaxReminderBadge records={records} onOpen={()=>{navigate('tax');setTab('tax');requestAnimationFrame(()=>document.querySelector('.tr29')?.scrollIntoView({block:'start'}))}}/>}{taskAccess&&<TaskCenter open={viewTask}/>}<WorkspaceStar key={identity?.id} remote={native&&mode==='real'} page={lifecycle?'lifecycle':reimbursements?'reimbursements':detail?.kind==='project'?'project':page} form={modal?.kind}/>{seeFinance&&<button className="icon-button bell" title="待处理提醒" aria-expanded={noticeOpen} onClick={()=>setNoticeOpen(!noticeOpen)} aria-label="待处理提醒"><Bell size={19}/>{alerts.length>0&&<i/>}</button>}<span className="bw-spacer"/>{native&&<button className="icon-button bw-logout" title="退出账号" aria-label="退出账号" onClick={async()=>{try{await window.filmledger.accounts.logout();location.replace('/ledger/access/')}catch{notify('退出失败，请重试')}}}><LogOut size={17}/></button>}{portalAvailable&&!standalone&&<a className="baice-portal-link"  href="/ledger/portal/">门户</a>}<span className="avatar">{(identity?.name||'柏').slice(0,1)}</span></header>
+ <header className="topbar"><button className="icon-button mobile-menu" aria-label="打开导航" aria-controls="workspace-navigation" aria-expanded={mobileNav} onClick={()=>setMobileNav(true)}><Menu size={21}/></button><div className="breadcrumb"><span>{page==='website'?'公司与设置':'工作空间'}</span><ChevronRight size={14} aria-hidden="true"/><b>{PAGE_TITLES[page][0]}</b></div>{['projects','entries','contacts','people','invoices','assets'].includes(page)&&<div className="global-search"><Search size={16}/><input aria-label="搜索当前页面" placeholder="搜索当前页面…" value={search} onChange={e=>setSearch(e.target.value)}/><kbd>Ctrl K</kbd></div>}{seeFinance&&!loading&&!syncError&&<TaxReminderBadge records={records} onOpen={()=>{navigate('tax');setTab('tax');requestAnimationFrame(()=>document.querySelector('.tr29')?.scrollIntoView({block:'start'}))}}/>}{taskAccess&&<TaskCenter open={viewTask}/>}<WorkspaceStar key={JSON.stringify([identity?.id,mode,identity?.roles,identity?.permissions,identity?.assignedProjects])} remote={native&&mode==='real'}
+ account={identity?.id||''} projectId={lifecycle?.projectId||(detail?.kind==='project'?detail.id:undefined)}
+ projectName={detail?.kind==='project'?detail.name:records.find(r=>r.kind==='project'&&r.id===lifecycle?.projectId)?.name}
+ go={(source,period)=>{
+   const {page:dest,id}=source;
+   if(!allowedPages.includes(dest)){notify('当前账号无法打开此来源。');return}
+   if(period&&/^20\d\d-\d\d/.test(period)&&['entries','reports','tax'].includes(dest))setMonth(period.slice(0,7));
+   navigate(dest);
+   if(dest==='crm')setCrmStart({view:'leads'});
+   if(dest==='network')focusPitch(true);
+   if(dest==='calendar'&&/^20\d\d-\d\d-\d\d$/.test(id))focusCalendar({day:id});
+   if(dest==='tax')openTax(id);
+   if(dest==='entries'&&id){setAgencyBook(id);setFilterProject(id);setCaseMode(false)}
+   if(dest==='projects'&&id){
+    const row=records.find(r=>r.kind==='project'&&r.id===id);
+    if(row){if(page==='projects'&&!agencyBook)setDetail(row);else addonRoute.current=row}
+    else setLifecycle({projectId:id});
+   }
+ }} page={lifecycle?'lifecycle':reimbursements?'reimbursements':detail?.kind==='project'?'project':page} form={modal?.kind}/>{seeFinance&&<button className="icon-button bell" title="待处理提醒" aria-expanded={noticeOpen} onClick={()=>setNoticeOpen(!noticeOpen)} aria-label="待处理提醒"><Bell size={19}/>{alerts.length>0&&<i/>}</button>}<span className="bw-spacer"/>{native&&<button className="icon-button bw-logout" title="退出账号" aria-label="退出账号" onClick={async()=>{try{await window.filmledger.accounts.logout();location.replace('/ledger/access/')}catch{notify('退出失败，请重试')}}}><LogOut size={17}/></button>}{portalAvailable&&!standalone&&<a className="baice-portal-link"  href="/ledger/portal/">门户</a>}<span className="avatar">{(identity?.name||'柏').slice(0,1)}</span></header>
  <div className="content">
  {cloud&&(window as any).BAICE_PREVIEW&&<div className="baice-preview-banner" role="status"><Info size={15}/>独立演示环境 · 使用虚构客户和项目，不连接公司生产数据。</div>}
  {mode==='demo'&&<div className="demo-bar"><Play size={15}/><span><b>练习账套</b> · 10.6 万元宣传片案例，任何修改都不影响正式数据。</span><button onClick={changeMode}>回到正式账套 <ArrowRight size={14}/></button></div>}
@@ -331,8 +352,8 @@ export default function FilmApp(){
    if(!await mutate([{action:'save',record}],'项目总览创建项目'))throw Error('项目未建立，请核对项目资料。');
    return record.id;
  }}/>}
- {page==='network'&&canLink&&<OpcNetwork initialPartnershipId={openPartnership} budgetSeed={budgetSeed?.projectId===networkProject?budgetSeed:undefined} initialOrderId={openOrder} onWebsite={()=>setPage('website')} initialTab={openPartnership?'partnerships':showProfile?'own':orderTab?'jobs':undefined} workspaceName={settings.workspaceName||''} key={openPartnership||openOrder||networkProject||'all'} records={formal} initialProjectId={networkProject||undefined} notify={notify} onBook={bookOrder}/>}
- {page==='calendar'&&canLink&&seeProject&&<CalendarDesk memory={scheduleMemory} key={identity?.id} onTax={openTax} notify={notify} onReload={()=>load(true)} onProject={(projectId:string)=>setLifecycle({projectId})} onOrders={()=>{setNetworkProject('');setShowProfile(false);setOrderTab(true);setPage('network')}}/>}
+ {page==='network'&&canLink&&<OpcNetwork initialPartnershipId={openPartnership} budgetSeed={budgetSeed?.projectId===networkProject?budgetSeed:undefined} initialOrderId={openOrder} onWebsite={()=>setPage('website')} initialTab={openPartnership?'partnerships':showProfile?'own':orderTab?'jobs':insightPitch?'pitches':undefined} workspaceName={settings.workspaceName||''} key={openPartnership||openOrder||networkProject||(insightPitch?'pitches':'all')} records={formal} initialProjectId={networkProject||undefined} notify={notify} onBook={bookOrder}/>}
+ {page==='calendar'&&canLink&&seeProject&&<CalendarDesk focusDay={focusDay} memory={scheduleMemory} key={identity?.id} onTax={openTax} notify={notify} onReload={()=>load(true)} onProject={(projectId:string)=>setLifecycle({projectId})} onOrders={()=>{setNetworkProject('');setShowProfile(false);setOrderTab(true);setPage('network')}}/>}
  {page==='drive'&&canLink&&<Drive taskAccess={taskAccess} key={driveProject||'all'} records={records} projectId={driveProject||undefined} notify={notify}/>}
  {page==='website'&&canLink&&<>
   <nav aria-label="门户导航"><button type="button" className="ws34-return" onClick={()=>navigate('settings')}><ChevronRight size={16}/>返回公司与设置</button></nav>

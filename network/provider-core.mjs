@@ -1,3 +1,4 @@
+import {providerStreams} from './provider-streams.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -121,7 +122,8 @@ export function createProviders({db,directory,commit,audit,member,allowed,billin
     }else if(action!=='status')fail('无此服务设置。');
     return {qcc:!!row('qcc'),doubao:!!row('doubao'),readiness:readiness(),grants:db.prepare('SELECT code FROM by_grants').all().map(({code})=>grant(code))};
   }
-  async function serve(code,body){
+  const stream=providerStreams();
+  async function serve(code,body,flow){
     const {provider}=obj(body);
     const currentKey=member(code)?.pub;
     function stillMember(){
@@ -129,6 +131,15 @@ export function createProviders({db,directory,commit,audit,member,allowed,billin
       if(!currentKey||member(code)?.pub!==currentKey||member(code)?.revoked)fail('该工作室连接已变更。',403);
     }
     stillMember();
+    if(['stream','streamRead','streamCancel'].includes(body.action)){
+      if(provider!=='doubao')fail('仅支持当前豆包服务。');
+      if(body.action==='stream'){
+        const input=validateChat(body.input);
+        if(input.maxTokens>1800||input.messages.some(m=>typeof m.content!=='string'||m.content.length>8000)||input.responseFormat)
+          fail('经营问答仅接受必要文字摘要。');
+      }
+      return stream({code,body,currentKey,run:hook=>serve(code,{...body,action:'use'},hook)});
+    }
     if(body.action==='billing')return billing().serve(code,body.request,stillMember);
     const g=grant(code);
     if(body.action==='grants')return {grants:{...g,readiness:readiness(g),billing:billing().summary(code)}};
@@ -147,6 +158,7 @@ export function createProviders({db,directory,commit,audit,member,allowed,billin
         fail('此项查询已暂停，请联系运营方检查服务定价。',409);
     };
     check();
+    flow?.authorize(check);
     let hold;
     function reserve(){
       commit(()=>{
@@ -169,7 +181,9 @@ export function createProviders({db,directory,commit,audit,member,allowed,billin
         reserve();
         active.set(code,(active.get(code)||0)+1);
         try{
-          const {text,usage}=await upstream('doubao',chat,{...request,key:credentials.key,timeout:110000,retries:0});
+          const {text,usage}=await upstream('doubao',chat,{...request,key:credentials.key,timeout:110000,retries:0,
+            ...(flow?{onChunk:flow.onChunk,cancel:flow.cancel}:{})});
+          if(flow?.cancel.aborted)fail('分析已停止。',409);
           if(typeof text!=='string'||!text.trim())fail('未收到可用回复，本次未扣点。',422);
           result={text,usage};
         }finally{active.set(code,active.get(code)-1)}

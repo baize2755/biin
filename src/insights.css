@@ -1,0 +1,84 @@
+/* Local, private workspace conversation. Native dialog keeps the current form and focus. */
+dialog.biin-star-panel.is-panel {
+ margin: auto 18px auto auto;
+ width: min(456px,calc(100vw - 36px)); max-height: calc(100dvh - 32px);
+ color:#172a4b; box-shadow:0 20px 70px #10245330;
+}
+dialog.biin-star-panel.is-panel[open]{animation:is-enter .22s ease-out both}
+.is-panel .biin-star-inner{
+ box-sizing:border-box; display:flex;flex-direction:column; padding:12px 20px max(18px,env(safe-area-inset-bottom));
+ background:radial-gradient(ellipse at top right,#e4f4ff 0,transparent 34%),linear-gradient(#edf0ff,#fff 38%);
+ height:min(810px,calc(100dvh - 32px));min-height:0;
+}
+.is-panel .biin-star-inner:before{display:none}
+.is-panel .biin-star-inner>header {height:40px;flex:none; color:#2b4177}
+.is-panel .is-chat{display:flex;flex-direction:column;flex:1;min-height:0}
+.is-panel .is-chat button,.is-config button{width:auto;transition:background .16s;border-radius:12px;font-size:13px;gap:5px;line-height:1.45;height:auto;min-height:36px;padding:6px 11px;font-weight:600}
+.is-panel .is-chat button:disabled{cursor:default;opacity:.55}
+.is-panel .is-chat button:hover:not(:disabled){background:#dfe7ff}
+.is-panel .is-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#c2ceef transparent;padding:8px 4px 12px;overflow-wrap:anywhere}
+.is-panel .is-tools,.is-policy .is-service,.is-config summary{display:flex;gap:6px;align-items:center}
+.is-panel .is-tools{font-size:13px;color:#405385;padding:4px 0 8px;border-bottom:1px solid #dde5f3}
+.is-panel .is-tools button{padding:4px 7px;flex:none}
+.is-panel .is-tools button.is-context {flex:0 1 auto;margin-right:auto;background:#fff9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;justify-content:flex-start;max-width:58%}
+.is-tools .is-context svg{flex:none}
+.is-panel .is-tools button:disabled.is-context{opacity:1}
+.is-panel .is-tools button:last-child{margin-left:auto}
+.is-panel .is-intro{display:grid;justify-items:center;gap:5px;padding:12px 0 20px;color:#576b8f;font-size:14px}
+.is-panel .is-intro strong{color:#16294e;font-size:23px;letter-spacing:-.6px;line-height:1.45}
+.is-orb{position:relative;display:inline-block;flex:none;width:24px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 36% 20%,#fff 3%,transparent 39%),radial-gradient(ellipse at 85% 42%,#a576fd 4%,transparent 55%),linear-gradient(160deg,#64ddff,#5f7bfa 59%,#e4cbff);box-shadow:inset 0 0 3px white,0 2px 12px #6084fb57;animation:is-flow 3.6s ease-in-out infinite alternate}
+.is-orb:before,.is-orb:after{content:"";position:absolute;inset:-6%;border-radius:45% 60% 54% 45%;border:1px solid #91aafa95;transform:rotate(35deg)}
+.is-orb:after{inset:4%;background:linear-gradient(45deg,transparent 38%,#fff7,transparent 55%);border-color:#ffffff9c;transform:rotate(-45deg)}
+.is-intro .is-orb{width:54px;box-shadow:inset 0 0 8px white,0 6px 27px #8198fe6b;margin:6px 0 12px}
+@keyframes is-enter {from{opacity:.2;transform:translate(10px)}to{opacity:1;transform:none}}
+@keyframes is-flow {from{transform:scale(.94) rotate(-12deg)}to{transform:scale(1.04) rotate(35deg)}}
+@media(prefers-reduced-motion:reduce){.is-orb,dialog.biin-star-panel.is-panel[open]{animation:none}}
+.is-panel .is-guide{border:1px solid #e1e6f6;border-radius:18px;padding:16px 18px;background:#ffffffbd}
+.is-panel .is-guide h2{font-size:17px;line-height:1.5;margin:0 0 8px}
+.is-panel .is-guide h3{margin:10px 0 4px;font-size:13px}
+.is-panel .is-guide p,.is-panel .is-scroll article p,.is-policy p,.is-panel .is-policy p{font-size:14px;line-height:1.7;color:#435976;margin:4px 0;white-space:pre-line}
+.is-panel .is-scroll small,.is-policy small{display:block;color:#627698;font-size:12px;line-height:1.65;white-space:normal}
+.is-panel .is-scroll article{position:relative;padding:12px 0}
+.is-panel .is-scroll article strong{display:block;font-size:17px;margin:6px 0 10px;line-height:1.6}
+.is-panel .is-q{color:white;background:linear-gradient(135deg,#3955b0,#5356c1);padding:11px 15px;max-width:88%;width:fit-content;margin:0 0 14px auto;border-radius:19px 19px 4px 19px;line-height:1.5;font-size:15px}
+.is-panel .is-scroll article .is-thinking,.is-advice>b{display:flex;gap:11px;align-items:center;color:#364c98;font-weight:650;font-size:14px;margin:10px 0}
+.is-advice{background:#f1f3ff;border-radius:15px;padding:5px 14px 10px;margin:10px 0}
+.is-advice .is-orb{width:17px}
+.is-panel .is-suggestions,.is-panel .is-links{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.is-panel .is-suggestions{flex-wrap:nowrap;overflow:auto;scrollbar-width:thin;padding:2px 0;flex-shrink:0}
+.is-panel .is-suggestions button,.is-panel .is-links button,.is-chat button.is-hint{border:1px solid #dbe3ff;background:#f5f7ff;color:#334a9b;flex:none;font-size:12px;padding:6px 9px;max-width:100%;overflow-wrap:anywhere}
+.is-panel .is-use{font-size:12px;color:#5a6b85;padding:7px 0}
+.is-panel .is-use summary{cursor:pointer;min-height:22px}
+.is-chat form{display:flex;align-items:center;gap:6px;border:1px solid #cbd6f0;border-radius:19px;padding:6px 6px 6px 14px;background:#fff;box-shadow:0 5px 20px #314d9510}
+.is-chat form:focus-within{border-color:#6079e6;box-shadow:0 0 0 3px #526bea16}
+.is-panel .is-chat form input{display:block;flex:1;min-width:0;font:inherit;background:none;border:0;box-shadow:none;outline:none;color:#192b51;padding:0;font-size:16px;min-height:40px}
+.is-panel .is-chat button.is-send,.is-policy button.is-save,.is-panel .is-chat .is-policy button.is-save,.is-panel .is-guide footer button{color:white;background:linear-gradient(110deg,#3757b3,#5653bf);border:0;min-height:40px;padding:8px 15px;cursor:pointer;border-radius:12px}
+.is-panel .is-chat button.is-send{width:40px;padding:8px;border-radius:14px}
+.is-panel .is-chat button:is(.is-save,.is-send):hover:not(:disabled),.is-panel .is-guide footer button:hover:not(:disabled){background:#2f4696}
+.is-panel p[role=alert],.is-policy p[role=alert]{color:#a2341b;font-size:13px;margin:5px 0}
+.is-config{background:#f7f9ff;border:1px solid #e0e6f8;border-radius:15px;color:#273958;margin-bottom:14px;overflow:hidden}
+.is-config>summary{cursor:pointer;gap:8px;font-weight:650;color:#304989;font-size:15px;min-height:50px;padding:0 16px}
+.is-config>summary>span{font-size:12px;color:#627396;font-weight:400;margin-right:auto}
+.is-config[open]>summary svg:last-child{transform:rotate(180deg)}
+.is-config .is-policy{padding:16px 18px;background:white}
+.is-policy{font-size:15px;line-height:1.65;color:#23395f;max-width:820px}
+.is-policy>b{display:block;font-size:17px;margin-bottom:8px}
+.is-policy .is-service{margin:14px 0;gap:10px;background:#eff3ff;color:#334988;padding:12px;border-radius:14px;font-size:14px}
+.is-policy label{display:flex;gap:9px;align-items:center;font-size:14px;min-height:42px;cursor:pointer}
+.is-policy label.is-switch{font-weight:bold;font-size:16px}
+.is-policy input[type=checkbox]{appearance:auto;accent-color:#3951b3;width:17px;min-width:17px;height:17px;min-height:17px;margin:0}
+.is-policy .is-modules{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:5px 0 12px}
+.is-policy .is-modules label{padding:5px 8px;border-radius:10px;background:#f5f7fc}
+.is-policy .is-modules label:has(:disabled){color:#73819d}
+.is-policy .is-save{margin:10px 0;font-weight:600}
+@media(max-width:640px){
+ dialog.biin-star-panel.is-panel{margin:auto 6px 6px;width:calc(100vw - 12px);max-width:none;max-height:95dvh}
+ .is-panel .biin-star-inner{height:min(90dvh,780px);padding:10px 13px max(12px,env(safe-area-inset-bottom))}
+ .is-panel .is-tools{padding-bottom:3px}
+ .is-intro .is-orb{width:44px}
+ .is-panel .is-guide{padding:12px}
+ .is-panel .is-chat button{min-height:42px}
+ .is-panel .is-scroll{padding-inline:1px}
+}
+@media(max-height:620px){.is-panel .is-intro{display:none}.is-panel .is-suggestions{margin:4px 0}}
+

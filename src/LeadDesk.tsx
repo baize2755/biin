@@ -115,6 +115,11 @@ function LeadModal({lead,mode,change,close,props}:{lead?:Lead;mode:Mode;change:(
   const caption={lead:lead?"编辑线索":"记一条线索",touch:"记录跟进",detail:"线索详情",timeline:"推进时间线",promote:"转为商机",archive:lead?.status==="archived"?"恢复线索":"归档线索"}[mode];
   const go=(m:Mode)=>{props.clearError();change(m)};
   useEffect(()=>{dialog.current?.showModal()},[]);
+  useEffect(()=>{
+    if(!lead?.id)return;
+    window.dispatchEvent(new CustomEvent('biin-lead-context',{detail:{id:lead.id,title:lead.title}}));
+    return ()=>{window.dispatchEvent(new CustomEvent('biin-lead-context'))};
+  },[lead?.id,lead?.title]);
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
     if(saving||working||mode==="detail"||mode==="timeline"||!canWrite)return;

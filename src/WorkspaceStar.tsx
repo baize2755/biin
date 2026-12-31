@@ -1,4 +1,5 @@
 import React,{useEffect,useState,useRef} from 'react';
+import {InsightPanel,type Scope,type Source,type Thread} from './InsightPanel';
 import {createPortal} from 'react-dom';
 import {X,CheckCircle2,Lightbulb,LoaderCircle} from 'lucide-react';
 import {isGuideTopic,pageGuide} from '../lib/page-guides.mjs';
@@ -51,8 +52,24 @@ function contextual(anchor:HTMLElement|null,fallback:string){
  return isGuideTopic(fallback)?fallback:'general';
 }
 
-type Props={page:string,form?:string,remote:boolean};
-export default function WorkspaceStar({page,form,remote}:Props){
+type Props={page:string,form?:string,remote:boolean;account:string;projectId?:string;projectName?:string;go:(s:Source,period?:string)=>void};
+export default function WorkspaceStar({page,form,remote,account,projectId,projectName,go}:Props){
+ const cache=useRef<Thread>({turns:[],at:0});
+ const [pitch,share]=useState<{id:string;audience:string;title:string}>();
+ const [lead,focus]=useState<{id:string;title:string}>();
+ useEffect(()=>{
+  const shared=(e:Event)=>share((e as CustomEvent).detail),privateLead=(e:Event)=>focus((e as CustomEvent).detail);
+  const reset=()=>{cache.current={turns:[],at:0}};
+  window.addEventListener('biin-pitch-context',shared);
+  window.addEventListener('biin-lead-context',privateLead);
+  window.addEventListener('biin-insights-reset',reset);
+  return ()=>{
+    window.removeEventListener('biin-pitch-context',shared);
+    window.removeEventListener('biin-lead-context',privateLead);
+    window.removeEventListener('biin-insights-reset',reset);
+  };
+ },[]);
+ const scope:Scope={page,projectId,leadId:lead?.id,pitch:pitch?{id:pitch.id,audience:pitch.audience}:undefined};
  const [host,setHost]=useState<HTMLElement|null>(null);
  const [topic,setTopic]=useState('');
  const field=useRef<HTMLElement|null>(null);
@@ -72,7 +89,7 @@ export default function WorkspaceStar({page,form,remote}:Props){
  },[]);
  useEffect(()=>setTopic(''),[page,form,host]);
  const trigger=<button type="button" className="biin-star-trigger" aria-haspopup="dialog" aria-label="小星星操作提示"
-  title="小星星 · 这一步怎么做" onPointerDown={()=>{
+  title="小星星 · 经营问答与操作提示" onPointerDown={()=>{
     const current=document.activeElement;
     field.current=current instanceof HTMLElement&&current.matches('input,textarea,select,[contenteditable=true]')?current:null;
   }} onClick={event=>{
@@ -80,11 +97,13 @@ export default function WorkspaceStar({page,form,remote}:Props){
     setTopic(contextual(host,contextTopic(page,form)));
   }}>{starIcon()}</button>;
  return <>{host?createPortal(trigger,host):trigger}
-  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote&&topic!=='networkRecovery'&&topic!=='billing'} close={close}/>,document.body)}
+  {topic&&createPortal(<GuidePanel key={topic} topic={topic} remote={remote&&topic!=='networkRecovery'&&topic!=='billing'} close={close}
+  insights={remote?{cache,account,scope,scopeLabel:pitch?.title||lead?.title||projectName||(projectId?'当前项目':''),
+    go:host||form||['project','lifecycle'].includes(page)?undefined:(s,period)=>{close();go(s,period)}}:undefined}/>,document.body)}
  </>;
 }
 
-function GuidePanel({topic,remote,close}:{topic:string,remote:boolean,close:()=>void}){
+function GuidePanel({topic,remote,close,insights}:{topic:string,remote:boolean,close:()=>void;insights?:Omit<React.ComponentProps<typeof InsightPanel>,'children'>}){
  const dialog=useRef<HTMLDialogElement>(null);
  const [title,step,check]=topic==='billing'?['服务点与订单','先核对柏应号和服务单价。充值后可在「我的订单」核对付款和申请开票。','支付后暂未到账时请查询原订单。中台核验成功后自动入账，切勿重复付款。']:pageGuide(topic);
  const [canAsk,enable]=useState(false),[busy,wait]=useState(false),[example,setExample]=useState(''),[error,note]=useState('');
@@ -120,13 +139,7 @@ function GuidePanel({topic,remote,close}:{topic:string,remote:boolean,close:()=>
   void read();
   return()=>{request.current?.abort();request.current=null;panel.close()};
  },[]);
- return <dialog className="biin-star-panel" aria-labelledby="biin-star-heading" ref={dialog}
-  onCancel={e=>{e.preventDefault();close()}} onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}
-  onKeyDown={e=>e.stopPropagation()}>
-  <div className="biin-star-inner">
-   <header>{starIcon()}<span>小星星 · 操作提示</span>
-    <button aria-label="关闭操作提示" type="button" onClick={close}><X size={19}/></button>
-   </header>
+ const guide=<>
    <h2 id="biin-star-heading">{title}</h2>
    <h3><Lightbulb/>怎么做</h3><p>{step}</p>
    <h3><CheckCircle2/>注意事项</h3><p>{check}</p>
@@ -136,6 +149,15 @@ function GuidePanel({topic,remote,close}:{topic:string,remote:boolean,close:()=>
      <button type="button" disabled={busy} onClick={()=>void read(true)}>{busy?<><LoaderCircle className="spin"/>正在整理…</>:'生成 AI 示例'}</button>
      <small>只发送页面主题和通用提示，不读取你填写的内容。生成示例可能消耗豆包额度。</small>
    </footer>}
+ </>;
+ return <dialog className={'biin-star-panel'+(insights?' is-panel':'')} aria-labelledby={insights?'is-heading':'biin-star-heading'} ref={dialog}
+  onCancel={e=>{e.preventDefault();close()}} onClick={e=>{e.stopPropagation();if(e.target===dialog.current)close()}}
+  onKeyDown={e=>e.stopPropagation()}>
+  <div className="biin-star-inner">
+   <header>{starIcon()}<span id="is-heading">{insights?'小星星 · 经营问答':'小星星 · 操作提示'}</span>
+    <button aria-label="关闭操作提示" type="button" onClick={close}><X size={19}/></button>
+   </header>
+   {insights?<InsightPanel {...insights}>{guide}</InsightPanel>:guide}
   </div>
  </dialog>
 }

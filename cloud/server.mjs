@@ -46,7 +46,8 @@ import {createReimbursementService} from './reimbursement-service.mjs';
 import {createExternalReimbursements,externalBodyLimit,externalRecognitionBodyLimit} from './external-reimbursements.mjs';
 import {createReimbursementBank} from './reimbursement-bank.mjs';
 import {createExternalReceiptOCR} from './external-receipt-ocr.mjs';
-import {workspaceRequest,bindWorkspaceActor,dialogue} from './workspace-ai.mjs';
+import {createInsights} from './insights.mjs';
+import {workspaceRequest,bindWorkspaceActor,dialogue,explainFacts} from './workspace-ai.mjs';
 import {askWorkspaceAI,workspaceConnectionId,initWorkspaceAI,workspaceAIStatus,manageWorkspaceAI,workspaceProjects,workspaceReceipts,workspaceContacts,workspaceContractAI} from './workspace-ai.mjs';
 import {AISettings} from '../desktop/doubao.mjs';
 import {createContractProvider,cloudContractAI} from './contract-provider.mjs';
@@ -87,7 +88,7 @@ const hold=standalone?sourceHold(root):null;
 const workspaceSwapEnabled=standalone&&workerData?.workspaceSwapEnabled===true&&!!parentPort;
 let swapPending=workerData?.workspaceSwapPending===true,swapResult=workerData?.workspaceSwap,inFlight=0;
 function checkQuiet(allowed=1){
- if(inFlight>allowed||publishTimer||publishing||assistantTasks.busy()||driveNaming?.busy()||
+ if(inFlight>allowed||publishTimer||publishing||insights.busy()||assistantTasks.busy()||driveNaming?.busy()||
     store.sqlite.prepare("SELECT 1 FROM project_recognition_jobs WHERE state IN ('queued','running') LIMIT 1").get())
   throw fail('还有请求或后台任务正在处理，请等大家保存并退出后重试。',409);
 }
@@ -225,7 +226,7 @@ async function workspaceAPI(req,res,p,u,actor){
     const change=await bodyJSON(req,4096);
     if(change.action==='test')await discoverServices(actor);
     const result=await manageWorkspaceAI(change);
-    if(change.action==='clear'){assistantTasks.stopAll();driveNaming?.stopAll()}
+    if(change.action==='clear'){insights.stopAll();assistantTasks.stopAll();driveNaming?.stopAll()}
     return send(res,result);
    }
    if(p==='/api/project-planner'){
@@ -302,6 +303,15 @@ if(standalone)initWorkspaceAI(root,safeStorage,id=>{
  const row=store.sqlite.prepare("SELECT roles FROM agency_accounts WHERE id=? AND status='active'").get(id);
  return !!row&&accounts.isWorkspaceOwner(id)&&JSON.parse(row.roles).includes('admin');
 },services);
+const insights=createInsights({store,standalone,connection:workspaceConnectionId,status:workspaceAIStatus,
+ terms:actor=>services.manage({action:'status'},actor.id),explain:explainFacts,
+ calendar:async actor=>{
+   const {createCalendar}=await import('./calendar.mjs');
+   calendar??=createCalendar({store,root,saveOps,opc,serial:exclusive,crm});
+   return calendar.state(actor,{sync:false});
+ },
+ readPitch:(actor,body)=>opc.handle({method:'POST',path:'/opc/pitches',body,actor})
+});
 const driveNaming=standalone?createDriveNaming({drive,store,safe:safeStorage}):null;
 const analyzed=(actor,input)=>driveNaming?.onAnalyzed(actor,input);
 const projectProvider=createProjectProvider(ai,{bridgeToken});
@@ -753,6 +763,16 @@ async function route(req,res){
    const body=req.method==='POST'?await bodyJSON(req,8192):null;
    if(body?.action==='analyze'&&has(actor,'finance.write'))await discoverServices(actor);
    return send(res,await taxService({actor,body,month:u.searchParams.get('month'),authenticate:()=>requestActor(req)}));
+  }
+  if(p==='/api/mobile/insights'){
+    if(!localActor(actor)||req.headers['sec-fetch-site']==='cross-site'||u.search)throw fail('请从工作台内提问。',403);
+    if(req.method!=='POST')throw fail('请使用 POST 请求。',405);
+    requireLocalOrigin(req);
+    if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||''))throw fail('请使用 JSON 提交。',415);
+    const body=await bodyJSON(req,8192);
+    const value=await insights.handle({actor,session:localSession(req).token,body,verify:()=>requestActor(req)});
+    if(body?.action==='configure')autoBackup();
+    return send(res,value);
   }
   if(p==='/api/mobile/guide'){
    if(!localActor(actor)||req.headers['sec-fetch-site']==='cross-site')throw fail('请从当前工作台查看。',403);

@@ -79,6 +79,14 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  }
  await b('投入概况',pitch).click();
  await pitch.getByText('¥8,000').first().waitFor();await shot('pitch');
+ const star=page.locator('dialog.is-panel');
+ const ask=async (q,expected)=>{
+   await star.getByLabel('问小星星').fill(q);await b('发送问题',star).click();
+   await star.locator('article').last().getByText(expected).first().waitFor().catch(async e=>{console.error((await star.innerText()).slice(-400));throw e});
+ };
+ await b('小星星操作提示',pitch).click();
+ await ask('这次我方承担多少？',/我方承担.*8,000/);
+ await shot('star-pitch');await b('清空对话',star).click();await b('关闭操作提示',star).click();
  await page.setViewportSize({width:390,height:844});
  for(const tab of ['服务任务','共担约定','收付核对','推进时间线']){
    await b(tab,pitch).click();
@@ -89,5 +97,16 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await page.setViewportSize({width:1440,height:900});
  await nav('合同中心');await shot('contracts');
  await nav('工作台');await b('小星星操作提示').click();await shot('star');
+ await b('经营问答设置',star).click();await star.getByText('开启智能分析').waitFor();await shot('star-settings');
+ assert.equal(await star.getByLabel('开启智能分析').isChecked(),false);
+ await b('返回对话',star).click();
+ await ask(today+' 有没有活？',/明确|安排/);await ask('第二天呢？',/明确|安排/);
+ await b('关闭操作提示',star).click();await nav('合作方');await b('小星星操作提示').click();
+ await star.locator('article').last().waitFor();assert.equal(await star.locator('article').count(),2);
+ await ask('这周跟进哪些线索？',/按跟进日期/);
+ await shot('star-ask');await b('清空对话',star).click();
+ await ask('本月税务还有什么？',/期限内/);
+ await star.getByText('税务与月结',{exact:true}).click();await tax.waitFor();
+ assert.equal((await app.public('/ledger/api/mobile/insights',{method:'POST',headers:{...headers,Origin:'https://outside.invalid'},body:{action:'settings'}})).status,403);
  assert.deepEqual(errors,[]);
 });

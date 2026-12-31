@@ -25,7 +25,7 @@ function fixture(t,options={}){
   const grant=(revision,amount=8)=>admin({action:'grant',code,qcc:amount,doubao:amount,scenes:['search'],revision});
   const use=provider=>hub.providers.serve(code,{provider,action:'use',input:provider==='qcc'
     ?{scene:'search',confirmed:true,keyword:'合成企业'}:{messages:[{role:'user',content:'合成消息'}]}});
-  return {hub,admin,grants,grant,use,file:path.join(dir,'providers.secret')};
+  return {hub,code,admin,grants,grant,use,file:path.join(dir,'providers.secret')};
 }
 
 test('服务状态按工作室授权披露，不调用服务商、不占额度、不改写凭据',async t=>{
@@ -141,4 +141,49 @@ test('内置服务商适配器将 HTTP 鉴权拒绝、限流及超时映射为�
   http=0;
   await assert.rejects(f.use('qcc'),{status:422,message:/超时/});
   assert.equal(fetcher.mock.callCount(),7);
+});
+
+test('流式经营分析 · 已签名工作室按游标读取，重复请求只预留一次，撤权后不再返回内容',async t=>{
+  let calls=0,release;
+  const gate=new Promise(resolve=>{release=resolve});
+  const f=fixture(t,{chat:async ({onChunk,cancel})=>{
+    calls++;onChunk('先复核交付。');await gate;
+    if(cancel.aborted)return {text:'停止'};
+    onChunk('再看回款。');return {text:'先复核交付。再看回款。'};
+  }});
+  f.admin({action:'save',provider:'qcc',key:random(),secret:random()});
+  f.admin({action:'save',provider:'doubao',key:random()});f.grant(0);
+  const token=random();
+  const request=(action,overrides={})=>f.hub.providers.serve(f.code,{provider:'doubao',token,action,...overrides});
+  const args={input:{messages:[{role:'user',content:'已提交 3'}],maxTokens:400}};
+  const started=await request('stream',args);
+  assert.equal(started.done,false);
+  assert.equal(started.chunk,'先复核交付。');
+  assert.deepEqual(await request('stream',args),started);
+  assert.equal(calls,1);
+  assert.equal((await f.grants()).usedDoubao,1);
+  await assert.rejects(request('stream',{input:{messages:[{role:'user',content:'修改'}],maxTokens:400}}),{status:409});
+  const update=request('streamRead',{offset:started.offset});
+  release();assert.equal((await update).chunk,'再看回款。');
+  const done=await request('streamRead',{offset:started.offset+'再看回款。'.length});
+  assert.equal(done.done,true);
+  f.grant(1,0);
+  await assert.rejects(request('streamRead'),{status:403});
+});
+test('流式经营分析 · 取消信号到达适配器，读进度不重新调用',async t=>{
+  let stopped=false;
+  const f=fixture(t,{chat:async({cancel})=>{
+    await new Promise(r=>cancel.addEventListener('abort',r,{once:true}));
+    stopped=true;
+    return {text:'不再显示'};
+  }});
+  f.admin({action:'save',provider:'qcc',key:random(),secret:random()});
+  f.admin({action:'save',provider:'doubao',key:random()});f.grant(0);
+  const token=random(),req=(action,extra={})=>f.hub.providers.serve(f.code,{provider:'doubao',token,action,...extra});
+  await req('stream',{input:{messages:[{role:'user',content:'汇总'}],maxTokens:400}});
+  await req('streamCancel');
+  await new Promise(r=>setImmediate(r));
+  assert.equal(stopped,true);
+  await assert.rejects(req('streamRead'),{status:409});
+  assert.equal((await f.grants()).usedDoubao,1);
 });

@@ -40,9 +40,31 @@ export function workspaceServices({store,root,safe,opc,query,canReport=()=>false
   }
   const selected=(data,provider)=>data[provider+'Hub']?'hub':'local';
   function sourceId(){return load().doubaoHub||''}
-  async function chat({messages,maxTokens,responseFormat,cancel}){
+  async function chat({messages,maxTokens,responseFormat,cancel,onChunk}){
     const identity=sourceId();
     if(cancel?.aborted)fail('任务已停止。',409);
+    if(typeof onChunk==='function'){
+      const token=randomUUID(),provider='doubao';
+      const request=data=>opc.callProvider({token,provider,...data},identity);
+      let stopping;
+      const stop=()=>{stopping??=request({action:'streamCancel'}).catch(()=>{})};
+      cancel?.addEventListener('abort',stop,{once:true});
+      try{
+        let text='',reply=await request({action:'stream',input:{messages,maxTokens}});
+        for(;;){
+          if(identity!==sourceId()||cancel?.aborted)fail('任务已停止或服务来源已变更。',409);
+          if(typeof reply?.chunk!=='string'||reply.offset!==text.length+reply.chunk.length||reply.offset>16000||
+             typeof reply.done!=='boolean')fail('请核对中台流式服务版本。',409);
+          if(reply.chunk){text+=reply.chunk;await onChunk(reply.chunk)}
+          if(reply.done){
+            if(!text.trim())fail('未收到可用回复。',422);
+            return {text:text.trim(),usage:reply.usage};
+          }
+          reply=await request({action:'streamRead',offset:text.length});
+        }
+      }catch(error){stop();throw error}
+      finally{cancel?.removeEventListener('abort',stop)}
+    }
     const result=await opc.callProvider({action:'use',provider:'doubao',input:{messages,maxTokens,responseFormat}},identity);
     if(identity!==sourceId()||cancel?.aborted)fail('任务已停止或服务来源已变更。',409);
     if(typeof result.text!=='string'||!result.text.trim())fail('中台未返回有效的模型响应。',422);
