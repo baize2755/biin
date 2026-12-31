@@ -212,3 +212,27 @@ test('The two TLS edges relay only cashier data, replacing browser IP claims and
  assert.equal((await visit()).status,502);
  assert.equal(received.length,4);
 });
+
+test('协作体验保留登录态路由，经双端网关隔离浏览器 Cookie 与授权信息',async t=>{
+ const {relayPort,original,ca,received,state}=await edges(t,'127.0.0.1');
+ const experience='/ledger/experience/';
+ const open=async(path,extra={},method='GET',data='')=>{
+  const req=original({hostname:'127.0.0.1',port:relayPort,servername:website.hostname,ca,path,method,agent:false,
+   headers:{host:website.host,accept:'text/html',...extra},signal:AbortSignal.timeout(4500)});
+  const res=once(req,'response');req.end(data);const [reply]=await res;reply.resume();await once(reply,'end');return reply;
+ };
+ const start=await open('/');
+ assert.equal(start.statusCode,302);assert.equal(start.headers.location,experience+'?home');
+ const logged=await open(start.headers.location,{cookie:'baice_0123456789abcd=local'});
+ assert.equal(logged.headers.location,'/ledger/');assert.equal(received.length,0);
+ for(const method of ['GET','HEAD','POST']){
+  const post=method==='POST',headers=post?{origin:website.origin,'content-type':'application/json'}:{};
+  const r=await open(experience,{cookie:'login=local','x-biin-browser-ip':'192.0.2.13',...headers},method,post?'{}':'');
+  assert.equal(r.statusCode,200);
+  assert.equal(r.headers['referrer-policy'],'no-referrer');assert.equal(received.at(-1).path,experience);
+  assert.equal(received.at(-1).headers.cookie,undefined);assert.equal(received.at(-1).headers['x-biin-browser-ip'],'127.0.0.1');
+ }
+ assert.equal((await open(experience,{authorization:'fixture'})).statusCode,403);
+ state.responseStatus=503;
+ assert.equal((await open(start.headers.location)).headers.location,'/ledger/access/');
+});

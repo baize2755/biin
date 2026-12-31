@@ -45,16 +45,16 @@ function browser(){
   };
  }).catch(retry);
 }
-function page({mode,plans,support},nonce,enabled){
- const rates=mode==='paid'?plans.map(p=>'<li><span>'+escape(p.title)+' · '+p.months+' 个月</span><b>'+money(p.amountCents)+'</b></li>').join(''):'';
+function page({mode,plans,support,publishOffers},nonce,enabled){
+ const rates=(mode==='paid'||(mode==='invite'&&publishOffers===true))?plans.map(p=>'<li><span>'+escape(p.title)+' · '+p.months+' 个月</span><b>'+money(p.amountCents)+'</b></li>').join(''):'';
  const help=escape(support?.email||'liutong@foomym.com');
  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>柏应协作网络 · 微信支付</title>'+
  '<style nonce="'+nonce+'">*{box-sizing:border-box}body{margin:0;padding:7vh 18px;font:16px/1.7 system-ui,sans-serif;color:#172c50;background:linear-gradient(140deg,#eaeaff,#e5f6fb) fixed}main{max-width:490px;margin:auto}header{font-size:18px;font-weight:700;color:#3f51b5;margin:0 0 22px}section{padding:24px;border-radius:24px;background:#fff;box-shadow:0 10px 50px #35446b0d}h1{font-size:24px;line-height:1.4;margin:0 0 10px}p,footer{color:#425574;font-size:15px}ul{padding:0}li{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #e1e6ee}b{white-space:nowrap}button{font:inherit;border:0;background:#384dbb;color:white;width:100%;border-radius:14px;padding:14px;cursor:pointer}button:disabled{opacity:.55}a{color:#3049b0}footer{margin:22px 4px}strong{display:block;font-size:32px;overflow-wrap:anywhere}small{color:#53658a}</style>'+
  '<main><header>BIIN　柏应</header><section id="offer"><h1>柏应协作网络</h1><p>展示作品与报价，寻找制作伙伴，跟进委托、交付与验收。独立管理工作室业务无需入网。</p>'+
- (rates?'<ul>'+rates+'</ul><p>以上为当前网页实付价。工作台管理员申请并通过审核后可选购，到期不自动续费。</p>':'<p>'+(mode==='free'?'目前可免费申请加入。':'当前仅限邀请加入。')+'</p>')+
- '<p>'+(enabled?'请在自己的工作台打开「协作网络」，确认订单后再到这里付款。':'手机网页微信支付暂未开放。')+'</p><a href="https://www.biin.work/#payment">了解协作服务</a>　<a href="/ledger/access/">工作台登录</a></section>'+
+ (rates?'<ul>'+rates+'</ul><p>以上为网页入网服务费，不包含项目委托款。'+(mode==='invite'?'当前凭邀请开通。':'工作台管理员申请并通过审核后可选购，到期不自动续费。')+'</p>':'<p>'+(mode==='free'?'目前可免费申请加入。':'当前仅限邀请加入。')+'</p>')+
+ '<p>'+(enabled?'请在自己的工作台打开「协作网络」，确认订单后再到这里付款。':'手机网页微信支付暂未开放。')+'</p><a href="/ledger/experience/">在线体验与核价</a>　<a href="https://www.biin.work/#payment">了解协作服务</a>　<a href="/ledger/access/">工作台登录</a></section>'+
  '<section id="bill" hidden><h1 id="title">核对订单</h1><strong id="price"></strong><small id="order"></small><p id="hint" role="status">请在手机系统浏览器内打开。</p><button id="pay" hidden>前往微信支付</button></section>'+
- '<footer>咨询、投诉或退款申请请发邮件至 <a href="mailto:'+help+'">'+help+'</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main>'+
+ '<footer>开发运营、销售及开票由杭州推拉摇移文化传媒有限公司负责。网站备案及微信支付商户为福毛养猫（杭州）科技有限公司。<br>咨询、投诉或退款申请请发邮件至 <a href="mailto:'+help+'">'+help+'</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main>'+
  '<script nonce="'+nonce+'">('+browser.toString()+')()</script></html>';
 }
 export function createWechatCashier({origin,checkout,available,read,gateway,run,config}){

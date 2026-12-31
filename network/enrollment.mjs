@@ -1,5 +1,6 @@
 // Only the hub sets prices, approves identities, verifies transactions and issues codes.
 import {createNotifications} from './pay-notifications.mjs';
+import {createExperience} from './experience.mjs';
 import {createWechatCashier} from './wechat-cashier.mjs';
 import {createBilling,mobilePrice} from './billing.mjs';
 import {randomBytes} from 'node:crypto';
@@ -73,7 +74,7 @@ CREATE TABLE IF NOT EXISTS by_enrollment(pub TEXT PRIMARY KEY,id TEXT UNIQUE,nam
 CREATE TABLE IF NOT EXISTS by_checkout(id TEXT PRIMARY KEY,pub TEXT,channel TEXT,metadata TEXT,credentials BLOB,txn TEXT,status TEXT,created INTEGER,UNIQUE(channel,txn));
 CREATE TABLE IF NOT EXISTS by_term(code TEXT PRIMARY KEY,until_ms INTEGER);
 CREATE TABLE IF NOT EXISTS by_ocr_meter(day INTEGER,pub TEXT,used INTEGER,PRIMARY KEY(day,pub));`;
-export function createEnrollment({db,run,get,all,origin,directory,commit,audit,providers,issue,snapshot,gateway={validateGateway,createPayment,verifyPayment}}){
+export function createEnrollment({db,run,get,all,origin,directory,commit,audit,providers,issue,snapshot,trialRules,gateway={validateGateway,createPayment,verifyPayment}}){
  db.exec(schema);
  const config=()=>JSON.parse(get("SELECT value FROM config WHERE key='admission'")?.value||'null')||initial;
  const find=pub=>get('SELECT * FROM by_enrollment WHERE pub=?',pub);
@@ -145,12 +146,14 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    case 'settings':{
     if(body.revision!==cfg.revision)fail('设置已更新，请刷新。',409);
     const next=settings(body);
+    if('publishOffers' in body&&typeof body.publishOffers!=='boolean')fail('请核对是否公开方案。');
+    next.publishOffers=body.publishOffers??(cfg.publishOffers===true);
     billing.validatePlans(next.plans);
     if(next.ocr&&!canRecognize())fail('请先在「服务与计费」配置豆包，或关闭自动识别。',409);
     next.revision=cfg.revision+1;
     if(next.mode==='paid'&&!available().length)fail('请先配置并启用至少一种支付渠道。');
     run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify(next));
-    log('settings',{revision:next.revision,mode:next.mode});break;
+    log('settings',{revision:next.revision,mode:next.mode,publishOffers:next.publishOffers});break;
    }
    case 'resolveNotification':log('resolveNotification',{id:notices.resolve(body)});break;
    case 'channel':{
@@ -345,5 +348,5 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   }
   fail('当前未开放自动识别，请手动填写。',409);
  }
- return {serve,admin,billing,cashier,end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
+ return {serve,admin,billing,cashier,experience:createExperience(config,trialRules),end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
 }

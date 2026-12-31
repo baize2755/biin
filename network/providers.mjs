@@ -114,7 +114,7 @@ var schema = `
 function validateChat(input) {
   const { messages, maxTokens = 5200, responseFormat } = obj(input);
   if (!Array.isArray(messages) || messages.length < 1 || messages.length > 2) fail2("豆包请求格式错误。");
-  const clean = messages.map((message, index) => {
+  const clean2 = messages.map((message, index) => {
     const { role, content } = obj(message);
     if (role !== (index === messages.length - 1 ? "user" : "system")) fail2("不支持的角色。");
     if (typeof content === "string" && content.length <= 2e5) return { role, content };
@@ -127,7 +127,7 @@ function validateChat(input) {
     }) };
   });
   if (responseFormat !== void 0 && (!["json_object", "json_schema"].includes(responseFormat?.type) || JSON.stringify(responseFormat).length > 65536)) fail2("无法识别模型输出格式。");
-  return { messages: clean, maxTokens: number2(maxTokens, "回复长度", 1, 16384), responseFormat };
+  return { messages: clean2, maxTokens: number2(maxTokens, "回复长度", 1, 16384), responseFormat };
 }
 var names = { qcc: "企查查", doubao: "豆包" };
 function checkedCredentials(body, provider) {
@@ -510,14 +510,14 @@ function verifyWechatMessage(config, publicKey, header, raw) {
     header("signature")
   ));
 }
-async function wxCall(config, keys, path4, data, allowNotFound = false) {
+async function wxCall(config, keys, path5, data, allowNotFound = false) {
   const method = data ? "POST" : "GET";
   const body = data ? JSON.stringify(data) : "";
   const ts = seconds(), value = nonce();
-  const signature2 = rsaSign(keys.privateKey, [method, path4, ts, value, body, ""].join("\n"));
+  const signature2 = rsaSign(keys.privateKey, [method, path5, ts, value, body, ""].join("\n"));
   const auth = 'WECHATPAY2-SHA256-RSA2048 mchid="' + config.mchId + '",nonce_str="' + value + '",timestamp="' + ts + '",serial_no="' + config.serialNo + '",signature="' + signature2 + '"';
   const result = await request(
-    "https://api.mch.weixin.qq.com" + path4,
+    "https://api.mch.weixin.qq.com" + path5,
     {
       method,
       body: data ? body : void 0,
@@ -758,19 +758,19 @@ function wechat(config, publicKey, headers, raw) {
   );
 }
 function alipayForm(raw, publicKey) {
-  const fields = /* @__PURE__ */ Object.create(null);
+  const fields2 = /* @__PURE__ */ Object.create(null);
   const decode3 = (value) => decodeURIComponent(value.replace(/\+/g, " "));
   for (const part of utf8.decode(raw).split("&")) {
     const split = part.indexOf("=");
     check(split > 0);
     const key = decode3(part.slice(0, split)), value = decode3(part.slice(split + 1));
-    check(/^[a-z][a-z0-9_]{0,63}$/.test(key) && !Object.hasOwn(fields, key) && !/&[a-z][a-z0-9_]*=/.test(value));
-    fields[key] = value;
+    check(/^[a-z][a-z0-9_]{0,63}$/.test(key) && !Object.hasOwn(fields2, key) && !/&[a-z][a-z0-9_]*=/.test(value));
+    fields2[key] = value;
   }
-  check(fields.sign_type === "RSA2");
-  const data = Object.keys(fields).filter((k) => k !== "sign" && k !== "sign_type").sort().map((k) => k + "=" + fields[k]).join("&");
-  check(rsaVerify(publicKey, data, fields.sign));
-  return fields;
+  check(fields2.sign_type === "RSA2");
+  const data = Object.keys(fields2).filter((k) => k !== "sign" && k !== "sign_type").sort().map((k) => k + "=" + fields2[k]).join("&");
+  check(rsaVerify(publicKey, data, fields2.sign));
+  return fields2;
 }
 function alipay(config, publicKey, raw) {
   const tx = alipayForm(raw, publicKey);
@@ -1046,15 +1046,740 @@ function createNotifications({ db, run, get, all, commit, origin, sandbox: sandb
   } };
 }
 
-// network/wechat-cashier.mjs
+// network/experience.mjs
 import { randomBytes as randomBytes3 } from "node:crypto";
 import { isIP as isIP2 } from "node:net";
-import { fail as fail4 } from "./protocol.mjs";
-var path2 = "/payments/wechat/checkout/";
+import { clean, fail as fail4, number as number3, obj as obj2 } from "./protocol.mjs";
+
+// network/experience-view.mjs
+function studio({ rates: rates2, services: services2 }) {
+  const $ = (id2) => document.getElementById(id2);
+  const write = (id2, value) => {
+    $(id2).textContent = value;
+  };
+  const money3 = (cents) => "¥" + (cents / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+  const amount2 = (id2) => {
+    const raw = $(id2).value.trim();
+    const cents = Math.round(Number(raw) * 100);
+    if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(raw) || !Number.isSafeInteger(cents) || cents < 1 || cents > 99999999) {
+      $(id2).focus();
+      throw Error("请填写 0.01 至 999999.99 元之间的金额，最多保留两位小数。");
+    }
+    return cents;
+  };
+  function date(plus) {
+    const now = /* @__PURE__ */ new Date();
+    now.setDate(now.getDate() + plus);
+    return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+  }
+  const focusAt = (node) => {
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  async function send(body) {
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 13e3);
+    try {
+      const res = await fetch("/ledger/experience/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        signal: controller.signal,
+        body: JSON.stringify(body)
+      });
+      if (res.status === 409 && body.plan) throw Error("方案已更新，请刷新页面后再次核对。");
+      if (res.status === 429) throw Error("操作较频繁，请稍后再试。");
+      if (!res.ok) throw Error("本次操作未完成，请核对金额、日期和当前步骤后重试。");
+      return await res.json();
+    } catch (e) {
+      if (e instanceof TypeError || e.name === "AbortError") throw Error("连接暂时不可用，当前内容已保留，请重试。");
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function save(name, rows) {
+    const url = URL.createObjectURL(new Blob(["\uFEFF", rows.join("\r\n")], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.download = name + ".txt";
+    link.href = url;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3e4);
+  }
+  const dialog = $("quote");
+  let inquiry = 0;
+  $("close").onclick = () => dialog.close();
+  dialog.addEventListener("click", (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  for (const btn of document.querySelectorAll("[data-plan]")) btn.onclick = async () => {
+    const plan = rates2.offers.find((p) => p.id === btn.dataset.plan);
+    write("quoteTitle", plan.title + "入网方案");
+    write("quoteStatus", "正在向柏应运营中台核对价格…");
+    $("offer").hidden = true;
+    dialog.showModal();
+    const id2 = ++inquiry;
+    try {
+      const result = await send({ revision: rates2.revision, plan: plan.id });
+      if (inquiry !== id2) return;
+      const p = result.plan;
+      if (result.mode !== rates2.mode || p.amountCents !== plan.amountCents || p.months !== plan.months) throw Error("方案已更新，请刷新后重新核对。");
+      write("quoteStatus", "已核对网页方案 · " + date(0));
+      write("quotePrice", money3(p.amountCents));
+      write("term", p.months + " 个月");
+      $("offer").hidden = false;
+      const summary = [
+        "柏应协作网络 · 网页方案核对单",
+        date(0),
+        "",
+        "服务项目　工作室协作网络使用权",
+        "服务内容　展示服务、委托接单、交付验收、对账跟进",
+        "方案　" + p.title + "（" + p.months + " 个月）",
+        "服务费　" + money3(p.amountCents) + " / 工作室",
+        "期限自开通起计算，单次购买。",
+        "协作双方约定的项目费用另行结算。",
+        $("route").textContent,
+        "本单仅供核价，不构成交易或付款凭证。",
+        "",
+        "开发、运营、销售及开票　杭州推拉摇移文化传媒有限公司",
+        "网站备案与微信支付商户　福毛养猫（杭州）科技有限公司",
+        "开通、售后及退款咨询　" + rates2.support,
+        "https://biin.work/ledger/experience/"
+      ];
+      $("quoteDownload").onclick = () => save("柏应协作网络-" + p.months + "个月-" + date(0), summary);
+      $("ask").href = "mailto:" + rates2.support + "?subject=" + encodeURIComponent("咨询柏应协作网络 · " + p.months + " 个月") + "&body=" + encodeURIComponent("你好，我想了解柏应协作网络的开通条件和流程，已核对 " + p.months + " 个月方案，网页服务费 " + money3(p.amountCents) + "。请回复本邮箱。");
+    } catch (e) {
+      if (inquiry === id2) write("quoteStatus", e.message);
+    }
+  };
+  let item, order, reply, busy = false;
+  $("due").value = date(7);
+  $("payDue").value = date(14);
+  $("due").onchange = () => {
+    if ($("payDue").value < $("due").value) $("payDue").value = $("due").value;
+  };
+  function updatePrice() {
+    const count = Number($("count").value);
+    if (Number.isInteger(count) && count > 0 && count < 100) $("total").value = String(item.priceCents * count / 100);
+  }
+  function select(id2) {
+    if (busy || order) return;
+    item = services2.find((s) => s.id === id2);
+    for (const el of document.querySelectorAll("[data-pick]")) el.setAttribute("aria-pressed", String(el.dataset.pick === item.id));
+    $("title").value = item.name;
+    $("scope").value = item.scope;
+    $("count").value = "1";
+    write("unit", "数量（" + item.unit + "）");
+    write("unitPrice", "参考单价 " + money3(item.priceCents) + " / " + item.unit + " · 可协商");
+    updatePrice();
+    write("notice", "");
+  }
+  for (const option of document.querySelectorAll("[data-pick]")) option.onclick = () => select(option.dataset.pick);
+  $("count").oninput = updatePrice;
+  select(services2[0].id);
+  function draft() {
+    const count = Number($("count").value);
+    if (!Number.isInteger(count) || count < 1 || count > 99) throw Error("请填写 1 到 99 之间的整数数量。");
+    if (!$("title").value.trim() || !$("scope").value.trim()) throw Error("请填写项目名称和交付要求。");
+    if (!$("due").value || !$("payDue").value || $("due").value > $("payDue").value || ![$("due").value, $("payDue").value].every((d) => /^20\d\d-\d\d-\d\d$/.test(d))) throw Error("请核对日期，付款日不能早于交付日。");
+    return { service: item.id, quantity: count, due: $("due").value, payDue: $("payDue").value, amountCents: amount2("total"), steps: [] };
+  }
+  const labels2 = { invited: "待接单", accepted: "待交付", revision: "修改中", delivered: "待验收", approved: "已验收" };
+  function download(pdf = false) {
+    try {
+      const d = order || draft();
+      const rows = [
+        "柏应协作网络　" + (order ? "协作体验记录" : "项目委托需求单"),
+        "生成日期　" + date(0),
+        "",
+        "项目　" + $("title").value.trim(),
+        "服务　" + item.group + " · " + d.quantity + item.unit,
+        "交付要求　" + $("scope").value.trim(),
+        "预计交付　" + d.due,
+        "约定付款　" + d.payDue,
+        "委托预算　" + money3(d.amountCents)
+      ];
+      if (order) rows.push("当前金额　" + money3(reply.amountCents), "状态　" + labels2[reply.status], "", "过程记录", ...reply.events.map((e, i) => i + 1 + "　" + e.by + "　" + e.note));
+      rows.push("", "由柏应免费协作工具生成。仅供沟通参考，未对外发送、签约或付款，不作为交易凭据。", "https://biin.work/ledger/experience/");
+      if (pdf === true) {
+        const page2 = $("paper");
+        page2.replaceChildren();
+        const add = (name, value) => {
+          const el = document.createElement(name);
+          el.textContent = value;
+          page2.append(el);
+        };
+        add("b", "BIIN  /  柏应协作网络");
+        add("h1", rows[0].split("　").at(-1));
+        for (const row of rows.slice(1)) if (row) add(row === "过程记录" ? "h3" : "p", row);
+        window.print();
+        return;
+      }
+      save("柏应-" + (order ? "协作体验记录" : "委托需求单") + "-" + date(0), rows);
+      write("notice", "已生成文本文件，请在浏览器下载中查看。");
+    } catch (e) {
+      write("notice", e.message);
+    }
+  }
+  $("exportDraft").onclick = download;
+  $("exportOrder").onclick = download;
+  const done = $("progress");
+  function paint() {
+    const { status, events, versions, counterCents, amountCents } = reply;
+    const quoted = status === "invited" && !!counterCents;
+    const key = quoted ? "quoted" : status;
+    const phase = { invited: 1, quoted: 1, accepted: 2, revision: 2, delivered: 3, approved: 4 }[key];
+    for (const [i, node] of [...document.querySelectorAll(".steps li")].entries()) {
+      node.className = i < phase ? "past" : i === phase ? "now" : "";
+    }
+    write("job", $("title").value.trim());
+    write("partner", item.partner + " · 示例伙伴");
+    write("jobScope", $("scope").value.trim());
+    write("jobDue", order.due + " 交付 · " + order.payDue + " 付款");
+    write("status", quoted ? "报价待确认" : labels2[status]);
+    write("jobPrice", money3(amountCents));
+    write("role", { invited: "接单方", quoted: "委托方", accepted: "接单方", revision: "接单方", delivered: "委托方", approved: "双方" }[key]);
+    write("prompt", {
+      invited: "接受预算，或提出新的报价",
+      quoted: "对方报价 " + money3(counterCents || 0) + "，是否接受？",
+      accepted: "双方已确认，提交首版成果",
+      revision: "根据反馈提交修改版",
+      delivered: "第 " + versions + " 版已交付，请验收",
+      approved: "验收完成，约定应付 " + money3(amountCents)
+    }[key]);
+    write("advice", {
+      invited: "你现在代示例伙伴回应委托。",
+      quoted: "接受后，协作单会采用协商后的金额。",
+      accepted: "体验中自动附上示例交付说明，不必上传文件。",
+      revision: "请调整" + item.review + "，再提交一版。",
+      delivered: "核对" + item.review + "。" + (versions >= 4 ? "体验最多提交四版。" : "如需修改，可将要求反馈给接单方。"),
+      approved: "你可以导出这份记录。体验结束，未产生应付款或资金划转。"
+    }[key]);
+    for (const node of document.querySelectorAll("[data-when]")) node.hidden = !node.dataset.when.split(" ").includes(key);
+    $("negotiate").hidden = key !== "invited" || order.steps.includes("quote");
+    $("negotiate").open = false;
+    $("revise").hidden = key !== "delivered" || versions >= 4;
+    $("counter").value = String(Math.min(amountCents + 2e4, 99999999) / 100);
+    const track = $("track");
+    track.replaceChildren();
+    for (const event of events) {
+      const li = document.createElement("li"), small = document.createElement("b");
+      small.textContent = event.by;
+      li.append(small, document.createTextNode(event.note));
+      track.append(li);
+    }
+    $("editor").hidden = true;
+    done.hidden = false;
+  }
+  async function progress(action) {
+    if (busy) return;
+    busy = true;
+    write("notice", "");
+    const buttons = [...document.querySelectorAll("#studio button")];
+    buttons.forEach((b) => b.disabled = true);
+    try {
+      let next;
+      if (!order) next = draft();
+      else {
+        next = { ...order, steps: [...order.steps, action] };
+        if (action === "quote") {
+          next.counterCents = amount2("counter");
+          if (next.counterCents === order.amountCents) throw Error("新报价与原预算相同，可以直接接受委托。");
+        }
+      }
+      const result = await send(next);
+      order = next;
+      reply = result;
+      paint();
+      focusAt($("studio"));
+    } catch (e) {
+      write("notice", e.message);
+    } finally {
+      busy = false;
+      buttons.forEach((b) => b.disabled = false);
+    }
+  }
+  $("editor").onsubmit = (e) => {
+    e.preventDefault();
+    progress("start");
+  };
+  for (const node of document.querySelectorAll("[data-act]")) node.onclick = () => progress(node.dataset.act);
+  $("again").onclick = () => {
+    if (busy) return;
+    order = null;
+    reply = null;
+    done.hidden = true;
+    $("editor").hidden = false;
+    for (const node of document.querySelectorAll(".steps li")) node.className = "";
+    document.querySelector(".steps li").className = "now";
+    write("notice", "");
+    focusAt($("studio"));
+  };
+  for (const node of document.querySelectorAll('a[href="#studio"],a[href="#plans"]')) node.onclick = (e) => {
+    e.preventDefault();
+    const dest = node.hash.slice(1);
+    history.replaceState(null, "", "/ledger/experience/#" + dest);
+    focusAt($(dest));
+  };
+  $("print").onclick = $("printDraft").onclick = () => download(true);
+}
+var css = `
+*{box-sizing:border-box}
+:root{--ink:#13264c;--muted:#566989;--blue:#364cc0;--line:#dde5f4;--soft:#eff3ff;--edge:clamp(16px,4vw,64px);color-scheme:light}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:radial-gradient(ellipse 65% 440px at 95% 0,#e2f6fa,transparent),radial-gradient(ellipse 70% 550px at 9% 1%,#e9ebff,transparent),#f5f7fc;color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;-webkit-font-smoothing:antialiased}
+[hidden]{display:none!important}
+h1,h2,h3,p,ul,ol,dl,dd{margin:0}
+h1,h2,h3{line-height:1.35;letter-spacing:-.025em;text-wrap:balance}
+h2{font-size:clamp(22px,2vw,27px)}
+p{color:var(--muted);text-wrap:pretty}#paper{display:none}#plans:focus{outline:none}
+body>header,body>main,body>footer{max-width:1140px;width:calc(100% - var(--edge)*2);margin-inline:auto}
+header,nav,.line,.group,.brand,.split,.pill,.select,.plan,.board,.tags,.action,footer,.cost{display:flex;align-items:center;gap:14px}
+header,footer,.line,.split,.plan,.board{justify-content:space-between}
+header{height:86px}
+a,button,summary{cursor:pointer}
+a{text-decoration:none;color:var(--blue)}
+a:hover{text-decoration:underline;text-underline-offset:5px}
+button,input,textarea{font:inherit;color:inherit}
+button{background:transparent;border:0;padding:0}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:3px solid #8296ff;outline-offset:3px}
+.brand{gap:10px;font-size:21px;letter-spacing:.02em;color:var(--ink);font-weight:800}
+.brand:hover{text-decoration:none}
+.brand img{border-radius:26%;box-shadow:0 4px 14px #4653b32b}
+.brand span{border-left:1px solid #b6c4dd;padding-left:14px;font-size:16px;font-weight:600;letter-spacing:0}
+nav{gap:28px;font-weight:500}
+nav a{color:#30456a}
+.btn{display:inline-flex;gap:10px;align-items:center;justify-content:center;border-radius:13px;font-weight:600;font-size:15px;line-height:1.4;padding:13px 21px;min-height:46px;transition:background .18s,box-shadow .18s,transform .18s}
+.btn:hover,.plan:hover{transform:translateY(-2px);text-decoration:none;box-shadow:0 8px 20px #2035791a}
+.btn i,.plan i{font:normal 21px/1 sans-serif}
+.light{background:var(--soft);color:var(--blue)}
+.dark{color:#fff;background:linear-gradient(105deg,#354bb7,#5652c9);box-shadow:0 5px 14px #253c9320}
+nav .btn{font-size:14px;padding:10px 17px;min-height:41px;background:#ffffffcc;border:1px solid #ffffff;color:var(--blue)}
+.hero{position:relative;isolation:isolate;overflow:hidden;padding:clamp(30px,4vw,54px) clamp(24px,5vw,64px);border-radius:32px;background:radial-gradient(ellipse 32% 160% at 100% 115%,#8ddbdc78,transparent),radial-gradient(ellipse 44% 130% at 65% 0%,#8374ef88,transparent),linear-gradient(120deg,#1c2d79 5%,#404db5 54%,#715bd5);color:white}
+.hero h1{font-size:clamp(32px,3.4vw,47px);letter-spacing:-.025em;line-height:1.24;margin:12px 0 16px}
+.hero p{color:#eef3ff;font-size:16px;max-width:490px;max-width:min(54%,490px);line-height:1.8}
+.eyebrow,.pill,.tag{font-weight:600;font-size:13px;line-height:1.5}
+.eyebrow{display:flex;align-items:center;gap:9px;color:#d8e0ff;letter-spacing:.1em}
+.eyebrow:before{content:'';width:8px;height:8px;display:inline-block;background:#9cffe5;border-radius:100%;box-shadow:0 0 0 4px #9cffe520}
+.hero .group{gap:22px;margin-top:24px}
+.hero .btn{background:#fff;color:#3445ad}
+.hero .plain{color:#f4f6ff;font-size:15px}
+.art{position:absolute;z-index:-1;right:2.1%;width:44%;height:96%;top:2%}
+.rays{position:absolute;right:-18%;bottom:-56%;width:94%;z-index:-2;pointer-events:none}
+.box{border:1px solid var(--line);box-shadow:0 10px 32px #243d7510;background:white;border-radius:26px;padding:clamp(18px,3vw,32px);margin-top:22px}
+.board{gap:32px}
+.board>.intro{max-width:326px}
+.board h2{font-size:22px;margin:0 0 6px}
+.board p,.muted,small,footer,.info{font-size:13px;color:var(--muted)}
+.board .intro p{line-height:1.75}
+.pill{background:var(--soft);color:var(--blue);border-radius:20px;padding:4px 11px;display:inline-flex;white-space:nowrap}
+.intro .pill{margin-bottom:10px}
+.rates{flex:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.plan{position:relative;display:block;border-radius:18px;padding:17px 21px;border:1px solid #dce3fa;background:#f5f8ff;text-align:left;transition:.18s;min-width:0}
+.plan:hover{border-color:#919ff5}
+.plan.best{background:linear-gradient(115deg,#eeefff,#f2f2ff 54%,#e8f5fe);border-color:#cdd4ff}
+.plan .label{font-size:16px;font-weight:650;overflow-wrap:anywhere}
+.tag{display:inline-flex;background:#494ec5;color:white;border-radius:7px;padding:2px 7px;font-size:12px}
+.plan strong,.big{font:700 32px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.cost{gap:8px;align-items:baseline;margin:5px 0 6px}
+.cost small{font-size:13px}
+.view{color:var(--blue);font-weight:550;font-size:14px}
+.view i{margin-left:5px}
+#plans>small{display:block;margin-top:18px;border-top:1px solid var(--line);padding-top:14px;line-height:1.65}
+#studio{margin-top:32px;outline:none;scroll-margin-top:3px}
+#studio p,.info p{margin-top:6px;font-size:14px}
+#studio .line{align-items:start}
+.steps{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);padding:0;margin:23px 0 25px;counter-reset:step;background:#f5f7fc;border-radius:14px;overflow:hidden;color:#61708b}
+.steps li{font-size:14px;display:flex;justify-content:center;gap:10px;align-items:center;padding:13px 0;font-weight:550}
+.steps li:before{counter-increment:step;content:counter(step);display:inline-grid;place-items:center;width:23px;height:23px;border:1px solid #cfdaec;border-radius:100%;font-size:12px}
+.steps li.now{color:white;background:linear-gradient(120deg,#4256c9,#5854be);border-radius:14px}
+.steps .past{color:#404bb4;background:#e9eeff}
+.steps .past:before{content:'✓';background:#d9e2ff;border-color:transparent}
+.select{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.select button{display:flex;align-items:center;text-align:left;gap:15px;padding:14px;background:white;border-radius:15px;border:1px solid var(--line);line-height:1.45;transition:.2s}
+.select button[aria-pressed=true]{box-shadow:inset 0 0 0 1px #5c6ada;border-color:#5c6ada;background:#f6f8ff}
+.select button[aria-pressed=true] b{color:#3547b7}
+.select svg{width:52px;height:52px;flex:none}
+.select small,.select b{display:block}
+.select small{margin-top:3px}
+.fields,.details,.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px 26px}
+.fields{grid-template-rows:auto auto auto}
+.twocols{display:grid;grid-template-columns:.8fr 1.2fr;gap:16px}
+label{display:block;font-size:14px;font-weight:550}
+label>small{font-weight:400}
+#unitPrice{display:block;font-size:12px}
+input,textarea{display:block;padding:11px 13px;border:1px solid #d3ddee;border-radius:11px;width:100%;min-width:0;min-height:46px;font-weight:400;font-size:16px;background:#fff;margin:6px 0 0;line-height:1.45}
+input:focus,textarea:focus{outline:2px solid #7f93f1;outline-offset:1px}
+textarea{resize:vertical;height:132px}
+.scope{grid-column:1;grid-row:2 / 4}
+.fields .split{gap:8px}
+.action{flex-wrap:wrap;margin-top:20px}
+#editor .action{border-top:1px solid var(--line);padding-top:20px;justify-content:flex-end}
+#editor .action small{margin-right:auto}
+#notice:not(:empty){color:#424dae;font-size:14px;margin-top:15px;padding:12px;background:#f0f3ff;border-radius:11px;overflow-wrap:anywhere}
+.details{grid-template-columns:1.05fr 1fr;align-items:start;gap:26px}
+.job{padding:23px;background:linear-gradient(135deg,#f0f2ff,#f1f8ff);border-radius:17px;overflow-wrap:anywhere}
+.job p{white-space:pre-wrap}
+h3{font-size:19px}
+.job .split{margin-bottom:12px}
+.job hr{margin:19px 0;border:0;border-top:1px solid #d8e3f9}
+.job .big{display:block}
+.job .pill{background:white}
+.job label{margin-top:10px}
+summary,.text{font-size:14px;color:#3344ae;font-weight:600}
+summary{padding:15px 0 3px}
+#track{list-style:none;margin:18px 0 0;padding:0 0 0 7px}
+#track li{border-left:2px solid #e1e8fb;position:relative;display:grid;grid-template-columns:47px 1fr;align-items:start;padding:0 0 18px 20px;gap:11px;color:#435575;font-size:14px}
+#track li:last-child{border-color:transparent}
+#track li:before{content:'';width:10px;height:10px;position:absolute;left:-6px;top:6px;border-radius:50%;background:#a2b0dd;box-shadow:0 0 0 4px white}
+#track li:last-child:before{background:#4b52c1;box-shadow:0 0 0 4px #e9edfe}
+#track li b{font-size:13px;color:#3447a4}
+.info{display:grid;grid-template-columns:1.1fr 1fr;gap:26px;padding:30px 0 26px;line-height:1.9}
+.info h3{font-size:16px;color:var(--ink)}
+footer{border-top:1px solid #d8e2f3;padding:20px 0 32px;flex-wrap:wrap}
+footer .group{gap:20px}
+footer a{color:#41557c}
+dialog{padding:0;margin:auto;border:0;width:min(92vw,490px);border-radius:23px;box-shadow:0 36px 100px #101d5240;color:var(--ink);max-height:90dvh}
+dialog::backdrop{background:#17244b73;backdrop-filter:blur(4px)}
+.dialog{padding:24px}
+#close{width:39px;height:39px;border-radius:12px;background:#eff3fa;color:#334a74;font-size:24px;line-height:1}
+dialog h2{font-size:22px}
+dialog p{font-size:14px;color:#415474;margin:14px 0 6px}
+dialog dl{background:linear-gradient(135deg,#eef1ff,#eaf7ff);border-radius:16px;padding:18px;margin-top:14px}
+dialog dl div{display:flex;justify-content:space-between;align-items:center;gap:10px}
+dt{font-size:14px;color:var(--muted)}
+dd{font-weight:650}
+dialog .action{gap:9px}
+dialog .action .btn{flex:1;padding-inline:8px}
+dialog small{display:block;margin:12px 0}
+@media(max-width:1000px){
+ .board{display:block}
+ .board>.intro{max-width:none;margin-bottom:15px}
+ .board .intro h2{display:inline-block;vertical-align:middle;margin:0 12px 6px 0}
+ .intro .pill{float:right;margin:2px 0 0}
+ .rates{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .select button{gap:8px}
+ .select svg{width:42px;height:42px}
+ .select small{font-size:12px}
+ .fields,.details,.cols{gap:14px}
+ .twocols{gap:12px}
+}
+@media(max-width:740px){
+ nav>a:not(.btn){display:none}
+ header{height:67px}
+ .brand{font-size:18px;gap:8px}
+ .brand img{width:31px;height:31px}
+ .brand span{font-size:14px;padding-left:9px}
+ nav .btn{padding:7px 12px;font-size:13px;min-height:37px}
+ .hero{padding:27px 22px;border-radius:24px}
+ .hero p{max-width:100%;font-size:14px}
+ .hero h1{font-size:clamp(26px,6.8vw,35px);margin:10px 0 12px}
+ .hero .group{margin-top:18px;gap:16px}
+ .hero .plain{font-size:14px}
+ .art{width:31%;height:auto;top:14px;right:-6px}
+ .rays{width:155%;right:-53%;bottom:-50%}
+ .box{margin-top:16px;border-radius:21px}
+ .btn{font-size:14px;min-height:43px;padding:10px 16px}
+ .plan{padding:14px}
+ .rates{gap:9px}
+ .plan .split{justify-content:start;gap:6px;flex-wrap:wrap}
+ .plan .label{font-size:15px}
+ .plan .tag{font-size:11px;padding:2px 5px}
+ .cost{display:block}
+ .plan strong{font-size:28px}
+ .cost small{display:block;font-size:12px}
+ #studio{margin-top:16px}
+ #studio .line{flex-wrap:wrap;gap:9px}
+ #studio p,.info p{font-size:13px}
+ .steps{margin:18px 0}
+ .steps li{font-size:13px;gap:6px;padding:10px 0}
+ .steps li:before{width:18px;height:18px;font-size:11px}
+ .select{gap:7px;margin-bottom:16px}
+ .select button{display:block;padding:11px 0;text-align:center}
+ .select svg{width:34px;height:34px}
+ .select small{display:none}
+ .select b{font-size:13px}
+ .fields,.details,.info{grid-template-columns:100%}
+ .scope{grid-row:auto;grid-column:auto}
+ textarea{height:84px}
+ .fields .cols,.fields .twocols{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ input{padding:10px 7px}
+ .action{gap:9px;margin-top:16px}
+ #editor .action{padding-top:15px}
+ #editor .action small{width:100%}
+ .job{padding:16px}
+ .info{gap:15px;padding:22px 5px 20px}
+ footer{display:block;font-size:12px}
+ footer .group{margin-top:9px}
+ .dialog{padding:19px}
+}
+@media(max-width:370px){
+ .art{width:25%;top:22px;right:1px}
+ .hero{padding:22px 16px}
+ .hero h1{font-size:24px}
+ .tag{display:none}
+ .plan{padding:10px}
+ .plan strong{font-size:25px}
+ .steps li{gap:4px;font-size:12px}
+ .btn{padding-inline:12px}
+ .select b{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before{transition:none!important}}
+@media print{
+ @page{size:A4;margin:20mm}
+ body{background:#fff}
+ body>header,body>main,body>footer,dialog{display:none!important}
+ #paper{display:block;font-size:11pt;line-height:1.65;overflow-wrap:anywhere;white-space:pre-wrap}
+ #paper b{color:var(--blue)}
+ #paper h1{margin:14px 0 20px;padding-bottom:14px;border-bottom:2px solid var(--blue)}
+ #paper h3{margin:20px 0 8px}
+ #paper p{margin:8px 0;color:#182138;break-inside:avoid}
+ #paper p:nth-last-child(2){padding-top:14px;border-top:1px solid #ccd3e1;margin-top:25px}
+ #paper p:nth-last-child(-n+2){font-size:9pt;color:#51617e}
+}
+`;
+var illustration = `<svg class="rays" aria-hidden="true" viewBox="0 0 760 420" fill="none">
+${Array.from({ length: 36 }, (_, j) => `<path d="M -10 ${392 - j * 5} C 280 ${420 - j * 7} 290 ${4 + j * 7} 482 ${63 + j * 4} S 730 286 820 ${60 + j * 6}" stroke="#c9e9ff" stroke-width=".75" opacity=".24"/>`).join("")}</svg>
+<svg class="art" aria-hidden="true" viewBox="0 0 490 334" fill="none">
+<defs>
+<linearGradient id="a1" x2=".6" y2="1"><stop stop-color="#f5fcff"/><stop offset="1" stop-color="#ccd5ff"/></linearGradient>
+<linearGradient id="a2" x2=".7" y2=".8"><stop stop-color="#b2ecff"/><stop offset="1" stop-color="#7376e9"/></linearGradient>
+<linearGradient id="a3" x2=".7" y2="1"><stop stop-color="#565ae3"/><stop offset="1" stop-color="#a6b5ff"/></linearGradient>
+<linearGradient id="a4" x2=".6" y2="1"><stop stop-color="#a1ffe2"/><stop offset="1" stop-color="#6bdddf"/></linearGradient>
+<filter id="a5" x="-50%" y="-50%" width="200%" height="220%"><feDropShadow dx="0" dy="16" stdDeviation="14" flood-color="#0b1470" flood-opacity=".36"/></filter>
+</defs>
+<g stroke="#d3e4ff" opacity=".45"><ellipse cx="246" cy="165" rx="221" ry="89" transform="rotate(-18 246 165)" stroke-dasharray="5 6"/><ellipse cx="246" cy="165" rx="158" ry="142" transform="rotate(-26 246 165)" opacity=".5"/></g>
+<g transform="translate(225 181) rotate(16)" filter="url(#a5)">
+<rect width="197" height="212" rx="24" x="-50" y="-123" fill="url(#a2)" stroke="#c2d7ff" stroke-width="2"/>
+<path d="M70 -94H118M54 -77H118M88 -60H118M91 -43H118" stroke="white" opacity=".75" stroke-width="7" stroke-linecap="round"/>
+</g>
+<g transform="translate(207 156) rotate(-12)" filter="url(#a5)">
+<rect width="188" height="230" x="-94" y="-115" rx="24" fill="url(#a1)" stroke="#fff" stroke-width="2"/>
+<rect x="-76" y="-92" width="152" height="106" rx="13" fill="url(#a2)"/>
+<circle cx="39" cy="-59" r="20" fill="#fff9df"/>
+<path d="M-76 -9Q-20 -78 13 -30L59 14H-64Q-76 14 -76 0" fill="url(#a3)"/>
+<path d="M-47 14Q13 -47 76 -25V1Q76 14 63 14" fill="#4c5bc2"/>
+<g stroke-linecap="round" stroke-width="9"><path d="M-69 43H4" stroke="#5464c1"/><path d="M-69 65H48M-69 85H9" stroke="#afbdec"/></g>
+</g>
+<g transform="translate(317 227) rotate(8)" filter="url(#a5)"><rect x="-46" y="-46" width="92" height="92" rx="27" fill="url(#a4)" stroke="#c9fff1" stroke-width="2"/><path d="M-20 0L-5 15 21 -15" stroke="#20647c" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>
+<g transform="translate(86 191) rotate(-12)" filter="url(#a5)"><rect x="-37" y="-36" width="74" height="57" rx="17" fill="url(#a3)" stroke="#d0deff" stroke-width="2"/><path d="M-21 18L-23 32 -4 19" fill="#9eacfc"/><path d="M-19 -8H-18M0 -8H1M18 -8H19" stroke="white" stroke-width="8" stroke-linecap="round"/></g>
+<path d="M366 8Q367 34 390 35Q367 39 366 60Q364 39 341 35Q365 34 366 8M65 68Q66 82 80 83Q66 85 65 99Q63 84 50 83Q63 82 65 68" fill="#f1fffb"/>
+<circle cx="447" cy="133" r="7" fill="#a4fff2"/><circle cx="115" cy="293" r="5" fill="#d5ddff"/>
+</svg>`;
+var badges = [
+  '<rect width="52" height="52" rx="14" fill="#e1e8ff"/><path d="M13 37l3-11L34 8l10 10-18 18-11 3z" fill="#5361ce"/><path d="M16 26l10 10-13 3z" fill="#8799ef"/><path d="M25 39h15M30 14l9 9" stroke="#fff" stroke-width="3"/>',
+  '<rect width="52" height="52" rx="14" fill="#ece5ff"/><path fill="#8260d4" d="M9 19h34v17a4 4 0 0 1-4 4H13a4 4 0 0 1-4-4z"/><path d="M9 14l32-5 1 6-32 5" fill="#a991f1"/><path d="M23 24l10 6-10 6" fill="#fff"/>',
+  '<rect width="52" height="52" rx="14" fill="#daf4f7"/><path d="M12 24v5m7-12v18m7-25v32m7-21v10m7-12v14" stroke="#377894" stroke-width="4" stroke-linecap="round"/>'
+];
+var escape = (text) => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+var money = (n) => "¥" + (n / 100).toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+function renderTrial(rates2, services2, nonce2) {
+  const { mode, offers, support } = rates2;
+  const params = JSON.stringify({ rates: rates2, services: services2 }).replaceAll("<", "\\u003c");
+  const trial = mode === "invite", free = mode === "free";
+  const six = offers.find((x) => x.months === 6);
+  const options = offers.map((p) => {
+    const saving = six && p.months === 12 ? six.amountCents * 2 - p.amountCents : 0;
+    return `<button type="button" class="plan${saving > 0 ? " best" : ""}" data-plan="${escape(p.id)}" aria-haspopup="dialog">
+  <span class="split"><span class="label">${escape(p.title)}</span>${saving > 0 ? `<span class="tag">省 ${money(saving)}</span>` : ""}</span>
+  <span class="cost"><strong>${money(p.amountCents)}</strong><small>/ ${p.months} 个月</small></span>
+  <span class="view">核对方案 <i>→</i></span></button>`;
+  }).join("");
+  const badge = trial ? "凭邀请开通" : free ? "免费入网" : "付费入网";
+  const route = trial ? "请先联系运营方获取邀请。由管理员在自己的工作台打开「协作网络」，使用邀请链接加入。" : "请由管理员登录自己的工作台，打开「协作网络」，按提示提交资料并选择可用方案。";
+  const provider = "杭州推拉摇移文化传媒有限公司", merchant2 = "福毛养猫（杭州）科技有限公司";
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>柏应协作网络 · 在线体验与入网方案</title><link rel="canonical" href="https://biin.work/ledger/experience/">
+ <meta name="description" content="面向创作者和工作室，展示服务、发出项目委托、协商报价、交付验收。免费制作需求单并核对柏应协作网络的入网方案。">
+ <link rel="icon" href="/ledger/icon.png"><style nonce="${nonce2}">${css}</style></head>
+ <body id="top"><header><a class="brand" href="#top"><img src="/ledger/icon.png" width="39" height="39" alt="">柏应<span>协作网络</span></a>
+ <nav aria-label="服务导航"><a href="#studio">在线体验</a><a href="#plans">入网方案</a><a href="#contact">联系与售后</a><a class="btn" href="/ledger/access/">登录工作台 <i>↗</i></a></nav></header>
+ <main>
+ <section class="hero">${illustration}
+ <div class="eyebrow">柏应 · 创作协作服务</div>
+ <h1>从委托到验收，<br>每次合作有据可查</h1>
+ <p>工作室可以展示服务、找到合适的伙伴。从一张海报到一支短片，把报价、交期和每一版反馈都记在同一张协作单里。</p>
+ <div class="group"><a class="btn" href="#studio">免费体验协作 <i>→</i></a><a class="plain" href="#plans">查看入网方案 ↓</a></div></section>
+ <section id="plans" tabindex="-1" class="box" aria-labelledby="plans-title"><div class="board"><div class="intro">
+ <span class="pill">${badge}</span><h2 id="plans-title">工作室入网方案</h2>
+ <p>${free ? "工作室管理员可在协作网络申请开通。" : "按工作室收取服务费，包含名片展示、发单接单、交付验收和对账跟进。"}</p></div>
+ <div class="rates">${options || `<div><p>${free ? "当前入网无需购买方案。" : "当前仅限邀请，暂未公开入网报价。"}</p><a href="#contact">查看开通方式 →</a></div>`}</div></div>
+ <small>${offers.length ? "网页价格由柏应运营中台提供。" + (offers.some((p) => p.months === 12 && six && p.amountCents < 2 * six.amountCents) ? "全年节省金额按两次半年费用计算。" : "") : ""}具体项目费用由协作双方另行约定。此页不收款。</small></section>
+ <section id="studio" class="box" tabindex="-1" aria-labelledby="studio-title"><div class="line">
+ <div><h2 id="studio-title">试做一张协作单</h2><p>免费制作需求单，轮流体验委托方和接单方。使用示例伙伴，不发出真实订单。刷新前请导出记录。</p></div>
+ <span class="pill">免登录 · 免费使用</span></div>
+ <ol class="steps"><li class="now">委托</li><li>接单</li><li>交付</li><li>验收</li></ol>
+ <noscript>请启用浏览器的 JavaScript 以使用在线体验和实时核价功能。</noscript>
+ <form id="editor" autocomplete="off">
+ <div class="select" role="group" aria-label="选择服务">
+ ${services2.map((s, i) => `<button type="button" data-pick="${s.id}" aria-pressed="${!i}"><svg viewBox="0 0 52 52" aria-hidden="true">${badges[i]}</svg><span><b>${s.group}</b><small>${s.name}</small></span></button>`).join("")}</div>
+ <div class="fields">
+ <label>项目名称<input id="title" maxlength="96" required></label>
+ <div class="twocols"><label><span id="unit">数量</span><input id="count" type="number" inputmode="numeric" min="1" max="99" required></label>
+ <label>委托预算（元）<input id="total" inputmode="decimal" maxlength="9" required><small id="unitPrice"></small></label></div>
+ <label class="scope">交付要求<textarea id="scope" maxlength="800" required></textarea></label>
+ <div class="cols"><label>交付日期<input type="date" id="due" required></label><label>约定付款日<input type="date" id="payDue" required></label></div>
+ </div>
+ <div class="action"><small>标题和要求保留在本页，服务、数量、日期和金额用于临时计算。</small>
+ <button type="button" class="text" id="printDraft">打印需求单</button><button type="button" class="btn light" id="exportDraft">导出文本</button><button class="btn dark" type="submit">体验发单 <i>→</i></button></div>
+ </form>
+ <div id="progress" hidden aria-live="polite"><div class="details">
+ <div class="job"><div class="split"><h3 id="job"></h3><span class="pill" id="status"></span></div>
+ <small id="partner"></small><p id="jobScope"></p><strong id="jobPrice" class="big"></strong><small id="jobDue"></small>
+ <hr><div class="split"><span id="role" class="pill"></span><small>当前体验身份</small></div>
+ <h3 id="prompt"></h3><p id="advice"></p>
+ <div class="action">
+ <button class="btn dark" data-act="accept" data-when="invited">接受委托</button>
+ <button class="btn dark" data-act="acceptQuote" data-when="quoted">接受新报价</button>
+ <button class="btn light" data-act="rejectQuote" data-when="quoted">退回报价</button>
+ <button class="btn dark" data-act="deliver" data-when="accepted revision">提交示例成果</button>
+ <button class="btn dark" data-act="approve" data-when="delivered">确认验收</button>
+ <button class="btn light" data-act="revise" id="revise" data-when="delivered">请对方修改</button>
+ <button class="btn dark" id="exportOrder" data-when="approved">导出协作记录</button>
+ <button class="btn light" id="print" data-when="approved">打印</button></div>
+ <details id="negotiate"><summary>提出新报价</summary><label>调整后总价（元）<input id="counter" inputmode="decimal" maxlength="9"></label><div class="action"><button class="btn light" data-act="quote">提交报价</button></div></details>
+ </div>
+ <div><div class="split"><h3>协作进度</h3><button class="text" id="again">重新编辑</button></div>
+ <ol id="track"></ol></div></div></div><p id="notice" role="status"></p>
+ </section>
+ <section id="contact" class="info">
+ <div><h3>如何正式加入</h3><p>${route}</p>
+ <div class="group"><a href="/ledger/access/">登录工作台 ↗</a><a href="/ledger/guide/#network">使用指南 ↗</a><a href="https://biin-setup.bzhome.site/" rel="noreferrer">部署教程 ↗</a></div></div>
+ <div><h3>开通与售后</h3><p>申请开通、订单查询、开票或退款咨询，请联系 <a href="mailto:${support}">${support}</a>。如已下单，请附订单号，勿发送密码或证件。</p><p>投诉或退款申请由运营方核对订单与开通记录，通过邮件反馈处理结果。有异议可回复原邮件申请复核。</p>
+ <p>开发运营、销售及开票　${provider}<br>网站备案及微信支付商户　${merchant2}</p></div></section>
+ </main><footer><div>© 柏应 BIIN　<a href="https://beian.miit.gov.cn/" rel="noreferrer">浙ICP备2024083904号-3</a></div>
+ <div class="group"><a href="https://www.biin.work/">柏应官网</a><a href="https://www.biin.work/privacy.html">隐私说明</a><a href="#top">回到顶部 ↑</a></div></footer>
+ <section id="paper" aria-label="打印内容"></section><dialog aria-labelledby="quoteTitle" id="quote"><div class="dialog"><div class="split"><h2 id="quoteTitle">核对入网方案</h2><button id="close" aria-label="关闭">×</button></div>
+ <p id="quoteStatus" role="status"></p>
+ <div id="offer" hidden><dl><div><dt>服务项目</dt><dd>柏应协作网络</dd></div><div><dt>工作室数量</dt><dd>1 家</dd></div>
+ <div><dt>使用期限</dt><dd id="term"></dd></div><div><dt>网页服务费</dt><dd id="quotePrice" class="big"></dd></div></dl>
+ <p>自开通起计算服务期，单次购买。项目委托费另行约定。</p><p id="route">${route}</p>
+ <small>销售开票　${provider}<br>微信支付商户　${merchant2}</small>
+ <div class="action"><button id="quoteDownload" class="btn light">下载核价单</button><a class="btn dark" id="ask" href="mailto:${support}">联系开通 ↗</a></div>
+ <small>本次仅核价，不创建订单、不扣款。<a href="/ledger/access/">已有工作台账号？登录 ↗</a></small></div>
+ </div></dialog><script nonce="${nonce2}">(${studio.toString()})(${params});</script></body></html>`;
+}
+
+// network/experience.mjs
+var path2 = "/ledger/experience/";
 var site = "https://biin.work";
+var mail = "liutong@foomym.com";
+var services = [
+  ["graphic", "平面设计", "主视觉海报", "张", 16e4, "交付两种尺寸的宣传海报和可编辑源文件。", "栖野设计", "版式、字形与印刷色彩"],
+  ["motion", "动态影像", "产品短片剪辑", "条", 28e4, "交付 30 秒横版成片和竖版适配文件。", "映川影像", "选镜、节奏与画面衔接"],
+  ["sound", "声音制作", "品牌声音设计", "条", 12e4, "交付 15 秒混音成品与分轨音频。", "听海声音", "声音标识与动态混音"]
+].map(([id2, group, name, unit, priceCents, scope, partner, review]) => ({ id: id2, group, name, unit, priceCents, scope, partner, review }));
+var bad = () => fail4("请重新核对体验单。", 400);
+function fields(row, allowed) {
+  obj2(row);
+  if (Object.keys(row).some((k) => !allowed.includes(k))) bad();
+}
+function publicRates(cfg) {
+  const publish = cfg.mode === "paid" || cfg.mode === "invite" && cfg.publishOffers === true;
+  const offers = publish ? cfg.plans.map(({ id: id2, title, months, amountCents }) => ({ id: id2, title, months, amountCents })) : [];
+  return { mode: cfg.mode, revision: cfg.revision, offers, support: mail };
+}
+function trialOrder(input, rules) {
+  fields(input, ["service", "quantity", "due", "payDue", "steps", "amountCents", "counterCents"]);
+  const { service, quantity, due, payDue, steps, amountCents, counterCents } = input;
+  const item = services.find((v) => v.id === service);
+  if (!item || !Array.isArray(steps) || steps.length > 12) bad();
+  if (steps.filter((v) => v === "quote").length > 1 || steps.filter((v) => v === "deliver").length > 4 || steps.includes("quote") !== Object.hasOwn(input, "counterCents") || counterCents === amountCents) bad();
+  const qty = number3(quantity, "数量", 1, 99);
+  const total = number3(amountCents, "委托金额", 1, 99999999);
+  const requestId = "trialworkspace01", code = "100001", supplier = "100002";
+  const data = clean("order", {
+    to: supplier,
+    requestId,
+    title: item.name,
+    scope: item.scope,
+    profileVersion: 1,
+    lines: [{ id: service, qty }],
+    amountCents: total,
+    due,
+    payDue
+  });
+  const profile = { name: item.partner, available: true, version: 1, services: [item] };
+  let order = rules.makeOrder(code, { name: "我的工作室" }, profile, data);
+  for (const next of steps) {
+    if (!["quote", "acceptQuote", "rejectQuote", "accept", "deliver", "revise", "approve"].includes(next)) bad();
+    const provider = ["quote", "accept", "deliver"].includes(next);
+    const action = clean("action", {
+      id: order.id,
+      version: order.version,
+      action: next,
+      requestId,
+      ...next === "quote" ? { amountCents: number3(counterCents, "调整报价", 1, 99999999), note: "根据交付要求调整报价" } : {},
+      ...next === "deliver" ? { url: site + path2, note: order.status === "revision" ? "已按反馈修改，请复核。" : "首版已交付，请验收。" } : {},
+      ...next === "revise" ? { note: "请调整" + item.review + "，再提交一版。" } : {}
+    });
+    order = rules.advance(order, action, provider ? supplier : code);
+  }
+  return {
+    status: order.status,
+    amountCents: order.amountCents,
+    counterCents: order.quote?.amountCents,
+    versions: order.deliveries.length,
+    events: order.events.map((e) => ({ by: e.by === code ? "委托方" : "接单方", note: e.note }))
+  };
+}
+function createExperience(config, rules) {
+  return async function experience(req, res) {
+    if (req.url !== path2 || req.headers.cookie || req.headers.authorization || req.socket.remoteAddress !== "127.0.0.1" || !isIP2(req.headers["x-biin-browser-ip"] || "")) fail4("页面不存在。", 404);
+    const nonce2 = randomBytes3(16).toString("hex");
+    const send = (type, value) => {
+      const data = Buffer.from(value);
+      res.writeHead(200, {
+        "content-type": type + "; charset=utf-8",
+        "content-length": data.length,
+        "cache-control": "private, no-store",
+        "referrer-policy": "no-referrer",
+        "x-frame-options": "DENY",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'; img-src 'self' data:; connect-src 'self'; style-src 'nonce-" + nonce2 + "'; script-src 'nonce-" + nonce2 + "'"
+      });
+      res.end(req.method === "HEAD" ? void 0 : data);
+    };
+    if (req.method === "GET" || req.method === "HEAD") {
+      return send("text/html", renderTrial(publicRates(config()), services, nonce2));
+    }
+    if (req.method !== "POST" || req.headers.origin !== site || req.headers["content-type"] !== "application/json") fail4("请在柏应网站体验。", 403);
+    let n = 0;
+    const chunks = [];
+    for await (const part of req) {
+      n += part.length;
+      if (n > 768) fail4("内容太长。", 413);
+      chunks.push(part);
+    }
+    let body;
+    try {
+      body = obj2(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    } catch {
+      bad();
+    }
+    if (Object.hasOwn(body, "plan")) {
+      fields(body, ["plan", "revision"]);
+      const rates2 = publicRates(config()), plan = rates2.offers.find((p) => p.id === body.plan);
+      if (!plan || rates2.revision !== body.revision) fail4("服务方案已更新，请刷新页面重新核对。", 409);
+      return send("application/json", JSON.stringify({ plan, mode: rates2.mode }));
+    }
+    return send("application/json", JSON.stringify(trialOrder(body, rules)));
+  };
+}
+
+// network/wechat-cashier.mjs
+import { randomBytes as randomBytes4 } from "node:crypto";
+import { isIP as isIP3 } from "node:net";
+import { fail as fail5 } from "./protocol.mjs";
+var path3 = "/payments/wechat/checkout/";
+var site2 = "https://biin.work";
 var h5Link = /^https:\/\/wx\.tenpay\.com\/cgi-bin\/mmpayweb-bin\/checkmweb\?[^#\s]+$/;
-var escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-var money = (cents) => "¥" + (cents / 100).toFixed(2);
+var escape2 = (value) => String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var money2 = (cents) => "¥" + (cents / 100).toFixed(2);
 var mobile = (ua) => /iPhone|iPod|Android.+Mobile/i.test(ua) && !/MicroMessenger|BIINMobile|ArkWeb|; wv\)|Weibo|QQ\/|Electron/i.test(ua);
 function browser() {
   const ticket = location.hash.slice(1);
@@ -1100,39 +1825,39 @@ function browser() {
     };
   }).catch(retry);
 }
-function page({ mode, plans, support }, nonce2, enabled) {
-  const rates2 = mode === "paid" ? plans.map((p) => "<li><span>" + escape(p.title) + " · " + p.months + " 个月</span><b>" + money(p.amountCents) + "</b></li>").join("") : "";
-  const help = escape(support?.email || "liutong@foomym.com");
-  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>柏应协作网络 · 微信支付</title><style nonce="' + nonce2 + '">*{box-sizing:border-box}body{margin:0;padding:7vh 18px;font:16px/1.7 system-ui,sans-serif;color:#172c50;background:linear-gradient(140deg,#eaeaff,#e5f6fb) fixed}main{max-width:490px;margin:auto}header{font-size:18px;font-weight:700;color:#3f51b5;margin:0 0 22px}section{padding:24px;border-radius:24px;background:#fff;box-shadow:0 10px 50px #35446b0d}h1{font-size:24px;line-height:1.4;margin:0 0 10px}p,footer{color:#425574;font-size:15px}ul{padding:0}li{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #e1e6ee}b{white-space:nowrap}button{font:inherit;border:0;background:#384dbb;color:white;width:100%;border-radius:14px;padding:14px;cursor:pointer}button:disabled{opacity:.55}a{color:#3049b0}footer{margin:22px 4px}strong{display:block;font-size:32px;overflow-wrap:anywhere}small{color:#53658a}</style><main><header>BIIN　柏应</header><section id="offer"><h1>柏应协作网络</h1><p>展示作品与报价，寻找制作伙伴，跟进委托、交付与验收。独立管理工作室业务无需入网。</p>' + (rates2 ? "<ul>" + rates2 + "</ul><p>以上为当前网页实付价。工作台管理员申请并通过审核后可选购，到期不自动续费。</p>" : "<p>" + (mode === "free" ? "目前可免费申请加入。" : "当前仅限邀请加入。") + "</p>") + "<p>" + (enabled ? "请在自己的工作台打开「协作网络」，确认订单后再到这里付款。" : "手机网页微信支付暂未开放。") + '</p><a href="https://www.biin.work/#payment">了解协作服务</a>　<a href="/ledger/access/">工作台登录</a></section><section id="bill" hidden><h1 id="title">核对订单</h1><strong id="price"></strong><small id="order"></small><p id="hint" role="status">请在手机系统浏览器内打开。</p><button id="pay" hidden>前往微信支付</button></section><footer>咨询、投诉或退款申请请发邮件至 <a href="mailto:' + help + '">' + help + '</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main><script nonce="' + nonce2 + '">(' + browser.toString() + ")()</script></html>";
+function page({ mode, plans, support, publishOffers }, nonce2, enabled) {
+  const rates2 = mode === "paid" || mode === "invite" && publishOffers === true ? plans.map((p) => "<li><span>" + escape2(p.title) + " · " + p.months + " 个月</span><b>" + money2(p.amountCents) + "</b></li>").join("") : "";
+  const help = escape2(support?.email || "liutong@foomym.com");
+  return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>柏应协作网络 · 微信支付</title><style nonce="' + nonce2 + '">*{box-sizing:border-box}body{margin:0;padding:7vh 18px;font:16px/1.7 system-ui,sans-serif;color:#172c50;background:linear-gradient(140deg,#eaeaff,#e5f6fb) fixed}main{max-width:490px;margin:auto}header{font-size:18px;font-weight:700;color:#3f51b5;margin:0 0 22px}section{padding:24px;border-radius:24px;background:#fff;box-shadow:0 10px 50px #35446b0d}h1{font-size:24px;line-height:1.4;margin:0 0 10px}p,footer{color:#425574;font-size:15px}ul{padding:0}li{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #e1e6ee}b{white-space:nowrap}button{font:inherit;border:0;background:#384dbb;color:white;width:100%;border-radius:14px;padding:14px;cursor:pointer}button:disabled{opacity:.55}a{color:#3049b0}footer{margin:22px 4px}strong{display:block;font-size:32px;overflow-wrap:anywhere}small{color:#53658a}</style><main><header>BIIN　柏应</header><section id="offer"><h1>柏应协作网络</h1><p>展示作品与报价，寻找制作伙伴，跟进委托、交付与验收。独立管理工作室业务无需入网。</p>' + (rates2 ? "<ul>" + rates2 + "</ul><p>以上为网页入网服务费，不包含项目委托款。" + (mode === "invite" ? "当前凭邀请开通。" : "工作台管理员申请并通过审核后可选购，到期不自动续费。") + "</p>" : "<p>" + (mode === "free" ? "目前可免费申请加入。" : "当前仅限邀请加入。") + "</p>") + "<p>" + (enabled ? "请在自己的工作台打开「协作网络」，确认订单后再到这里付款。" : "手机网页微信支付暂未开放。") + '</p><a href="/ledger/experience/">在线体验与核价</a>　<a href="https://www.biin.work/#payment">了解协作服务</a>　<a href="/ledger/access/">工作台登录</a></section><section id="bill" hidden><h1 id="title">核对订单</h1><strong id="price"></strong><small id="order"></small><p id="hint" role="status">请在手机系统浏览器内打开。</p><button id="pay" hidden>前往微信支付</button></section><footer>开发运营、销售及开票由杭州推拉摇移文化传媒有限公司负责。网站备案及微信支付商户为福毛养猫（杭州）科技有限公司。<br>咨询、投诉或退款申请请发邮件至 <a href="mailto:' + help + '">' + help + '</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main><script nonce="' + nonce2 + '">(' + browser.toString() + ")()</script></html>";
 }
 function createWechatCashier({ origin, checkout, available, read, gateway, run, config }) {
-  const ready = origin === "https://hub-biin.bzhome.site:9443" && !!isIP2(process.env.BIIN_WECHAT_H5_RELAY_IP || "") || /^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(origin);
+  const ready = origin === "https://hub-biin.bzhome.site:9443" && !!isIP3(process.env.BIIN_WECHAT_H5_RELAY_IP || "") || /^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(origin);
   const tickets = /* @__PURE__ */ new Map(), inFlight = /* @__PURE__ */ new Set();
   const enabled = () => ready && available("h5").includes("wechat");
   function open(order) {
-    if (!enabled() || !order.wechatH5 || order.platform !== "web" || order.channel !== "wechat") fail4("手机网页微信支付暂未开放。", 409);
+    if (!enabled() || !order.wechatH5 || order.platform !== "web" || order.channel !== "wechat") fail5("手机网页微信支付暂未开放。", 409);
     const now = Date.now();
-    if (!(order.expiresAt > now + 6e4)) fail4("付款时间不足，请先查询原订单。", 409);
+    if (!(order.expiresAt > now + 6e4)) fail5("付款时间不足，请先查询原订单。", 409);
     for (const [key, t] of tickets) if (t.expires <= now || t.id === order.id) tickets.delete(key);
-    if (tickets.size >= 4096) fail4("请稍后继续原订单。", 429);
-    const ticket = randomBytes3(32).toString("base64url");
+    if (tickets.size >= 4096) fail5("请稍后继续原订单。", 429);
+    const ticket = randomBytes4(32).toString("base64url");
     tickets.set(ticket, { id: order.id, expires: Math.min(now + 3e5, order.expiresAt) });
-    return { cashierUrl: site + path2 + "#" + ticket };
+    return { cashierUrl: site2 + path3 + "#" + ticket };
   }
   function lookup(ticket) {
     const t = tickets.get(ticket);
-    if (!t || t.expires <= Date.now() || !enabled()) fail4("请在原工作台重新核对订单。", 409);
+    if (!t || t.expires <= Date.now() || !enabled()) fail5("请在原工作台重新核对订单。", 409);
     const row = checkout(t.id);
-    if (!row || row.channel !== "wechat" || row.status !== "ordered") fail4("请核对原订单。", 409);
+    if (!row || row.channel !== "wechat" || row.status !== "ordered") fail5("请核对原订单。", 409);
     const order = JSON.parse(row.metadata);
-    if (order.id !== t.id || order.channel !== "wechat" || order.platform !== "web" || order.wechatH5 !== true || !(order.expiresAt > Date.now())) fail4("请核对原订单。", 409);
+    if (order.id !== t.id || order.channel !== "wechat" || order.platform !== "web" || order.wechatH5 !== true || !(order.expiresAt > Date.now())) fail5("请核对原订单。", 409);
     return { order, row };
   }
   async function prepare(ticket, payerClientIp) {
     const { order, row } = lookup(ticket);
-    if (!isIP2(payerClientIp) || inFlight.has(order.id)) fail4("请重新核对订单。", 409);
+    if (!isIP3(payerClientIp) || inFlight.has(order.id)) fail5("请重新核对订单。", 409);
     wxSceneInfo(payerClientIp);
-    if (!(order.expiresAt > Date.now() + 6e4)) fail4("请重新核对订单。", 409);
+    if (!(order.expiresAt > Date.now() + 6e4)) fail5("请重新核对订单。", 409);
     tickets.delete(ticket);
     inFlight.add(order.id);
     try {
@@ -1142,17 +1867,17 @@ function createWechatCashier({ origin, checkout, available, read, gateway, run, 
         JSON.stringify({ ...order, wechatStarted: true }),
         order.id,
         row.metadata
-      ).changes) fail4("请核对原订单。", 409);
+      ).changes) fail5("请核对原订单。", 409);
       const { h5Url } = await gateway.createPayment({ ...order, payerClientIp }, credentials);
-      if (!enabled() || checkout(order.id)?.status !== "ordered" || order.expiresAt <= Date.now() || !h5Link.test(h5Url)) fail4("请核对原订单。", 409);
+      if (!enabled() || checkout(order.id)?.status !== "ordered" || order.expiresAt <= Date.now() || !h5Link.test(h5Url)) fail5("请核对原订单。", 409);
       return { h5Url };
     } finally {
       inFlight.delete(order.id);
     }
   }
   async function handle(req, res) {
-    if (!ready || req.url !== path2 || req.headers.cookie || req.headers.authorization || req.socket.remoteAddress !== "127.0.0.1") fail4("请在工作台内操作。", 404);
-    const nonce2 = randomBytes3(16).toString("hex");
+    if (!ready || req.url !== path3 || req.headers.cookie || req.headers.authorization || req.socket.remoteAddress !== "127.0.0.1") fail5("请在工作台内操作。", 404);
+    const nonce2 = randomBytes4(16).toString("hex");
     const send = (type, content) => {
       res.writeHead(200, {
         "content-type": type + "; charset=utf-8",
@@ -1166,22 +1891,22 @@ function createWechatCashier({ origin, checkout, available, read, gateway, run, 
     };
     if (req.method === "GET") return send("text/html", page(config(), nonce2, enabled()));
     const ip = req.headers["x-biin-browser-ip"];
-    if (req.method !== "POST" || req.headers.origin !== site || req.headers["content-type"] !== "application/json" || !isIP2(ip || "") || !mobile(req.headers["user-agent"] || "")) fail4("请使用手机系统浏览器。", 403);
+    if (req.method !== "POST" || req.headers.origin !== site2 || req.headers["content-type"] !== "application/json" || !isIP3(ip || "") || !mobile(req.headers["user-agent"] || "")) fail5("请使用手机系统浏览器。", 403);
     let raw = "";
     for await (const chunk of req) {
       raw += chunk;
-      if (raw.length > 256) fail4("请求过长。", 413);
+      if (raw.length > 256) fail5("请求过长。", 413);
     }
     let body;
     try {
       body = JSON.parse(raw);
     } catch {
     }
-    if (typeof body?.ticket !== "string" || !/^[-_a-zA-Z0-9]{43}$/.test(body.ticket) || !["inspect", "prepare"].includes(body.action)) fail4("请核对订单。", 400);
+    if (typeof body?.ticket !== "string" || !/^[-_a-zA-Z0-9]{43}$/.test(body.ticket) || !["inspect", "prepare"].includes(body.action)) fail5("请核对订单。", 400);
     const { order } = lookup(body.ticket);
     const result = body.action === "prepare" ? await prepare(body.ticket, ip) : {
       title: order.kind === "credits" ? "柏应服务点 · " + order.points + " 点" : "协作网络 · " + order.months + " 个月",
-      amount: money(order.amountCents),
+      amount: money2(order.amountCents),
       suffix: order.id.slice(-8)
     };
     send("application/json", JSON.stringify(result));
@@ -1190,8 +1915,8 @@ function createWechatCashier({ origin, checkout, available, read, gateway, run, 
 }
 
 // network/billing.mjs
-import { randomBytes as randomBytes4 } from "node:crypto";
-import { fail as fail5, obj as obj2, str as str2, list, number as number3, memberCode as memberCode2 } from "./protocol.mjs";
+import { randomBytes as randomBytes5 } from "node:crypto";
+import { fail as fail6, obj as obj3, str as str2, list, number as number4, memberCode as memberCode2 } from "./protocol.mjs";
 var stores = ["apple", "huawei"];
 var prices = ["search", "fuzzy", "identity", "verify", "risk"];
 var labels = { search: "企业工商信息", fuzzy: "企业模糊搜索", identity: "客户身份识别", verify: "企业信息核验", risk: "综合风险排查", doubao: "豆包助手" };
@@ -1204,8 +1929,8 @@ var initial = {
   fees: { android: null, ios: null, harmony: null },
   plans: [1e3, 5e3, 1e4].map((points) => ({ id: "points-" + points, title: points + " 服务点", points, apple: "", huawei: "", appleCents: 0, huaweiCents: 0 }))
 };
-var newId = () => randomBytes4(16).toString("hex");
-var conflict = (message) => fail5(message, 409);
+var newId = () => randomBytes5(16).toString("hex");
+var conflict = (message) => fail6(message, 409);
 var ceiling = (a, b) => Math.ceil(a / b);
 var sandbox = process.env.BIIN_STORE_SANDBOX === "1";
 function rates(cfg) {
@@ -1219,35 +1944,35 @@ function mobilePrice(cents, fee) {
 function parse(body, previous) {
   if (body.revision !== previous.revision) conflict("服务单价已更新，请刷新后核对。");
   const { enabled, doubaoPaid = previous.doubaoPaid } = body;
-  if (typeof doubaoPaid !== "boolean") fail5("请核对豆包收费方式。");
-  if (typeof enabled !== "boolean") fail5("请核对收费方式。");
+  if (typeof doubaoPaid !== "boolean") fail6("请核对豆包收费方式。");
+  if (typeof enabled !== "boolean") fail6("请核对收费方式。");
   const costs = {}, fees = {};
-  for (const k of prices) costs[k] = obj2(body.costs)[k] === null ? null : number3(body.costs[k], labels[k] + "成本", 1, 1e7);
-  for (const k of ["ios", "harmony", "android"]) fees[k] = obj2(body.fees)[k] === null ? null : number3(body.fees[k], "渠道费率", 0, 6e3);
+  for (const k of prices) costs[k] = obj3(body.costs)[k] === null ? null : number4(body.costs[k], labels[k] + "成本", 1, 1e7);
+  for (const k of ["ios", "harmony", "android"]) fees[k] = obj3(body.fees)[k] === null ? null : number4(body.fees[k], "渠道费率", 0, 6e3);
   const ids = /* @__PURE__ */ new Set();
   const plans = list(body.plans, 12, 1).map((p) => {
-    const id2 = str2(obj2(p).id, "套餐编号", 32), points = number3(p.points, "服务点", 100, 1e6);
-    if (!/^[a-z0-9_-]+$/i.test(id2) || ids.has(id2) || points % 100) fail5("请核对套餐编号，点数须为 100 的倍数。");
+    const id2 = str2(obj3(p).id, "套餐编号", 32), points = number4(p.points, "服务点", 100, 1e6);
+    if (!/^[a-z0-9_-]+$/i.test(id2) || ids.has(id2) || points % 100) fail6("请核对套餐编号，点数须为 100 的倍数。");
     ids.add(id2);
     const plan = { id: id2, points, title: str2(p.title, "套餐名称", 30) };
     for (const k of stores) {
       const sku = str2(p[k] ?? "", "商店商品编号", 128, false);
-      if (sku && !/^[a-zA-Z0-9._-]+$/.test(sku)) fail5("请核对商店商品编号。");
-      const cents = number3(p[k + "Cents"] ?? 0, "商店实价", 0, 9999999);
+      if (sku && !/^[a-zA-Z0-9._-]+$/.test(sku)) fail6("请核对商店商品编号。");
+      const cents = number4(p[k + "Cents"] ?? 0, "商店实价", 0, 9999999);
       const minimum = mobilePrice(points, k === "apple" ? fees.ios : fees.harmony);
-      if (sku && (!minimum || cents < minimum)) fail5("请配置渠道费率并按商店实际售价填入，不能低于含佣金和加价的价格。");
+      if (sku && (!minimum || cents < minimum)) fail6("请配置渠道费率并按商店实际售价填入，不能低于含佣金和加价的价格。");
       plan[k] = sku;
       plan[k + "Cents"] = cents;
     }
     return plan;
   });
-  if (enabled && !doubaoPaid && !Object.values(costs).some(Boolean)) fail5("请至少设置一个收费项目的价格。");
-  return { enabled, revision: previous.revision + 1, doubaoPaid, costs, fees, plans, doubao: number3(body.doubao, "单次豆包点数", 1, 1e6) };
+  if (enabled && !doubaoPaid && !Object.values(costs).some(Boolean)) fail6("请至少设置一个收费项目的价格。");
+  return { enabled, revision: previous.revision + 1, doubaoPaid, costs, fees, plans, doubao: number4(body.doubao, "单次豆包点数", 1, 1e6) };
 }
 function validateIds(a, b) {
   for (const k of stores) {
     const ids = [...a, ...b].map((p) => p[k]).filter(Boolean);
-    if (ids.length !== new Set(ids).size) fail5("会员和服务点须分别使用不同的商店商品编号。");
+    if (ids.length !== new Set(ids).size) fail6("会员和服务点须分别使用不同的商店商品编号。");
   }
 }
 var schema3 = `
@@ -1276,7 +2001,7 @@ var ownerJoin = ` FROM by_checkout o LEFT JOIN by_credit c ON c.id=o.id
 var orderSelect = `SELECT o.id,o.created,o.channel,o.txn,o.metadata,o.status,
  COALESCE(c.code,e.code,'') code, COALESCE(json_extract(m.profile,'$.name'),e.name,'') name,
  i.status invoiceStatus, i.number invoiceNumber, i.note invoiceNote ` + ownerJoin;
-var pageIndex = (x) => number3(x ?? 0, "页码", 0, 1e7);
+var pageIndex = (x) => number4(x ?? 0, "页码", 0, 1e7);
 var pageSize = 20;
 function createBilling({ db, run, get, all, commit, audit, config, read, seal, policies: policies2, available, checkout, exposed, startPayment, checkPayment }) {
   db.exec(schema3);
@@ -1335,7 +2060,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
     if (!s.enabled) conflict("企业服务计费尚未启用，请联系运营方。");
     if (!s.accepted) conflict("请主账号在「公司与设置 → 服务点与订单」确认当前服务单价。");
     const points = s.rates[k];
-    if (s.balance < points) fail5("本次需 " + points + " 点，余额不足。请主账号打开「服务点与订单」核对。", 402);
+    if (s.balance < points) fail6("本次需 " + points + " 点，余额不足。请主账号打开「服务点与订单」核对。", 402);
     const id2 = newId();
     run("INSERT INTO by_hold VALUES(?,?,?,?,?,?)", id2, code, Date.now(), labels[k], points, s.revision);
     return id2;
@@ -1418,10 +2143,10 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
   }
   function invoice(code, body) {
     const id2 = str2(body.orderId, "订单号", 32), r = get(orderSelect + " WHERE o.id=? AND m.code=?", id2, code);
-    if (!r || r.status !== "paid" || !["wechat", "alipay"].includes(r.channel) || body.confirmed !== true) fail5("请核对已支付的本工作室订单。", 403);
+    if (!r || r.status !== "paid" || !["wechat", "alipay"].includes(r.channel) || body.confirmed !== true) fail6("请核对已支付的本工作室订单。", 403);
     if (r.invoiceStatus && r.invoiceStatus !== "returned") conflict("该订单已有开票记录。");
     const title = str2(body.title, "抬头", 120), taxId = str2(body.taxId ?? "", "税号", 18, false).toUpperCase(), email = str2(body.email, "收票邮箱", 140);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || taxId && !/^[A-Z0-9]{18}$/.test(taxId) || /[\r\n]/.test(title)) fail5("请核对发票抬头、税号和邮箱。");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || taxId && !/^[A-Z0-9]{18}$/.test(taxId) || /[\r\n]/.test(title)) fail6("请核对发票抬头、税号和邮箱。");
     run("INSERT OR REPLACE INTO by_invoice VALUES(?,?,?,'requested',NULL,NULL)", id2, Date.now(), seal({ title, taxId, email }));
     audit(code, "invoice.request", { id: id2, channel: r.channel });
   }
@@ -1434,12 +2159,12 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
       windowStart = minute;
     }
     const attempts = paymentAttempts.get(code) || 0;
-    if (attempts >= 30) fail5("付款核对过于频繁，请稍后查看原订单。", 429);
+    if (attempts >= 30) fail6("付款核对过于频繁，请稍后查看原订单。", 429);
     paymentAttempts.set(code, attempts + 1);
   }
   async function order(code, body, stillMember) {
     const { platform, channel, planId, revision, requestId, wechatH5 } = body;
-    if (body.confirmed !== true || typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{16,64}$/.test(requestId)) fail5("请确认充值并使用有效请求编号。");
+    if (body.confirmed !== true || typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{16,64}$/.test(requestId)) fail6("请确认充值并使用有效请求编号。");
     const row = commit(() => {
       const existing = get("SELECT id FROM by_credit WHERE code=? AND request=?", code, requestId) || get("SELECT id FROM by_credit_retry WHERE code=? AND request=?", code, requestId);
       const current2 = pending2(code);
@@ -1496,10 +2221,10 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
   async function verify2(code, body, stillMember, expected) {
     const id2 = str2(body.orderId, "订单号", 32);
     const row = get("SELECT o.* FROM by_credit c JOIN by_checkout o ON o.id=c.id WHERE c.code=? AND c.id=?", code, id2);
-    if (!row) fail5("找不到该工作室的充值订单。", 404);
-    const o = JSON.parse(row.metadata), proof = obj2(body.proof ?? {});
+    if (!row) fail6("找不到该工作室的充值订单。", 404);
+    const o = JSON.parse(row.metadata), proof = obj3(body.proof ?? {});
     if (o.platform !== body.platform) conflict("请从原平台核对订单。");
-    if (o.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail5("请从 App Store 恢复购买记录。");
+    if (o.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail6("请从 App Store 恢复购买记录。");
     if (o.channel === "huawei") for (const k of ["purchaseOrderId", "purchaseToken"]) str2(proof[k], "华为购买凭据", 256);
     function paid(r) {
       if (o.channel === "apple" && proof.transactionId !== r.txn || o.channel === "huawei" && proof.purchaseOrderId !== r.txn)
@@ -1531,9 +2256,9 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
     });
   }
   async function serve(code, body, stillMember) {
-    const { action, platform } = obj2(body);
-    if (typeof platform !== "string" || !Object.hasOwn(policies2, platform)) fail5("请使用支持的客户端。");
-    if (body.wechatH5 !== void 0 && (typeof body.wechatH5 !== "boolean" || body.wechatH5 && platform !== "web")) fail5("请核对微信收款场景。");
+    const { action, platform } = obj3(body);
+    if (typeof platform !== "string" || !Object.hasOwn(policies2, platform)) fail6("请使用支持的客户端。");
+    if (body.wechatH5 !== void 0 && (typeof body.wechatH5 !== "boolean" || body.wechatH5 && platform !== "web")) fail6("请核对微信收款场景。");
     stillMember();
     if (action !== "status" && body.expectedCode !== code) conflict("请重新核对工作室身份。");
     if (action === "order" || action === "verify") limitPayment(code);
@@ -1550,7 +2275,7 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
     return commit(() => {
       if (action === "accept") accept(code, body);
       else if (action === "invoice") invoice(code, body);
-      else if (action !== "status") fail5("未知服务点操作。");
+      else if (action !== "status") fail6("未知服务点操作。");
       return status(code, body);
     });
   }
@@ -1584,13 +2309,13 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
         log("invoice.view", { id: id2 });
         return read(invoice2.details);
       }
-      if (body.confirmed !== true || typeof body.issued !== "boolean") fail5("请确认真实的渠道处理结果。");
+      if (body.confirmed !== true || typeof body.issued !== "boolean") fail6("请确认真实的渠道处理结果。");
       const status2 = body.issued ? "issued" : "returned", num = body.issued ? str2(body.number, "发票号码", 40) : "";
-      if (num && !/^[A-Za-z0-9-]{6,40}$/.test(num)) fail5("请核对渠道返回的发票号码。");
+      if (num && !/^[A-Za-z0-9-]{6,40}$/.test(num)) fail6("请核对渠道返回的发票号码。");
       const note = str2(body.note ?? "", "结果说明", 160, !body.issued);
       run("UPDATE by_invoice SET status=?,number=?,note=?,details=NULL WHERE id=?", status2, num, note, id2);
       log("invoice." + status2, { id: id2 });
-    } else if (!["billing", "serviceCenter"].includes(body.action)) fail5("未知账单操作。");
+    } else if (!["billing", "serviceCenter"].includes(body.action)) fail6("未知账单操作。");
     cleanup();
     const cfg = settings2();
     const studios = all(`SELECT m.code,json_extract(m.profile,'$.name') name,coalesce(w.free,0) free,
@@ -1612,23 +2337,23 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
 }
 
 // network/enrollment.mjs
-import { randomBytes as randomBytes5 } from "node:crypto";
+import { randomBytes as randomBytes6 } from "node:crypto";
 import fs2 from "node:fs";
-import path3 from "node:path";
+import path4 from "node:path";
 import { cloudSecretStorage as cloudSecretStorage2 } from "../cloud/secrets.mjs";
-import { obj as obj3, fail as fail6, str as str3, number as number4, list as list2 } from "./protocol.mjs";
+import { obj as obj4, fail as fail7, str as str3, number as number5, list as list2 } from "./protocol.mjs";
 var sandbox2 = process.env.BIIN_STORE_SANDBOX === "1";
 var policies = { web: ["wechat", "alipay"], android: ["wechat", "alipay"], ios: ["apple"], harmony: ["huawei"] };
 var wechatProducts = ["web", "android", "h5"];
 function validateWechatScenes(value) {
   const selected = Array.isArray(value) ? wechatProducts.filter((p) => value.includes(p)) : [];
-  if (!selected.length || selected.length !== value.length) fail6("请至少选择一个有效的微信收款场景，不能重复选择。");
+  if (!selected.length || selected.length !== value.length) fail7("请至少选择一个有效的微信收款场景，不能重复选择。");
   return selected;
 }
 var stores2 = ["apple", "huawei"];
 var channels2 = [...stores2, "wechat", "alipay"];
 var dayMs = 864e5;
-var id = () => randomBytes5(16).toString("hex");
+var id = () => randomBytes6(16).toString("hex");
 var initial2 = {
   mode: "invite",
   revision: 0,
@@ -1638,46 +2363,46 @@ var initial2 = {
 };
 function settings(body) {
   const { mode, ocr, support } = body;
-  if (!["free", "invite", "paid"].includes(mode) || typeof ocr !== "boolean") fail6("请核对开通方式。");
-  const email = str3(obj3(support).email, "客服邮箱", 140), feishu = str3(support.feishu || "", "飞书链接", 500, false);
-  if (!/^[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(email)) fail6("请填写有效的客服邮箱。");
+  if (!["free", "invite", "paid"].includes(mode) || typeof ocr !== "boolean") fail7("请核对开通方式。");
+  const email = str3(obj4(support).email, "客服邮箱", 140), feishu = str3(support.feishu || "", "飞书链接", 500, false);
+  if (!/^[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(email)) fail7("请填写有效的客服邮箱。");
   if (feishu) {
     let url;
     try {
       url = new URL(feishu);
     } catch {
     }
-    if (!url || url.username || url.password || url.protocol !== "https:" || !/(^|\.)feishu\.cn$/.test(url.hostname) || url.port || /\/bot\/|webhook/i.test(feishu)) fail6("请使用飞书公开联系链接，不能使用机器人密钥。");
+    if (!url || url.username || url.password || url.protocol !== "https:" || !/(^|\.)feishu\.cn$/.test(url.hostname) || url.port || /\/bot\/|webhook/i.test(feishu)) fail7("请使用飞书公开联系链接，不能使用机器人密钥。");
   }
   const ids = /* @__PURE__ */ new Set(), plans = list2(body.plans, 12, mode === "paid" ? 1 : 0).map((p) => {
-    const { id: id2, months, priceCents, discount } = obj3(p);
-    if (typeof id2 !== "string" || !/^[-_a-z0-9]{1,32}$/i.test(id2) || ids.has(id2)) fail6("方案编号重复或无效。");
+    const { id: id2, months, priceCents, discount } = obj4(p);
+    if (typeof id2 !== "string" || !/^[-_a-z0-9]{1,32}$/i.test(id2) || ids.has(id2)) fail7("方案编号重复或无效。");
     ids.add(id2);
-    number4(months, "方案月数", 1, 60);
-    number4(priceCents, "价格", 1, 9999999);
-    number4(discount, "实付比例", 1, 100);
+    number5(months, "方案月数", 1, 60);
+    number5(priceCents, "价格", 1, 9999999);
+    number5(discount, "实付比例", 1, 100);
     const amountCents = Math.round(priceCents * discount / 100);
-    if (!amountCents) fail6("折后价至少为 0.01 元。");
+    if (!amountCents) fail7("折后价至少为 0.01 元。");
     const plan = { id: id2, title: str3(p.title, "方案名称", 20), months, priceCents, amountCents, discount };
     for (const store of stores2) {
-      plan[store + "Cents"] = number4(p[store + "Cents"] ?? 0, "商店实价", 0, 9999999);
+      plan[store + "Cents"] = number5(p[store + "Cents"] ?? 0, "商店实价", 0, 9999999);
       plan[store] = str3(p[store] ?? "", "商店商品编号", 128, false);
-      if (plan[store] && !/^[a-zA-Z0-9._-]+$/.test(plan[store])) fail6("请核对商店商品编号。");
+      if (plan[store] && !/^[a-zA-Z0-9._-]+$/.test(plan[store])) fail7("请核对商店商品编号。");
     }
     return plan;
   });
   for (const k of stores2) {
     const used = plans.map((p) => p[k]).filter(Boolean);
-    if (new Set(used).size !== used.length) fail6("不同方案请绑定不同的商店商品。");
+    if (new Set(used).size !== used.length) fail7("不同方案请绑定不同的商店商品。");
   }
   return { mode, plans, ocr, support: { email, feishu } };
 }
 function document2(body) {
   const { consent, identityType, image } = body;
-  if (consent !== true || !["personal", "company"].includes(identityType)) fail6("请确认身份及资料用途。");
-  if (typeof image !== "string" || image.length > 2097200 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(image)) fail6("请使用 1.5 MB 以内的 JPG 或 PNG 证件图片。");
+  if (consent !== true || !["personal", "company"].includes(identityType)) fail7("请确认身份及资料用途。");
+  if (typeof image !== "string" || image.length > 2097200 || !/^data:image\/(jpeg|png);base64,[a-zA-Z0-9+/]+=*$/.test(image)) fail7("请使用 1.5 MB 以内的 JPG 或 PNG 证件图片。");
   const bytes = Buffer.from(image.split(",")[1], "base64");
-  if (bytes.length < 128 || bytes.length > 1572864 || !bytes.toString("hex", 0, 8).startsWith(image.startsWith("data:image/png") ? "89504e470d0a1a0a" : "ffd8ff")) fail6("无法读取证件图片。");
+  if (bytes.length < 128 || bytes.length > 1572864 || !bytes.toString("hex", 0, 8).startsWith(image.startsWith("data:image/png") ? "89504e470d0a1a0a" : "ffd8ff")) fail7("无法读取证件图片。");
   return image;
 }
 function until(start, months) {
@@ -1694,7 +2419,7 @@ CREATE TABLE IF NOT EXISTS by_enrollment(pub TEXT PRIMARY KEY,id TEXT UNIQUE,nam
 CREATE TABLE IF NOT EXISTS by_checkout(id TEXT PRIMARY KEY,pub TEXT,channel TEXT,metadata TEXT,credentials BLOB,txn TEXT,status TEXT,created INTEGER,UNIQUE(channel,txn));
 CREATE TABLE IF NOT EXISTS by_term(code TEXT PRIMARY KEY,until_ms INTEGER);
 CREATE TABLE IF NOT EXISTS by_ocr_meter(day INTEGER,pub TEXT,used INTEGER,PRIMARY KEY(day,pub));`;
-function createEnrollment({ db, run, get, all, origin, directory, commit, audit, providers, issue, snapshot, gateway = { validateGateway, createPayment, verifyPayment } }) {
+function createEnrollment({ db, run, get, all, origin, directory, commit, audit, providers, issue, snapshot, trialRules, gateway = { validateGateway, createPayment, verifyPayment } }) {
   db.exec(schema4);
   const config = () => JSON.parse(get("SELECT value FROM config WHERE key='admission'")?.value || "null") || initial2;
   const find = (pub) => get("SELECT * FROM by_enrollment WHERE pub=?", pub);
@@ -1724,10 +2449,10 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     return { id: id2, planId, amountCents, channel, productId, ...wechatH5 ? { wechatH5: true } : {}, ...points ? { points, title, revision } : {}, appAccountToken, developerPayload, platform, expiresAt, payload: { productId, appAccountToken, developerPayload, sandbox: sandbox2 } };
   };
   function vault() {
-    const file = path3.join(directory, "admission.secret");
+    const file = path4.join(directory, "admission.secret");
     if (!fs2.existsSync(file) && !get("SELECT 1 FROM by_channel LIMIT 1") && !get("SELECT 1 FROM by_enrollment WHERE evidence IS NOT NULL LIMIT 1"))
-      fs2.writeFileSync(file, randomBytes5(32).toString("hex"), { mode: 384, flag: "wx", flush: true });
-    if (!fs2.existsSync(file) || !fs2.lstatSync(file).isFile() || process.platform !== "win32" && fs2.statSync(file).mode & 63) fail6("请检查中台入网凭据文件及备份。", 409);
+      fs2.writeFileSync(file, randomBytes6(32).toString("hex"), { mode: 384, flag: "wx", flush: true });
+    if (!fs2.existsSync(file) || !fs2.lstatSync(file).isFile() || process.platform !== "win32" && fs2.statSync(file).mode & 63) fail7("请检查中台入网凭据文件及备份。", 409);
     return cloudSecretStorage2(fs2.readFileSync(file, "utf8"));
   }
   const seal = (x) => vault().encryptString(JSON.stringify(x));
@@ -1735,7 +2460,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     try {
       return JSON.parse(vault().decryptString(Buffer.from(x)));
     } catch {
-      fail6("中台无法读取受保护的资料，请核对备份。", 409);
+      fail7("中台无法读取受保护的资料，请核对备份。", 409);
     }
   }
   const canRecognize = () => !!get("SELECT 1 FROM by_providers WHERE name='doubao'");
@@ -1763,7 +2488,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       if (credit) {
         const stillMember = () => {
           if (active(row.pub) !== credit.code || get("SELECT suspended FROM by_permissions WHERE code=?", credit.code)?.suspended)
-            fail6("请核对原充值工作室状态。", 403);
+            fail7("请核对原充值工作室状态。", 403);
         };
         stillMember();
         return billing.verify(credit.code, body, stillMember, expected);
@@ -1793,14 +2518,16 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     const cfg = config();
     switch (body.action) {
       case "settings": {
-        if (body.revision !== cfg.revision) fail6("设置已更新，请刷新。", 409);
+        if (body.revision !== cfg.revision) fail7("设置已更新，请刷新。", 409);
         const next = settings(body);
+        if ("publishOffers" in body && typeof body.publishOffers !== "boolean") fail7("请核对是否公开方案。");
+        next.publishOffers = body.publishOffers ?? cfg.publishOffers === true;
         billing.validatePlans(next.plans);
-        if (next.ocr && !canRecognize()) fail6("请先在「服务与计费」配置豆包，或关闭自动识别。", 409);
+        if (next.ocr && !canRecognize()) fail7("请先在「服务与计费」配置豆包，或关闭自动识别。", 409);
         next.revision = cfg.revision + 1;
-        if (next.mode === "paid" && !available().length) fail6("请先配置并启用至少一种支付渠道。");
+        if (next.mode === "paid" && !available().length) fail7("请先配置并启用至少一种支付渠道。");
         run("INSERT OR REPLACE INTO config VALUES('admission',?)", JSON.stringify(next));
-        log("settings", { revision: next.revision, mode: next.mode });
+        log("settings", { revision: next.revision, mode: next.mode, publishOffers: next.publishOffers });
         break;
       }
       case "resolveNotification":
@@ -1808,23 +2535,23 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
         break;
       case "channel": {
         const { channel, enabled, credentials } = body;
-        if (!channels2.includes(channel) || typeof enabled !== "boolean") fail6("请核对渠道。");
+        if (!channels2.includes(channel) || typeof enabled !== "boolean") fail7("请核对渠道。");
         const scoped = Object.hasOwn(body, "wechatScenes");
-        if (scoped && channel !== "wechat") fail6("只有微信支付可以设置微信收款场景。");
+        if (scoped && channel !== "wechat") fail7("只有微信支付可以设置微信收款场景。");
         const scenes2 = scoped ? validateWechatScenes(body.wechatScenes) : null;
-        if (enabled && channel === "wechat" && (scenes2 ?? wechatScenes()).includes("h5") && !cashier.ready) fail6("请先配置微信 H5 收银台。", 409);
+        if (enabled && channel === "wechat" && (scenes2 ?? wechatScenes()).includes("h5") && !cashier.ready) fail7("请先配置微信 H5 收银台。", 409);
         let sealed;
         if (credentials) {
-          const cfg2 = { ...obj3(credentials) };
+          const cfg2 = { ...obj4(credentials) };
           if (production && !stores2.includes(channel)) cfg2.notifyUrl = notices.url(channel);
-          if (production && channel === "wechat" && !(typeof cfg2.apiV3Key === "string" && /^[a-zA-Z0-9]{32}$/.test(cfg2.apiV3Key))) fail6("请填写 32 位 APIv3 密钥。");
-          if (channel === "apple" && cfg2.appAppleId !== void 0 && !/^\d{1,16}$/.test(cfg2.appAppleId)) fail6("请核对 Apple 数字应用 ID。");
+          if (production && channel === "wechat" && !(typeof cfg2.apiV3Key === "string" && /^[a-zA-Z0-9]{32}$/.test(cfg2.apiV3Key))) fail7("请填写 32 位 APIv3 密钥。");
+          if (channel === "apple" && cfg2.appAppleId !== void 0 && !/^\d{1,16}$/.test(cfg2.appAppleId)) fail7("请核对 Apple 数字应用 ID。");
           gateway.validateGateway(channel, cfg2);
           sealed = seal(cfg2);
         }
         const save = () => {
           if (sealed) run("INSERT OR REPLACE INTO by_channel VALUES(?,?,?)", channel, +enabled, sealed);
-          else if (!run("UPDATE by_channel SET enabled=? WHERE channel=?", +enabled, channel).changes) fail6("请先保存商户信息。");
+          else if (!run("UPDATE by_channel SET enabled=? WHERE channel=?", +enabled, channel).changes) fail7("请先保存商户信息。");
           if (scenes2) run("INSERT OR REPLACE INTO config VALUES('wechat-scenes',?)", JSON.stringify(scenes2));
           log("channel", { channel, enabled, ...scenes2 ? { wechatScenes: scenes2 } : {} });
         };
@@ -1835,12 +2562,12 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       case "inspect":
       case "decide": {
         const row = get("SELECT * FROM by_enrollment WHERE id=? AND status='review'", str3(body.id, "申请编号", 32));
-        if (!row) fail6("申请已处理或过期。", 409);
+        if (!row) fail7("申请已处理或过期。", 409);
         if (body.action === "inspect") {
           log("inspect", { id: row.id });
           return { ...read(row.evidence), identityType: row.kind, name: row.name };
         }
-        if (typeof body.approve !== "boolean") fail6("请选择审核结果。");
+        if (typeof body.approve !== "boolean") fail7("请选择审核结果。");
         const reason = body.approve ? "" : str3(body.reason, "退回原因", 100);
         run("UPDATE by_enrollment SET evidence=NULL,status=?,reason=? WHERE id=?", body.approve ? "approved" : "rejected", reason, row.id);
         log("review", { id: row.id, approved: body.approve });
@@ -1849,7 +2576,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       case "lookup":
       case "aftercare": {
         const id2 = str3(body.id, "订单号", 32), order2 = checkout(id2);
-        if (!order2 || get("SELECT 1 FROM by_credit WHERE id=?", id2)) fail6("未找到该笔入网订单。", 404);
+        if (!order2 || get("SELECT 1 FROM by_credit WHERE id=?", id2)) fail7("未找到该笔入网订单。", 404);
         const row = find(order2.pub), code = row?.code || "";
         const term = code ? end(code) : null;
         if (body.action === "lookup") {
@@ -1867,15 +2594,15 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
           };
         }
         if (!code || order2.status !== "paid" || row?.order_id !== id2 || row.status !== "joined" || !term || term !== body.until || body.confirm !== true)
-          fail6("请重新核对订单和会员期。", 409);
+          fail7("请重新核对订单和会员期。", 409);
         const refund = body.kind === "refunded";
-        if (!refund && body.kind !== "extend") fail6("未知的售后类型。");
+        if (!refund && body.kind !== "extend") fail7("未知的售后类型。");
         if (refund) {
-          if (get("SELECT 1 FROM by_invoice WHERE id=? AND status IN ('requested','issued')", id2)) fail6("请先核对原渠道开票与冲红记录。", 409);
-          if (str3(body.transaction, "渠道交易号", 256) !== order2.txn) fail6("渠道交易号不一致。", 409);
+          if (get("SELECT 1 FROM by_invoice WHERE id=? AND status IN ('requested','issued')", id2)) fail7("请先核对原渠道开票与冲红记录。", 409);
+          if (str3(body.transaction, "渠道交易号", 256) !== order2.txn) fail7("渠道交易号不一致。", 409);
           run("UPDATE by_checkout SET status='refunded' WHERE id=?", id2);
         }
-        const next = refund ? Math.min(term, Date.now()) : until(Math.max(Date.now(), term), number4(body.months, "补偿月数", 1, 12));
+        const next = refund ? Math.min(term, Date.now()) : until(Math.max(Date.now(), term), number5(body.months, "补偿月数", 1, 12));
         run("UPDATE by_term SET until_ms=? WHERE code=?", next, code);
         log(body.kind, { id: id2, code, before: term, after: next });
         break;
@@ -1883,7 +2610,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       case "status":
         break;
       default:
-        fail6("未知入网管理操作。");
+        fail7("未知入网管理操作。");
     }
     return {
       ...config(),
@@ -1929,13 +2656,13 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       const row = find(pub);
       if (row?.status === "ordered") {
         const old = checkout(row.order_id), order3 = JSON.parse(old.metadata);
-        if (channel !== order3.channel || planId !== order3.planId || platform !== order3.platform) fail6("请在原渠道核对未完成订单，避免重复扣费。", 409);
-        if (channel === "wechat" && (!!order3.wechatH5 !== !!wechatH5 || !available(wechatH5 ? "h5" : platform).includes(channel))) fail6("请从原微信收款场景核对未完成订单。", 409);
-        if (!stores2.includes(channel) && order3.expiresAt <= Date.now()) fail6("付款窗口已到期，请先查询支付结果。", 409);
+        if (channel !== order3.channel || planId !== order3.planId || platform !== order3.platform) fail7("请在原渠道核对未完成订单，避免重复扣费。", 409);
+        if (channel === "wechat" && (!!order3.wechatH5 !== !!wechatH5 || !available(wechatH5 ? "h5" : platform).includes(channel))) fail7("请从原微信收款场景核对未完成订单。", 409);
+        if (!stores2.includes(channel) && order3.expiresAt <= Date.now()) fail7("付款窗口已到期，请先查询支付结果。", 409);
         return { order: order3, credentials: old.credentials };
       }
       const offer = catalog(pub, platform, wechatH5), plan = offer.plans.find((p) => p.id === planId);
-      if (row?.status !== "approved" || offer.mode !== "paid" || !plan || offer.revision !== revision || !offer.channels.includes(channel)) fail6("请核对审核状态及最新方案。", 409);
+      if (row?.status !== "approved" || offer.mode !== "paid" || !plan || offer.revision !== revision || !offer.channels.includes(channel)) fail7("请核对审核状态及最新方案。", 409);
       const credentials = get("SELECT sealed FROM by_channel WHERE channel=? AND enabled=1", channel).sealed;
       const createdAt = Date.now();
       const order2 = { id: id(), channel, platform, planId, title: plan.title, productId: plan.productId, amountCents: plan.amountCents, months: plan.months, createdAt, expiresAt: createdAt + 18e5 };
@@ -1947,24 +2674,24 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     });
     const payload = await startPayment(data.order, data.credentials);
     const { appAccountToken, developerPayload } = payload;
-    if (checkout(data.order.id)?.status !== "ordered") fail6("订单已处理，请刷新。", 409);
+    if (checkout(data.order.id)?.status !== "ordered") fail7("订单已处理，请刷新。", 409);
     if (!data.order.wechatH5) run("UPDATE by_checkout SET metadata=? WHERE id=?", JSON.stringify({ ...data.order, appAccountToken, developerPayload }), data.order.id);
     return { order: { ...exposed(checkout(data.order.id)), payload } };
   }
   async function verify2(pub, body, expected) {
     const old = checkout(str3(body.orderId, "订单号", 32));
-    if (!old || old.pub !== pub || get("SELECT 1 FROM by_credit WHERE id=?", old.id)) fail6("订单不存在。", 404);
+    if (!old || old.pub !== pub || get("SELECT 1 FROM by_credit WHERE id=?", old.id)) fail7("订单不存在。", 404);
     if (old.status === "paid") return { paid: true };
-    if (old.status !== "ordered" || find(pub)?.order_id !== old.id) fail6("订单已结束。", 409);
-    const proof = obj3(body.proof || {}), order2 = JSON.parse(old.metadata);
-    if (order2.platform !== body.platform) fail6("请使用原支付平台核对订单。", 409);
-    if (order2.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail6("请从 App Store 恢复购买。");
+    if (old.status !== "ordered" || find(pub)?.order_id !== old.id) fail7("订单已结束。", 409);
+    const proof = obj4(body.proof || {}), order2 = JSON.parse(old.metadata);
+    if (order2.platform !== body.platform) fail7("请使用原支付平台核对订单。", 409);
+    if (order2.channel === "apple" && (typeof proof.transactionId !== "string" || !/^\d{1,32}$/.test(proof.transactionId))) fail7("请从 App Store 恢复购买。");
     if (order2.channel === "huawei") for (const k of ["purchaseOrderId", "purchaseToken"]) str3(proof[k], "华为购买凭据", 256);
     const result = await checkPayment(order2, old.credentials, proof);
     return commit(() => {
       const latest = checkout(old.id);
       if (latest.status === "paid") return { paid: true };
-      if (latest.status !== "ordered" || find(pub)?.order_id !== old.id) fail6("订单已变更，请刷新。", 409);
+      if (latest.status !== "ordered" || find(pub)?.order_id !== old.id) fail7("订单已变更，请刷新。", 409);
       if (result.paid !== true) {
         if (result.closed === true && !stores2.includes(old.channel)) {
           run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?", old.id);
@@ -1973,8 +2700,8 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
         return { paid: false, closed: result.closed === true };
       }
       const txn = str3(result.transactionId, "交易流水", 256);
-      if (expected && expected !== txn || get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", old.id)) fail6("交易流水或退款状态需要核对。", 409);
-      if (result.amountCents !== order2.amountCents || get("SELECT 1 FROM by_checkout WHERE channel=? AND txn=?", old.channel, txn)) fail6("交易金额或流水核对失败。", 409);
+      if (expected && expected !== txn || get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", old.id)) fail7("交易流水或退款状态需要核对。", 409);
+      if (result.amountCents !== order2.amountCents || get("SELECT 1 FROM by_checkout WHERE channel=? AND txn=?", old.channel, txn)) fail7("交易金额或流水核对失败。", 409);
       run("UPDATE by_checkout SET status='paid',txn=?,credentials=NULL WHERE id=?", txn, old.id);
       run("UPDATE by_enrollment SET status='paid' WHERE pub=?", pub);
       audit("enroll", "verified", { id: old.id, channel: old.channel });
@@ -1982,24 +2709,24 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     });
   }
   async function serve(pub, body) {
-    const { platform, action } = obj3(body);
-    if (typeof platform !== "string" || !Object.hasOwn(policies, platform)) fail6("未知客户端。");
-    if (body.wechatH5 !== void 0 && (typeof body.wechatH5 !== "boolean" || body.wechatH5 && platform !== "web")) fail6("请核对微信收款场景。");
+    const { platform, action } = obj4(body);
+    if (typeof platform !== "string" || !Object.hasOwn(policies, platform)) fail7("未知客户端。");
+    if (body.wechatH5 !== void 0 && (typeof body.wechatH5 !== "boolean" || body.wechatH5 && platform !== "web")) fail7("请核对微信收款场景。");
     const cfg = config();
     if (action === "support") return cfg.support;
     const code = active(pub);
     if (code && action === "catalog") return catalog(pub, platform, body.wechatH5);
     if (code && action === "activate") return snapshot(code);
     if (code && action === "verify" && find(pub)?.order_id === body.orderId) return verify2(pub, body);
-    if (code) fail6("已接入，请返回协作网络。", 409);
+    if (code) fail7("已接入，请返回协作网络。", 409);
     purge();
     const row = find(pub);
-    if (row?.status === "joined") fail6("接入已解除，请通过原号恢复。", 409);
+    if (row?.status === "joined") fail7("接入已解除，请通过原号恢复。", 409);
     if (action === "catalog") return catalog(pub, platform, body.wechatH5);
     if (action === "activate") return commit(() => {
       const payment = row?.status === "paid" ? checkout(row.order_id) : null;
-      if (!(payment?.status === "paid" && payment.pub === pub) && !(cfg.mode === "free" && row?.status === "approved")) fail6("请先完成身份审核和开通确认。", 409);
-      if (payment && get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", payment.id)) fail6("该订单有退款通知，请联系运营方。", 409);
+      if (!(payment?.status === "paid" && payment.pub === pub) && !(cfg.mode === "free" && row?.status === "approved")) fail7("请先完成身份审核和开通确认。", 409);
+      if (payment && get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'", payment.id)) fail7("该订单有退款通知，请联系运营方。", 409);
       const code2 = issue(row, pub);
       if (payment) run("INSERT INTO by_term VALUES(?,?)", code2, until(Date.now(), JSON.parse(payment.metadata).months));
       run("UPDATE by_enrollment SET status='joined',code=? WHERE pub=?", code2, pub);
@@ -2008,25 +2735,25 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     if (action === "verify") return verify2(pub, body);
     if (action === "order") return order(pub, body);
     if (action === "withdraw") {
-      if (!row || !["approved", "review", "rejected"].includes(row.status)) fail6("申请无法撤回。", 409);
+      if (!row || !["approved", "review", "rejected"].includes(row.status)) fail7("申请无法撤回。", 409);
       run("DELETE FROM by_enrollment WHERE pub=?", pub);
       return catalog(pub, platform, body.wechatH5);
     }
-    if (cfg.mode === "invite" || row && !["rejected"].includes(row.status)) fail6("请核对开通方式或申请状态。", 409);
+    if (cfg.mode === "invite" || row && !["rejected"].includes(row.status)) fail7("请核对开通方式或申请状态。", 409);
     if (action === "apply") {
       const image = document2(body), name = str3(body.name, "公开名称", 50), city = str3(body.city ?? "", "城市", 40, false), legalName = str3(body.legalName, "证件姓名或企业名称", 120);
-      if (get("SELECT count(*) AS n FROM by_enrollment WHERE status='review'").n >= 300) fail6("申请较多，请联系运营方。", 429);
+      if (get("SELECT count(*) AS n FROM by_enrollment WHERE status='review'").n >= 300) fail7("申请较多，请联系运营方。", 429);
       run("INSERT OR REPLACE INTO by_enrollment VALUES(?,?,?,?,?,'review',?,?,'',NULL,NULL)", pub, id(), name, city, body.identityType, Date.now(), seal({ legalName, image }));
       return catalog(pub, platform, body.wechatH5);
     }
     if (action === "recognize" && cfg.ocr && canRecognize()) {
       const image = document2(body), day2 = Math.floor(Date.now() / dayMs);
-      if (get("SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?", day2).n >= 100 || !run("INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3", day2, pub).changes) fail6("识别次数已用完，请手动填写。", 429);
+      if (get("SELECT SUM(used) AS n FROM by_ocr_meter WHERE day=?", day2).n >= 100 || !run("INSERT INTO by_ocr_meter VALUES(?,?,1) ON CONFLICT(day,pub) DO UPDATE SET used=used+1 WHERE used<3", day2, pub).changes) fail7("识别次数已用完，请手动填写。", 429);
       return providers.recognize(body.identityType, image);
     }
-    fail6("当前未开放自动识别，请手动填写。", 409);
+    fail7("当前未开放自动识别，请手动填写。", 409);
   }
-  return { serve, admin, billing, cashier, end, mode: () => config().mode, handleNotification: notices.handleNotification, close: () => {
+  return { serve, admin, billing, cashier, experience: createExperience(config, trialRules), end, mode: () => config().mode, handleNotification: notices.handleNotification, close: () => {
     clearInterval(timer);
     notices.close();
   } };
@@ -2234,16 +2961,16 @@ function makeField(p, start, original, label = "待填内容", binding = "") {
   return { id: crypto2.randomUUID(), part: p.part, paragraph: p.index, start, original, label, binding, enabled: true };
 }
 function detectBlanks(info) {
-  const fields = [];
+  const fields2 = [];
   for (const p of info.paragraphs) {
-    for (const m of p.text.matchAll(/_{2,}|＿{2,}|[□]{2,}|\{\{[^{}]{1,50}\}\}|【待填[^】]*】/g)) fields.push(makeField(p, m.index, m[0], m[0].startsWith("{{") ? m[0].slice(2, -2) : "待填写（" + (fields.length + 1) + "）"));
+    for (const m of p.text.matchAll(/_{2,}|＿{2,}|[□]{2,}|\{\{[^{}]{1,50}\}\}|【待填[^】]*】/g)) fields2.push(makeField(p, m.index, m[0], m[0].startsWith("{{") ? m[0].slice(2, -2) : "待填写（" + (fields2.length + 1) + "）"));
   }
-  return fields.slice(0, 200);
+  return fields2.slice(0, 200);
 }
-function validateAnchors(info, fields) {
-  if (!Array.isArray(fields) || fields.length > 200) throw Error("字段过多或格式无效");
+function validateAnchors(info, fields2) {
+  if (!Array.isArray(fields2) || fields2.length > 200) throw Error("字段过多或格式无效");
   const occupied = /* @__PURE__ */ new Map();
-  for (const f of fields) {
+  for (const f of fields2) {
     const p = info.paragraphs.find((p2) => p2.part === f.part && p2.index === f.paragraph);
     if (!p || !Number.isInteger(f.start) || f.start < 0 || typeof f.original !== "string" || !f.original.length || p.text.slice(f.start, f.start + f.original.length) !== f.original) throw Error("字段“" + (f.label || "未命名") + "”与原模板不一致，请重新选择文字");
     const key = f.part + ":" + f.paragraph;
@@ -2252,7 +2979,7 @@ function validateAnchors(info, fields) {
     spans.push([f.start, f.start + f.original.length]);
     occupied.set(key, spans);
   }
-  return fields;
+  return fields2;
 }
 var sharedBindings = /* @__PURE__ */ new Set([
   "",
@@ -2275,21 +3002,21 @@ function sharedTemplate(input, { inspect = false } = {}) {
   const source = inspect || input.fields === void 0 ? detectBlanks(info) : input.fields;
   if (!Array.isArray(source) || source.length > 200) throw Error("每份模板最多设置 200 个待填项。");
   const keys = /* @__PURE__ */ new Set();
-  const fields = source.map((field) => {
+  const fields2 = source.map((field) => {
     const { id: id3, part, paragraph, start, original, label, binding = "", enabled = true } = field || {};
     if (!validKey(id3) || keys.has(id3) || !validLabel(label) || !sharedBindings.has(binding) || typeof enabled !== "boolean" || typeof original !== "string" || original.length > 4e3 || !Number.isInteger(paragraph) || typeof part !== "string") throw Error("待填项的名称、来源或位置有误，请核对。");
     keys.add(id3);
     return { id: id3, part, paragraph, start, original, label: label.trim(), binding, enabled };
   });
-  validateAnchors(info, fields);
-  if (inspect) return { info, fields };
+  validateAnchors(info, fields2);
+  if (inspect) return { info, fields: fields2 };
   if (!validKey(id2) || !["甲方", "乙方", "通用"].includes(role) || !validLabel(name)) throw Error("请填写模板名称并选择我方角色。");
-  const template = { id: id2, name: name.trim(), role, sha256: info.sha256, fields };
+  const template = { id: id2, name: name.trim(), role, sha256: info.sha256, fields: fields2 };
   return { bytes, info, template, fingerprint: sha2562(Buffer.from(JSON.stringify(template))) };
 }
 
 // network/contract-library.mjs
-import { fail as fail7 } from "./protocol.mjs";
+import { fail as fail8 } from "./protocol.mjs";
 function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
   db.exec(`CREATE TABLE IF NOT EXISTS by_contract_templates (
    id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
@@ -2305,21 +3032,21 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
     try {
       return sharedTemplate(input, options);
     } catch (error) {
-      fail7(error.message || "请核对 Word 模板和待填项。", 422);
+      fail8(error.message || "请核对 Word 模板和待填项。", 422);
     }
   };
   function publish(input, previous, actor) {
     const { bytes, template, fingerprint } = checked(input);
     if (previous?.fingerprint === fingerprint) return;
-    const { id: id2, name, role, sha256: sha2563, fields } = template;
+    const { id: id2, name, role, sha256: sha2563, fields: fields2 } = template;
     const revision = (previous?.revision || 0) + 1;
-    const data = [name, role, bytes, sha2563, JSON.stringify(fields), fingerprint, revision, (/* @__PURE__ */ new Date()).toISOString(), id2];
+    const data = [name, role, bytes, sha2563, JSON.stringify(fields2), fingerprint, revision, (/* @__PURE__ */ new Date()).toISOString(), id2];
     if (previous) db.prepare("UPDATE by_contract_templates SET name=?,role=?,content=?,sha256=?,fields=?,fingerprint=?,revision=?,updated=? WHERE id=?").run(...data);
     else {
-      if (db.prepare("SELECT count(*) AS total FROM by_contract_templates").get().total >= 500) fail7("已达 500 份模板上限，请替换已有模板。", 409);
+      if (db.prepare("SELECT count(*) AS total FROM by_contract_templates").get().total >= 500) fail8("已达 500 份模板上限，请替换已有模板。", 409);
       db.prepare("INSERT INTO by_contract_templates(name,role,content,sha256,fields,fingerprint,revision,updated,id,enabled) VALUES (?,?,?,?,?,?,?,?,?,1)").run(...data);
     }
-    audit(actor, previous ? "template-replace" : "template-add", { id: id2, role, revision, fields: fields.length });
+    audit(actor, previous ? "template-replace" : "template-add", { id: id2, role, revision, fields: fields2.length });
   }
   if (initial3.length) commit(() => {
     if (db.prepare("SELECT 1 FROM config WHERE key='contract-library-064'").get()) return;
@@ -2331,8 +3058,8 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
     if (action === "list") return { items: list3(false) };
     if (action === "inspect") return checked({ content: body.content }, { inspect: true });
     const previous = typeof id2 === "string" && id2 ? get(id2) : null;
-    if (!previous && !(action === "save" && id2 === void 0)) fail7("模板不存在，请刷新后重试。", 404);
-    if (previous && previous.revision !== revision) fail7("这份模板已有新版本，请刷新后再修改。", 409);
+    if (!previous && !(action === "save" && id2 === void 0)) fail8("模板不存在，请刷新后重试。", 404);
+    if (previous && previous.revision !== revision) fail8("这份模板已有新版本，请刷新后再修改。", 409);
     if (action === "detail") {
       const { info, template } = checked({ ...previous, content: Buffer.from(previous.content).toString("base64"), fields: JSON.parse(previous.fields) });
       return { info, fields: template.fields };
@@ -2343,16 +3070,16 @@ function createContractLibrary({ db, commit, audit, initial: initial3 = [] }) {
         audit(actor, body.enabled ? "template-enable" : "template-disable", { id: id2, revision });
       }
     } else if (action === "save") {
-      if (previous && body.enabled !== !!previous.enabled) fail7("发布状态已变化，请刷新后再修改。", 409);
+      if (previous && body.enabled !== !!previous.enabled) fail8("发布状态已变化，请刷新后再修改。", 409);
       const content = previous && body.content === void 0 ? Buffer.from(previous.content).toString("base64") : body.content;
       publish({ id: previous?.id || randomUUID(), name: body.name, role: body.role, fields: body.fields, content }, previous, actor);
-    } else fail7("请选择有效的模板操作。");
+    } else fail8("请选择有效的模板操作。");
     return { items: list3(false) };
   }
   function serve(code, body) {
     if (body.id === void 0) return { code, items: list3(true) };
     const row = typeof body.id === "string" && get(body.id);
-    if (!row?.enabled || body.revision !== row.revision || body.fingerprint !== row.fingerprint) fail7("模板已更新或停用，请重新同步。", 409);
+    if (!row?.enabled || body.revision !== row.revision || body.fingerprint !== row.fingerprint) fail8("模板已更新或停用，请重新同步。", 409);
     return { code, item: { id: row.id, name: row.name, role: row.role, revision: row.revision, fields: JSON.parse(row.fields), content: Buffer.from(row.content).toString("base64") } };
   }
   return { admin, serve };

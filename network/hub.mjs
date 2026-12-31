@@ -59,6 +59,28 @@ const schema=`
  CREATE INDEX IF NOT EXISTS nonce_expiry ON nonces(expiry);
 `;
 
+// Trial and member orders share fulfilment rules. Membership, access, persistence,
+// account balances and billing remain exclusively in the authenticated handlers.
+function makeOrder(code,from,to,x) {
+    if(!to.available)fail('这位伙伴暂时不接新单。',409);
+    if(to.version!==x.profileVersion)fail('对方名片或价格已更新，请刷新后核对。',409);
+    const lines=x.lines.map(({id,qty})=>{
+      const service=to.services.find(s=>s.id===id);
+      if(!service)fail('服务已下架，请重选。',409);
+      number(service.priceCents*qty,'金额');
+      return {...service,qty};
+    });
+    const at=stamp(),id=code+'-'+x.requestId;
+    const order={id,from:code,to:x.to,fromName:from.name,toName:to.name,title:x.title,scope:x.scope,lines,
+      ...(x.projectView?{projectView:{...x.projectView,updatedAt:at}}:{}),
+      ...(x.projectGroup?{projectGroup:x.projectGroup}:{}),
+      ...(x.workStart?{workStart:x.workStart,workEnd:x.workEnd}:{}),
+      amountCents:x.amountCents,due:x.due,payDue:x.payDue,status:'invited',paidCents:0,quote:null,change:null,
+      deliveries:[],payments:[],version:1,createdAt:at,updatedAt:at,
+      events:[{by:code,action:'order',at,note:(x.workStart?'工作 '+x.workStart+' 至 '+x.workEnd+'，':'')+'提出委托 '+money(x.amountCents)+'，交付 '+x.due+'，付款 '+x.payDue,version:1}]};
+    return order;
+}
+
 function advance(order,x,by) {
   const buyer=order.from===by, supplier=order.to===by;
   const current=order.status, action=x.action;
@@ -322,22 +344,8 @@ export function openHub(directory,config={}) {
     const other=member(x.to);
     if(!other||other.revoked||policy(x.to)?.suspended||!permissions(x.to).receive)fail('该工作室暂不可用。',409);
     const from=JSON.parse(member(code).profile),to=JSON.parse(other.profile);
-    if(!to.available)fail('这位伙伴暂时不接新单。',409);
-    if(to.version!==x.profileVersion)fail('对方名片或价格已更新，请刷新后核对。',409);
-    const lines=x.lines.map(({id,qty})=>{
-      const service=to.services.find(s=>s.id===id);
-      if(!service)fail('服务已下架，请重选。',409);
-      number(service.priceCents*qty,'金额');
-      return {...service,qty};
-    });
-    const at=stamp(),id=code+'-'+x.requestId;
-    const order={id,from:code,to:x.to,fromName:from.name,toName:to.name,title:x.title,scope:x.scope,lines,
-      ...(x.projectView?{projectView:{...x.projectView,updatedAt:at}}:{}),
-      ...(x.projectGroup?{projectGroup:x.projectGroup}:{}),
-      ...(x.workStart?{workStart:x.workStart,workEnd:x.workEnd}:{}),
-      amountCents:x.amountCents,due:x.due,payDue:x.payDue,status:'invited',paidCents:0,quote:null,change:null,
-      deliveries:[],payments:[],version:1,createdAt:at,updatedAt:at,
-      events:[{by:code,action:'order',at,note:(x.workStart?'工作 '+x.workStart+' 至 '+x.workEnd+'，':'')+'提出委托 '+money(x.amountCents)+'，交付 '+x.due+'，付款 '+x.payDue,version:1}]};
+    const order=makeOrder(code,from,to,x);
+    const {id,createdAt:at}=order;
     run('INSERT INTO orders(id,client,supplier,data,updated) VALUES(?,?,?,?,?)',id,code,x.to,JSON.stringify(order),at);
     audit(code,'order',{id,version:1});
   }
@@ -479,7 +487,8 @@ export function openHub(directory,config={}) {
     list:()=>all("SELECT m.code,m.admin,m.revoked,COALESCE(p.suspended,0) AS suspended,json_extract(m.profile,'$.name') AS name FROM members m LEFT JOIN by_permissions p ON m.code=p.code ORDER BY m.code"),
     close:()=>{hub.enrollment.close();db.close()}
   };
-  hub.enrollment=createEnrollment({db,origin,directory,commit,audit,run,get,all,providers:hub.providers,gateway:config.gateway,
+  hub.enrollment=createEnrollment({db,origin,directory,commit,audit,run,get,all,providers:hub.providers,
+    trialRules:{makeOrder,advance},gateway:config.gateway,
     issue:(row,pub)=>{
       const ticket=invitation({issuer:'self-service'}).split('#join=')[1];
       const joined=claim({ticket,name:row.name,city:row.city},pub);
@@ -516,6 +525,7 @@ export function hubServer(hub) {
   }
   const server=createServer({maxHeaderSize:8192},async(req,res)=>{
     try{
+      if(req.url==='/ledger/experience/')return await hub.enrollment.experience(req,res);
       if(req.url==='/payments/wechat/checkout/')return await hub.enrollment.cashier.handle(req,res);
       const notification=/^\/payments\/(wechat|alipay|apple|huawei)\/notify$/.exec(req.url);
       if(notification&&req.method==='POST')return await hub.enrollment.handleNotification(req,res,notification[1]);

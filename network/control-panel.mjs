@@ -776,7 +776,8 @@ async function admissionSettings(el,tab){
    (tab==='channels'?channels():'<p>已有成员保持原有权限。自助模式下，新成员先审核再开通，原号恢复不收费。独立工作台始终可用。</p>')+
    '<div data-pane="review"><h3>身份审核 · '+state.pending.length+'</h3>'+ (state.pending.length?table(['公开名称','类型','提交时间','操作'],state.pending.map(r=>[html(r.name),r.kind==='personal'?'个人':'企业 / 组织',datestr(r.created),'<button class="by-btn" data-inspect="'+r.id+'">查看材料</button>'])):'<p>没有待审申请</p>')+'</div>'+
    '<form id="ad-settings" data-pane="plans"><h3>开通方式</h3><div class="ad-options">'+[['invite','仅限邀请'],['free','免费开通'],['paid','按方案收费']].map(([mode,text])=>'<label class="ad-check"><input type="radio" name="mode" value="'+mode+'" '+(state.mode===mode?'checked':'')+'>'+text+'</label>').join('')+'</div>'+
-   '<details '+(state.mode==='paid'?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。网页按折后价收费。启用服务计费后，移动端在折后价上增加 20% 并计入渠道佣金。请核对「服务与计费 → 服务定价」的佣金。商店实价须与对应商品一致，不会自动修改。未绑定商品或未填写实价时，该商店的加价方案不可用。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
+   '<label class="ad-check"><input type="checkbox" name="publishOffers" '+(state.publishOffers?'checked':'')+'>仅限邀请时也在公开体验页展示网页方案</label><p>核价不会开通自助入网或支付。按方案收费时自动公开网页价，免费开通时不展示价格。 <a href="https://biin.work/ledger/experience/" rel="noopener noreferrer" target="_blank">查看公开体验 ↗</a></p>'+
+   '<details '+(state.mode==='paid'||state.publishOffers?'open':'')+'><summary>方案与折扣 · '+state.plans.length+' 项</summary><p>可以同时提供多个周期。实付 90% 即九折，100% 为原价。网页按折后价收费。启用服务计费后，移动端在折后价上增加 20% 并计入渠道佣金。请核对「服务与计费 → 服务定价」的佣金。商店实价须与对应商品一致，不会自动修改。未绑定商品或未填写实价时，该商店的加价方案不可用。一次购买，到期不自动扣费。</p><div id="ad-plans">'+state.plans.map(plan).join('')+'</div><button type="button" class="by-btn" id="ad-add">＋ 添加方案</button></details>'+
    '<h3>资料识别与支持</h3><label class="ad-check"><input type="checkbox" name="ocr" '+(state.ocr?'checked':'')+'>允许用户单独同意后，用中台豆包提取证件名称</label><p>每天最多 100 次，每份工作台身份最多 3 次。请先配置豆包并核准资料处理范围。</p><div class="ad-contact">'+field('email','反馈邮箱',state.support.email,'type="email" required')+field('feishu','飞书联系链接（选填）',state.support.feishu,'type="url"')+'</div><button class="by-btn main">保存开通设置</button></form>';
   for(const item of panel.querySelectorAll('[data-pane]'))item.hidden=item.dataset.pane!==tab;
   const review=byId('by-body').querySelector('[data-section=review]');
@@ -812,7 +813,7 @@ async function admissionSettings(el,tab){
    e.preventDefault();
    const mode=f.elements.mode.value;
    if(mode!==state.mode&&!confirm(mode==='invite'?'关闭新申请？未结订单仍可继续核对。':'启用自助开通后，普通邀请将停用，原号恢复不受影响。确认保存？'))return;
-   void send({action:'settings',revision:state.revision,mode,ocr:f.elements.ocr.checked,support:{email:f.elements.email.value,feishu:f.elements.feishu.value},plans:boxes().map(box=>{
+   void send({action:'settings',revision:state.revision,mode,publishOffers:f.elements.publishOffers.checked,ocr:f.elements.ocr.checked,support:{email:f.elements.email.value,feishu:f.elements.feishu.value},plans:boxes().map(box=>{
     const val=k=>box.querySelector('[name="'+k+'"]').value.trim();
     return {id:box.dataset.plan,title:val('title'),months:Number(val('months')),priceCents:Math.round(Number(val('price'))*100),discount:Number(val('discount')),apple:val('apple'),huawei:val('huawei'),appleCents:Math.round(Number(val('appleCents'))*100),huaweiCents:Math.round(Number(val('huaweiCents'))*100)};
    })});
