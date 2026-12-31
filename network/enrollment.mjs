@@ -1,4 +1,5 @@
 // Only the hub sets prices, approves identities, verifies transactions and issues codes.
+import {createNotifications} from './pay-notifications.mjs';
 import {createBilling,mobilePrice} from './billing.mjs';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
@@ -65,14 +66,14 @@ CREATE TABLE IF NOT EXISTS by_enrollment(pub TEXT PRIMARY KEY,id TEXT UNIQUE,nam
 CREATE TABLE IF NOT EXISTS by_checkout(id TEXT PRIMARY KEY,pub TEXT,channel TEXT,metadata TEXT,credentials BLOB,txn TEXT,status TEXT,created INTEGER,UNIQUE(channel,txn));
 CREATE TABLE IF NOT EXISTS by_term(code TEXT PRIMARY KEY,until_ms INTEGER);
 CREATE TABLE IF NOT EXISTS by_ocr_meter(day INTEGER,pub TEXT,used INTEGER,PRIMARY KEY(day,pub));`;
-export function createEnrollment({db,run,get,all,directory,commit,audit,providers,issue,snapshot,gateway={validateGateway,createPayment,verifyPayment}}){
+export function createEnrollment({db,run,get,all,origin,directory,commit,audit,providers,issue,snapshot,gateway={validateGateway,createPayment,verifyPayment}}){
  db.exec(schema);
  const config=()=>JSON.parse(get("SELECT value FROM config WHERE key='admission'")?.value||'null')||initial;
  const find=pub=>get('SELECT * FROM by_enrollment WHERE pub=?',pub);
  const checkout=oid=>get('SELECT * FROM by_checkout WHERE id=?',oid);
  const active=pub=>get('SELECT code FROM members WHERE pub=? AND revoked=0',pub)?.code;
  const end=code=>get('SELECT until_ms FROM by_term WHERE code=?',code)?.until_ms;
- const available=()=>all('SELECT channel FROM by_channel WHERE enabled=1').map(r=>r.channel);
+ const available=()=>all('SELECT channel,sealed FROM by_channel WHERE enabled=1').filter(r=>!notices.needsUpdate(r.channel,r.sealed)).map(r=>r.channel);
  const exposed=row=>{const {id,planId,amountCents,channel,productId,appAccountToken,developerPayload,platform,expiresAt}=JSON.parse(row.metadata);
   const {points,title,revision}=JSON.parse(row.metadata);
   return {id,planId,amountCents,channel,productId,...(points?{points,title,revision}:{}),appAccountToken,developerPayload,platform,expiresAt,payload:{productId,appAccountToken,developerPayload,sandbox}}};
@@ -88,6 +89,23 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
  // Identity OCR is independently opt-in and never debits a studio wallet.
  const canRecognize=()=>!!get("SELECT 1 FROM by_providers WHERE name='doubao'");
  const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,gateway,policies,available,checkout,exposed});
+ const production=gateway.validateGateway===validateGateway;
+ const notices=createNotifications({db,run,get,all,commit,origin,sandbox,seal,read,checkout,production,
+  async settle(row,proof,expected){
+   const platform=JSON.parse(row.metadata).platform;
+   const body={orderId:row.id,proof,platform};
+   const credit=get('SELECT code FROM by_credit WHERE id=?',row.id);
+   if(credit){
+    const stillMember=()=>{
+     if(active(row.pub)!==credit.code||get('SELECT suspended FROM by_permissions WHERE code=?',credit.code)?.suspended)
+      fail('请核对原充值工作室状态。',403);
+    };
+    stillMember();
+    return billing.verify(credit.code,body,stillMember,expected);
+   }
+   const result=await verify(row.pub,body,expected);
+   if(result.paid&&find(row.pub)?.status==='paid')await serve(row.pub,{platform,action:'activate'});
+  }});
  function purge(){
   run("DELETE FROM by_enrollment WHERE status='review' AND created<?",Date.now()-7*dayMs);
   run("DELETE FROM by_enrollment WHERE status IN ('approved','rejected') AND created<?",Date.now()-30*dayMs);
@@ -110,12 +128,17 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
     run("INSERT OR REPLACE INTO config VALUES('admission',?)",JSON.stringify(next));
     log('settings',{revision:next.revision,mode:next.mode});break;
    }
+   case 'resolveNotification':log('resolveNotification',{id:notices.resolve(body)});break;
    case 'channel':{
     const {channel,enabled,credentials}=body;
     if(!channels.includes(channel)||typeof enabled!=='boolean')fail('请核对渠道。');
     if(credentials){
-     gateway.validateGateway(channel,obj(credentials));
-     run('INSERT OR REPLACE INTO by_channel VALUES(?,?,?)',channel,+enabled,seal(credentials));
+     const cfg={...obj(credentials)};
+     if(production&&!stores.includes(channel))cfg.notifyUrl=notices.url(channel);
+     if(production&&channel==='wechat'&&!(typeof cfg.apiV3Key==='string'&&/^[a-zA-Z0-9]{32}$/.test(cfg.apiV3Key)))fail('请填写 32 位 APIv3 密钥。');
+     if(channel==='apple'&&cfg.appAppleId!==undefined&&!/^\d{1,16}$/.test(cfg.appAppleId))fail('请核对 Apple 数字应用 ID。');
+     gateway.validateGateway(channel,cfg);
+     run('INSERT OR REPLACE INTO by_channel VALUES(?,?,?)',channel,+enabled,seal(cfg));
     }else if(!run('UPDATE by_channel SET enabled=? WHERE channel=?',+enabled,channel).changes)fail('请先保存商户信息。');
     log('channel',{channel,enabled});break;
    }
@@ -158,7 +181,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
    case 'status':break;
    default:fail('未知入网管理操作。');
   }
-  return {...config(),sandbox,channels:all('SELECT channel,enabled FROM by_channel'),
+  return {...config(),sandbox,...notices.summary(),channels:all('SELECT channel,enabled FROM by_channel'),
    pending:all("SELECT id,name,kind,created FROM by_enrollment WHERE status='review' ORDER BY created LIMIT 100"),
    orders:all('SELECT o.id,o.created,o.channel,o.status,o.metadata,a.name,a.code FROM by_checkout o LEFT JOIN by_enrollment a ON a.pub=o.pub WHERE NOT EXISTS(SELECT 1 FROM by_credit b WHERE b.id=o.id) ORDER BY o.created DESC LIMIT 100')
     .map(({metadata,...r})=>({...r,amountCents:JSON.parse(metadata).amountCents,months:JSON.parse(metadata).months}))};
@@ -208,7 +231,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
   run('UPDATE by_checkout SET metadata=? WHERE id=?',JSON.stringify({...data.order,appAccountToken,developerPayload}),data.order.id);
   return {order:{...exposed(checkout(data.order.id)),payload}};
  }
- async function verify(pub,body){
+ async function verify(pub,body,expected){
   const old=checkout(str(body.orderId,'订单号',32));
   if(!old||old.pub!==pub||get('SELECT 1 FROM by_credit WHERE id=?',old.id))fail('订单不存在。',404);
   if(old.status==='paid')return {paid:true};
@@ -230,6 +253,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
     return {paid:false,closed:result.closed===true};
    }
    const txn=str(result.transactionId,'交易流水',256);
+   if(expected&&expected!==txn||get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'",old.id))fail('交易流水或退款状态需要核对。',409);
    if(result.amountCents!==order.amountCents||get('SELECT 1 FROM by_checkout WHERE channel=? AND txn=?',old.channel,txn))fail('交易金额或流水核对失败。',409);
    run("UPDATE by_checkout SET status='paid',txn=?,credentials=NULL WHERE id=?",txn,old.id);
    run("UPDATE by_enrollment SET status='paid' WHERE pub=?",pub);
@@ -244,6 +268,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
   const code=active(pub);
   if(code&&action==='catalog')return catalog(pub,platform);
   if(code&&action==='activate')return snapshot(code);
+  if(code&&action==='verify'&&find(pub)?.order_id===body.orderId)return verify(pub,body);
   if(code)fail('已接入，请返回协作网络。',409);
   purge();
   const row=find(pub);
@@ -252,6 +277,7 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
   if(action==='activate')return commit(()=>{
    const payment=row?.status==='paid'?checkout(row.order_id):null;
    if(!(payment?.status==='paid'&&payment.pub===pub)&&!(cfg.mode==='free'&&row?.status==='approved'))fail('请先完成身份审核和开通确认。',409);
+   if(payment&&get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'",payment.id))fail('该订单有退款通知，请联系运营方。',409);
    const code=issue(row,pub);
    if(payment)run('INSERT INTO by_term VALUES(?,?)',code,until(Date.now(),JSON.parse(payment.metadata).months));
    run("UPDATE by_enrollment SET status='joined',code=? WHERE pub=?",code,pub);
@@ -278,5 +304,5 @@ export function createEnrollment({db,run,get,all,directory,commit,audit,provider
   }
   fail('当前未开放自动识别，请手动填写。',409);
  }
- return {serve,admin,billing,end,mode:()=>config().mode,close:()=>clearInterval(timer)};
+ return {serve,admin,billing,end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
 }

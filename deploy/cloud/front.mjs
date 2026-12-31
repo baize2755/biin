@@ -14,6 +14,56 @@ function clean(raw){
  return Object.fromEntries(Object.entries(raw).filter(([k])=>!hop.has(k)&&!other.includes(k)&&!k.startsWith('x-forwarded-')&&!k.startsWith('x-internal-')));
 }
 const signedAPI=/^\/v1\/(?:join|state|profile|order|action|cost|costFile|disconnect|invite|partnerships|finance|providers|releases\/(?:list|file))$/;
+const paymentRoute=/^\/payments\/(wechat|alipay|apple|huawei)\/notify$/;
+const paymentHub=new URL('https://hub-biin.bzhome.site:9443');
+const paymentMax=256*1024;
+const wechatHeaders=['wechatpay-serial','wechatpay-signature','wechatpay-signature-type','wechatpay-timestamp','wechatpay-nonce'];
+function permittedPayment(req,domain,hub,channel){
+ if(!channel||req.method!=='POST'||(!hub&&domain.origin!=='https://biin.work'))return 404;
+ const h=req.headers;
+ if(['origin','cookie','authorization','proxy-authorization'].some(k=>h[k]!==undefined))return 403;
+ if(['host','content-type',...wechatHeaders].some(k=>req.headersDistinct?.[k]?.length>1))return 400;
+ const type=channel==='alipay'?'application/x-www-form-urlencoded':'application/json';
+ if(h['content-encoding']!==undefined||h.trailer!==undefined||
+   !new RegExp('^'+type+'(?:\\s*;\\s*charset\\s*=\\s*(?:utf-8|"utf-8"))?$','i').test(h['content-type']||''))return 415;
+ if(Number(h['content-length']||0)>paymentMax)return 413;
+ return 0;
+}
+
+// Receive the complete bounded message first, including chunked deliveries. Only
+// the primary website may relay to the fixed TLS origin. The hub uses loopback.
+async function forwardPayment(req,res,channel,domain,hub,port,stop){
+ const parts=[];
+ let length=0;
+ const timeout=setTimeout(()=>stop(408),15000);
+ try{
+  for await(const chunk of req.iterator({destroyOnReturn:false})){
+   length+=chunk.length;
+   if(length>paymentMax)return stop(413);
+   parts.push(chunk);
+  }
+ }finally{clearTimeout(timeout)}
+ if(res.destroyed||res.headersSent)return;
+ const headers={host:hub?domain.host:paymentHub.host,'content-type':req.headers['content-type'],'content-length':length};
+ if(channel==='wechat')for(const k of wechatHeaders)if(req.headers[k]!==undefined)headers[k]=req.headers[k];
+ if(hub){
+  headers['x-forwarded-proto']='https';
+  headers['x-real-ip']=req.socket.remoteAddress;
+ }
+ const destination=hub?{hostname:'127.0.0.1',port}:
+  {hostname:paymentHub.hostname,port:paymentHub.port,servername:paymentHub.hostname,minVersion:'TLSv1.2',rejectUnauthorized:true};
+ const upstream=(hub?http:https).request({...destination,path:req.url,method:'POST',headers,agent:false,
+  signal:AbortSignal.timeout(20000)},r=>{
+   if(r.statusCode>=300&&r.statusCode<400){r.destroy();return stop(502)}
+   const h={'x-content-type-options':'nosniff','referrer-policy':'no-referrer','cache-control':'no-store'};
+   for(const k of ['content-type','content-length','x-biin-payment-endpoint'])if(r.headers[k]!==undefined)h[k]=r.headers[k];
+   res.writeHead(r.statusCode,h);
+   pipeline(r,res,()=>{});
+  });
+ upstream.on('error',()=>stop(502));
+ res.on('close',()=>{if(!res.writableFinished)upstream.destroy()});
+ upstream.end(Buffer.concat(parts,length));
+}
 function permittedAdmin(req,domain){
  const pathname=req.url.split('?')[0];
  const redirect=pathname==='/'||pathname==='/admin';
@@ -26,6 +76,7 @@ function permittedAdmin(req,domain){
 }
 export function permitted(req,domain,hub){
  if(req.headers.host!==domain.host)return 421;
+ if(req.url.startsWith('/payments/'))return permittedPayment(req,domain,hub,paymentRoute.exec(req.url)?.[1]);
  if(hub){
   if(req.method!=='POST'||!signedAPI.test(req.url))return 404;
   if(req.headers.origin!==undefined||req.headers.cookie!==undefined)return 403;
@@ -64,21 +115,26 @@ export function createEdge(env=process.env){
  if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid upstream port');
  const tlsOptions={cert:fs.readFileSync('tls.crt'),key:fs.readFileSync('tls.key'),minVersion:'TLSv1.2',requestTimeout:1800000,headersTimeout:20000};
  const buckets=new Map();
- function limit(ip){
+ function limit(ip,maximum=16){
   const now=Date.now();let e=buckets.get(ip);
   if(!e||e.until<=now){
    if(buckets.size>=10000)for(const [k,v] of buckets)if(v.until<=now)buckets.delete(k);
    if(buckets.size>=10000&&!buckets.has(ip))return true;
    e={until:now+60000,used:0};buckets.set(ip,e)
   }
-  return ++e.used>16;
+  return ++e.used>maximum;
  }
  const server=https.createServer(tlsOptions,(req,res)=>{
   const stop=(code)=>{if(res.headersSent)return res.destroy();res.writeHead(code,{'Cache-Control':'no-store','Content-Type':'text/plain','Connection':'close'});res.end(http.STATUS_CODES[code])};
   const adminRequest=admin&&req.headers.host===admin.host;
   const target=adminRequest?admin:domain;
-  if(admin&&String(req.socket.servername||'').toLowerCase()!==target.hostname)return stop(421);
+  const payment=paymentRoute.exec(req.url)?.[1];
+  if((admin||payment)&&String(req.socket.servername||'').toLowerCase()!==target.hostname)return stop(421);
   const error=adminRequest?permittedAdmin(req,target):permitted(req,target,hub);if(error)return stop(error);
+  if(payment){
+   if(limit(req.socket.remoteAddress+' payment '+payment,120))return stop(429);
+   return forwardPayment(req,res,payment,target,hub,port,stop).catch(()=>stop(502));
+  }
   const pathname=req.url.split('?')[0];
   if(adminRequest&&(pathname==='/'||pathname==='/admin')){
    // Omit the fragment so the user agent retains the original setup fragment.
