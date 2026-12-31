@@ -11,23 +11,30 @@ import {splitExpense} from '../lib/partnership-money.mjs';
 import {commercialRows,closed,localDay,percent,decisionGroups,ownPitches,linkOutcomes} from './insight-crm.mjs';
 import {fail} from '../network/protocol.mjs';
 
-import {dateMentioned,queryRange} from './insight-range.mjs';
+import {dateMentioned,queryRange,onlyPeriod} from './insight-range.mjs';
 export {queryRange};
 const label=c=>'¥'+money(c);
 const restricted=()=>fail('当前账号没有查看这部分数据的权限。',403);
 const localAdmin=a=>a.roles?.includes('admin')&&has(a,'accounts.manage')&&has(a,'settings.manage')&&has(a,'finance.read')&&has(a,'procurement.approve')&&!scopedStaff(a);
 const isMoney=q=>/收款|回款|收回|回了多少|没回来|收到|实收|营收|盈利|赚|亏|收入|利润|净利|毛利|应收|应付|未回|没收|付款|付了|实付|账面|流水|开支|花了|支出|现金流|逾期款|尾款|银行余额|谁欠|欠我|欠谁|欠了谁|没回款/.test(q);
 const wantsAnalysis=q=>/为什么|原因|怎么做|怎么办|帮我分析|分析一下|智能分析|建议|优先|应该先|如何改善|怎么优化/.test(q);
-const followUp=q=>/^(那|再|然后|为什么|分析|建议|还有)|呢[?。]?$/.test(q);
+const followUp=q=>/^(那|再|然后|为什么|分析|建议|还有)|呢[?。]?$/.test(q)||onlyPeriod(q);
+const asksForService=q=>/服务费|服务款|我方酬劳|我的酬劳/.test(q);
+const asksForPayment=q=>/垫付|垫了|先付|先出|已付|实际付/.test(q);
+const asksForTotal=q=>/总投入|总成本|一共|已花|总共|合计|总计|花了多少|投了多少|投入多少|总支出/.test(q);
 const asksRate=q=>/中选率|中标率|赢单率|成交率/.test(q);
 const asksPitch=q=>/分担|共担|垫付|承担|投入|补款|试片费|服务费|预付了|比稿预算|提案预算|共摊|还剩多少预算|剩余预算|预算还|追加|再(投|做|花|加)|超过预算|超预算|报价.*执行成本/.test(q);
 const retrospective=q=>/复盘|中标率|中选率|落选|未中选/.test(q)&&/前期投入|落选投入|未中选投入|投入.*回报|复盘.*投入|回款|实际回报|赢单投入/.test(q);
 const leadCosts=q=>/线索|比稿|方案|提案|打样|投标/.test(q)&&/各投|分别投|各花|各自|各有多少/.test(q);
 const askLead=q=>/线索|商机|跟进|回访|比稿|提案|中标|中选|打样|竞标|投标|交方案|交几份方案|交哪几份方案|待反馈|赢单/.test(q);
-function scopeOf(q,prior,page){
+function scopeOf(q,prior,context){
+  const {page,pitch,leadId}=context;
   if(/税务|申报|催票|催哪些票|缺票|催收发票|补票|进项|待开票|未开票|税负|增值税|纳税|税金|凭证|发票|月结|交税|报税|催收.*票/.test(q))return 'tax';
   if(retrospective(q)||leadCosts(q))return 'pitch';
   if(asksRate(q)||/复盘/.test(q)&&askLead(q))return 'leads';
+  if(/前期成本|比稿成本|提案成本|投标成本|方案费|提案费|样片费|试片成本|垫了多少/.test(q))return 'pitch';
+  if((pitch||leadId||prior?.pitch&&followUp(q))&&!/公司|账面|全工作室|全部项目/.test(q)&&
+      (asksForTotal(q)||asksForPayment(q)||asksForService(q)||/成本|预算|付了多少/.test(q)))return 'pitch';
   if(asksPitch(q)&&!/成本投入|项目投入/.test(q))return 'pitch';
   if(isMoney(q)||/项目投入|成本投入/.test(q))return 'money';
   if(/有活|有没有活|有工作|有事|排期|安排|有空|有没有空|哪天|空闲|档期|日历|忙吗|开会|日程|什么时候|几点|空不空|时间冲突|有没有工作|要交方案/.test(q)&&!/跟进|回访/.test(q))return 'calendar';
@@ -50,17 +57,18 @@ function canSee(actor,id){try{checkProjectScope(actor,id);return true}catch{retu
 const items=(rows,format,max=7)=>rows.slice(0,max).map(format);
 const projectName=p=>[p.code,p.name].filter(Boolean).join(' · ');
 function selectProject(q,visible,ctx,prior){
-  if(/全部项目|全工作室|整个公司|所有项目/.test(q))return null;
+  if(/全部项目|全工作室|整个公司|所有项目|工作室整体|公司整体/.test(q))return null;
   const ref=ctx?.projectId||(/这单|该项目|这个项目|它|这笔|这项|还有多少/.test(q)||followUp(q)?prior?.projectId:'');
   const chosen=visible.find(p=>p.id===ref);
   if(ref&&!chosen)fail('当前项目不可用，请重新选择。',404);
   const codes=q.match(/(?<![a-z\d])p\d+(?![a-z\d])/ig)?.map(s=>s.toLowerCase())??[];
-  const match=visible.filter(p=>[p.name,p.code].some(n=>{
+  if(codes.some(code=>!visible.some(p=>String(p.code||'').toLowerCase()===code)))
+    fail('未匹配到有权查看的项目，请核对编号或从项目详情提问。',404);
+  const match=visible.filter(p=>(codes.length?[p.code]:[p.name,p.code]).some(n=>{
     if(!n||String(n).length<2)return false;
     const key=String(n).normalize('NFKC').replace(/\s/g,'').toLowerCase();
     return /^p\d+$/.test(key)?codes.includes(key):q.toLowerCase().includes(key);
   }));
-  if(codes.length&&!match.length)fail('未匹配到有权查看的项目，请核对编号或从项目详情提问。',404);
   if(match.length===1)return match[0];
   const partial=!match.length&&q.match(/[「《“](.{2,50})[」》”]/)?.[1];
   const candidates=partial?visible.filter(p=>p.name?.includes(partial)):match;
@@ -68,6 +76,13 @@ function selectProject(q,visible,ctx,prior){
   if(candidates.length>1||partial||!chosen&&/这单|这笔|这个项目|该项目|这家项目/.test(q))
     return {choices:(candidates.length?candidates:visible).slice(0,12)};
   return chosen;
+}
+// The follow-up carries the specific project ID. Do not re-run an ambiguous
+// list of names/codes or keep the previous project when the user chooses one.
+function clarifyProject(q,candidates){
+  let ask=q.replace(/[「《“].+[」》”]/,'这个项目').replace(/(?<![a-z\d])p\d+(?![a-z\d])/ig,'');
+  for(const p of candidates)if(p.name)ask=ask.replaceAll(p.name.replace(/\s/g,''),'');
+  return ask.replace(/^(和|、|跟|以及|与)+/,'')||'这个项目进度怎么样？';
 }
 const monthHint=dateMentioned;
 const link=(page,label,id='')=>({page,label,id});
@@ -88,7 +103,7 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  const q=text.normalize('NFKC').replace(/(p\d+)\s+(?=\d)/ig,'$1·').replace(/\s/g,'');
  if(!q||q.length>600)fail('请用 600 字以内描述想了解的情况。');
  if(!actor?.id||actor.source!=='local')restricted();
- const topic=scopeOf(q,prior,context.page);
+ const topic=scopeOf(q,prior,context);
  const range=queryRange(q,today,prior,topic);
  const result={topic,cards:[],scope:'工作室',summary:'',lines:[],notice:'',sources:[],prompts:[],choices:[],analyze:wantsAnalysis(q),
    context:{topic},asOf:new Date().toISOString()};
@@ -108,6 +123,9 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
      const audience=/协作网络|联网|网络伙伴/.test(q)?'network':'local';
      const found=await readPitch({kind:'list',audience,...(context.leadId?{leadId:context.leadId}:{projectId:context.projectId})});
      if(found.items?.length)ref={id:found.items[0].id,audience};
+     else return {...result,scope:audience==='local'?'工作室内部':'协作网络',summary:'这个范围还没有前期投入记录。',
+       notice:'工作室内部与协作网络分别核对。',sources:[link('crm','线索池'),link('network','协作线索')],
+       prompts:audience==='local'&&found.available?['协作网络里我方承担多少？']:['工作室内部承担多少？']};
    }else if(!ref)ref=prior.pitch;
    if(!ref?.id||!['local','network'].includes(ref.audience))
     return {...result,summary:'请打开一条线索的「前期投入与协作」，再问我的承担额或垫付款。',sources:[link('crm','线索池'),link('network','协作线索')]};
@@ -126,13 +144,17 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     result.lines.push(...p.display.headings.map(t=>t.title+' · '+t.text.split('\n')[0]));
     result.stats=safeStats('前期投入（分）',{已确认:p.spent,已承诺:p.reserved,我方承担:a.share,已垫付:a.paid,本轮可用:p.remaining});
    }
-   if(a?.service)result.cards.push(amountCard('我方服务应收',a.service,'服务单列，已收 '+label(a.collected)));
-   if(a?.service)result.lines.push('我方服务应收 '+label(a.service)+'，已收 '+label(a.collected)+'。服务款单列，没有抵扣份额。');
+   if(a&&(a.service||asksForService(q))){
+     result.cards.push(amountCard('我方服务应收',a.service,'服务单列，已收 '+label(a.collected)));
+     result.lines.push('我方服务应收 '+label(a.service)+'，已收 '+label(a.collected)+'。服务款单列，没有抵扣份额。');
+   }
    result.notice='协作核对记录，不代表已记账。';
    result.sources=[{...link(ref.audience==='network'?'network':'crm','查看线索协作',p.id),pitch:true}];
    result.prompts=p.partner?['我方垫付了多少？','本轮还剩多少预算？','我方服务费多少？']:['我方服务费多少？'];
    if(p.partner&&/再(投|做|花|加)|追加|预算|执行成本/.test(q))return pitchForecast({q,result,p});
-   if(a?.service&&/服务费/.test(q))result.cards.unshift(result.cards.pop());
+   if(a&&asksForService(q))result.cards.unshift(result.cards.pop());
+   else if(p.partner&&asksForPayment(q))result.cards.unshift(...result.cards.splice(1,1));
+   else if(p.partner&&(asksForTotal(q)||/成本/.test(q)))result.cards.unshift(amountCard('已确认投入',p.spent,'所有共担方合计 · 工时估值另列'));
    return result;
  }
  if(topic==='leads'){
@@ -230,7 +252,11 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  }
  const {visible,plans}=projectsFor(store,actor);
  const selected=selectProject(q,visible,context,prior);
- if(selected?.choices)return {...result,summary:'请选要核对的项目。',choices:selected.choices.map(p=>({label:projectName(p),projectId:p.id,text:q.replace(/[「《“].+[」》”]/,'这个项目')}))};
+ if(selected?.choices){
+   const text=clarifyProject(q,selected.choices);
+   return {...result,summary:selected.choices.length?'请选要核对的项目。':'还没有可核对的项目。',
+     choices:selected.choices.map(p=>({label:projectName(p),projectId:p.id,text}))};
+ }
  const projectId=selected?.id;
  if(projectId){result.context.projectId=projectId;result.scope=projectName(selected)}
  if(topic==='calendar'){

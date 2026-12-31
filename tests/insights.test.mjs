@@ -139,6 +139,19 @@ test('日期理解 · 年月、跨年、周末、中文日期、日区间、追�
  assert.equal(range('星期天').from,'2026-12-06');
  assert.equal(range('本周末').from,'2026-12-05');
  assert.equal(range('下个月5号').from,'2027-01-05');
+ assert.equal(range('上一个月').period,'2026-11');
+ assert.equal(range('下一月').period,'2027-01');
+ assert.equal(range('二〇二七年一月五日').from,'2027-01-05');
+ assert.equal(range('最近两周').period,'2026-11-18 至 2026-12-01');
+ assert.equal(range('未来七天').period,'2026-12-01 至 2026-12-07');
+ assert.equal(range('上周五到本周二').period,'2026-11-27 至 2026-12-01');
+ assert.equal(range('下一个周一到周五').period,'2026-12-07 至 2026-12-11');
+ assert.equal(range('去年十月至十一月').period,'2025-10-01 至 2025-11-30');
+ assert.equal(range('上月到这个月').period,'2026-11-01 至 2026-12-31');
+ assert.equal(range('11月20日到今天').to,today);
+ assert.equal(range('从昨天到大后天').period,'2026-11-30 至 2026-12-04');
+ assert.equal(range('去年12月20日至今年1月20日').period,'2025-12-20 至 2026-01-20');
+ assert.throws(()=>range('12月到11月'),/早于/);
  assert.equal(range('12月1到3号').to,'2026-12-03');
  assert.equal(range('2026-12-30至2027-01-02').to,'2027-01-02');
  assert.equal(range('近7天').from,'2026-11-25');
@@ -150,6 +163,14 @@ test('日期理解 · 年月、跨年、周末、中文日期、日区间、追�
  assert.equal(ambiguous.choices.length,2);
  assert.equal((await ask(ambiguous.choices[0].text)).period,'2027-01-02');
  await assert.rejects(ask('P20回款多少'),{status:404});
+ await assert.rejects(ask('P202与P20的回款'),{status:404});
+ const pick=await ask('P202和P203的进度');
+ assert.equal(pick.choices.length,2);
+ for(const choice of pick.choices) {
+    const selected=await ask(choice.text,{context:{projectId:choice.projectId}});
+    assert.equal(selected.scope,choice.label);
+    assert.equal(selected.choices.length,0);
+ }
  assert.equal((await ask('P202 12月2号有没有活')).period,'2026-12-02');
 });
 test('经营数字 · 原文、卡片与比较月份一致，区分月末余额、实收和净利',async t=>{
@@ -165,6 +186,13 @@ test('经营数字 · 原文、卡片与比较月份一致，区分月末余额�
  assert.equal(profit.cards[0].label,'净利润');
  assert.match(profit.summary,/17,730.00/);
  assert.equal((await ask('那上月呢？',{prior:profit.context})).cards[0].label,'净利润');
+ assert.equal((await ask('十二月',{prior:profit.context})).cards[0].label,'净利润');
+ const byProject=await ask('P202 11月实付');
+ const next=await ask('换成十二月',{prior:byProject.context});
+ assert.equal(next.period,'2026-12');
+ assert.equal(next.context.projectId,'p-design');
+ assert.equal(next.context.focus,'paid');
+ assert.equal((await ask('工作室整体回款呢？',{prior:byProject.context})).context.projectId,undefined);
  assert.equal((await ask('11月营业收入')).cards[0].label,'确认收入');
  assert.equal((await ask('本季度收入')).cards[0].value,'¥100,000.00');
  assert.equal((await ask('今天的利润')).cards.length,0);
@@ -242,7 +270,7 @@ test('投标试算 · 最多可再承诺的金额与合伙人承担分列，不�
  const reel={state:'active',budgetCents:1000000,shares,amounts:[480000,80000,240000],spent:800000,reserved:800000};
  const item={id:'source',code:'me',title:'提案',updated:'2026-12-01T03:12:12Z',partner:true,stage:'waiting',rounds:[reel],
     estimated:70000,spent:800000,reserved:800000,remaining:200000,display:{headings:[]},
-    mine:{share:480000,paid:0,due:480000,sent:0,received:0}};
+    mine:{share:480000,paid:0,due:480000,sent:0,received:0,service:0,collected:0}};
  const context={pitch:{id:'source',audience:'network'}};
  const readPitch=async x=>{assert.equal(x.kind,'detail');return {item}};
  const before=store.revision();
@@ -252,5 +280,14 @@ test('投标试算 · 最多可再承诺的金额与合伙人承担分列，不�
  const high=await ask('再花3000块会超预算吗',{prior:res.context,readPitch});
  assert.equal(high.cards.at(-1).tone,'attention');
  assert.equal(high.cards.at(-1).value,'¥1,000.00');
+ assert.equal((await ask('已经花了多少钱？',{context,readPitch})).cards[0].value,'¥8,000.00');
+ assert.equal((await ask('我方承担多少？',{context,readPitch})).cards[0].value,'¥4,800.00');
+ assert.equal((await ask('我方垫付了多少？',{context,readPitch})).cards[0].label,'我方已垫付');
+ assert.equal((await ask('我方服务费多少？',{context,readPitch})).cards[0].value,'¥0.00');
+ item.mine.service=200000;
+ assert.equal((await ask('我方服务费多少？',{context,readPitch})).cards[0].value,'¥2,000.00');
+ const noLocal=await ask('前期成本多少？',{context:{leadId:'lead'},readPitch:async()=>({items:[],available:true})});
+ assert.equal(noLocal.cards.length,0);
+ assert.match(noLocal.prompts[0],/协作网络/);
  assert.equal(store.revision(),before);
 });
