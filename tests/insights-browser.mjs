@@ -44,6 +44,19 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('保存提醒设置',tax).click();await tax.locator('.tr29-row').first().waitFor();
  await shot('tax');await tax.locator('article button[aria-expanded]').first().click();await shot('tax-detail');
  await nav('合作方');await page.getByText(records[0].name,{exact:true}).first().waitFor();await shot('contacts');
+ for(const width of [1180,870,390]){
+  await page.setViewportSize({width,height:900});
+  await page.waitForFunction(()=>{const table=document.querySelector('.balance-focus .table-scroll');
+   return table&&table.scrollWidth<=table.clientWidth+1});
+  const position=await page.locator('.balance-focus tbody tr').first().evaluate(row=>{
+   const visible=element=>{const r=element.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=window.innerWidth};
+   return [...row.querySelectorAll('b,button,.amount')].every(visible)
+      &&row.querySelectorAll('button').length===2&&row.querySelectorAll('.numeric[data-label]').length===6;
+  });
+  assert.ok(position,'无需横向滚动查看公司、金额、报告和编辑 · '+width);
+  await shot('contacts-'+width);
+ }
+ await page.setViewportSize({width:1440,height:900});
  await nav('公司与设置');await shot('settings');
  await page.getByText('版本与升级',{exact:true}).first().click();
  await b('检查更新').waitFor();await page.locator('details.up32').evaluate(e=>e.scrollIntoView({block:'center'}));await shot('updates');
