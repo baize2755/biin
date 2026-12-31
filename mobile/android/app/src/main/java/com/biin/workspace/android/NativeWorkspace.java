@@ -1263,6 +1263,9 @@ final class NativeWorkspace {
         }
         if (!value.isEmpty()) add(description, host.text(value, 18, host.accent, true), 6);
         card.addView(description, new LinearLayout.LayoutParams(0, -2, 1));
+        if (page.route.equals("calendar") && !stale && snapshot.optBoolean("studioActions")
+                && item.optString("kind").equals("task") && !item.optBoolean("done") && !item.optString("date").isEmpty())
+            card.addView(action("排期", false, () -> studioAction("schedule", item.optString("id"))));
         if (page.route.equals("contacts") && !stale && snapshot.optBoolean("canReport"))
             card.addView(host.iconButton(R.drawable.ic_search, "查看信息报告", () -> studioAction("report", item.optString("id"))));
         ImageView next = new ImageView(host);

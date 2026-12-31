@@ -412,6 +412,7 @@ struct NativeScreen: View {
                     }
                     .disabled(stale)
                 } else {
+                HStack(spacing: 8) {
                 NavigationLink {
                     if section == .projects || item.kind == "project" {
                         NativeScreen(section: .project, client: client, projectID: item.id)
@@ -430,6 +431,16 @@ struct NativeScreen: View {
                             AttachmentCover(client: client, id: id, cachedOnly: stale)
                         }
                         WorkspaceRow(item: item)
+                    }
+                }
+                        if section == .calendar && reply.studioActions == true && item.kind == "task" && !item.done && !item.date.isEmpty {
+                            Button { studio = StudioLink(action: "schedule", id: item.id) } label: {
+                                Image(systemName: "calendar.badge.clock").frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("核对负责人和档期")
+                            .disabled(stale)
+                        }
                         if section == .contacts && reply.canReport == true && !item.id.isEmpty {
                             Button { studio = StudioLink(action: "report", id: item.id) } label: {
                                 Image(systemName: "doc.text.magnifyingglass").frame(width: 44, height: 44)
@@ -437,8 +448,8 @@ struct NativeScreen: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel("查看信息报告")
                             .accessibilityHint("打开核对页面，在线查询需另行确认")
+                            .disabled(stale)
                         }
-                    }
                 }
                 }
             }

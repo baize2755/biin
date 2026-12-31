@@ -38,7 +38,7 @@ export struct EnterpriseEntry {
   build() {
     if (app.client.session.isWorkspaceOwner && this.compact) {
       Button({ type: ButtonType.Circle }) {
-        SymbolGlyph($r('sys.symbol.magnifyingglass')).fontSize(21)
+        SymbolGlyph(this.scene === 'report' ? $r('sys.symbol.doc_text') : $r('sys.symbol.magnifyingglass')).fontSize(21)
           .fontColor([$r('sys.color.font_primary')]).accessibilityLevel('no')
       }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
         .systemMaterial(glassButtonMaterial()).accessibilityText(COMPANY_SCENES[this.scene] || '综合调查报告')

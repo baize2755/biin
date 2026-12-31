@@ -17,7 +17,9 @@ const part = (first, next) => {
 
 test('全部注册页面共用原生顶栏。独立滚动内容绑定控制器，网页和文件预览保留自身滚动', () => {
   const routes = JSON.parse(fs.readFileSync(path.join(main, 'resources/base/profile/main_pages.json'), 'utf8')).src;
-  assert.equal(new Set(routes).size, 21);
+  assert.equal(new Set(routes).size, 23);
+  assert.ok(routes.includes('pages/IncomingReview'));
+  assert.ok(routes.includes('pages/Pitches'));
   assert.ok(routes.includes('pages/ProductInfo'));
   assert.match(chrome, /enableScrollEffect: true[\s\S]+HdsScrollEffectType\.GRADIENT_BLUR/);
   assert.match(chrome, /blurEffectiveStartOffset: LengthMetrics\.vp\(0\)[\s\S]*blurEffectiveEndOffset: LengthMetrics\.vp\(32\)/);
@@ -116,20 +118,21 @@ test('滚动层延伸至系统栏，操作保留避让，项目操作条浮在�
   assert.match(summary, /ScrollDirection\.Horizontal/);
 });
 
-test('综合报告只出现在所有者的往来方详情顶栏，图标打开原查询页面', () => {
+test('综合报告由所有者从往来方独立图标或详情顶栏进入，待同步对象不查询', () => {
   const header = part('recordHeader', 'recordScrollContent');
   assert.match(header, /this\.detailKind === 'contact'[\s\S]*session\.isWorkspaceOwner[\s\S]*scene: 'report', compact: true/);
-  assert.equal((index.match(/scene: 'report'/g) || []).length, 1);
+  assert.equal((index.match(/scene: 'report'/g) || []).length, 2);
+  assert.match(index, /session\.isWorkspaceOwner && !this\.isPending\(text\(record, 'id'\)\)[\s\S]*scene: 'report', compact: true, contactId: text\(record, 'id'\)/);
   const entry = read('components/EnterpriseEntry');
   assert.match(entry, /!app\.client\.session\.isWorkspaceOwner\) return/);
   assert.match(entry, /sys\.symbol\.magnifyingglass[\s\S]*\.width\(44\)\.height\(44\)[\s\S]*accessibilityText\([\s\S]*this\.enter\(\)/);
   assert.doesNotMatch(entry, /workspacePost|fetch\(/);
 });
 
-test('企业服务与授权位于工作台设置的同一圆角分组，主账号之外不显示', () => {
+test('工作台设置分三组，企业授权和计费限主账号，问答设置单独可见', () => {
   const settings = part('workspaceSettings', 'financeSettings');
-  assert.equal((settings.match(/Column\(\)/g) || []).length, 1);
-  assert.match(settings, /Column\(\)[\s\S]*公司资料[\s\S]*canUseCollaboration\(\) && app\.client\.session\.isWorkspaceOwner[\s\S]*scene: 'settings'[\s\S]*账号与权限[\s\S]*版本与升级[\s\S]*borderRadius\(20\)\.clip\(true\)/);
+  assert.equal((settings.match(/Column\(\)/g) || []).length, 3);
+  assert.match(settings, /工作室与成员[\s\S]*公司资料[\s\S]*账号与权限[\s\S]*智能服务与费用[\s\S]*startSettings: true[\s\S]*canUseCollaboration\(\) && app\.client\.session\.isWorkspaceOwner[\s\S]*scene: 'settings'[\s\S]*服务点与订单[\s\S]*设备与版本[\s\S]*版本与升级[\s\S]*borderRadius\(20\)\.clip\(true\)/);
 });
 
 test('项目详情用总览同款 HDS 原生悬浮栏承载操作，按钮不切换页面或复制正文', () => {

@@ -1,4 +1,8 @@
 export interface LeadHistory {
+  phase?: string;
+  next?: string;
+  createdAt?: string;
+  summary?: string;
   id: string;
   date: string;
   note: string;
@@ -28,6 +32,9 @@ export interface LeadDraft {
 
 export interface Lead extends LeadDraft {
   id: string;
+  phase?: string;
+  next?: string;
+  timeline?: LeadHistory[];
   status: string;
   owner: string;
   opportunityId: string;
@@ -88,6 +95,8 @@ export interface LeadCommandPacket {
   expectedCents?: number | null;
   materialIds?: string[];
   note?: string;
+  phase?: string;
+  next?: string;
   archived?: boolean;
   clientId?: string;
   personId?: string;
@@ -99,11 +108,36 @@ interface LeadClientReply extends LeadClient {
   ledgerMissing?: boolean;
 }
 
+interface LeadRelated {
+  changes?: LeadHistory[];
+  id: string;
+  opportunityId?: string;
+  actorName?: string;
+  date?: string;
+  title?: string;
+  note?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  status?: string;
+  stage?: string;
+  projectId?: string;
+  version?: number;
+}
+
+interface LeadReceived extends Lead {
+  changes?: LeadHistory[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 interface LeadOverviewReply {
   ok?: boolean;
   revision?: number;
   permissions?: string[];
-  leads?: Lead[];
+  leads?: LeadReceived[];
+  opportunities?: LeadRelated[];
+  activities?: LeadRelated[];
+  quotes?: LeadRelated[];
   clients?: LeadClientReply[];
   people?: LeadPerson[];
 }
@@ -188,6 +222,45 @@ export function leadBudgetCents(input: string): number | null {
   return cents;
 }
 
+function leadTimeline(row: LeadReceived, opportunity: LeadRelated | undefined, activities: LeadRelated[],
+  offers: LeadRelated[]): LeadHistory[] {
+  const events: Map<string, LeadHistory> = new Map<string, LeadHistory>();
+  const entry: LeadHistory = { id: row.id, date: row.createdAt || '', note: row.title,
+    actorName: row.owner || '', followUpDate: '', summary: '登记线索' };
+  events.set(row.id, entry);
+  if (Array.isArray(row.history)) {
+    for (const touch of row.history) {
+      if (touch && touch.id) events.set(touch.id, touch);
+    }
+  }
+  for (const edit of (row.changes || []).concat(opportunity?.changes || [])) {
+    if (edit && edit.id) events.set(edit.id, edit);
+  }
+  if (opportunity) {
+    const converted: LeadHistory = { id: opportunity.id, date: opportunity.updatedAt || row.updatedAt || '',
+      note: opportunity.title || row.title, actorName: '', followUpDate: '',
+      summary: opportunity.projectId ? '已赢单立项' : opportunity.stage === 'lost' ? '未中选' : '跟进商机' };
+    events.set(opportunity.id, converted);
+    for (const touch of activities) {
+      if (touch.opportunityId === opportunity.id && !events.has(touch.id)) {
+        const action: LeadHistory = { id: touch.id, date: touch.createdAt || touch.date || '', note: touch.note || '',
+          actorName: touch.actorName || row.owner || '', followUpDate: '', summary: '商机跟进' };
+        events.set(touch.id, action);
+      }
+    }
+    for (const offer of offers) {
+      if (offer.opportunityId === opportunity.id) {
+        const quote: LeadHistory = { id: offer.id, date: offer.updatedAt || '', note: offer.title || row.title,
+          actorName: '', followUpDate: '', summary: '报价 V' + String(offer.version || 1) + ' · ' +
+          (offer.status === 'approved' ? '已批准' : offer.status === 'submitted' ? '待审批' : '草稿') };
+        events.set(offer.id, quote);
+      }
+    }
+  }
+  return Array.from(events.values()).sort((a: LeadHistory, b: LeadHistory): number =>
+    (b.createdAt || b.date || '').localeCompare(a.createdAt || a.date || ''));
+}
+
 export function readLeadOverview(body: string): LeadOverview {
   let reply: LeadOverviewReply;
   try { reply = JSON.parse(body) as LeadOverviewReply; }
@@ -200,7 +273,14 @@ export function readLeadOverview(body: string): LeadOverview {
   const leads: Lead[] = [];
   for (const row of reply.leads) {
     if (!row || !row.id || !row.title || !['open', 'converted', 'archived'].includes(row.status)) continue;
+    const opportunity = row.opportunityId && Array.isArray(reply.opportunities) ?
+      reply.opportunities.find((o: LeadRelated): boolean => !!o && o.id === row.opportunityId) : undefined;
+    const resolved = opportunity?.stage === 'won' || opportunity?.stage === 'lost' ? opportunity.stage : 'converted';
     leads.push({
+      phase: row.status === 'converted' ? resolved : row.status === 'archived' ? 'archived' : stringField(row.phase) || 'brief',
+      next: stringField(row.next),
+      timeline: leadTimeline(row, opportunity, Array.isArray(reply.activities) ? reply.activities : [],
+        Array.isArray(reply.quotes) ? reply.quotes : []),
       id: row.id, title: row.title, status: row.status, categoryId: stringField(row.categoryId),
       company: stringField(row.company), person: stringField(row.person), contact: stringField(row.contact),
       source: stringField(row.source), notes: stringField(row.notes), owner: stringField(row.owner),

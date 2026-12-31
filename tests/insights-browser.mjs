@@ -181,6 +181,27 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  assert.equal(await review.getByLabel('来源项目').inputValue(),'p-sample');
  await shot('native-review');assert.ok(await review.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
  await b('关闭来稿审查',review).click();
+ const state=await app.public('/ledger/api/calendar/state',{headers});
+ const person=state.data.participants[0];
+ assert.ok(person?.name);
+ const assigned=await app.public('/ledger/api/calendar/task',{method:'POST',headers,body:{
+   revision:state.data.revision,projectId:'p-sample',title:'复核主视觉',phase:'custom',start:today,end:today,
+   assigneeId:person.id,tentative:true
+ }});
+ assert.equal(assigned.status,200);
+ const schedule=await native('calendar');
+ const event=schedule.items.find(e=>e.title==='复核主视觉');
+ assert.equal(event.status,'暂占');
+ assert.ok(event.subtitle.includes(person.name));
+ assert.equal((await native('studioAction',{operation:'schedule',id:event.id})).ok,true);
+ await page.getByLabel('节点负责人').waitFor();
+ assert.equal(await page.getByLabel('节点负责人').inputValue(),person.id);
+ await page.getByLabel('档期状态').selectOption('confirmed');
+ await shot('native-schedule');
+ await b('保存到项目').click();
+ await b('保存到项目').waitFor({state:'detached'});
+ const dayReply=await native('insight',{action:'ask',id:randomUUID(),text:today+' 有没有活？'});
+ assert.match(dayReply.insight.summary,/你有 1 项已确认/);
  const reply=await native('insight',{action:'ask',id:randomUUID(),text:'这单回款多少？',context:{projectId:'p-sample'}});
  assert.match(reply.insight.scope,/品牌更新/);
  assert.equal((await native('insight',{action:'ask',raw:[],id:randomUUID(),text:'今天'})).status,400);

@@ -1,3 +1,5 @@
+import { LedgerMenuRow } from './LedgerUI';
+import { InsightConversation } from './InsightConversation';
 import { glassButtonMaterial } from './HarmonyChrome';
 import { appController as app } from '../services/AppController';
 import { DataRecord, LedgerError } from '../core/LedgerCore';
@@ -6,6 +8,11 @@ import { GUIDE_API, GuideTopic, GuideReply, pageTopic, readGuide, SIGN_IN_GUIDE 
 @Component
 export struct PageGuide {
   @Prop glass: boolean = false;
+  @Prop projectId: string = '';
+  @Prop leadId: string = '';
+  @Prop pitchId: string = '';
+  @Prop audience: string = '';
+  @Prop startSettings: boolean = false;
   @Prop @Watch('dismiss') topic: string = 'general';
   @Prop @Watch('dismiss') signIn: boolean = false;
   @StorageLink('locked') @Watch('dismiss') private locked: boolean = true;
@@ -121,13 +128,18 @@ export struct PageGuide {
     Column() {
       Row({ space: 10 }) {
         SymbolGlyph($r('sys.symbol.star_fill')).fontSize(22).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
-        Text(this.tips().title).fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
+        Text(this.startSettings ? '经营问答设置' : this.tips().title).fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
           .fontColor($r('app.color.text_primary'))
         Button('关闭').constraintSize({ minHeight: 44, minWidth: 56 }).backgroundColor(Color.Transparent)
           .fontColor($r('app.color.accent')).onClick(() => { this.dismiss(); })
       }.width('100%').padding({ left: 20, right: 10, top: 4, bottom: 10 })
       Scroll() {
         Column({ space: 20 }) {
+          if (this.opened && !this.signIn && !this.locked && this.visible && this.scope === app.scope) {
+            InsightConversation({ topic: this.tips().key, projectId: this.projectId, leadId: this.leadId,
+              pitchId: this.pitchId, audience: this.audience, startSettings: this.startSettings,
+              closePanel: (): void => { this.dismiss(); } })
+          }
           Column({ space: 16 }) {
             this.note('怎么做', this.tips().start)
             this.note('留意一下', this.tips().check)
@@ -169,14 +181,23 @@ export struct PageGuide {
   }
 
   build() {
+    if (this.startSettings) {
+      Column() {
+        LedgerMenuRow({ title: '经营问答', subtitle: '智能分析、可用数据与对话管理',
+          leadingIcon: $r('sys.symbol.star_fill'), onChoose: () => { this.showTips(); } })
+      }.width('100%')
+        .bindSheet($$this.opened, this.panel, { height: SheetSize.LARGE, showClose: false, dragBar: true,
+          backgroundColor: $r('app.color.canvas'), onDisappear: () => { this.dismiss(); } })
+    } else {
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       SymbolGlyph($r('sys.symbol.star_fill')).fontSize(21).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
     }.width(44).height(44).padding(0).backgroundColor(Color.Transparent)
       .systemMaterial(this.glass ? glassButtonMaterial() : undefined)
-      .accessibilityText(this.tips().title + '，查看本页指引')
+      .accessibilityText(this.tips().title + (this.signIn ? '，查看本页指引' : '，打开经营问答和本页指引'))
       .enabled(this.visible && (this.signIn || !this.locked))
       .onClick(() => { this.showTips(); })
       .bindSheet($$this.opened, this.panel, { height: SheetSize.LARGE, showClose: false, dragBar: true,
         backgroundColor: $r('app.color.canvas'), onDisappear: () => { this.dismiss(); } })
+    }
   }
 }

@@ -473,14 +473,17 @@
   }
 
   function calendar(data, canWrite) {
+    const people = new Map((data.participants || []).map(item => [item.id, item.name]));
+    const assignee = event => event.kind === 'task' && people.get(event.assigneeId) || '';
     const kinds = { personal: '个人日程', task: '项目排期', follow: '商务跟进', order: '委托',
       milestone: '履约节点', tax: '税务提醒' };
     return { revision: data.personalVersion, canWrite, subtitle: data.warning || '',
       items: data.events.map(event => row({ id: event.id, ref: event.ref, kind: event.kind,
-        title: event.title, subtitle: joined(kinds[event.kind], event.projectName), detail: event.detail,
+        title: event.title, subtitle: joined(kinds[event.kind], event.projectName, assignee(event)), detail: event.detail,
         note: event.note, done: event.done, date: event.start, end: event.end,
-        fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.busy ? '占用档期' : '',
-        fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner]]) })) };
+        fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.tentative ? '暂占' : event.busy ? '占用档期' : '',
+        fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner],
+          ['负责人', assignee(event)], ['档期状态', event.kind === 'task' && !event.done ? event.tentative ? '暂占' : '已确认' : '']]) })) };
   }
 
   const taxKinds = { vat: '增值税及附加', cit: '企业所得税预缴', pit: '个税扣缴', stamp: '印花税',
@@ -1063,7 +1066,7 @@
       }
       case 'studioAction': {
         const {operation,id=''}=input;
-        const permitted={lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch};
+        const permitted={schedule:admin && has('project.read') && has('project.write'),lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch};
         if (!currentStudio) throw failure(409,'请先升级工作台。');
         if(typeof operation!=='string'||!Object.hasOwn(permitted,operation)||typeof id!=='string'||id.length>160||
            (!id&&operation!=='review')||Object.keys(input).some(k=>!['id','operation'].includes(k)))
@@ -1075,6 +1078,9 @@
           if(id&&['lead','timeline','pitch'].includes(operation)){
             const seen=(await call(signal,'crm')).leads?.some(l=>l.id===id);
             if(!seen)throw failure(404,'线索已变化，请刷新。');
+          }else if(operation==='schedule'){
+            const target = (await call(signal,'calendar/state')).events?.find(e => e.id===id && e.kind==='task');
+            if(!target?.editable || !target.start) throw failure(409,'节点已变化，请先刷新日历。');
           }else if(id)await projectDetail(signal,id);
           if(signal.aborted||!canLeave())throw failure(409,'请先完成当前操作。');
           const detail={operation,id,actor:actor.id};
@@ -1108,7 +1114,8 @@
         } finally { projectOpening = false; }
       }
       case 'leads': return {...leads(await call(signal, 'crm')), canPitch,studioActions:currentStudio};
-      case 'calendar': return calendar(await call(signal, 'calendar/state'), has('project.write'));
+      case 'calendar': return {...calendar(await call(signal, 'calendar/state'), has('project.write')),
+        studioActions:currentStudio && admin && has('project.read') && has('project.write')};
       case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));
       case 'drive': return drive(await call(signal, 'drive/state'));
       case 'createLead': {

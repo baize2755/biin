@@ -1,5 +1,7 @@
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
+import { PhaseChip } from '../components/PhaseChip';
+import { pitchAccess, stageLabel } from '../core/Studio';
 import { PageGuide } from '../components/PageGuide';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
@@ -19,6 +21,7 @@ import { LeadSelection, selectLeadMaterials, uploadLeadMaterial } from '../servi
 import { CommerceWorkspace } from './CommerceWorkspace';
 
 const SOURCES: string[] = ['客户复购', '朋友转介绍', '代理公司', '微信', '小红书', '抖音', '活动现场', '主动开发', '官网', '其他'];
+const PHASES: string[] = ['brief', 'proposal', 'submitted', 'waiting', 'paused', 'won', 'lost'];
 const STAGE_TITLES: string[] = ['需求简报', '提案', '报价', '谈判'];
 const STAGES: string[] = ['brief', 'proposal', 'quote', 'negotiation'];
 
@@ -67,6 +70,10 @@ struct Leads {
   @StorageLink('safeLeft') safeLeft: number = 0;
   @StorageLink('safeRight') safeRight: number = 0;
   @State private mode: string = 'list';
+  @State private timeline: boolean = false;
+  @State private leadPhase: string = 'brief';
+  @State private phaseFilter: string = '';
+  @State private nextStep: string = '';
   @State private filter: string = 'open';
   @State private query: string = '';
   @State private rows: Lead[] = [];
@@ -201,6 +208,9 @@ struct Leads {
     this.contact = lead?.contact ?? '';
     this.source = lead?.source || '其他';
     this.notes = lead?.notes ?? '';
+    this.leadPhase = lead?.phase || 'brief';
+    this.nextStep = lead?.next || '';
+    if (!lead) this.timeline = false;
     this.followUpDate = lead?.followUpDate ?? '';
     this.budget = lead?.expectedCents === null || lead?.expectedCents === undefined ? '' : String(lead.expectedCents / 100);
     this.categoryId = lead?.categoryId ?? '';
@@ -279,7 +289,8 @@ struct Leads {
   private shown(): Lead[] {
     const query = this.query.trim().toLowerCase();
     return this.rows.filter((lead: Lead) => (this.filter === 'due' ? this.due(lead) : lead.status === this.filter) &&
-      [lead.title, lead.company, lead.person, lead.contact, lead.notes, lead.source, lead.owner].join(' ')
+      (!this.phaseFilter || this.phaseFilter === lead.phase) &&
+      [lead.title, lead.company, lead.person, lead.contact, lead.notes, lead.source, lead.owner, lead.next].join(' ')
         .toLowerCase().includes(query))
       .sort((a: Lead, b: Lead) => this.filter === 'open' || this.filter === 'due' ?
         (a.followUpDate || '9999').localeCompare(b.followUpDate || '9999') : 0);
@@ -329,11 +340,13 @@ struct Leads {
 
   private formFields(): string {
     return JSON.stringify([this.title, this.company, this.person, this.contact, this.source, this.notes, this.budget,
-      this.followUpDate, this.clientId, this.personId, this.createPerson, this.newCompany, this.stage,
+      this.followUpDate, this.leadPhase, this.nextStep, this.clientId, this.personId, this.createPerson, this.newCompany, this.stage,
       this.materialText, this.materials.map((row: LeadMaterial) => row.id)]);
   }
 
-  private openDetail(lead: Lead): void {
+  private openDetail(lead: Lead, timeline: boolean = false): void {
+    this.timeline = timeline;
+    this.scrollToFormStart();
     this.selected = lead;
     this.notice = '';
     this.mode = 'detail';
@@ -649,7 +662,7 @@ struct Leads {
     const revision = this.editRevision;
     const date = this.followUpDate;
     if (this.mode === 'touch') {
-      await this.commit(() => app.client.touchLead(revision, id, this.notes.trim(), date), id, '已记录跟进。');
+      await this.commit(() => app.client.touchLead(revision, id, this.notes.trim(), date, this.leadPhase, this.nextStep), id, '已记录跟进。');
     } else if (this.mode === 'convert') {
       const request: LeadConversion = { id: id, title: this.title.trim(), categoryId: this.categoryId,
         company: this.newCompany ? this.company.trim() : '', clientId: this.newCompany ? '' : this.clientId,
@@ -753,21 +766,31 @@ struct Leads {
     }
   }
 
+  private eventStamp(event: LeadHistory): string {
+    const stamp = event.createdAt || event.date || '';
+    if (stamp.length <= 10 || !Number.isFinite(Date.parse(stamp))) return stamp;
+    return new Date(Date.parse(stamp) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
+  }
+
   @Builder
   LeadCard(lead: Lead) {
-    Button({ type: ButtonType.Normal }) {
-      Column({ space: 8 }) {
-        Text(lead.title).fontSize(18).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
-          .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.leadSummary(lead)).fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-        Row({ space: 12 }) {
-          Text(this.budgetText(lead)).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
-            .layoutWeight(1)
-          LedgerStatus({ label: this.statusLabel(lead), tone: this.due(lead) ? 'warning' : 'neutral' })
-        }.width('100%')
-      }.alignItems(HorizontalAlign.Start).width('100%')
-    }.width('100%').padding(18).backgroundColor($r('app.color.surface')).borderRadius(20)
-      .onClick(() => { this.openDetail(lead); })
+    Row({ space: 8 }) {
+      Button({ type: ButtonType.Normal }) {
+        Column({ space: 5 }) {
+          Text(lead.title).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+            .width('100%').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.leadSummary(lead)).fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (lead.next || lead.followUpDate) {
+            Text([lead.followUpDate, lead.next].filter((s: string): boolean => !!s).join(' · '))
+              .fontSize(14).fontColor(this.due(lead) ? $r('app.color.warning_text') : $r('app.color.accent'))
+              .width('100%').maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }.alignItems(HorizontalAlign.Start).width('100%')
+      }.layoutWeight(1).padding({ left: 16, top: 14, bottom: 14 }).backgroundColor(Color.Transparent)
+        .onClick(() => { this.openDetail(lead); })
+      PhaseChip({ stage: lead.phase || 'brief', onOpen: () => { this.openDetail(lead, true); } })
+    }.width('100%').padding({ right: 12 }).backgroundColor($r('app.color.surface')).borderRadius(18)
   }
 
   @Builder
@@ -783,10 +806,19 @@ struct Leads {
               .constraintSize({ minHeight: 44 }).fontSize(14).padding({ left: 12, right: 12 })
               .fontColor(this.filter === filter.key ? $r('app.color.accent') : $r('app.color.text_secondary'))
               .backgroundColor(this.filter === filter.key ? $r('app.color.accent_container') : Color.Transparent)
-              .onClick(() => { this.filter = filter.key; })
+              .onClick(() => { this.filter = filter.key; this.phaseFilter = ''; })
           }, (filter: LeadFilter) => filter.key)
         }
       }.width('100%').scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off)
+      if (this.filter === 'open' || this.filter === 'due') {
+        Row({ space: 10 }) {
+          Text(String(this.shown().length) + ' 条线索').layoutWeight(1).fontSize(14).fontColor($r('app.color.text_secondary'))
+          Select(this.selects(['全部阶段'].concat(PHASES.map((v: string): string => stageLabel(v)))))
+            .value(this.phaseFilter ? stageLabel(this.phaseFilter) : '全部阶段')
+            .constraintSize({ minHeight: 44 }).font({ size: 15 })
+            .onSelect((i: number) => { this.phaseFilter = PHASES[i - 1] || ''; })
+        }.width('100%')
+      }
       if (this.loading && !this.loaded) {
         LedgerEmpty({ title: '正在读取线索' })
       } else if (this.loaded && this.shown().length === 0) {
@@ -809,9 +841,27 @@ struct Leads {
       Column({ space: 10 }) {
         Text(lead.title).fontSize(26).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         LedgerStatus({ label: this.statusLabel(lead), tone: this.due(lead) ? 'warning' : 'neutral' })
+        PhaseChip({ stage: lead.phase || 'brief', onOpen: () => { this.timeline = true; } })
+        if (lead.next) {
+          Text('下一步 · ' + lead.next).fontSize(16).fontColor($r('app.color.text_primary'))
+        }
         Text(this.budgetText(lead)).fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
       }.width('100%').alignItems(HorizontalAlign.Start).padding(20).borderRadius(20)
         .backgroundColor($r('app.color.surface'))
+      Column() {
+        LedgerMenuRow({ title: this.timeline ? '返回线索详情' : '推进时间线',
+          subtitle: this.timeline ? lead.title : '查看沟通、报价与商机进展',
+          onChoose: () => { this.timeline = !this.timeline; this.scrollToFormStart(); } })
+        if (pitchAccess(app.client.session.permissionKey)) {
+          Divider().color($r('app.color.contract_line'))
+          LedgerMenuRow({ title: '前期投入与协作', subtitle: '工作室内部成本 · 合伙分担 · 能力采购',
+            onChoose: () => {
+              this.getUIContext().getRouter().pushUrl({ url: 'pages/Pitches',
+                params: { audience: 'local', leadId: lead.id } });
+            } })
+        }
+      }.width('100%').borderRadius(20).clip(true)
+      if (!this.timeline) {
       Column() {
         LedgerInfoRow({ label: '客户 / 品牌', value: lead.company })
         EnterpriseEntry({ scene: 'search', lookupText: lead.company })
@@ -831,20 +881,28 @@ struct Leads {
           }, (material: LeadMaterial) => material.id)
         }.width('100%').alignItems(HorizontalAlign.Start)
       }
-      LedgerHeading({ title: '沟通记录' })
-      if (lead.history.length === 0) {
-        Text('暂无跟进记录').fontSize(14).fontColor($r('app.color.text_secondary'))
+      } else {
+        LedgerHeading({ title: '推进时间线' })
+        ForEach(lead.timeline || lead.history, (record: LeadHistory) => {
+          Row({ space: 12 }) {
+            Circle().size({ width: 10, height: 10 }).fill($r('app.color.accent')).margin({ top: 21 })
+            Column({ space: 6 }) {
+              Text(this.eventStamp(record) + (record.actorName ? ' · ' + record.actorName : ''))
+                .fontSize(14).fontColor($r('app.color.text_secondary'))
+              Text(record.summary || (record.phase ? stageLabel(record.phase) : '跟进'))
+                .fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
+              Text(record.note).fontSize(16).fontColor($r('app.color.text_primary'))
+              if (record.next) {
+                Text('下一步 · ' + record.next).fontSize(15).fontColor($r('app.color.text_primary'))
+              }
+              if (record.followUpDate) {
+                Text('下次联系 ' + record.followUpDate).fontSize(14).fontColor($r('app.color.text_secondary'))
+              }
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start).padding(16).borderRadius(16)
+              .backgroundColor($r('app.color.surface'))
+          }.width('100%').alignItems(VerticalAlign.Top)
+        }, (record: LeadHistory) => record.id + JSON.stringify(record))
       }
-      ForEach(lead.history, (record: LeadHistory) => {
-        Column({ space: 6 }) {
-          Text(record.date + ' · ' + record.actorName).fontSize(14).fontColor($r('app.color.text_secondary'))
-          Text(record.note).fontSize(16).fontColor($r('app.color.text_primary'))
-          if (record.followUpDate) {
-            Text('下次联系 ' + record.followUpDate).fontSize(14).fontColor($r('app.color.text_secondary'))
-          }
-        }.width('100%').alignItems(HorizontalAlign.Start).padding(16).borderRadius(16)
-          .backgroundColor($r('app.color.surface'))
-      }, (record: LeadHistory) => record.id)
       if (this.allowWrite && lead.status === 'open') {
         Column() {
           LedgerMenuRow({ title: '编辑线索', onChoose: () => { this.startForm('edit'); } })
@@ -1096,12 +1154,22 @@ struct Leads {
     } else {
       Column() {
         if (this.mode === 'touch') {
+          this.FieldSelector('当前阶段', stageLabel(this.leadPhase),
+            this.selects(PHASES.map((key: string): string => stageLabel(key))),
+            (i: number) => { this.leadPhase = PHASES[i]; })
           FormNote({ label: '沟通记录', value: this.notes, maxLength: 2200, placeholder: '记下本次沟通和下一步',
             onValueChange: (value: string) => { this.notes = value; } })
+          FormField({ label: '下一步', value: this.nextStep, placeholder: '如，确认提案时间',
+            onValueChange: (value: string) => { this.nextStep = value; } })
         } else if (this.mode === 'convert') {
           this.ConvertContent()
         }
-        this.FollowUpField()
+        if (this.mode === 'touch' && this.leadPhase === 'lost') {
+          Text('未中选将移除跟进提醒。协作分担仍依邀请约定单独结算。')
+            .fontSize(14).fontColor($r('app.color.text_secondary'))
+        } else {
+          this.FollowUpField()
+        }
       }.width('100%').padding(20).borderRadius(20).backgroundColor($r('app.color.surface'))
         .enabled(!this.saving && !this.waitingConfirmation)
     }
@@ -1109,7 +1177,7 @@ struct Leads {
 
   private pageTitle(): string {
     if (this.mode === 'list') return '商务与客户';
-    if (this.mode === 'detail') return '线索详情';
+    if (this.mode === 'detail') return this.timeline ? '推进时间线' : '线索详情';
     if (this.mode === 'touch') return '记录跟进';
     if (this.mode === 'convert') return '转为商机';
     return this.mode === 'new' ? '新建线索' : '编辑线索';
@@ -1197,7 +1265,8 @@ struct Leads {
       Text(this.pageTitle()).minFontSize(14).maxFontSize(20).maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.text_primary')).layoutWeight(1)
-      PageGuide({ glass: true, topic: this.section === 'leads' ?
+      PageGuide({ glass: true, leadId: this.mode === 'detail' && this.section === 'leads' ? this.selected?.id || '' : '',
+        topic: this.section === 'leads' ?
         (this.mode === 'list' || this.mode === 'detail' ? 'leads' : 'leadForm') :
         this.section === 'clients' ? (this.commerceMode === 'form' ? 'contactsForm' : 'contacts') : 'network' })
       if (this.mode === 'list' && this.section === 'leads') {

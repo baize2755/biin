@@ -106,7 +106,11 @@ test('设计线索 · 本地工时、阶段历史、转商机和已批准项目�
  await assert.rejects(run(link),/批准报价/);
  await command({action:'touch_lead',id:leadId,phase:'proposal',note:'在做初稿',next:'提报'});
  await command({action:'set_followup',id:leadId,kind:'lead',followUpDate:'2027-01-10'});
- assert.equal(read().leads[0].history.length,2);
+ assert.equal(read().leads[0].history.length,1);
+ assert.equal(read().leads[0].changes[0].summary,'调整跟进日期');
+ assert.match(read().leads[0].changes[0].note,/2027-01-10/);
+ await command({action:'save_lead',id:leadId,title:'标志设计'});
+ assert.equal(read().leads[0].changes.length,1);
  await assert.rejects(command({action:'touch_lead',id:leadId,phase:'forced',note:'不支持'}),/阶段/);
  const {id}=await command({action:'convert_lead',id:leadId,company:'品牌工作室'});
  const q1=await command({action:'save_quote',opportunityId:id,title:'设计报价',items:[{service:'设计',unit:'套',quantity:1,unitPriceCents:998000}]});

@@ -20,6 +20,8 @@
     "pages/TaxReminders",
     "pages/EnterpriseChecks",
     "pages/TeamPlanner",
+    "pages/Pitches",
+    "pages/IncomingReview",
     "pages/Updates"
   ]
 }

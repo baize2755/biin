@@ -7,16 +7,17 @@ import CategoryField from "./CategoryField";
 import { useContext,useEffect, useRef, useState, type FormEvent } from "react";
 import { ScanText, ArrowRight, CalendarDays, ChevronRight, CheckCircle2, Plus, X, Search, Archive, ArrowUpRight } from "lucide-react";
 
+type Change={id:string;createdAt:string;summary:string;actorName:string;note:string};
 export type Lead={
   id:string;title:string;categoryId?:string;materials?:LeadMaterial[];company:string;person:string;contact:string;source:string;notes:string;
   followUpDate:string;expectedCents:number|null;owner:string;status:"open"|"archived"|"converted";
   phase?:string;next?:string;createdAt?:string;updatedAt?:string;
   history:{id:string;createdAt?:string;phase?:string;next?:string;date:string;note:string;actorName:string;followUpDate:string}[];
-  opportunityId?:string;
+  opportunityId?:string;changes?:Change[];
 };
 type Crm={
   leads?:Lead[];
-  opportunities?:{id:string;stage:string;projectId?:string;title:string;updatedAt?:string}[];
+  opportunities?:{id:string;stage:string;projectId?:string;title:string;updatedAt?:string;changes?:Change[]}[];
   quotes?:{id:string;opportunityId:string;title:string;version:number;status:string;updatedAt?:string}[];
   activities?:{id:string;opportunityId:string;date:string;note:string;actorName?:string;createdAt?:string}[];
   brands?:{name:string;clientId:string}[];
@@ -65,6 +66,7 @@ function LeadTimeline({lead,crm}:{lead:Lead;crm:Crm}){
   for(const a of lead.history)events.set(a.id,{stamp:a.createdAt||a.date,title:(leadStages[a.phase||'']||'联系')+' · '+a.actorName,
     note:[a.note,a.next,a.followUpDate].filter(Boolean).join(' · ')});
   const o=crm.opportunities?.find(v=>v.id===lead.opportunityId);
+  for(const c of [...(lead.changes||[]),...(o?.changes||[])])events.set(c.id,{stamp:c.createdAt,title:c.summary+' · '+c.actorName,note:c.note});
   if(o){
     events.set(o.id,{stamp:o.updatedAt||lead.updatedAt||'',title:o.projectId?'已赢单立项':o.stage==='lost'?'未中选':'跟进商机',note:o.title});
     for(const a of crm.activities||[])if(a.opportunityId===o.id&&!events.has(a.id))events.set(a.id,{stamp:a.createdAt||a.date,title:'商机跟进 · '+(a.actorName||lead.owner),note:a.note});

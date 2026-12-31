@@ -145,7 +145,7 @@ export default function FilmApp(){
  const logo=useBrandLogo(canLink);
  const addonRoute=useRef<Row|null>(null);
  const [studioSheet,showStudio]=useState<{review?:boolean;projectId?:string;leadId?:string}>();
- const [focusDay,focusCalendar]=useState<{day:string}>();
+ const [focusDay,focusCalendar]=useState<{day:string;event?:string}>();
  const [insightPitch,focusPitch]=useState(false);
  useEffect(()=>{if(page!=='calendar')focusCalendar(undefined);if(page!=='network')focusPitch(false)},[page]);
  const [materialProject,showMaterials]=useState(''),[openOrder,pickOrder]=useState('');
@@ -258,7 +258,10 @@ export default function FilmApp(){
    const project=records.find(row=>row.kind==='project'&&row.id===id);
    if(event.type==='biin-open-studio-action'){
     if(studioSheet||typeof id!=='string'||id.length>160)return;
-    if(operation==='lead'||operation==='timeline'){
+    if(operation==='schedule'){
+      if(!canLink||!seeProject||!right('project.write')||!id)return;
+      navigate('calendar');focusCalendar({day:'',event:id});
+    }else if(operation==='lead'||operation==='timeline'){
       if(!id||!right('sales.read'))return;
       navigate('crm');setCrmStart({view:'leads',targetLead:id,timeline:operation==='timeline',stamp:crypto.randomUUID()});
     }else if(operation==='review'){

@@ -5,7 +5,7 @@ import {Sparkles,Tags,CalendarDays,CalendarPlus,Monitor,ChevronLeft,ChevronRight
 import {calendarToday,gridDays,shiftDay,betweenDays,covers,shiftProposal,timeOverlap,CAL_PHASES,CAL_KINDS} from '../lib/calendar.mjs';
 
 type Row=Record<string,any>;
-type Props={focusDay?:{day:string};memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
+type Props={focusDay?:{day:string;event?:string};memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
 type State={participants?:{id:string;name:string}[];aliases?:AliasData;events:Row[],projects:Row[],screen:Row|null,warning:string,orderSync:string,personalVersion:number,revision:number,crmVersion:number};
 const api=(op:string,body?:Row)=>(window as any).filmledger.calendar(op,body);
 const kinds:Row=CAL_KINDS,phases:Row=CAL_PHASES;
@@ -249,6 +249,15 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
  const [showNames,setShowNames]=useState(false);
  useEffect(()=>{if(!mini&&props.focusDay?.day){setKey(props.focusDay.day);setFilter('')}},[mini,props.focusDay]);
  const {data,loading,error,refresh}=useData(!!edit||showScreen||showNames,props.memory);
+ const opened=useRef<Props['focusDay']>(undefined);
+ useEffect(()=>{
+  const target=props.focusDay;
+  if(mini||!target?.event||opened.current===target||loading||!data||error||edit||showScreen||showNames)return;
+  const row=data.events.find(e=>e.id===target.event&&e.kind==='task');
+  opened.current=target;
+  if(!row?.editable||!row.start){props.notify('节点已变化，请刷新日历。');return}
+  setKey(row.start);setFilter('');setEdit(row);
+ },[mini,props.focusDay,loading,data,error,edit,showScreen,showNames,props.notify]);
  const [over,setOver]=useState(''),drag=useRef<Row|null>(null);
  const dates=mode==='week'?week(key):gridDays(key);
  const events=data?.events||[];

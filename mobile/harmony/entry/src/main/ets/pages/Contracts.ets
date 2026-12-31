@@ -3,7 +3,8 @@ import { HdsNavigation, HdsNavigationTitleMode, HdsNavDestination } from '@kit.U
 import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
 import { PageGuide } from '../components/PageGuide';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
-import { LedgerBackButton } from '../components/LedgerUI';
+import { reviewAccess, pendingScreening } from '../core/Studio';
+import { LedgerBackButton, LedgerMenuRow } from '../components/LedgerUI';
 import { addonsForProject } from '../core/ProjectAddons';
 import {LifeMilestonePreset} from '../components/ProjectMilestonePreset';
 // Contract experience 1.3.2 · API26 · preserve installed signing configuration
@@ -170,7 +171,7 @@ struct Contracts {
   projectOptions(): SelectOption[] { const options: SelectOption[] = [{ value: '全部项目' }]; for (const r of this.list('project')) options.push({ value: text(r,'code') + ' · ' + text(r,'name') }); return options; }
   options(values: string[]): SelectOption[] { return values.map((value: string): SelectOption => { return { value: value }; }); }
   selectionOptions(kind: string, first: string): SelectOption[] { const values: SelectOption[] = [{ value: first }]; for (const r of this.list(kind)) values.push({ value: text(r,'name') }); return values; }
-  templateCandidates(): DataRecord[] { return this.list('contractTemplate').filter((r: DataRecord) => (r['archived'] !== true || text(r,'id') === this.form['templateId']) && (text(r,'role') === '通用' || text(r,'role') === this.form['role'])); }
+  templateCandidates(): DataRecord[] { return this.list('contractTemplate').filter((r: DataRecord) => !pendingScreening(r) && (r['archived'] !== true || text(r,'id') === this.form['templateId']) && (text(r,'role') === '通用' || text(r,'role') === this.form['role'])); }
   templateOptions(): SelectOption[] { const values: SelectOption[] = [{ value: '先建台账，稍后选模板' }]; for (const r of this.templateCandidates()) values.push({ value: text(r,'name') }); return values; }
   activeTemplate(): DataRecord { return this.records.find((r: DataRecord) => text(r,'id') === this.form['templateId'] && text(r,'kind') === 'contractTemplate') || {}; }
   fillFields(): DataRecord[] { return recordArray(this.activeTemplate(),'fields').filter((r: DataRecord) => r['enabled'] !== false); }
@@ -678,9 +679,28 @@ struct Contracts {
         .enabled(!this.busy).bindMenu(this.rootMenu).accessibilityText('更多合同管理操作')
     }.width('100%').height(TITLE_BAR_HEIGHT).padding({ left: 12, right: 16 })
   }
+  private canReview(): boolean {
+    return reviewAccess(app.client.session.permissionKey, app.client.session.isWorkspaceOwner);
+  }
+  private openReview(templateId: string): void {
+    if (!this.canReview() || !this.active() || this.busy) return;
+    this.getUIContext().getRouter().pushUrl({ url: 'pages/IncomingReview',
+      params: { projectId: this.projectId, templateId: templateId }
+    }).catch(() => { this.message = '来稿审查暂时无法打开。'; });
+  }
+  @Builder
+  reviewEntry() {
+    if (this.canReview()) {
+      Column() {
+        LedgerMenuRow({ title: '来稿审查', subtitle: '核对风险与待填字段 · 存入模板库',
+          onChoose: () => { this.openReview(''); } })
+      }.width('100%').borderRadius(16).clip(true).margin({ bottom: 14 })
+    }
+  }
   @Builder
   contractList() {
     Column() {
+      this.reviewEntry()
       Row({space:12}) {
         Search({value:this.query,placeholder:'搜索合同、项目或合作方'}).height(48).textFont({size:15}).backgroundColor($r('app.color.input_surface')).borderRadius(14).layoutWeight(1).onChange((value:string)=>{this.query=value;this.limit=50;})
         Button() { SymbolGlyph($r('sys.symbol.funnel')).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no') }.width(48).height(48).backgroundColor(this.projectId || this.status !== '全部状态' ? $r('app.color.accent_container') : $r('app.color.surface')).onClick(()=>{this.openFilters();}).accessibilityText('筛选项目和合同状态')
@@ -732,6 +752,7 @@ struct Contracts {
   @Builder
   templateList() {
     Column() {
+      this.reviewEntry()
       Search({value:this.query,placeholder:'搜索模板名称'}).height(48).backgroundColor($r('app.color.input_surface')).borderRadius(14).onChange((value:string)=>{this.query=value;this.limit=50;}).margin({bottom:10})
       Row({space:8}) {
         ForEach(['常用模板','已归档','全部模板'],(value:string)=>{
@@ -745,12 +766,20 @@ struct Contracts {
             SymbolGlyph($r('sys.symbol.doc_text')).fontSize(26).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
             Column({space:7}) {
               Text(text(row,'name')).fontSize(17).lineHeight(25).fontColor($r('app.color.text_primary')).maxLines(2).width('100%').textAlign(TextAlign.Start)
+              if (pendingScreening(row)) {
+                Text('待核对 · 暂不可套用').fontSize(14).fontColor($r('app.color.warning_text')).width('100%')
+              }
               Text('我方' + text(row,'role') + ' · ' + recordArray(row,'fields').length + ' 个填充字段').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)
               Text(row['archived'] === true ? '已归档 · 可恢复' : '用于 ' + templateUsage(row,this.records) + ' 份合同').fontSize(12).fontColor($r('app.color.text_secondary')).width('100%').textAlign(TextAlign.Start)
             }.layoutWeight(1)
             SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(16).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
           }.width('100%')
         }.type(ButtonType.Normal).width('100%').padding(20).borderRadius(18).backgroundColor($r('app.color.surface')).enabled(!this.busy).onClick(()=>{this.editTemplate(row);}).margin({bottom:12})
+        if (row['screening'] && this.canReview()) {
+          Button(pendingScreening(row) ? '审查记录与启用' : '查看来稿审查记录').constraintSize({ minHeight: 44 })
+            .fontSize(15).fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container'))
+            .width('100%').onClick(() => { this.openReview(text(row, 'id')); }).margin({ bottom: 16 })
+        }
       },(row:DataRecord)=>text(row,'id')+':'+JSON.stringify(row))
       if (!this.templates().length) {
         ContractHeading({title:'模板随项目沉淀',subtitle:'上传一份 DOCX，核对填充字段，之后直接复用。'})

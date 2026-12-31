@@ -1,0 +1,100 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const core = name => require(path.join(process.env.CORE_BUILD_DIR, name+'.js'));
+const studio = core('Studio');
+const {readLeadOverview} = core('Leads');
+const source = name => fs.readFileSync(path.join(__dirname, '../entry/src/main/ets', name + '.ets'), 'utf8');
+const admin = ['settings.manage','accounts.manage','finance.read','finance.write','project.read','procurement.approve'];
+
+test('鸿蒙问答逐条切换原文，流式序号、跨工作室、过期和遮罩分别生效',()=>{
+  const answer = {topic:'money',cards:[{kind:'amount',label:'本月实收',value:'¥10,000'}],summary:'实收 1 万',
+    lines:['本月实收一万元','明细'],analysis:''};
+  const first = new studio.ChatTurn('one','本月回款',answer);
+  const second = new studio.ChatTurn('two','这周有活吗',{topic:'calendar',cards:[{kind:'date'}],lines:['1','2','3','4']});
+  assert.equal(first.showCards(),true);
+  assert.equal(first.sensitive(),true);
+  assert.deepEqual(first.details(),[]);
+  assert.deepEqual(second.details(),['1','2','3']);
+  first.plain=true;
+  assert.deepEqual(first.details(),answer.lines);
+  assert.equal(second.showCards(),true);
+  first.appendReply({offset:3,chunk:'先核对'});
+  assert.throws(()=>first.appendReply({offset:3,chunk:'重复'}),/片段/);
+  assert.equal(first.analysis,'先核对');
+  const memory = new studio.InsightMemory();
+  memory.keep('studio',[second,first]);
+  try {
+    assert.deepEqual(memory.getRecent('studio'),[second,first]);
+    assert.equal(memory.getRecent('studio',second.at+600000).length,0);
+    memory.keep('studio',[first]);
+    assert.deepEqual(memory.getRecent('other'),[]);
+    assert.deepEqual(memory.getRecent('studio'),[]);
+  } finally { memory.reset(); }
+  const page = source('components/InsightConversation');
+  assert.match(page,/查看原文/);
+  assert.match(page,/查看卡片/);
+  assert.match(page,/this\.history\[0\]\.id/);
+});
+
+test('工作室约定用服务端表单，不遗漏同意及版本，不携带未声明的私有内容',async()=>{
+  const {presentPitch,formValues}=await import('../../../cloud/pitch-present.mjs');
+  const lead = {id:'lead-a',title:'内部真实名称',status:'open',followUpDate:'2027-01-02'};
+  const [form]=presentPitch(null,'123456',lead);
+  const values = studio.pitchFields(form);
+  assert.equal(values.title,'');
+  assert.equal(values.loss,'shared');
+  Object.assign(values,{people:'234567 10'+'\n'+'345678 30',title:'品牌设计',budgetCents:'10000.00',private:'内部备注'});
+  assert.equal(studio.shareHint(values.people),'发起方承担 60%');
+  assert.match(studio.shareHint('234567 10,234567 30'),/重复/);
+  assert.match(studio.shareHint('234567 100'),/留出/);
+  assert.throws(()=>studio.pitchPacket(form,{code:'123456',lead},'network','',values,'id'),/请确认/);
+  values.confirmed='true';
+  const request=studio.pitchPacket(form,{code:'123456',lead},'network','',values,'id');
+  assert.equal(request.expectedCode,'123456');
+  assert.equal(request.leadId,'lead-a');
+  assert.equal(request.kind,'create');
+  assert.doesNotMatch(JSON.stringify(request),/内部/);
+  const clean=formValues(request);
+  assert.deepEqual(clean.invitees,[{code:'234567',bps:1000},{code:'345678',bps:3000}]);
+  assert.equal(clean.budgetCents,1000000);
+  const item={id:'pitch-a',version:3,source:'lead-a',code:'123456',rounds:[{shares:[{code:'123456'},{code:'234567'},{code:'345678'}],
+    lines:[{id:'demo',cents:[120000,20000,60000]}]}],display:{tasks:[{id:'demo',title:'AI 样片'}]}};
+  const packet=studio.pitchPacket({kind:'approve',extra:{taskId:'demo'},fields:[]},{code:item.code,item},'network','',{},'req-2');
+  assert.equal(packet.taskId,'demo');
+  assert.equal(packet.id,'pitch-a');
+  assert.equal(packet.version,3);
+  assert.match(studio.splitLines(item)[0].text,/我方 +¥1200\.00\n234567 +¥200\.00\n345678 +¥600\.00/);
+});
+
+test('来稿仅限有授权的主账号，待核对模板不可用于合同生成，普通旧模板不受影响',()=>{
+  const key=JSON.stringify([['admin'],admin]);
+  assert.equal(studio.reviewAccess(key,true),true);
+  assert.equal(studio.reviewAccess(key,false),false);
+  assert.equal(studio.reviewAccess(JSON.stringify([['admin','employee'],admin]),true),false);
+  assert.equal(studio.pitchAccess(key),false);
+  assert.equal(studio.pitchAccess(JSON.stringify([['admin'],admin.concat('sales.approve','sales.read')])),true);
+  assert.equal(studio.pendingScreening({name:'旧模板'}),false);
+  assert.equal(studio.pendingScreening({screening:{role:'甲方'}}),true);
+  assert.equal(studio.pendingScreening({screening:{role:'乙方',confirmedAt:'2027-01-10'}}),false);
+  assert.match(source('pages/Contracts'),/templateCandidates\(\).*?!pendingScreening/);
+  const incoming=source('pages/IncomingReview');
+  assert.match(incoming,/!this\.accepted[\s\S]*?await incomingBody[\s\S]*?'proof': text\(this\.statusInfo, 'proof'\)/);
+  assert.match(incoming,/!this\.verified[\s\S]*?'digest': text\(this\.current, 'digest'\)/);
+});
+
+test('线索时间线包括改期、报价和转商机，不重复计算沟通，旧线索仍可展示',()=>{
+  const input={ok:true,revision:4,clients:[],people:[],leads:[
+    {id:'a',title:'产品包装',status:'converted',opportunityId:'opp',createdAt:'2026-11-01',
+      history:[{id:'touch',date:'2026-11-02',note:'回访'}],changes:[{id:'move',date:'2026-11-03',summary:'改期'}]},
+    {id:'old',title:'旧版',status:'open'}],opportunities:[{id:'opp',title:'设计需求',stage:'won',projectId:'p',updatedAt:'2026-12-10'}],
+    activities:[{id:'touch',date:'2026-11-02',note:'回访',opportunityId:'opp'}],
+    quotes:[{id:'quote',title:'审核',status:'approved',opportunityId:'opp',updatedAt:'2026-12-06'}]};
+  const [a,old]=readLeadOverview(JSON.stringify(input)).leads;
+  assert.equal(a.phase,'won');
+  assert.equal(a.history.length,1);
+  assert.deepEqual(a.timeline.map(e=>e.id),['opp','quote','move','touch','a']);
+  assert.equal(old.phase,'brief');
+  assert.equal(old.timeline.length,1);
+});

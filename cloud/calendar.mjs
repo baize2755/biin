@@ -82,6 +82,8 @@ function participants(store,actor){
  return store.sqlite.prepare("SELECT id,display_name AS name FROM agency_accounts WHERE status='active' ORDER BY display_name,id").all();
 }
 export function taskChange(records,body){
+ if(Object.hasOwn(body,'tentative')&&typeof body.tentative!=='boolean')fail('请选择档期状态。');
+ if(Object.hasOwn(body,'assigneeId')&&(typeof body.assigneeId!=='string'||body.assigneeId.length>120))fail('请选择负责人。');
  const project=records.find(p=>p.kind==='project'&&p.id===body.projectId);
  if(!project||['已归档','已完工'].includes(project.status))fail('请先选择进行中的项目。');
  const original=records.find(p=>p.kind==='projectPlan'&&p.projectId===project.id);
@@ -101,12 +103,15 @@ export function taskChange(records,body){
    if(scope!=='one'&&moves.find(e=>e.ref===body.id)?.end!==end)fail('整体平移不能改变节点持续天数。');
    for(const move of moves){
     const task=plan.tasks.find(t=>t.id===move.ref);
-    task.startDate=move.start;task.endDate=move.end;
+    const dateChanged=move.start!==(task.startDate||task.endDate)||move.end!==(task.endDate||task.startDate);
+    if(dateChanged){
+      task.startDate=move.start;task.endDate=move.end;
+      task.overrides={...task.overrides,startDate:true,endDate:true};
+    }
     if(task.id===body.id){
       if(Object.hasOwn(body,'assigneeId'))task.assigneeId=body.assigneeId;
       if(Object.hasOwn(body,'tentative'))task.tentative=body.tentative===true;
     }
-    task.overrides={...task.overrides,startDate:true,endDate:true};
    }
  }
  const errors=validateLifecycle(plan,records.filter(e=>e.id!==plan.id).concat(plan));

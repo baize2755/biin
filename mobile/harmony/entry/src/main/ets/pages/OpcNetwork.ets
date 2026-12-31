@@ -1,5 +1,6 @@
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
+import { pitchAccess } from '../core/Studio';
 import { PageGuide } from '../components/PageGuide';
 import { FinanceSummary } from '../components/FinanceSummary';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
@@ -1244,6 +1245,11 @@ struct OpcNetwork {
     Row({ space: 8 }) {
       if (this.maySend()) {
         this.shortcut($r('sys.symbol.calendar'), '智能组队', () => { this.openPlanner(); })
+      }
+      if (pitchAccess(app.client.session.permissionKey)) {
+        this.shortcut($r('sys.symbol.folder'), '线索协作', () => {
+          this.getUIContext().getRouter().pushUrl({ url: 'pages/Pitches' }).catch(() => { this.error = '线索协作暂未打开。'; });
+        })
       }
       this.shortcut($r('sys.symbol.person_2'), '项目合伙', () => {
         this.getUIContext().getRouter().pushUrl({ url: 'pages/Partnerships' }).catch(() => {

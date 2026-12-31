@@ -31,6 +31,11 @@ export struct WorkspaceCalendar {
   @State private viewMode: string = 'month';
   @State private kindFilter: string = '';
   @State private rows: DataRecord[] = [];
+  @State private people: DataRecord[] = [];
+  @State private selectedMember: string = '';
+  @State private hold: boolean = false;
+  private taskRevision: number = -1;
+  private viewedRevision: number = -1;
   @State private loaded: boolean = false;
   @State private loading: boolean = false;
   @State private cachedOnly: boolean = false;
@@ -136,6 +141,8 @@ export struct WorkspaceCalendar {
 
   private clearRows(): void {
     this.rows = [];
+    this.people = [];
+    this.taskRevision = -1;
     this.loaded = false;
     this.cachedOnly = false;
     this.personalVersion = -1;
@@ -185,6 +192,10 @@ export struct WorkspaceCalendar {
       const safe: DataRecord = { 'events':data.events, 'personalVersion':data.personalVersion, 'warning':data.warning,
         'taxEpoch':this.taxCalendarEpoch };
       app.sessionViews.save(scope, key, ticket, safe);
+      // Names and assignment controls are kept only for the active live view.
+      this.people = Array.isArray(reply['participants']) ? reply['participants'] as DataRecord[] : [];
+      this.taskRevision = typeof reply['revision'] === 'number' && Array.isArray(reply['participants']) ?
+        Number(reply['revision']) : -1;
       this.showCalendar(data, false);
     } catch (failure) {
       if (!app.sessionViews.current(scope, key, ticket)) return;
@@ -279,6 +290,9 @@ export struct WorkspaceCalendar {
     this.cachedDetail = this.cachedOnly;
     this.sheetId += 1;
     this.detail = event;
+    this.viewedRevision = this.taskRevision;
+    this.selectedMember = text(event, 'assigneeId');
+    this.hold = event['tentative'] === true;
     this.viewedVersion = this.personalVersion;
     this.editorError = '';
     this.editing = false;
@@ -305,6 +319,9 @@ export struct WorkspaceCalendar {
     this.draft = personalScheduleForm(chinaToday());
     this.originalDraft = '';
     this.viewedVersion = -1;
+    this.viewedRevision = -1;
+    this.selectedMember = '';
+    this.hold = false;
     this.editedVersion = -1;
     this.editorError = '';
   }
@@ -312,7 +329,7 @@ export struct WorkspaceCalendar {
   private async closeSheet(action?: DismissSheetAction): Promise<void> {
     if (this.saving) return;
     const id = this.sheetId;
-    if (this.editing && this.originalDraft !== JSON.stringify(this.draft)) {
+    if ((this.editing && this.originalDraft !== JSON.stringify(this.draft)) || this.assignmentChanged()) {
       try {
         const answer = await this.getUIContext().getPromptAction().showDialog({
           title: '放弃日程修改？',
@@ -382,6 +399,58 @@ export struct WorkspaceCalendar {
     }
   }
 
+  private canAssign(): boolean {
+    return this.mayWrite() && !this.cachedDetail && this.viewedRevision >= 0 && this.detail['editable'] === true &&
+      text(this.detail, 'kind') === 'task' && !!text(this.detail, 'start') && this.people.length > 0;
+  }
+
+  private assignmentChanged(): boolean {
+    return this.canAssign() && (this.selectedMember !== text(this.detail, 'assigneeId') ||
+      this.hold !== (this.detail['tentative'] === true));
+  }
+
+  private personLabel(id: string): string {
+    if (!id) return '未指派';
+    const member = this.people.find((row: DataRecord): boolean => text(row, 'id') === id);
+    return member ? text(member, 'name') : '请核对负责人';
+  }
+
+  private memberOptions(): SelectOption[] {
+    const list: SelectOption[] = [{ value: '未指派' }];
+    for (const person of this.people) list.push({ value: text(person, 'name') });
+    return list;
+  }
+
+  private async updateAssignment(): Promise<void> {
+    if (this.saving || !this.live || !this.assignmentChanged()) return;
+    const scope = app.scope;
+    const client = app.client;
+    const mutation = ++this.operationId;
+    const command: DataRecord = { 'projectId': text(this.detail, 'projectId'), 'id': text(this.detail, 'ref'),
+      'revision': this.viewedRevision, 'start': text(this.detail, 'start'), 'end': text(this.detail, 'end'),
+      'scope': 'one', 'assigneeId': this.selectedMember, 'tentative': this.hold };
+    this.saving = true;
+    this.editorError = '';
+    try {
+      const reply = await client.workspacePost('/ledger/api/calendar/task', command);
+      if (reply['ok'] !== true) throw new LedgerError('请刷新后核对排期。');
+      if (app.client !== client || app.scope !== scope) return;
+      app.sessionViews.forget(scope, 'calendar');
+      app.sessionViews.forget(scope, 'brief');
+      if (!this.live || this.locked || mutation !== this.operationId) return;
+      this.clearRows();
+      this.notice = '已更新负责人和档期状态';
+      await this.loadCalendar();
+    } catch (failure) {
+      if (!this.live || this.locked || app.client !== client || app.scope !== scope || mutation !== this.operationId) return;
+      const err = failure as LedgerError;
+      if (err.status === 401) app.lock();
+      else this.editorError = err.status === 409 ? '排期已变化，请关闭并刷新日历。' : err.message;
+    } finally {
+      if (mutation === this.operationId) this.saving = false;
+    }
+  }
+
   private eventColor(event: DataRecord): ResourceColor {
     const kind = text(event, 'kind');
     if (kind === 'tax') {
@@ -402,7 +471,8 @@ export struct WorkspaceCalendar {
 
   private rowContext(event: DataRecord): string {
     return [workspaceCalendarSource(event), text(event, 'projectName') || text(event, 'partner'),
-      event['done'] === true ? '已完成' : event['pending'] === true ? '待确认' : '']
+      event['done'] === true ? '已完成' : event['tentative'] === true ? '暂占' : event['pending'] === true ? '待确认' : '',
+      text(event, 'kind') === 'task' && this.people.length > 0 ? this.personLabel(text(event, 'assigneeId')) : '']
       .filter((part: string) => Boolean(part)).join(' · ');
   }
 
@@ -655,6 +725,23 @@ export struct WorkspaceCalendar {
     LedgerHeading({ title:text(this.detail, 'title'), subtitle:this.rowContext(this.detail) })
     Text(workspaceCalendarRange(this.detail)).fontSize(16)
       .fontColor($r('app.color.text_primary')).width('100%')
+    if (this.canAssign()) {
+      Text('节点负责人').fontColor($r('app.color.text_secondary')).fontSize(14).width('100%')
+      Select(this.memberOptions()).value(this.personLabel(this.selectedMember)).constraintSize({ minHeight: 48 })
+        .font({ size: 16 }).width('100%').enabled(!this.saving).onSelect((i: number) => {
+          this.selectedMember = i > 0 ? text(this.people[i - 1], 'id') : '';
+        })
+      Row() {
+        Text(this.hold ? '暂占档期' : '已确认档期').fontSize(16).fontColor($r('app.color.text_primary')).layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.hold }).selectedColor($r('app.color.accent'))
+          .enabled(!this.saving).onChange((value: boolean) => { this.hold = value; }).accessibilityText('暂占档期')
+      }.width('100%').constraintSize({ minHeight: 48 })
+      if (this.assignmentChanged()) {
+        Button('保存排期设置').width('100%').constraintSize({ minHeight: 48 }).enabled(!this.saving)
+          .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+          .onClick(() => { this.updateAssignment(); })
+      }
+    }
     if (text(this.detail, 'detail')) {
       Text(text(this.detail, 'detail')).fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
     }
@@ -707,7 +794,7 @@ export struct WorkspaceCalendar {
               this.onTax?.(eventId);
             })
         } else if (text(this.detail, 'projectId') && this.onProject) {
-          Button('查看关联项目').width('100%').constraintSize({ minHeight:48 })
+          Button('查看关联项目').width('100%').constraintSize({ minHeight:48 }).enabled(!this.saving && !this.assignmentChanged())
             .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
             .onClick(() => { const id = text(this.detail, 'projectId'); this.hideSheet(); this.onProject?.(id); })
         } else if (text(this.detail, 'kind') === 'order' && this.onOrders) {
