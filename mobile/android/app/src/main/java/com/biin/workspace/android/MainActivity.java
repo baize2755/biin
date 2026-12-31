@@ -651,10 +651,13 @@ public final class MainActivity extends Activity {
         group(panel, "客户与合同", new String[][]{
                 {"leads", "线索池"}, {"contacts", "往来"}, {"crm", "客户管理"}, {"company-query", "企业查询 · 企查查"},
                 {"contracts", "合同"}, {"website", "官网"}});
-        group(panel, "账务与设置", new String[][]{
+        group(panel, "财务与人员", new String[][]{
                 {"accounts", "账号与权限"}, {"invoices", "发票"}, {"people", "人员"},
-                {"assets", "资产"}, {"reports", "财报"}, {"tax-desk", "税务与月结"}, {"settings", "设置"},
-                {"billing", "服务点与订单"}, {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"},
+                {"assets", "资产"}, {"reports", "财报"}, {"tax-desk", "税务与月结"}});
+        group(panel, "工作室与服务", new String[][]{
+                {"settings", "设置"},
+                {"billing", "服务点与订单"}, {"company-settings", "企业核验与服务来源"}, {"ai-settings", "豆包连接"}});
+        group(panel, "版本与帮助", new String[][]{
                 {"updates", "版本更新"}, {"guide", "使用指南"}});
         Button support = button("帮助与反馈", false);
         support.setOnClickListener(v -> { if (screens != null) screens.support(); });

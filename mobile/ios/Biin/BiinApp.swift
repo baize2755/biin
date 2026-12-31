@@ -315,6 +315,10 @@ private struct WorkspaceShell: View {
                 guard browser.isDashboard, !browser.presentationsProtected, !closing else { return }
                 webTopic = .contacts
                 showingWeb = true
+            }, revealStudio: { topic in
+                guard browser.isDashboard, !browser.presentationsProtected, !closing else { return }
+                webTopic = topic
+                showingWeb = true
             }, snapshots: browser.snapshots, recentView: { key in await browser.recentView(key) }
         )
     }
@@ -451,14 +455,17 @@ private struct WorkspaceShell: View {
                 Section("业务与账务") {
                     rows([.quickEntry, .contacts, .reimbursements, .invoices, .people, .assets, .reports, .tax])
                 }
-                Section("AI 与企业核验") {
+                Section("助手与服务") {
                     rows([.aiTasks, .aiSettings, .companySettings])
                     NavigationLink {
                         ServiceBillingView(client: client).id(client.session)
                     } label: { Label("服务点与订单", systemImage: "creditcard") }
                 }
                 Section("公司与账号") {
-                    rows([.accounts, .settings, .updates, .guide])
+                    rows([.settings, .accounts])
+                }
+                Section("版本与帮助") {
+                    rows([.updates, .guide])
                     NavigationLink {
                         SupportChannels(client: client)
                     } label: { Label("帮助与反馈", systemImage: "bubble.left.and.bubble.right") }
@@ -516,7 +523,7 @@ private struct WorkspaceShell: View {
                 if browser.isDashboard && !closing {
                     switch module {
                     case .quickEntry: webTopic = .entry
-                    case .network, .networkJobs, .networkFind, .networkProfile, .networkSettings: webTopic = .network
+                    case .network, .networkPitches, .networkJobs, .networkFind, .networkProfile, .networkSettings: webTopic = .network
                     default: webTopic = GuideTopic(rawValue: module.rawValue) ?? .general
                     }
                     showingWeb = true

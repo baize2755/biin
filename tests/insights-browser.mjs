@@ -1,5 +1,6 @@
 // Isolated workspace. No external URLs, model calls, billing or live credentials.
 import {test} from 'node:test';
+import {randomUUID} from 'node:crypto';
 import {strict as assert} from 'node:assert';
 import fs from 'node:fs';
 import {chromium} from 'playwright';
@@ -81,12 +82,24 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('投入概况',pitch).click();
  await pitch.getByText('¥8,000').first().waitFor();await shot('pitch');
  const star=page.locator('dialog.is-panel');
+ let queries=0;
+ page.on('request',request=>{if(request.url().endsWith('/mobile/insights')&&request.postDataJSON()?.action==='ask')queries++});
  const ask=async (q,expected)=>{
    await star.getByLabel('问小星星').fill(q);await b('发送问题',star).click();
    await star.locator('article').last().getByText(expected).first().waitFor().catch(async e=>{console.error((await star.innerText()).slice(-400));throw e});
  };
  await b('小星星操作提示',pitch).click();
- await ask('这次我方承担多少？',/我方承担.*8,000/);
+ await ask('这次我方承担多少？',/8,000/);
+ const article=star.locator('article').last();
+ await article.getByLabel('关键数据').waitFor();
+ const count=queries;
+ await b('查看原文',article).click();
+ await article.getByText(/我方承担.*8,000/).waitFor();
+ assert.equal(await article.locator('.is-board').count(),0);
+ await shot('star-original');
+ await b('查看卡片',article).click();
+ await article.getByLabel('关键数据').waitFor();
+ assert.equal(queries,count);
  await shot('star-pitch');await b('清空对话',star).click();await b('关闭操作提示',star).click();
  await page.setViewportSize({width:390,height:844});
  for(const tab of ['服务任务','共担约定','收付核对','推进时间线']){
@@ -126,17 +139,50 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('保存问答设置',star).click();
  await star.getByText(/已保存。只有需要分析时/).waitFor();
  await b('返回对话',star).click();
- await ask(today+' 有没有活？',/明确|安排/);await ask('第二天呢？',/明确|安排/);
+ await ask(today+' 有没有活？',/查询日期/);await shot('star-date');
+ await ask('第二天呢？',/查询日期/);
  await b('关闭操作提示',star).click();await nav('合作方');await b('小星星操作提示').click();
  await star.locator('article').last().waitFor();assert.equal(await star.locator('article').count(),2);
- await ask('这周跟进哪些线索？',/按跟进日期/);
+ await ask('这周跟进哪些线索？',/需要跟进/);
  await shot('star-ask');
  await b('进一步分析',star).click();
  await star.getByText(/先核对到期安排/).first().waitFor();
  await star.getByText(/可在日历中调整优先顺序/).first().waitFor();
  await shot('star-stream');await b('清空对话',star).click();
+ await ask('本月回款多少？',/客户实收/);await shot('star-money');
+ await page.setViewportSize({width:360,height:740});await shot('star-money-compact');
+ assert.equal(await article.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ await page.setViewportSize({width:1440,height:920});
  await ask('本月税务还有什么？',/期限内/);
  await star.getByText('税务与月结',{exact:true}).click();await tax.waitFor();
  assert.equal((await app.public('/ledger/api/mobile/insights',{method:'POST',headers:{...headers,Origin:'https://outside.invalid'},body:{action:'settings'}})).status,403);
+ await page.setViewportSize({width:390,height:844});
+ await page.evaluate(source=>window.eval(source),fs.readFileSync('mobile/shared/workspace.js','utf8'));
+ const native=(action,body={})=>page.evaluate(async ([action,body,id])=>{
+   if(!BiinMobile.request(id,action,body))throw Error('bridge rejected');
+   for(let n=0;n<300;n++){
+     const text=BiinMobile.take(id);
+     if(text)return JSON.parse(text);
+     await new Promise(resolve=>setTimeout(resolve,25));
+   }
+   throw Error('bridge timeout');
+ },[action,body,randomUUID()]);
+ const list=await native('leads');
+ assert.ok(list.studioActions&&list.canPitch);
+ const sample=list.items.find(l=>l.title==='山野 · 品牌视觉更新');
+ assert.equal(sample.status,'已提交');
+ assert.equal((await native('studioAction',{operation:'timeline',id:sample.id})).ok,true);
+ await page.locator('dialog.acrm-dialog').getByText('推进时间线',{exact:true}).first().waitFor();
+ await shot('native-timeline');
+ assert.equal((await native('studioAction',{operation:'review'})).status,409);
+ await page.keyboard.press('Escape');
+ assert.equal((await native('studioAction',{operation:'review',id:'p-sample'})).ok,true);
+ await review.getByText('历史来稿',{exact:false}).waitFor();
+ assert.equal(await review.getByLabel('来源项目').inputValue(),'p-sample');
+ await shot('native-review');assert.ok(await review.evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+ await b('关闭来稿审查',review).click();
+ const reply=await native('insight',{action:'ask',id:randomUUID(),text:'这单回款多少？',context:{projectId:'p-sample'}});
+ assert.match(reply.insight.scope,/品牌更新/);
+ assert.equal((await native('insight',{action:'ask',raw:[],id:randomUUID(),text:'今天'})).status,400);
  assert.deepEqual(errors,[]);
 });

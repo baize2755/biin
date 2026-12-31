@@ -20,7 +20,7 @@ import CompanyServices,{CompanyField,CompanyAccess,ContactReports} from './Compa
 import UpdateDesk from './UpdateDesk';
 import BackupDesk from './BackupDesk';
 import WorkspaceHome from './WorkspaceHome';
-import {PitchButton} from './PitchDesk';
+import {PitchButton,PitchDialog} from './PitchDesk';
 import OpcNetwork from './OpcNetwork';
 import {ProjectBudget,type BudgetDraft} from './PartnershipBudget';
 import TaxDesk from './TaxDesk';
@@ -46,7 +46,7 @@ import {BusinessWorkspace,ProjectPosition} from './BusinessWorkspace';
 import {projectBucket,projectStage} from './ProjectDisplay';
 import ProjectLifecycle,{uploadProjectFile} from './ProjectLifecycle';
 'use client';
-import {ReviewButton} from './IncomingReview';
+import {ReviewButton,ReviewSheet} from './IncomingReview';
 import ContractCenter from './ContractCenter';
 import ReimbursementCenter from './ReimbursementCenter';
 import {PARTY_KEYS} from '../lib/contracts.mjs';
@@ -144,6 +144,7 @@ export default function FilmApp(){
  }
  const logo=useBrandLogo(canLink);
  const addonRoute=useRef<Row|null>(null);
+ const [studioSheet,showStudio]=useState<{review?:boolean;projectId?:string;leadId?:string}>();
  const [focusDay,focusCalendar]=useState<{day:string}>();
  const [insightPitch,focusPitch]=useState(false);
  useEffect(()=>{if(page!=='calendar')focusCalendar(undefined);if(page!=='network')focusPitch(false)},[page]);
@@ -255,6 +256,22 @@ export default function FilmApp(){
    if(actor!==identity?.id||!actor||!event.cancelable||saving||loading||syncError||busyRef.current||
      modal||lifecycle||detail||importing||reimbursements||materialProject||!(window as any).BiinMobile?.canLeave())return;
    const project=records.find(row=>row.kind==='project'&&row.id===id);
+   if(event.type==='biin-open-studio-action'){
+    if(studioSheet||typeof id!=='string'||id.length>160)return;
+    if(operation==='lead'||operation==='timeline'){
+      if(!id||!right('sales.read'))return;
+      navigate('crm');setCrmStart({view:'leads',targetLead:id,timeline:operation==='timeline',stamp:crypto.randomUUID()});
+    }else if(operation==='review'){
+      if(!taskAccess||id&&!project)return;
+      newContractVisit(n=>n+1);setContractProject(id);setContractRoute(null);navigate('contracts');
+      showStudio({review:true,projectId:id});
+    }else if(operation==='pitch'||operation==='projectPitch'){
+      if(!canLink||!writeFinance||!seeProject||!right('sales.approve')||!right('sales.read')||!id)return;
+      if(operation==='pitch'){navigate('crm');setCrmStart({view:'leads'});showStudio({leadId:id})}
+      else {if(!project)return;navigate('projects');showStudio({projectId:id})}
+    }else return;
+    event.preventDefault();return;
+   }
    if(operation!=='create'&&!project){void load(true);return}
    switch(operation){
     case 'entry':
@@ -283,7 +300,8 @@ export default function FilmApp(){
    event.preventDefault();
   }
   window.addEventListener('biin-open-project-action',openProjectAction);
-  return()=>window.removeEventListener('biin-open-project-action',openProjectAction);
+  window.addEventListener('biin-open-studio-action',openProjectAction);
+  return()=>{window.removeEventListener('biin-open-project-action',openProjectAction);window.removeEventListener('biin-open-studio-action',openProjectAction)};
  });
  function openReimbursements(id=''){setModal(null);setReimbursements({id});}
  function edit(r:Row){setCaseRoot('');
@@ -311,7 +329,7 @@ export default function FilmApp(){
  function reportExport(){const b=calc.balance;csv(`财务报表参考_${month}.csv`,['报表 / 项目','本月或期末（元）','本年累计（元）'],[['利润表','',''],...profitRows(calc.pl).map(([l,k]:any)=>[l,yuan(calc.pl[k]),yuan(calc.ytd[k])]),['资产负债表','',''],...balanceRows(b).map(([l,v]:any)=>[l,yuan(v),'']),['资产负债差额',yuan(b.diff),'']]);}
  const alerts=calc.issues.filter((i:Row)=>i.level!=='info');
  if(cloud&&(!identityReady||(native&&!canPage(page))))return <main className="baice-session-opening"><LoaderCircle size={19} className="spin"/>正在打开你的工作区</main>;
- return <CompanyAccess.Provider value={!!(canLink&&identity?.isWorkspaceOwner)}><AssetAccess.Provider value={canLink}><JointFinance records={formal} code={canLink&&writeFinance&&seeProject?partnerData?.me?.code||'':''} onPosted={()=>void load(true)}><div data-biin-projects={native&&mode==='real'?'1':undefined} className={'app-shell'+(cloud?' baice-shell':'')+(native?' baice-native':'')+(page==='accounts'||page==='crm'?' baice-focus':'')}>
+ return <CompanyAccess.Provider value={!!(canLink&&identity?.isWorkspaceOwner)}><AssetAccess.Provider value={canLink}><JointFinance records={formal} code={canLink&&writeFinance&&seeProject?partnerData?.me?.code||'':''} onPosted={()=>void load(true)}><div data-biin-studio={native&&mode==='real'&&standalone?'1':undefined} data-biin-projects={native&&mode==='real'?'1':undefined} className={'app-shell'+(cloud?' baice-shell':'')+(native?' baice-native':'')+(page==='accounts'||page==='crm'?' baice-focus':'')}>
  <WorkspaceNavigation page={page} home={cloud?workspacePage:'overview'} titles={PAGE_TITLES}
   cloud={cloud} logo={canLink?logo?.url:undefined} name={cloud?(settings.workspaceName||'独立工作台'):'片场账本'}
   allowed={allowedPages} move={navigate} pending={canLink?pendingOrders(partnerData).length+(partnerData?.partnershipTasks?.length||0)+(partnerData?.financeTasks?.length||0):0}
@@ -359,7 +377,7 @@ export default function FilmApp(){
  {page==='website'&&canLink&&<>
   <nav aria-label="门户导航"><button type="button" className="ws34-return" onClick={()=>navigate('settings')}><ChevronRight size={16}/>返回公司与设置</button></nav>
   <WebsiteBuilder records={records} notify={notify} onProfile={()=>{setNetworkProject('');setShowProfile(true);setPage('network')}}/></>}
- {page==='crm'&&(mode==='real'&&cloud?<AgencyCRM permissions={nativeRights} key={agencyProject||'agency'} onCollaborate={canLink?collaborate:undefined} initial={agencyProject?{projectId:agencyProject}:crmStart} records={formal}
+ {page==='crm'&&(mode==='real'&&cloud?<AgencyCRM permissions={nativeRights} key={agencyProject||crmStart?.stamp||'agency'} onCollaborate={canLink?collaborate:undefined} initial={agencyProject?{projectId:agencyProject}:crmStart} records={formal}
   onOpenProject={(id:string)=>{if(!seeProject&&!seeFinance)return;setLifecycle({projectId:id});setDetail(null);}}
   onOpenContract={(id:string)=>{if(!seeFinance)return;setContractProject(id);setContractRoute(null);setPage('contracts');}}
   onOpenLedger={(id:string)=>{if(!seeFinance)return;setAgencyBook(id);setFilterProject(id);setCaseMode(false);setPage('entries');}}
@@ -429,6 +447,7 @@ export default function FilmApp(){
  </div></main>
  <input ref={importRef} type="file" accept=".json,.csv" hidden onChange={e=>{if(e.target.files?.[0])importFile(e.target.files[0])}}/>
  {toast&&<div className="toast" role="status"><Info size={17}/>{toast}<button aria-label="关闭提示" onClick={()=>setToast('')}><X size={14}/></button></div>}
+ {studioSheet&&(studioSheet.review?<ReviewSheet projectId={studioSheet.projectId} close={()=>showStudio(undefined)} reload={()=>load(true)}/>:<PitchDialog link={studioSheet} close={()=>showStudio(undefined)}/>)}
  {modal&&<RecordForm key={modal.id+'-'+(modalTask?.id||'')} initial={modal} caseRoot={caseRoot} receiptTask={modalTask} taskAccess={taskAccess} records={records} calc={calc} mode={mode} saving={saving} close={()=>setModal(null)} onSave={save} onDelete={remove} notify={notify} onReimbursements={()=>openReimbursements()}/>}
  {reimbursements&&<ReimbursementCenter records={records} initialId={reimbursements.id} onClose={()=>setReimbursements(null)} onChanged={()=>load(true)}/>}
  {lifecycle&&<ProjectLifecycle {...lifecycle} limited={limitedProject} canEdit={right('project.write')||!native} onClose={()=>setLifecycle(null)} onChanged={()=>load(true)}/>}

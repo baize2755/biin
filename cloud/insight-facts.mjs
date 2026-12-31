@@ -92,6 +92,15 @@ function selectProject(q,visible,ctx,prior){
 const monthHint=q=>/今天|明天|昨天|后天|本周|这周|下周|上周|月|号|日/.test(q);
 const link=(page,label,id='')=>({page,label,id});
 const stampDate=(m,d)=>d?.startsWith(m);
+// Presentation stays on the authenticated workspace. The model receives only safeStats,
+// never a label, a date card, a customer's name, or text supplied with a question.
+const card=(kind,label,value,detail='',tone='ink')=>({kind,label,value:String(value),detail,tone});
+const countCard=(name,n,detail='',warn=false)=>card('count',name,n+' 项',detail,warn&&n?'attention':'ink');
+const amountCard=(name,n,detail='')=>card('amount',name,Number.isSafeInteger(n)?label(n):'待核对',detail,n<0?'attention':'ink');
+const dateCard=(name,date,detail='',warn=false)=>{
+  const value=validDate(date)?Number(date.slice(5,7))+'月'+Number(date.slice(8))+'日 · 周'+'日一二三四五六'[new Date(date).getUTCDay()]:date||'未排期';
+  return card('date',name,value,[validDate(date)?date.slice(0,4)+'年':'',detail].filter(Boolean).join(' · '),warn?'attention':'ink');
+};
 const stageNames={brief:'需求沟通',proposal:'准备方案',waiting:'待反馈',submitted:'已提交',paused:'暂停',won:'已中选',lost:'未中选'};
 const safeStats=(topic,values)=>({主题:topic,...Object.fromEntries(Object.entries(values).filter(([,v])=>Number.isFinite(v)))});
 
@@ -101,7 +110,7 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  if(!actor?.id||actor.source!=='local')restricted();
  const topic=scopeOf(q,prior,context.page);
  const range=queryRange(q,today,prior,topic);
- const result={topic,scope:'工作室',summary:'',lines:[],notice:'',sources:[],prompts:[],choices:[],analyze:wantsAnalysis(q),
+ const result={topic,cards:[],scope:'工作室',summary:'',lines:[],notice:'',sources:[],prompts:[],choices:[],analyze:wantsAnalysis(q),
    context:{topic},asOf:new Date().toISOString()};
  if(!topic||/请?帮我(发送|付款|发出|邀请|删除|提交|转账|代付|入账|修改)|替我(申报|支付|开票)/.test(q)){
    return {...result,summary:'我可以核对经营记录，不会替你改动账目或发出邀请。',prompts:['明天我有活吗？','项目进度怎么样？','本月回款多少？','这周要跟进哪些线索？']};
@@ -126,12 +135,15 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    result.period=p.updated.slice(0,10);
    result.summary=p.partner?'我方承担 '+label(a.share)+'，已垫付 '+label(a.paid)+'。':p.todo||'仅显示我方承接的服务。';
    if(p.partner){
+    result.cards=[amountCard('我方承担',a.share,'已确认共担额'),amountCard('我方已垫付',a.paid),
+      amountCard(a.due<0?'待收回垫款':'尚待承担',Math.abs(a.due))];
     result.lines.push('共担已确认 '+label(p.spent)+' · 已承诺 '+label(p.reserved)+' · 本轮可用 '+label(p.remaining),
       '工时估值 '+label(p.estimated)+'，未计入现金共担。','补款已付 '+label(a.sent)+' · 已收到 '+label(a.received)+'。'+
       (a.due<0?'垫款差额 '+label(-a.due):'待承担 '+label(a.due))+'，以实际收付为准。');
     result.lines.push(...p.display.headings.map(t=>t.title+' · '+t.text.split('\n')[0]));
     result.stats=safeStats('前期投入（分）',{已确认:p.spent,已承诺:p.reserved,我方承担:a.share,已垫付:a.paid,本轮可用:p.remaining});
    }
+   if(a?.service)result.cards.push(amountCard('我方服务应收',a.service,'服务单列，已收 '+label(a.collected)));
    if(a?.service)result.lines.push('我方服务应收 '+label(a.service)+'，已收 '+label(a.collected)+'。服务款单列，没有抵扣份额。');
    result.notice='协作核对记录，不代表已记账。';
    result.sources=[link(ref.audience==='network'?'network':'crm','查看线索协作',p.id)];
@@ -155,6 +167,15 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    result.period=specific?period:'截至 '+today;
    result.summary=/中选率/.test(q)?'已决商机 '+(won+lost)+' 个，中选 '+won+' 个。'+(won+lost?'累计中选率 '+(won*100/(won+lost)).toFixed(1)+'%。':'样本不足。'):
      (specific?period+' 按跟进日期':follow?'截至今天需跟进':'当前符合条件')+'共 '+rows.length+' 条。';
+   if(/中选率/.test(q)){
+     result.cards=[card('count','累计中选率',won+lost?(won*100/(won+lost)).toFixed(1)+'%':'样本不足','已决商机 '+(won+lost)+' 个'),
+       countCard('中选',won),countCard('未中选',lost)];
+   }else{
+     const next=rows.find(r=>r.due&&!['lost','won','paused'].includes(r.phase));
+     result.cards=[countCard(follow?'需要跟进':'符合条件',rows.length,result.period)];
+     if(next)result.cards.push(dateCard(next.due<today?'已过跟进日':'最早跟进',next.due,[next.title,next.owner].filter(Boolean).join(' · '),next.due<today));
+     result.cards.push(countCard('待反馈',rows.filter(r=>r.phase==='waiting').length));
+   }
    result.lines=items(rows,r=>[r.due||'未排期',r.title,stageNames[r.phase||'brief']||r.phase,r.next,r.owner].filter(Boolean).join(' · '));
    result.sources=[link('crm','线索池')];result.prompts=['这周要回访谁？','优先跟进哪些线索？','商机中选率？'];
    result.stats=safeStats('商务跟进',{范围内:rows.length,逾期:rows.filter(x=>x.due&&x.due<today).length,当日到期:rows.filter(x=>x.due===today).length,已提交:rows.filter(x=>x.phase==='submitted').length,待反馈:rows.filter(x=>x.phase==='waiting').length});
@@ -168,6 +189,9 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     const active=events.filter(e=>e.dueDate>=from&&e.dueDate<=to);
     const pending=active.filter(e=>!e.done),overdue=events.filter(e=>!e.done&&e.days<0&&e.dueDate<=to);
     result.summary=period+' 期限内有 '+pending.length+' 项待核对，已登记 '+(active.length-pending.length)+' 项。';
+    result.cards=[countCard('期限内待核对',pending.length,period),countCard('已过参考日',overdue.length,'含以前期间',true),
+        card('count','凭证待补',evidence.missingCount+' 笔',month)];
+    if(pending.length)result.cards.push(dateCard('优先核对',pending[0].dueDate,pending[0].title+' · '+pending[0].source,pending[0].days<0));
     result.lines=items(pending,e=>e.dueDate+' · '+e.title+' · '+(e.days<0?'已过期，':'')+e.source,5);
     if(overdue.length)result.lines.unshift('截至 '+(today<to?today:to)+' 仍有 '+overdue.length+' 项已过参考日期（含以前期间）。');
     result.lines.push(month+' 凭证待补 '+evidence.missingCount+' 笔，待核对进项 '+evidence.pendingCount+' 笔。');
@@ -195,6 +219,13 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    const work=rows.filter(e=>e.busy&&!mine(e)),notes=rows.filter(e=>!e.busy);
    result.summary=(assigned.length?period+'，你有 '+assigned.length+' 项已确认安排。':period+' 没查到明确指派给你的已确认安排。')+
      (holds.length?'另有 '+holds.length+' 项暂占。':'')+(work.length?'工作室另有 '+work.length+' 项安排。':'')+(notes.length?'还有 '+notes.length+' 项提醒或已完成记录。':'');
+   const first=[...assigned,...holds,...work,...notes][0];
+   const slot=first?[first.busy?(mine(first)?'本人':first.assigneeId?'其他成员':first.kind==='order'?'工作室委托':'未指定负责人'):'提醒',
+        first.tentative?'暂占':'',first.start===first.end?[first.fromTime,first.toTime].filter(Boolean).join('–')||'全天':first.start+' 至 '+first.end,
+        first.projectName,first.title].filter(Boolean).join(' · '):'未查到记录，仍需核对未登记的安排';
+   result.cards=[dateCard(from===to?'查询日期':'查询区间',from===to?from:period,slot),
+      countCard('本人已确认',assigned.length),countCard('本人暂占',holds.length)];
+   if(work.length||notes.length)result.cards.push(countCard('工作室其他安排',work.length,notes.length?'另有 '+notes.length+' 项提醒或完成记录':''));
    result.lines=items([...assigned,...holds,...work,...notes],e=>[
      e.done?'已完成':e.busy?(mine(e)?'本人':e.assigneeId?'其他成员':e.kind==='order'?'工作室委托':'未指定负责人'):'提醒',
      e.tentative?'暂占':'',e.start===e.end?[e.start,e.fromTime,e.toTime].filter(Boolean).join(' '):e.start+' 至 '+e.end,e.projectName,e.title].filter(Boolean).join(' · '));
@@ -213,6 +244,10 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    const late=open.filter(t=>t.endDate&&t.endDate<today);
    const milestones=open.filter(t=>(!monthHint(q)||t.endDate>=from&&t.endDate<=to)&&(!/延期|逾期/.test(q)||late.includes(t))).sort((a,b)=>(a.endDate||'9999').localeCompare(b.endDate||'9999'));
    result.summary=(selected?projectName(selected)+' · '+selected.status:'当前符合条件的项目 '+projects.length+' 个')+'。'+(tasks.length?'已完成 '+(tasks.length-open.length)+' / '+tasks.length+' 个节点，逾期未完成 '+late.length+' 个。':'没有可见的排期节点。');
+   result.cards=tasks.length?[card('count','已完成节点',(tasks.length-open.length)+' / '+tasks.length,
+       selected?selected.status:projects.length+' 个项目'),countCard('逾期未完成',late.length,'',true)]:
+       [card('count','符合条件',projects.length+' 个','当前可见项目')];
+   if(milestones.length)result.cards.push(dateCard('优先核对',milestones[0].endDate,milestones[0].title,late.includes(milestones[0])));
    result.lines=milestones.length?items(milestones,t=>[t.endDate||'未排期',visible.find(p=>p.id===t.project)?.name,t.title,t.tentative?'暂占':''].filter(Boolean).join(' · ')):
      items(projects,p=>projectName(p)+' · '+p.status);
    result.sources=[link('projects',projectId?'项目详情':'项目管理',projectId)];
@@ -244,9 +279,24 @@ function financial({store,projectId,selected,result,range,q,month,visible,today}
     }
   }
   const fullMonth=period===month;
-  const ar=project?.ar??company.balance.receivable;
+  if(projectId&&!project){
+    result.summary='该期间找不到项目核算记录，请核对项目和统计月份。';
+    result.sources=[link('projects','核对项目',projectId)];
+    return result;
+  }
+  const ar=project?project.ar:company.balance.receivable;
   const showReceivable=/没回来|应收|还差|没收|尾款|未回/.test(q);
   result.summary=showReceivable?month+' 月末账面应收 '+label(ar)+'。':period+' 客户实收 '+label(flow.customerReceived)+'，供应商实付 '+label(flow.supplierPaid)+'。';
+  const received=amountCard('客户实收',flow.customerReceived,period+' · 已扣退款');
+  const paid=amountCard('供应商实付',flow.supplierPaid,period+' · 已扣退款');
+  const receivable=amountCard('账面应收',ar,month+' 月末');
+  if(/利润|盈利|毛利|净利|赚|亏|收入|营收/.test(q)&&(project||fullMonth)){
+    const revenue=project?project.revenue:company.pl.revenue;
+    result.cards=project?[amountCard('项目差额',project.profit,'累计至 '+month+' 月末，未扣全部公司费用'),
+      amountCard('确认收入',revenue),amountCard('成本投入',project.cost)]:
+      [amountCard('净利润',company.pl.net,month),amountCard('确认收入',revenue),amountCard('毛利',company.pl.grossProfit)];
+  }else if(!project&&/应付/.test(q))result.cards=[amountCard('供应商应付',company.balance.payable,month+' 月末'),paid,receivable];
+  else result.cards=showReceivable?[receivable,received,paid]:/付了|实付|付款|花了|开支|支出/.test(q)?[paid,received,receivable]:[received,receivable,paid];
   if(showReceivable)result.lines.push(period+' 客户实收 '+label(flow.customerReceived)+'。');
   if(!showReceivable)result.lines.push(month+' 月末账面应收 '+label(ar)+'。');
   if(selected&&project){
@@ -266,6 +316,7 @@ function financial({store,projectId,selected,result,range,q,month,visible,today}
     if(/相比|对比|上个?月|环比|为什么|原因|少了|更多|分析|下降/.test(q)){
       const old=calculate(records,before);
       const priorAR=projectId?old.projects.find(p=>p.id===projectId)?.ar:old.balance.receivable;
+      result.cards.push(amountCard('实收较上月',flow.customerReceived-previous.customerReceived,before+' 实收 '+label(previous.customerReceived)));
       result.lines.push('上期实收 '+label(previous.customerReceived)+'，本期相差 '+label(flow.customerReceived-previous.customerReceived)+'。');
       if(visible.length)result.lines.push('完工日期落在本月的项目 '+complete(month)+' 个，上月 '+complete(before)+' 个。交付与结款时间可能不同。');
       Object.assign(stats,{上期实收:previous.customerReceived,上期应收:priorAR,本期完工:complete(month),上期完工:complete(before)});

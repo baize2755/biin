@@ -25,6 +25,12 @@ struct NativeScreen: View {
     }
     @State private var operation: ProjectOperation?
     @State private var operationIssue: String?
+    @State private var studio: StudioLink?
+    @State private var leadStage = ""
+    private struct StudioLink: Equatable {
+        let action: String
+        let id: String
+    }
     @State private var loadedSession: Int?
     @State private var failure: String?
     @State private var busy = false
@@ -110,9 +116,9 @@ struct NativeScreen: View {
             }
         }
         .toolbar(section == .project ? .hidden : .automatic, for: .tabBar)
-        .disabled(operation != nil)
+        .disabled(operation != nil || studio != nil)
         .overlay {
-            if operation != nil {
+            if operation != nil || studio != nil {
                 ProgressView("正在打开…")
                     .padding().background(.regularMaterial, in: Capsule())
             }
@@ -122,6 +128,10 @@ struct NativeScreen: View {
             Button("知道了") { operationIssue = nil }
         } message: {
             Text(operationIssue ?? "")
+        }
+        .task(id: studio) {
+            guard let studio else { return }
+            await openStudio(studio)
         }
         .task(id: operation) {
             guard let operation else { return }
@@ -134,7 +144,7 @@ struct NativeScreen: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 WorkspaceGuide(topic: GuideTopic(rawValue: section.rawValue) ?? .general,
-                               client: client, ready: reply != nil && !stale)
+                               client: client, ready: reply != nil && !stale, projectID: projectID)
                     .disabled(operation != nil)
                 if let reply, reply.canWrite && (section == .leads || section == .calendar) {
                     Button { editorOpen = true } label: {
@@ -305,6 +315,7 @@ struct NativeScreen: View {
                 if taxOnly && item.kind != "tax" { return false }
                 return item.date <= selected && selected <= (item.end.isEmpty ? item.date : item.end)
             }
+            if section == .leads && !leadStage.isEmpty && item.ref != leadStage { return false }
             if section == .tax && !showAllReminders && !reminderID.isEmpty && item.id != reminderID { return false }
             if section == .tax && taxFilter != .all && item.done != (taxFilter == .done) { return false }
             return item.matches(keyword)
@@ -314,11 +325,51 @@ struct NativeScreen: View {
     @ViewBuilder
     private func rows(_ reply: WorkspaceReply) -> some View {
         let records = matchingRows(reply.items)
+        if !stale, section == .project || section == .contracts {
+            if reply.canReview == true || (reply.canPitch == true && section == .project) {
+                Section {
+                    if reply.canReview == true {
+                        Button { studio = StudioLink(action: "review", id: projectID) } label: {
+                            Label("审查来稿合同", systemImage: "doc.text.magnifyingglass").frame(minHeight: 44)
+                        }.accessibilityIdentifier("native-contract-review")
+                    }
+                    if reply.canPitch == true && section == .project {
+                        Button { studio = StudioLink(action: "projectPitch", id: projectID) } label: {
+                            Label("前期投入与协作", systemImage: "person.2").frame(minHeight: 44)
+                        }.accessibilityIdentifier("native-project-pitch")
+                    }
+                }
+            }
+        }
+        if section == .leads && reply.studioActions == true {
+            Section {
+                Picker("推进阶段", selection: $leadStage) {
+                    Text("全部线索").tag("")
+                    ForEach(Set(reply.items.map(\.ref)).sorted(), id: \.self) { phase in
+                        let items = reply.items.filter { $0.ref == phase }
+                        Text("\(items.first?.status ?? phase) · \(items.count)").tag(phase)
+                    }
+                }
+                if reply.canPitch == true {
+                    Button { client.open(.networkPitches) } label: {
+                        Label("线索协作", systemImage: "person.2").frame(minHeight: 44)
+                    }
+                }
+            }
+        }
         if section == .calendar && (taxOnly || reply.items.contains(where: { $0.kind == "tax" })) {
             Toggle("只看税务", isOn: $taxOnly)
         }
         if section == .tax {
             Section {
+                let urgent = reply.items.filter { !$0.done && ["今天", "已过参考日"].contains($0.status) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(urgent.isEmpty ? "暂无到期提醒" : "优先核对 \(urgent.count) 项",
+                          systemImage: urgent.isEmpty ? "calendar" : "calendar.badge.exclamationmark")
+                        .font(.headline).foregroundStyle(urgent.isEmpty ? Color.accentColor : .orange)
+                    Text("待办 \(reply.items.filter { !$0.done }.count) 项 · 已登记 \(reply.items.filter(\.done).count) 项")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.padding(.vertical, 6)
                 if reply.canWrite, let calendar = reply.taxCalendar {
                     Button {
                         if calendar.configured { editingTaxCalendar = true }
@@ -355,6 +406,12 @@ struct NativeScreen: View {
                 }
             }
             ForEach(records) { item in
+                if section == .leads && reply.studioActions == true {
+                    StudioLeadRow(item: item, canPitch: reply.canPitch == true) { action in
+                        studio = StudioLink(action: action, id: item.id)
+                    }
+                    .disabled(stale)
+                } else {
                 NavigationLink {
                     if section == .projects || item.kind == "project" {
                         NativeScreen(section: .project, client: client, projectID: item.id)
@@ -373,7 +430,16 @@ struct NativeScreen: View {
                             AttachmentCover(client: client, id: id, cachedOnly: stale)
                         }
                         WorkspaceRow(item: item)
+                        if section == .contacts && reply.canReport == true && !item.id.isEmpty {
+                            Button { studio = StudioLink(action: "report", id: item.id) } label: {
+                                Image(systemName: "doc.text.magnifyingglass").frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("查看信息报告")
+                            .accessibilityHint("打开核对页面，在线查询需另行确认")
+                        }
                     }
+                }
                 }
             }
         } header: {
@@ -398,6 +464,27 @@ struct NativeScreen: View {
         guard !stale, operation == nil, client.available, loadedSession == client.session,
               let reply, action.payload(for: section, id: projectID, permissions: reply) != nil else { return }
         operation = action
+    }
+
+    private func openStudio(_ link: StudioLink) async {
+        defer { studio = nil }
+        guard !stale, operation == nil, client.available, loadedSession == client.session else { return }
+        let report = link.action == "report"
+        do {
+            let payload = report ? ["id": link.id] : ["operation": link.action, "id": link.id]
+            let result = try await client.request(report ? "contactReport" : "studioAction", payload)
+            try Task.checkCancellation()
+            if result.ok {
+                if report { client.revealReport() }
+                else { client.revealStudio(link.action == "review" ? .contracts : link.action == "projectPitch" ? .project : .leads) }
+            } else {
+                operationIssue = result.error.isEmpty ? "请刷新并核对当前权限。" : result.error
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            operationIssue = "请先检查连接及工作台中的表单。"
+        }
     }
 
     private func openProjectAction(_ action: ProjectOperation) async {
@@ -716,5 +803,47 @@ private struct TaxCalendarEditor: View {
             if reply.ok { refresh() }
             else { failed = reply.error.isEmpty ? "请刷新后核对设置。" : reply.error }
         } catch { failed = "未确认保存结果，请先刷新核对。" }
+    }
+}
+
+private struct StudioLeadRow: View {
+    let item: WorkspaceItem
+    let canPitch: Bool
+    let perform: (String) -> Void
+    private var tone: Color {
+        switch item.ref {
+        case "won": .blue
+        case "submitted", "converted": .purple
+        case "waiting": .orange
+        case "lost": .pink
+        case "paused", "archived": .secondary
+        case "proposal": .indigo
+        default: .cyan
+        }
+    }
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button { perform("lead") } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.title).font(.headline).lineLimit(2)
+                    if !item.subtitle.isEmpty {
+                        Text(item.subtitle).foregroundStyle(.secondary).font(.subheadline).lineLimit(1)
+                    }
+                    Text([item.date, item.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                }
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityHint("查看线索详情")
+            VStack(alignment: .trailing, spacing: 0) {
+                Button { perform("timeline") } label: {
+                    Text(item.status).font(.footnote.weight(.semibold)).foregroundStyle(tone)
+                        .padding(.vertical, 6).padding(.horizontal, 10)
+                        .background(tone.opacity(0.12), in: Capsule()).frame(minHeight: 44)
+                }.accessibilityHint("查看推进时间线")
+                if canPitch {
+                    Button("前期投入") { perform("pitch") }.font(.footnote).frame(minHeight: 44)
+                }
+            }.buttonStyle(.borderless)
+        }
     }
 }

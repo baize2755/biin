@@ -114,6 +114,15 @@ enum NativeReplyTests {
     @MainActor static func main() async throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
+        let question = try JSONDecoder().decode(InsightResult.self, from: Data(
+            #"{"id":"turn","summary":"今天有 2 项安排。","choices":[{"label":"山野","text":"这个项目","projectId":"p1"}],"sources":[{"page":"network","label":"线索"}],"running":true}"#.utf8))
+        precondition(question.sources?.first?.destination == .networkPitches && question.choices?.first?.projectId == "p1")
+        precondition(NativeSnapshots.key("insight", month: "", id: "turn") == nil)
+        let snapshots = NativeSnapshots()
+        snapshots.insights.keep([InsightTurn(id: "turn", query: "今天安排", result: question, hidden: false)])
+        precondition(snapshots.insights.retrieve().count == 1)
+        snapshots.clear()
+        precondition(snapshots.insights.retrieve().isEmpty)
         let expected: Set<String> = [
             "overview", "network", "projects", "project", "calendar", "entries", "contacts", "leads",
             "tax", "contracts", "drive", "reimbursements", "createLead", "markTax", "taxCalendar",

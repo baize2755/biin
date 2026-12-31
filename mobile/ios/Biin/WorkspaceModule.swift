@@ -4,7 +4,7 @@ enum WorkspaceModule: String, Identifiable {
     case overview, projects, entries, contacts
     case quickEntry = "quick-entry"
     case crm, leads, contracts, drive, calendar, reimbursements
-    case network = "opc-network"
+    case network = "opc-network", networkPitches = "network-pitches"
     case networkJobs = "network-jobs", networkFind = "network-find"
     case networkProfile = "network-profile", networkSettings = "network-settings"
     case finance, partnerships
@@ -31,6 +31,7 @@ enum WorkspaceModule: String, Identifiable {
         case .calendar: "工作日历"
         case .reimbursements: "项目报销"
         case .network: "协作网络"
+        case .networkPitches: "线索协作"
         case .networkJobs: "协作单"
         case .networkFind: "找伙伴"
         case .networkProfile: "我的主页"
@@ -51,7 +52,7 @@ enum WorkspaceModule: String, Identifiable {
         case .guide: "使用指南"
         case .planner: "AI 组队"
         case .aiTasks: "AI 任务"
-        case .aiSettings: "豆包连接"
+        case .aiSettings: "助手与豆包连接"
         }
     }
 
@@ -68,7 +69,7 @@ enum WorkspaceModule: String, Identifiable {
         case .drive: "externaldrive.connected.to.line.below"
         case .calendar: "calendar"
         case .reimbursements: "creditcard"
-        case .network, .networkJobs, .networkFind, .networkProfile, .networkSettings: "point.3.connected.trianglepath.dotted"
+        case .network, .networkPitches, .networkJobs, .networkFind, .networkProfile, .networkSettings: "point.3.connected.trianglepath.dotted"
         case .finance: "banknote"
         case .partnerships: "chart.pie"
         case .companyQuery: "building.2"

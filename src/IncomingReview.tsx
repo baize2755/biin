@@ -28,7 +28,7 @@ const asText=(file:File)=>new Promise<string>((resolve,reject)=>{
  reader.readAsDataURL(file);
 });
 
-function ReviewSheet({reload,projectId='',templateId,edit,close}:Props&{close:()=>void}){
+export function ReviewSheet({reload,projectId='',templateId,edit,close}:Props&{close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),upload=useRef<HTMLInputElement>(null),pending=useRef<AbortController|undefined>(undefined);
  const [from,by]=useState('客户'),[role,as]=useState('乙方'),[project,link]=useState(projectId),[accepted,agree]=useState(false);
  const [file,choose]=useState<File>(),[state,set]=useState<Status>(),[item,view]=useState<Result>(),[error,warn]=useState('');

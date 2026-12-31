@@ -24,7 +24,7 @@ type Crm={
   people:{id:string;clientId:string;name:string;phone?:string}[];
 };
 type Mode="lead"|"touch"|"promote"|"archive"|"detail"|"timeline";
-type Props={crm:Crm;canPitch?:boolean;canWrite:boolean;canMaintain:boolean;today:string;error:string;saving:boolean;
+type Props={targetLead?:string;timeline?:boolean;crm:Crm;canPitch?:boolean;canWrite:boolean;canMaintain:boolean;today:string;error:string;saving:boolean;
   save:(cmd:{action:string;[key:string]:unknown})=>Promise<boolean>;jump:(id:string)=>void;clearError:()=>void;quickAdd?:boolean;dueOnly?:boolean};
 const SOURCES=["客户复购","朋友转介绍","代理公司","微信","小红书","抖音","活动现场","主动开发","官网","其他"];
 const format=new Intl.NumberFormat("zh-CN",{style:"currency",currency:"CNY",maximumFractionDigits:2});
@@ -214,6 +214,13 @@ export default function LeadDesk(props:Props){
   const [page,turn]=useState(0);
   useEffect(()=>turn(0),[filter,category,source,query,phase,owner,deadline]);
   const leads=crm.leads||[];
+  const opened=useRef('');
+  useEffect(()=>{
+    if(!props.targetLead||opened.current===props.targetLead)return;
+    const lead=leads.find(l=>l.id===props.targetLead);
+    if(!lead)return;
+    opened.current=lead.id;setFilter(lead.status);setEditor({lead,mode:props.timeline?'timeline':'detail'});
+  },[leads,props.targetLead,props.timeline]);
   const due=(l:Lead)=>l.status==="open"&&!!l.followUpDate&&l.followUpDate<=today;
   const active=leads.filter(l=>l.status==="open");
   const shown=leads.filter(l=>filter==="due"?due(l):l.status===filter)

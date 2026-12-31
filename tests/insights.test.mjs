@@ -34,6 +34,9 @@ test('全局问答 · 跨天排期、本人和暂占、跟进、追问重查以�
  const {ask,store,put}=await fixture(t);
  const result=await ask('12月2号我有没有活？');
  assert.match(result.summary,/你有 1 项已确认/);
+ assert.deepEqual(result.cards.slice(0,2).map(c=>[c.kind,c.value]),[['date','12月2日 · 周三'],['count','1 项']]);
+ assert.match(result.cards[0].detail,/本人/);
+ assert.equal(JSON.stringify(result.stats).includes('主视觉'),false);
  assert.match(result.summary,/另有 1 项安排/);
  assert.match(result.lines.join(' '),/未指定负责人.*暂占/);
  assert.match(result.lines.join(' '),/提醒.*客户名/);
@@ -66,6 +69,9 @@ test('金额 · 付款和收入不同口径，按日、按月、按项目与退�
  const {ask,p,put}=await fixture(t);
  const res=await ask('11月回款多少？');
  assert.match(res.summary,/106,000.00/);
+ assert.equal(res.cards[0].value,'¥106,000.00');
+ assert.equal(res.cards[1].label,'账面应收');
+ assert.equal((await ask('11月利润')).cards[0].label,'净利润');
  assert.match(res.lines.join(' '),/100,000.00/);
  assert.match((await ask('11月2日收到多少钱')).summary,/53,000/);
  put({kind:'entry',id:'r',date:'2026-11-02',type:'refund_advance',amount:500,projectId:p.id,contactId:p.contactId});

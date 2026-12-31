@@ -199,6 +199,64 @@ struct CreditWallet: Decodable {
     }
 }
 
+// Scoped to this authenticated browser. None of these types is part of LastPage.
+struct InsightResult: Decodable, Sendable {
+    struct Card: Decodable, Sendable {
+        let kind, label, value, detail, tone: String
+    }
+    var cards: [Card]?
+    struct Source: Decodable, Sendable {
+        let page, label: String
+        let id: String?
+        var destination: WorkspaceModule? {
+            switch page {
+            case "network": .networkPitches
+            case "crm": .leads
+            case "calendar", "projects", "entries", "tax", "reports": WorkspaceModule(rawValue: page)
+            default: nil
+            }
+        }
+    }
+    struct Choice: Decodable, Sendable {
+        let label, text: String
+        let projectId: String?
+    }
+    var revision, offset: Int?
+    var done, stopped, running, canManage, canAnalyze, valid, ready, changed, enabled, financial: Bool?
+    var id, topic, scope, period, summary, notice, asOf, used, analysis, chunk, warning: String?
+    var origin, source, model, charge: String?
+    var lines, prompts, modules, shared: [String]?
+    var choices: [Choice]?
+    var sources: [Source]?
+}
+
+struct InsightTurn: Identifiable, Sendable {
+    let id, query: String
+    let result: InsightResult
+    let hidden: Bool
+    var analysis = ""
+    var warning = ""
+    let opened = Date()
+}
+
+@MainActor
+final class InsightHistory {
+    private var items = [InsightTurn]()
+    private var expiry: Task<Void, Never>?
+    func retrieve() -> [InsightTurn] {
+        items.filter { (0..<595).contains(-$0.opened.timeIntervalSinceNow) }
+    }
+    func keep(_ values: [InsightTurn]) {
+        expiry?.cancel()
+        items = Array(values.suffix(10))
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            self?.items = []
+        }
+    }
+    func clear() { items = []; expiry?.cancel(); expiry = nil }
+}
+
 struct WorkspaceReply: Decodable {
     let ok: Bool
     let status: Int
@@ -214,6 +272,8 @@ struct WorkspaceReply: Decodable {
     var taxCalendar: TaxCalendarSelection?
     var accountKey, date, greeting, summary: String?
     var canAsk, ai: Bool?
+    var canReview, canPitch, studioActions: Bool?
+    var insight: InsightResult?
     var agenda, projects, recentEntries: [WorkspaceItem]?
     var connected, revoked, needsRecovery, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
     var myCode, myName, myCity, myHeadline, myContact, myIdentity: String?
@@ -323,6 +383,7 @@ struct NativeClient {
     let available: Bool
     // contactReport only prepares the report form. No further navigation or query.
     var revealReport: () -> Void = {}
+    var revealStudio: (GuideTopic) -> Void = { _ in }
     var snapshots: NativeSnapshots?
     var recentView: (String) async -> RecentView? = { _ in nil }
 }
@@ -418,6 +479,7 @@ struct RecentView {
 /// projection may outlive the process, but is inaccessible before a new owner check.
 @MainActor
 final class NativeSnapshots {
+    let insights = InsightHistory()
     private struct Entry {
         let reply: WorkspaceReply
         let time: TimeInterval
@@ -536,6 +598,7 @@ final class NativeSnapshots {
     }
 
     func clear(forget: Bool = true) {
+        insights.clear()
         if forget { vault?.erase() }
         confirmedScope = nil
         confirmedAt = nil

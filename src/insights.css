@@ -82,3 +82,23 @@ dialog.biin-star-panel.is-panel[open]{animation:is-enter .22s ease-out both}
 }
 @media(max-height:620px){.is-panel .is-intro{display:none}.is-panel .is-suggestions{margin:4px 0}}
 
+
+/* Same local facts, two views. Only the delivery mode changes. */
+.is-panel .is-facts{margin:9px 0 6px;container-type:inline-size}
+.is-panel .is-board{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.is-panel .is-board .is-tile{display:grid;align-content:start;gap:5px;padding:13px 14px;border-radius:16px;color:#243c73;background:#f2f5fd;overflow-wrap:anywhere}
+.is-panel .is-board .is-tile:first-child{grid-column:1/-1;padding:17px 18px;gap:6px;background:radial-gradient(ellipse at right top,#ddf6ffdf,transparent 57%),linear-gradient(120deg,#e6edff,#eeebff);color:#283d90}
+.is-panel .is-board .is-tile:is(.date,.long),.is-panel .is-board .is-tile:last-child:nth-child(even){grid-column:1/-1}
+.is-panel .is-board .is-tile.alert-tone{background:#fff1e8;color:#913910}
+.is-panel .is-board .is-tile span{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;line-height:1.45}
+.is-panel .is-board .is-tile b{font-variant-numeric:tabular-nums;font-size:clamp(17px,5cqi,22px);font-weight:720;letter-spacing:-.35px;line-height:1.28}
+.is-panel .is-board .is-tile:first-child b{font-size:clamp(22px,7.6cqi,32px);letter-spacing:-.6px}
+.is-panel .is-board .is-tile.long b{font-size:clamp(16px,5.5cqi,22px)}
+.is-panel .is-board .is-tile small{color:#526587;line-height:1.55}
+.is-panel .is-board .is-tile.date small{font-size:13px}
+.is-panel .is-events{border-left:2px solid #d6e0fc;margin:12px 0 2px 5px;padding:0 0 0 12px}
+.is-panel .is-scroll article .is-events p{font-size:13px;margin-bottom:7px}
+.is-panel .is-chat .is-facts button.is-toggle-facts{display:flex;align-items:center;justify-content:flex-start;color:#4e608c;background:transparent;min-height:36px;padding:4px 8px 4px 2px;font-weight:500;font-size:12px;margin:3px auto 0 0;border:0}
+.is-panel .is-chat .is-facts button.is-toggle-facts:hover{color:#2a41ab;text-decoration:underline}
+@container (max-width:325px){.is-panel .is-board .is-tile.amount{grid-column:1/-1}}
+@media(pointer:coarse){.is-panel .is-chat .is-facts button.is-toggle-facts{min-height:44px}}

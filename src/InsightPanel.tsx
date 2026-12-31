@@ -1,10 +1,12 @@
 import {useEffect,useRef,useState,type ReactNode,type MutableRefObject} from 'react';
-import {ArrowUp,ArrowUpRight,ArrowLeft,ChevronDown,Settings2,Square,Trash2,X,BookOpen,ShieldCheck} from 'lucide-react';
+import {ArrowUp,ArrowUpRight,ArrowLeft,ChevronDown,Settings2,Square,Trash2,X,BookOpen,ShieldCheck,CalendarDays,WalletCards,ListChecks,AlignLeft,PanelsTopLeft} from 'lucide-react';
 
 export type Source={page:string;label:string;id:string};
 type Choice={projectId?:string;label:string;text:string};
 export type Scope={page:string;projectId?:string;leadId?:string;pitch?:{audience:string;id:string}};
+type InsightCard={kind:'date'|'amount'|'count';label:string;value:string;detail:string;tone:'ink'|'attention'};
 type Reply={
+ cards?:InsightCard[];
  id:string;topic:string;scope:string;period?:string;summary:string;lines:string[];notice:string;
  prompts:string[];sources:Source[];choices:Choice[];used:string;shared?:string[];asOf:string;canAnalyze:boolean;
  analysis?:string;running:boolean;
@@ -83,6 +85,30 @@ export function InsightSettings({inline=false}:{inline?:boolean}){
   {open&&content}
  </details>;
 }
+function InsightFacts({result:r}:{result:Reply}){
+ const [plain,setPlain]=useState(false);
+ const cards=r.cards??[],show=cards.length>0&&!plain;
+ return <div className="is-facts">
+   {show?<div className="is-board" role="group" aria-label="关键数据">
+    {cards.map(({kind,label,value,detail,tone},index)=>{
+      const Icon=kind==='date'?CalendarDays:kind==='amount'?WalletCards:ListChecks;
+      return <div className={'is-tile '+kind+(tone==='attention'?' alert-tone':'')+(value.length>12?' long':'')} key={index}>
+       <span><Icon size={index===0?16:14} aria-hidden="true"/>{label}</span>
+       <b>{value}</b>
+       {detail&&<small>{detail}</small>}
+      </div>;
+    })}
+   </div>:<strong>{r.summary}</strong>}
+   {!show?r.lines.map((line,i)=><p key={i}>{line}</p>):<>
+     {['leads','projects','calendar','tax'].includes(r.topic)&&r.lines.length>0&&
+       <div className="is-events">{r.lines.slice(0,3).map((line,i)=><p key={i}>{line}</p>)}</div>}
+   </>}
+   {cards.length>0&&<button type="button" className="is-toggle-facts" onClick={()=>setPlain(v=>!v)}>
+     {plain?<PanelsTopLeft size={13} aria-hidden="true"/>:<AlignLeft size={13} aria-hidden="true"/>}{plain?'查看卡片':'查看原文'}
+   </button>}
+ </div>;
+}
+
 export type Thread={turns:Turn[];at:number};
 const hints=(scope:Scope)=>scope.pitch||scope.leadId?['我方承担多少？','我方垫付了多少？','我方服务费多少？']:
  scope.projectId?['这个项目的进度？','这单还有多少钱没回来？','本周排期？']:
@@ -190,16 +216,16 @@ export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
    </div>}<div className="is-guide">{children}</div></div>}
    {!guide&&<div className="is-scroll" ref={area} role="log" aria-label="经营问答记录" aria-live="polite">
     {turns.map(({id,query,reply:r,analysis,warning,context})=>{
-     const privateReply=!!r&&masked&&privateData.includes(r.topic);
+     const privateReply=masked&&(!!r&&(privateData.includes(r.topic)||!!r.cards?.some(c=>c.kind==='amount'))||
+       /[¥￥$€£]|\d[\d,，]*(?:\.\d+)?\s*[万亿千]?元/.test(query+' '+(r?.lines??[]).join(' ')));
      return <article key={id}>
        <div className="is-q">{privateReply?'金额已隐藏':query}</div>
        {!r?<div className="is-thinking"><span className="is-orb"/>正在核对工作台…</div>:privateReply?
          <button className="is-hint" type="button" onClick={()=>hide(false)}>本次显示经营金额</button>:<>
          <small>{r.scope} · {r.period||'本次查询'} · {new Date(r.asOf).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} 核对</small>
-         <strong>{r.summary}</strong>
+         <InsightFacts result={r}/>
          {r.choices.length>0&&<div className="is-links">{r.choices.map((c,i)=><button key={i} type="button" disabled={busy}
           onClick={()=>void ask(c.text,undefined,c.projectId?{...target,projectId:c.projectId}:target)}>{c.label}</button>)}</div>}
-         {r.lines.map((line,i)=><p key={i}>{line}</p>)}
          {r.notice&&<small>{r.notice}</small>}
          {r.sources.length>0&&<div className="is-links">{r.sources.map((s,i)=>go?
           <button key={i} type="button" disabled={busy} onClick={()=>go(s,r.period)}>{s.label}<ArrowUpRight size={15}/></button>:<small key={i}>来源 · {s.label}</small>)}</div>}

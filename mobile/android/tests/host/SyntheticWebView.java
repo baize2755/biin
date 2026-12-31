@@ -99,7 +99,22 @@ final class SyntheticWebView extends WebView {
         String key = action.equals("weather") && payload.length() == 0 ? "cities" : action;
         JSONObject response;
         if (failure != null) response = failure;
-        else if (key.equals("projectAction") || key.equals("contactReport")) response = new JSONObject().put("ok", true);
+        else if (key.equals("studioAction") || key.equals("projectAction") || key.equals("contactReport")) response = new JSONObject().put("ok", true);
+        else if (key.equals("insight")) {
+            String op = payload.getString("action");
+            JSONObject value = new JSONObject();
+            if (op.equals("ask")) {
+                value.put("id", payload.getString("id")).put("topic", "calendar")
+                        .put("summary", "已核对两项安排").put("running", true)
+                        .put("cards", new JSONArray().put(new JSONObject().put("label","查询日期").put("value","1月2日 · 周六")))
+                        .put("sources", new JSONArray().put(new JSONObject().put("page", "calendar").put("label", "排期")));
+            } else if (op.equals("read")) {
+                value.put("chunk", "本周先确认提案日").put("done", true).put("offset", 8);
+            } else if (op.equals("settings")) {
+                value.put("canManage", false);
+            }
+            response = new JSONObject().put("ok", true).put("insight", value);
+        }
         else if (key.equals("guide")) {
             boolean ai = payload.getBoolean("generate");
             if (ai) generated++;
