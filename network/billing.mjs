@@ -269,7 +269,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       return {order:{...exposed(checkout(o.id)),payload}};
     }finally{processing.delete(row.id)}
   }
-  async function verify(code,body,stillMember){
+  async function verify(code,body,stillMember,expected){
     const id=str(body.orderId,'订单号',32);
     const row=get('SELECT o.* FROM by_credit c JOIN by_checkout o ON o.id=c.id WHERE c.code=? AND c.id=?',code,id);
     if(!row)fail('找不到该工作室的充值订单。',404);
@@ -296,6 +296,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
         return {paid:false,closed};
       }
       const txn=str(result.transactionId,'交易流水',256);
+      if(expected&&expected!==txn||get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND kind='refund'",id))conflict('交易流水或退款状态需要核对。');
       if(result.amountCents!==o.amountCents||get('SELECT 1 FROM by_checkout WHERE channel=? AND txn=?',o.channel,txn))
         conflict('渠道金额或交易号不符，未充值。');
       paid({txn});
@@ -374,5 +375,5 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       reviews:get("SELECT count(*) n FROM by_enrollment WHERE status='review'").n,
       invoices:get("SELECT count(*) n FROM by_invoice WHERE status='requested'").n};
   }
-  return {admin,serve,settings,summary,reserve,settle,validatePlans:plans=>validateIds(settings().plans,plans)};
+  return {admin,serve,verify,settings,summary,reserve,settle,validatePlans:plans=>validateIds(settings().plans,plans)};
 }
