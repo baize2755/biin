@@ -145,27 +145,28 @@ export async function mount(container,services){
   if(!defs)throw Error('请先更新柏应中台，再刷新此页。');
   const chips=Object.entries(groups).map(([id,g])=>'<button type="button" data-filter="'+id+'" aria-pressed="'+(id===group)+'">'+g.name+'</button>').join('');
   const rows=state.items.filter(m=>defs[m.platform]?.group===group);
-  const cards=rows.map(m=>{
+  const card=m=>{
    const url=m.url&&new URL(m.url);
    const source=url?esc(url.hostname):byteSize(m.size);
    const active=!m.withdrawn;
    const action=active?(url?'<a href="'+esc(m.url)+'" rel="noopener noreferrer" target="_blank">打开链接 ↗</a>':'<a href="/admin/releases/download?id='+encodeURIComponent(m.id)+'" download>下载文件</a>')+'<button type="button" data-withdraw="'+esc(m.id)+'">撤回发布</button>':'<small>已撤回</small>';
    const digest=url&&group==='mobile'?'':'<span>文件 SHA-256</span><code>'+esc(m.sha256)+'</code>';
-   return '<article><div><b>'+esc(defs[m.platform].name)+'　'+esc(m.version)+'</b> <small>'+esc(new Date(m.at).toLocaleString('zh-CN'))+' · '+source+'</small><p>'+esc(m.notes)+'</p><details><summary>发布详情</summary><code>'+esc(m.url||m.name)+'</code>'+digest+'</details></div><div class="brp-actions">'+action+'</div></article>'
-  }).join('');
+   return '<article><div><div class="brp-version"><b>'+esc(m.version)+'</b><span>'+esc(defs[m.platform].name)+'</span></div><small>'+esc(new Date(m.at).toLocaleString('zh-CN'))+' · '+source+'</small><details><summary>发布详情</summary><p>'+esc(m.notes)+'</p><code>'+esc(m.url||m.name)+'</code>'+digest+'</details></div><div class="brp-actions">'+action+'</div></article>';
+  };
   const options=Object.entries(defs).filter(([,m])=>m.group===group).map(([k,m])=>'<option value="'+k+'">'+esc(m.name)+'</option>').join('');
   const target=group==='hub'?'柏应超级管理员':'已接入的工作室管理员';
   container.innerHTML='<div class="brp"><div class="brp-title"><div><h2>安装包与下载链接</h2><p>每个平台单独管理版本。撤回后柏应停止分发，已安装的版本不受影响。</p></div><div class="brp-foot"><button type="button" data-upgrade aria-haspopup="dialog">中台自身升级</button><button type="button" data-refresh>刷新</button></div></div>'+
    '<details class="brp-key"><summary>核对发布方签名指纹</summary><p>通过可信渠道把完整指纹交给工作室管理员，首次安装前逐位核对。请单独保管网络数据目录内的发布私钥。</p><code>'+esc(state.fingerprint)+'</code></details>'+
    '<div class="brp-filters" role="group" aria-label="发布类型">'+chips+'</div>'+
-   '<form class="brp-form"><h3>'+groups[group].name+' · 发布到'+target+'</h3><div><label>平台<select name="platform">'+options+'</select></label><label>版本号<input name="ver" placeholder="例如 3.5.0" maxlength="17" required></label></div>'+
+   '<div class="brp-split"><form class="brp-form"><h3>发布新版本</h3><p>'+groups[group].name+' · 发布到'+target+'</p><div><label>平台<select name="platform">'+options+'</select></label><label>版本号<input name="ver" placeholder="例如 3.5.0" maxlength="17" required></label></div>'+
    '<p>'+groups[group].hint+'</p><label>更新说明<textarea rows="3" name="notes" placeholder="说明改动、适用设备和升级前注意事项" maxlength="850" required></textarea></label>'+
    '<label>安装包<input name="file" type="file"></label><p data-hint></p>'+
    '<label data-link hidden>或使用 HTTPS 下载地址<input type="url" name="address" maxlength="1800" placeholder="https://"></label>'+
    '<label data-sha>文件 SHA-256<input type="text" name="sha" pattern="[a-fA-F0-9]{64}" placeholder="选填，上传时比对构建工具提供的校验值" maxlength="64"></label><p data-note></p>'+
    '<label class="brp-check"><input type="checkbox" name="review" required>已核对用途、版本、签名和分发范围，确认发布给'+target+'</label>'+
    '<div class="brp-foot"><button type="submit">确认发布</button><span role="status"></span></div></form>'+
-   '<h3>发布记录 · '+rows.length+'</h3>'+(cards||'<p>此类型尚无发布记录。</p>')+'</div>';
+   '<section class="brp-history"><div class="brp-title"><h3>发布记录 · '+rows.length+'</h3><select aria-label="筛选发布状态" data-history><option value="all">全部状态</option><option value="active">分发中</option><option value="withdrawn">已撤回</option></select></div>'+
+   '<div data-rows></div><div class="brp-pages"><button type="button" data-prev>上一页</button><span aria-live="polite"></span><button type="button" data-next>下一页</button></div></section></div></div>';
   const el=s=>container.querySelector(s),form=el('form'),field=k=>form.elements.namedItem(k);
   const linkChange=()=>{
    const external=!!field('address').value.trim(),store=group==='mobile'&&external,harmony=field('platform').value==='harmony';
@@ -180,15 +181,32 @@ export async function mount(container,services){
    field('file').accept=mime(meta).replaceAll(' ','');field('file').required=group==='ota';
    el('[data-hint]').textContent=mime(meta)+'　·　上限 '+(group==='ota'?'48':'512')+' MB';linkChange()
   };
-  const busy=flag=>{for(const b of container.querySelectorAll('button'))b.disabled=flag};
+  const dirty=()=>['ver','notes','address','sha','file'].some(k=>!!field(k).value)||field('review').checked;
+  const mayLeave=()=>!dirty()||confirm('这次操作会清空尚未提交的发布草稿，是否继续？');
+  let page=0;
+  function history(){
+   const value=el('[data-history]').value,items=rows.filter(r=>value==='all'||(value==='withdrawn')===!!r.withdrawn);
+   const size=4,last=Math.max(0,Math.ceil(items.length/size)-1);
+   page=Math.min(Math.max(page,0),last);
+   el('[data-rows]').innerHTML=items.slice(page*size,(page+1)*size).map(card).join('')||'<p>暂无符合条件的发布记录。</p>';
+   el('.brp-pages').hidden=!last;
+   el('.brp-pages span').textContent=(page+1)+' / '+(last+1);
+   el('[data-prev]').disabled=page===0;
+   el('[data-next]').disabled=page===last;
+  }
+  el('[data-history]').onchange=()=>{page=0;history()};
+  el('[data-prev]').onclick=()=>{page--;history()};
+  el('[data-next]').onclick=()=>{page++;history()};
+  history();
+  const busy=flag=>{for(const b of container.querySelectorAll('button,[data-history]'))b.disabled=flag;if(!flag)history()};
   choose();field('platform').onchange=choose;field('address').oninput=linkChange;
   for(const b of container.querySelectorAll('[data-filter]'))b.onclick=()=>{
    if(group===b.dataset.filter)return;
-   if((field('notes').value||field('file').files.length||field('address').value)&&!confirm('切换类型会清空当前发布草稿，是否继续？'))return;
+   if(!mayLeave())return;
    group=b.dataset.filter;show(state)
   };
   el('[data-upgrade]').onclick=()=>openHubUpgrade(el('.brp'),services);
-  el('[data-refresh]').onclick=()=>load();
+  el('[data-refresh]').onclick=()=>{if(mayLeave())load()};
   form.onsubmit=async e=>{
    e.preventDefault();
    const platform=field('platform').value,version=field('ver').value.trim(),notes=field('notes').value.trim(),url=field('address').value.trim(),file=field('file').files[0];
@@ -203,7 +221,15 @@ export async function mount(container,services){
     show(data);toast('已发布 '+version);
    }catch(err){busy(false);status.textContent=err.message;toast(err.message,true)}
   };
-  for(const b of container.querySelectorAll('[data-withdraw]'))b.onclick=async()=>{if(!confirm('确认撤回？柏应将停止分发此版本。已下载的文件和外部链接仍可能有效。'))return;try{show(await api('/releases/withdraw',{id:b.dataset.withdraw}));toast('已撤回发布')}catch(e){toast(e.message,true)}};
+  el('[data-rows]').onclick=async e=>{
+   const b=e.target.closest('[data-withdraw]');
+   if(!b||b.disabled||!confirm('确认撤回？柏应将停止分发此版本。已下载的文件和外部链接仍可能有效。'))return;
+   busy(true);
+   try{
+    const result=await api('/releases/withdraw',{id:b.dataset.withdraw});
+    state.items=result.items;rows.splice(0,rows.length,...result.items.filter(m=>defs[m.platform]?.group===group));toast('已撤回发布');
+   }catch(e){toast(e.message,true)}finally{busy(false)}
+  };
  };
  async function load(){try{show(await api('/releases/list'))}catch(e){container.textContent=e.message;toast(e.message,true)}}await load()
 }

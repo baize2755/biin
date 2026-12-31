@@ -17,7 +17,7 @@ export default function GuideBook({version}:{version:string}){
    </div>
    <div className="art">
     <svg className="loops" viewBox="0 0 800 400" aria-hidden="true">
-     {Array.from({length:18},(_,i)=><path d={'M-20 '+(i*8+150)+' C 220 '+(-250+i*10)+', 500 '+(630-i*10)+', 820 '+(i*8+105)} key={i} stroke="#9dddd5" strokeWidth="1" opacity={.34} fill="none"/>)}
+     {Array.from({length:18},(_,i)=><path d={'M-20 '+(i*8+150)+' C 220 '+(-250+i*10)+', 500 '+(630-i*10)+', 820 '+(i*8+105)} key={i} stroke="#c9ccff" strokeWidth="1" opacity={.34} fill="none"/>)}
     </svg>
     <div className="tile note"><Sparkles/><div/><div/><div/></div>
     <div className="tile shoot"><Clapperboard/></div>

@@ -217,8 +217,8 @@ export function ReportHistory({name,contactId,query}:{name:string;contactId?:str
  }
  return <>
   <button type="button" className="qcc-trigger qcc-history-button" aria-haspopup="dialog"
-    aria-label={contactId?name+'的信息报告':'查看历史报告'} onClick={()=>void load()}>
-   <History size={15} aria-hidden="true"/>{contactId?'信息报告':'查看历史报告'}
+    title={contactId?'查看信息报告':'查看历史报告'} aria-label={contactId?name+'的信息报告':'查看历史报告'} onClick={()=>void load()}>
+   {contactId?<FileText size={17} aria-hidden="true"/>:<><History size={15} aria-hidden="true"/>查看历史报告</>}
   </button>
   {open&&<ReportSheet title={reading?'企业信息报告':'历史报告'} pending={pending} close={()=>setOpen(false)}
     back={reading?()=>show(undefined):undefined}>

@@ -74,6 +74,12 @@ function requestReadTimeout(path: string, upload: boolean): number {
       path === '/ledger/api/project-planner' || path === '/ledger/api/assistant/config' ||
       path === '/ledger/api/mobile/tax-reminders' || path === '/ledger/api/opc/company' ||
       path === '/ledger/api/opc/billing' || path === '/ledger/api/opc/enroll' || path === '/ledger/api/opc/finance' || path === '/ledger/api/opc/budget' || path === '/ledger/api/opc/costPreview') return 210000;
+  if (path === '/ledger/api/mobile/contract-review') {
+    return 150000;
+  }
+  if (path === '/ledger/api/opc/pitches' || path === '/ledger/api/mobile/insights') {
+    return 60000;
+  }
   if (path === '/ledger/api/reimbursements/command') return 110000;
   if (path.includes('/pages/')) return 100000;
   if (path.includes('/contracts/')) return 60000;
@@ -221,8 +227,9 @@ export class CloudClient implements Gateway {
       notes: draft.notes, followUpDate: draft.followUpDate, expectedCents: draft.expectedCents, materialIds: draft.materialIds
     });
   }
-  async touchLead(revision: number, id: string, note: string, followUpDate: string): Promise<LeadResult> {
-    return this.leadCommand({ action: 'touch_lead', revision, id, note, followUpDate });
+  async touchLead(revision: number, id: string, note: string, followUpDate: string,
+    phase?: string, next?: string): Promise<LeadResult> {
+    return this.leadCommand({ action: 'touch_lead', revision, id, note, followUpDate, phase, next });
   }
   async archiveLead(revision: number, id: string, archived: boolean): Promise<LeadResult> {
     return this.leadCommand({ action: 'archive_lead', revision, id, archived });

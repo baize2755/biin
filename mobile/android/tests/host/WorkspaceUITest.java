@@ -668,6 +668,92 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void revealingOneAnswerDoesNotUnmaskTheNextOrSurviveReopening() throws Exception {
+        screen.click("隐藏首页金额");
+        screen.click("记线索");
+        var form = dialog();
+        Screen.clickInDialog(form,"页面帮助");
+        var chat = dialog();
+        title(chat).setText("演示制作费用 2000 元");
+        Screen.clickInDialog(chat, "发送");idle();idle();
+        assertFalse(Screen.inDialog(chat,"演示制作费用 2000 元"));
+        Screen.clickInDialog(chat, "仅显示这条金额");
+        assertTrue(Screen.inDialog(chat,"演示制作费用 2000 元"));
+        title(chat).setText("提案费用 8000 元");
+        Screen.clickInDialog(chat, "发送");idle();idle();
+        assertFalse(Screen.inDialog(chat,"提案费用 8000 元"));
+        assertTrue(Screen.inDialog(chat,"演示制作费用 2000 元"));
+        Screen.clickInDialog(chat, "关闭");
+        Screen.clickInDialog(form,"页面帮助");idle();
+        var again=dialog();
+        assertFalse(Screen.inDialog(again,"演示制作费用 2000 元"));
+        Screen.clickInDialog(again, "仅显示这条金额");
+        assertTrue(Screen.inDialog(again,"提案费用 8000 元"));
+        Screen.clickInDialog(again,"隐藏这条金额");
+        assertFalse(Screen.inDialog(again,"提案费用 8000 元"));
+        assertEquals("guide",web.action);
+        assertEquals("insight",web.previousAction);
+    }
+
+    @Test public void insightStartsOnRequestAndDoesNotIncludeDraft() throws Exception {
+        screen.click("记线索");
+        var form = dialog();
+        title(form).setText("未保存提案");
+        Screen.clickInDialog(form, "页面帮助");
+        var chat = dialog();
+        assertEquals("guide", web.action);
+        title(chat).setText("明天有哪些安排");
+        web.holdNext = "insight";
+        Screen.clickInDialog(chat, "发送");
+        assertEquals("insight", web.action);
+        assertEquals("ask", web.payload.getString("action"));
+        assertEquals("明天有哪些安排", web.payload.getString("text"));
+        assertFalse(web.payload.toString().contains("未保存提案"));
+        web.holdNext = null;
+        idle();
+        idle();
+        assertTrue(Screen.inDialog(chat, "1月2日 · 周六"));
+        screen.capture("insight-cards", false, chat);
+        var lastRequest = web.payload;
+        Screen.clickInDialog(chat, "查看原文");
+        assertTrue(Screen.inDialog(chat, "已核对两项安排"));
+        screen.capture("insight-original", false, chat);
+        Screen.clickInDialog(chat, "查看卡片");
+        assertTrue(Screen.inDialog(chat, "1月2日 · 周六"));
+        assertTrue(lastRequest == web.payload);
+        assertTrue(Screen.inDialog(chat, "智能分析 · 供参考\n本周先确认提案日"));
+        Screen.clickInDialog(chat, "清空");
+        assertFalse(Screen.inDialog(chat, "已核对两项安排"));
+        assertEquals("forget", web.payload.getString("action"));
+        Screen.clickInDialog(chat, "设置");
+        assertTrue(Screen.inDialog(chat, "请用主账号管理智能分析。当前账号按权限查数。"));
+        Screen.clickInDialog(chat, "关闭");
+        assertTrue(form.isShowing());
+        assertEquals("未保存提案", title(form).getText().toString());
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void studioLeadStageOpensTimelineAndReviewKeepsProject() throws Exception {
+        var page = web.fixture.getJSONObject("leads").put("studioActions", true);
+        page.getJSONArray("items").getJSONObject(0).put("ref", "waiting").put("status", "待反馈");
+        web.fixture.getJSONObject("project").put("canReview", true).put("canPitch", true);
+        screen.click("线索池");
+        screen.click("待反馈，查看推进时间线");
+        assertEquals("studioAction", web.action);
+        assertEquals("timeline", web.payload.getString("operation"));
+        screen.click("返回");
+        screen.click("新品视频拍摄");
+        assertEquals("lead", web.payload.getString("operation"));
+        screen.click("返回");
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("更多项目操作");
+        Screen.clickInDialog(dialog(), "审查对方合同");
+        assertEquals("review", web.payload.getString("operation"));
+        assertEquals("mock-p1", web.payload.getString("id"));
+        assertTrue(web.writes.isEmpty());
+    }
+
     @Test public void leadGuideDoesNotSendOrReplaceDraft() throws Exception {
         screen.click("记线索");
         var form = dialog();

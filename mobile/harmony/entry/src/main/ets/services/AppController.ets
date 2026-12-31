@@ -1,6 +1,7 @@
 import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { DataRecord, Draft, Snapshot, SyncEngine, draftFor, LedgerError, pullSnapshot, text } from '../core/LedgerCore';
+import { InsightMemory } from '../core/Studio';
 import { SessionViews } from '../core/SessionViews';
 import { CloudClient } from './CloudClient';
 import { normalizeWorkspaceOrigin } from '../model/Workspace';
@@ -14,6 +15,7 @@ const SESSION_ASSET: string = 'biin-workspace-session-v1';
 const POLICY_ASSET: string = 'biin-workspace-policy-v1';
 
 export class AppController {
+  readonly insights: InsightMemory = new InsightMemory();
   readonly sessionViews: SessionViews = new SessionViews();
   originals: AttachmentFiles = new AttachmentFiles();
   client: CloudClient = new CloudClient();
@@ -375,6 +377,7 @@ export class AppController {
     }
     this.showingSaved = false;
     this.refreshingSaved = false;
+    this.insights.reset();
     this.sessionViews.reset('');
     this.originals.clear();
     this.epoch++; this.snapshot = { records: [], revision: 0, fetchedAt: 0 }; this.scope = ''; this.offline = false;
@@ -393,7 +396,8 @@ export class AppController {
     try {
       try { await client.logout(); } catch (_) { revoked = false; }
       await this.vault.remove(SESSION_ASSET);
-      this.sessionViews.reset('');
+      this.insights.reset();
+    this.sessionViews.reset('');
       await this.clearSaved(scope);
     } finally {
       // 待同步草稿继续保存在原工作台与账号的加密空间。

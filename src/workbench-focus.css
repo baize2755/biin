@@ -1,0 +1,108 @@
+/* Workspace reading hierarchy. Keep service actions and their native focus targets. */
+.app-shell :is(.settings-index,.balance-focus,.tr29,.up32) {
+ --focus-wash:linear-gradient(115deg,#e9efff,#f0edff 52%,#e7f7fa);
+ --focus-rule:#dce3f2;--focus-accent:#384ca7;--focus-text:#192d47;--focus-secondary:#52637f;
+}
+.settings-index {min-width:0;max-width:100%;color:var(--focus-text)}
+.settings-index>h2 {font-size:18px;line-height:1.5;margin:28px 0 12px;scroll-margin-top:88px}
+.settings-index>h2:focus {outline-offset:4px}
+.settings-nav {container-type:inline-size;padding:22px;border-radius:20px;background:var(--focus-wash)}
+.settings-nav>strong {font-size:21px;line-height:1.45;overflow-wrap:anywhere}
+.settings-nav>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(218px,100%),1fr));gap:10px;margin-top:15px}
+@container (min-width:446px) and (max-width:901px) {
+ .settings-nav>div:has(>button:nth-child(4)) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.settings-nav button {display:flex;gap:12px;text-align:left;align-items:center;padding:16px 14px;border:1px solid #fff;cursor:pointer;background:#ffffffe6;border-radius:14px;color:var(--focus-accent)}
+.settings-nav button svg {flex:none}
+.settings-nav button span {flex:1}
+.settings-nav button b,.settings-nav button small {display:block;line-height:1.5}
+.settings-nav button b {color:var(--focus-text);font-size:15px}
+.settings-nav button small {font-size:13px;color:var(--focus-secondary);margin-top:4px}
+.settings-nav button:hover {border-color:#9dabe9;background:white}
+.settings-index .w31-entry>summary>span {display:inline-flex;align-items:center;gap:9px;color:var(--focus-text)}
+.settings-index .w31-entry>summary>span>svg {transform:none}
+.settings-index .w31-entry {margin-bottom:10px}
+.balance-focus .table-scroll {container-type:inline-size}
+.app-shell .balance-focus .table-scroll table {min-width:0;width:100%}
+.balance-focus .table-scroll :is(th,td) {padding-inline:12px}
+.balance-focus .table-scroll th {font-size:12px;white-space:normal;color:var(--focus-secondary)}
+.balance-focus .table-scroll th:nth-child(n+2):nth-child(-n+7) {text-align:right}
+.balance-focus .table-scroll :is(th,td):first-child {padding-left:20px}
+@container (min-width:800px) {
+ .balance-focus tr>:is(:last-child,.balance-report,th:nth-last-child(2):nth-child(8)) {position:sticky;right:0;min-width:56px;background:#fff;z-index:1}
+ .balance-focus tr>:is(.balance-report,th:nth-last-child(2):nth-child(8)) {right:56px}
+ .balance-focus thead tr>:is(:last-child,th:nth-last-child(2):nth-child(8)) {background:#fbfcfe}
+ .balance-focus tr>:nth-child(8) {box-shadow:-8px 0 8px -9px #253c7c52}
+}
+@container (min-width:800px) and (max-width:1040px) {
+ .balance-focus .table-scroll table :is(td,th) {padding-inline:6px}
+ .balance-focus .table-scroll :is(th,td):first-child {padding-left:14px;width:22%;min-width:175px}
+ .balance-focus .table-scroll tr td.numeric {font-size:13px}
+}
+.balance-focus :is(td,th):first-child {width:25%;min-width:200px;max-width:340px;white-space:normal;overflow-wrap:anywhere}
+.balance-focus td:first-child b {display:block;font-size:15px;line-height:1.55;color:var(--focus-text);font-weight:640}
+.balance-focus td:first-child small {font-size:12px;color:var(--focus-secondary);margin-top:4px}
+.balance-focus .table-scroll .numeric {font-size:14px;font-variant-numeric:tabular-nums}
+.balance-focus .table-scroll :is(th,td):last-child,.balance-focus .table-scroll :is(.balance-report,th:nth-last-child(2):nth-child(8)) {width:56px;padding:4px;text-align:center}
+.balance-focus td :is(.qcc-history-button,.icon-button) {display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;margin:0;padding:0;border:none;border-radius:12px;background:transparent;color:#45579d}
+.balance-focus td :is(.qcc-history-button,.icon-button):hover {background:#eef1ff}
+@container (max-width:799.99px) {
+ .balance-focus .table-scroll :is(table,tbody) {display:block}
+ .balance-focus thead {position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%)}
+ .balance-focus tbody tr {display:grid;position:relative;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;padding:16px;border-top:1px solid var(--focus-rule)}
+ .balance-focus .table-scroll tbody tr td {border:none;display:block;padding:0;min-width:0;max-width:none;width:auto;white-space:normal;text-align:left}
+ .balance-focus .table-scroll tbody tr td:first-child {grid-column:1 / -1;padding-right:48px}
+ .balance-focus .table-scroll tbody tr:has(.balance-report) td:first-child {padding-right:94px}
+ .balance-focus .table-scroll td.numeric::before {display:block;content:attr(data-label);font-size:12px;color:var(--focus-secondary);margin-bottom:2px}
+ .balance-focus .table-scroll td.numeric .amount {white-space:normal;overflow-wrap:anywhere}
+ .balance-focus .table-scroll td:is(.balance-report,:last-child) {position:absolute;right:10px;top:12px}
+ .balance-focus .table-scroll td.balance-report {right:56px}
+}
+@container (max-width:485px) {
+ .balance-focus tbody tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+.app-shell .tr29 {--tr-accent:var(--focus-accent);--tr-line:var(--focus-rule);--tr-soft:#edf1ff;border-radius:20px}
+.tr29 .tr29-head h2 {font-size:20px}
+.tr29 .tr29-tabs {gap:18px;border-bottom:1px solid var(--tr-line);padding:0;margin:12px 0 16px}
+.tr29 .tr29-tabs button {padding:10px 3px;border-radius:0;color:var(--tr-dim);background:transparent;border:0;border-bottom:3px solid transparent}
+.tr29 .tr29-tabs button[aria-pressed=true] {border-bottom-color:var(--focus-accent);color:var(--focus-accent);background:transparent}
+.tr65-strip {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tr29 .tr65-strip button {background:#f0f4ff;border:1px solid transparent;display:grid;justify-items:start;justify-content:start;border-radius:16px;text-align:left;padding:14px 20px;gap:6px;color:#394e96}
+.tr29 .tr65-strip [data-period=late] {background:#fef3f0;color:#a63425}
+.tr29 .tr65-strip [data-period=today] {background:#fff6e9;color:#90510c}
+.tr29 .tr65-strip button:is([aria-pressed=true],:hover) {border-color:currentColor;box-shadow:inset 0 0 0 1px currentColor}
+.tr65-strip button b {font-size:27px;line-height:1.2}
+.tr29 .tr65-context {margin-top:10px;min-height:40px}
+.tr29 .tr65-event {padding:16px 4px;gap:12px}
+.tr65-event strong {font-size:16px}
+.tr29 .tr65-event .tr29-deadline {margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}
+.tr29 .tr65-event .tr29-deadline time {font-weight:600}
+.tr29 .tr65-event .tr29-highlight {padding:16px 18px;background:#f5f7fc;border-radius:14px}
+.tr29 .tr65-event .tr29-highlight>p {font-size:14px;color:var(--tr-ink);max-width:64em}
+.tr65-reschedule summary,.up65-history summary,.up65-platforms summary {cursor:pointer;color:var(--focus-accent);font-size:13px;line-height:1.5;padding:12px 0;list-style:revert}
+.tr65-reschedule form {padding:0 0 16px}
+.tr65-event .tr29-highlight>.tr29-between {border-top:1px solid var(--focus-rule);margin-top:0;padding-top:12px}
+.app-shell .up32 .up32-bar {background:var(--focus-wash);border-radius:18px;padding:20px 22px}
+.up32 .up32-bar h2 {font-size:30px;letter-spacing:-.02em;color:var(--focus-text);margin:2px 0;line-height:1.3}
+.app-shell .up32 .up32-bar button {background:var(--focus-accent);color:white;border:0;min-height:44px}
+.up32 .up32-in .up65-notes {padding:16px 0;border-bottom:1px solid var(--focus-rule)}
+.up32 .up32-in .up65-groups {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.up32 .up65-groups button {margin:0;border-radius:20px;min-height:40px}
+.up32 .up65-groups [aria-pressed=true] {background:#edf1ff;border-color:#bdc9fc;color:var(--focus-accent);font-weight:620}
+.up65-platforms {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(254px,100%),1fr));gap:12px;margin-top:14px;align-items:start}
+.up32 .up65-platforms .up32-row {border-radius:15px;padding:16px;border:1px solid var(--focus-rule);display:block}
+.up32 .up65-platforms .up32-row>div {min-width:0}
+.up65-platforms b {font-size:16px}
+.up65-platforms small {display:block;margin-top:4px}
+.up65-platforms code {display:block;word-break:break-all}
+@media(max-width:650px){
+ .settings-nav {padding:14px}.settings-nav>div{grid-template-columns:1fr 1fr}
+ .settings-nav button{padding:12px 8px;gap:8px;flex-wrap:wrap}
+ .settings-nav button span{flex-basis:100%}.settings-nav button svg:last-child{display:none}
+ .settings-nav button small{font-size:12px}.settings-nav button b{font-size:14px}
+ .tr65-strip {gap:5px}.tr29 .tr65-strip button{padding:11px 6px;font-size:13px;border-radius:12px}.tr65-strip button b{font-size:22px}
+ .tr29 .tr29-tabs {gap:6px}.tr29 .tr29-tabs button{font-size:13px;padding-inline:2px}
+ .tr29 .tr65-event{padding-inline:0}.tr29 .tr65-event .tr29-highlight{padding:12px}
+ .balance-focus td :is(.qcc-history-button,.icon-button){min-height:44px;width:44px}
+ .app-shell .up32 .up32-bar{padding:14px}
+}

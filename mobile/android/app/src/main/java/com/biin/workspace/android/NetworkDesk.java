@@ -59,6 +59,8 @@ final class NetworkDesk {
         identity.addView(host.text(data.optString("myName"), 16, host.text, true), weight());
         identity.addView(host.text("柏应号 " + data.optString("myCode"), 13, host.muted, false));
         add(panel, identity, 8);
+        if (data.optBoolean("canPitch")) add(panel, action("协作线索 · 前期投入与共担", false,
+                () -> host.shortcut("network-pitches")), 12);
         add(panel, tabs, 16);
         add(panel, body, 12);
         select(0);

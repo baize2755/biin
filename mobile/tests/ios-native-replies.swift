@@ -114,6 +114,31 @@ enum NativeReplyTests {
     @MainActor static func main() async throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
+        let question = try JSONDecoder().decode(InsightResult.self, from: Data(
+            #"{"id":"turn","summary":"今天有 2 项安排。","choices":[{"label":"山野","text":"这个项目","projectId":"p1"}],"sources":[{"page":"network","label":"线索","id":"pitch-1","pitch":true},{"page":"tax","label":"催票清单","id":"evidence","month":"2026-12"},{"page":"calendar","label":"工作日历","id":"2026-12-02"}],"cards":[{"kind":"count","label":"已确认","detail":"今天","value":"2 项","tone":"ink"}],"running":true}"#.utf8))
+        precondition(question.sources?.first?.destination == .networkPitches && question.choices?.first?.projectId == "p1")
+        precondition(question.cards?.first?.value == "2 项")
+        precondition(question.sources?.first?.target?.operation == "sharedPitch")
+        precondition(question.sources?[1].target?.key == "2026-12")
+        precondition(question.sources?.last?.target?.topic == .calendar)
+        let origin = try JSONDecoder().decode(InsightResult.self, from: Data(
+            #"{"sources":[{"page":"crm","id":"ld1","label":"线索","timeline":true},{"page":"projects","id":"p1","label":"项目详情"},{"page":"reports","label":"财务报表","month":"2026-11"},{"page":"entries","label":"流水","month":"2026-12","id":"p1"},{"page":"tax","label":"税务","month":"2026-12","id":"event"}]}"#.utf8))
+        precondition(origin.sources?.compactMap { $0.target?.operation } == ["timeline","sourceProject","sourceReports","sourceEntries","sourceTax"])
+        precondition(NativeSnapshots.key("insight", month: "", id: "turn") == nil)
+        let snapshots = NativeSnapshots()
+        let visibilityKey = "BIIN-insights-tests-" + UUID().uuidString
+        defer { UserDefaults.standard.removeObject(forKey: visibilityKey) }
+        var day = InsightTurn(id: "turn", query: "今天安排", result: question, amountPreference: visibilityKey)
+        let next = InsightTurn(id: "money", query: "收入", result: question, amountPreference: visibilityKey)
+        day.plain.toggle()
+        snapshots.insights.keep([day,next])
+        precondition(snapshots.insights.retrieve().map(\.plain) == [true,false])
+        precondition(snapshots.insights.retrieve().count == 2)
+        precondition(!next.hidden)
+        UserDefaults.standard.set(true,forKey: visibilityKey)
+        precondition(snapshots.insights.retrieve().allSatisfy(\.hidden))
+        snapshots.clear()
+        precondition(snapshots.insights.retrieve().isEmpty)
         let expected: Set<String> = [
             "overview", "network", "projects", "project", "calendar", "entries", "contacts", "leads",
             "tax", "contracts", "drive", "reimbursements", "createLead", "markTax", "taxCalendar",

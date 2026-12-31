@@ -130,11 +130,13 @@ export const CONTRACT_MOBILE_CSS: string = `
 .native-ledger .panel-note{font-size:12px;line-height:1.9}
 }`;
 
-export function workspaceReadyScript(section: string, projectId: string = '', contractCode: string = ''): string {
+export function workspaceReadyScript(section: string, projectId: string = '', contractCode: string = '', month: string = ''): string {
   const page = getWorkspaceSection(section);
   const target = JSON.stringify({
     section: page.id, hash: page.hash, selector: page.selector || '',
-    projectId: page.id === 'contracts' ? projectId : '', contractCode: page.id === 'contracts' ? contractCode : ''
+    projectId: page.id === 'contracts' || page.id === 'entries' ? projectId : '',
+    month: (page.id === 'entries' || page.id === 'reports') && /^20\d\d-(0[1-9]|1[012])$/.test(month) ? month : '',
+    contractCode: page.id === 'contracts' ? contractCode : ''
   });
   return `(function(){
 var root=document.getElementById('root');if(!root||!root.children.length)return 0;
@@ -193,6 +195,11 @@ if(target.section==='updates'||target.section==='ai-settings'){
  if(!details.querySelector(target.section==='updates'?'.up32-in':'.wa33-body'))return 0;
  window.__nativeWorkspaceShortcut={section:target.section,ready:true};
  return 1;
+}
+if(target.month&&!window.__biinPeriodApplied){
+ var accepted=!window.dispatchEvent(new CustomEvent('biin-native-period',{cancelable:true,detail:{section:target.section,month:target.month,id:target.projectId}}));
+ if(!accepted)return 0;
+ window.__biinPeriodApplied=true;
 }
 if(target.section!=='contracts')return 1;
 document.body.classList.add('native-ledger');

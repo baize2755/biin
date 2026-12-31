@@ -46,6 +46,7 @@ final class NativeWorkspace {
         String query = "";
         LocalDate date = WorkspaceDates.today();
         boolean taxOnly;
+        String statusGroup = "";
         int scrollY;
         int limit;
         int billingPage;
@@ -135,13 +136,13 @@ final class NativeWorkspace {
         bridge = new NativeBridge(source, origin, trusted);
         assistant = new NativeBridge(source, origin, trusted);
         weather = new NativeBridge(source, origin, trusted);
-        guide = new NativeGuide(host, new NativeBridge(source, origin, trusted));
+        guide = new NativeGuide(host, new NativeBridge(source, origin, trusted), new NativeBridge(source, origin, trusted));
         nearby = new NearbyCity(host);
         thumbnails = new NativeThumbnails(host, new NativeBridge(source, origin, trusted));
     }
 
     void help() {
-        if (!inBrowser && !suspended && page != null) guide.open(page.route.equals("more") ? "profile" : page.route);
+        if (!inBrowser && !suspended && page != null) guide.open(page.route.equals("more") ? "profile" : page.route, page.route.equals("project") ? page.id : "");
     }
 
     LinearLayout helpHeading(String title, String topic) {
@@ -214,6 +215,7 @@ final class NativeWorkspace {
         if (editor != null) editor.dismiss();
         if (dialog != null) dialog.dismiss();
         clearContent();
+        guide.dispose();
         history.clear();
     }
 
@@ -514,6 +516,13 @@ final class NativeWorkspace {
                 add(panel, configure, 12);
             }
         }
+        if (page.route.equals("contracts") && snapshot.optBoolean("canReview")) {
+            add(panel, action("审查对方合同", false, () -> studioAction("review", "")), 10);
+        }
+        if (page.route.equals("leads") && snapshot.optBoolean("canPitch")) {
+            add(panel, action("协作线索与共担", false, () -> host.shortcut("network-pitches")), 8);
+        }
+        if (page.route.equals("tax") || page.route.equals("leads")) scopeBar(panel);
         rows = host.column();
         add(panel, rows, 6);
         drawRows();
@@ -625,7 +634,7 @@ final class NativeWorkspace {
         });
         if (snapshot.optBoolean("canContracts")) bar.addView(contracts);
         if (snapshot.optBoolean("canRecord")) bar.addView(record, new LinearLayout.LayoutParams(0, -2, 1));
-        if (snapshot.optBoolean("canEdit")) bar.addView(more);
+        if (snapshot.optBoolean("canEdit") || snapshot.optBoolean("canReview") || snapshot.optBoolean("canPitch")) bar.addView(more);
         if (bar.getChildCount() == 0) return;
         host.floatOver(scroll, bar, false);
         android.content.res.Configuration config = host.getResources().getConfiguration();
@@ -672,11 +681,37 @@ final class NativeWorkspace {
 
     private void projectMenu() {
         LinearLayout items = host.panel();
-        add(items, action("编辑", false, () -> {
+        if (snapshot.optBoolean("canEdit")) add(items, action("编辑", false, () -> {
             dialog.dismiss();
             projectAction("edit");
         }), 12);
+        if (snapshot.optBoolean("canReview")) add(items, action("审查对方合同", false, () -> {
+            dialog.dismiss();
+            studioAction("review", page.id);
+        }), 10);
+        if (snapshot.optBoolean("canPitch")) add(items, action("前期投入与协作", false, () -> {
+            dialog.dismiss();
+            studioAction("projectPitch", page.id);
+        }), 10);
         show(new AlertDialog.Builder(host).setView(items).setNegativeButton("取消", null).create());
+    }
+
+    private void studioAction(String operation, String id) {
+        if (openingProject || suspended || inBrowser || snapshot == null) return;
+        if (stale) { host.notice("请在数据更新后操作。"); return; }
+        Map<String, Object> args = new HashMap<>();
+        boolean report = operation.equals("report");
+        if (!report) args.put("operation", operation);
+        args.put("id", id);
+        openingProject = true;
+        host.openingProject(true);
+        bridge.send(report ? "contactReport" : "studioAction", args, result -> {
+            openingProject = false;
+            host.openingProject(false);
+            if (result != null && result.optBoolean("ok")) host.showProjectAction();
+            else if (result != null && result.optInt("status") == 401) host.signInAgain();
+            else host.notice(result == null ? "请刷新工作台后重试。" : result.optString("error", "未能打开，请先完成表单。"));
+        });
     }
 
     private void projectAction(String operation) {
@@ -1034,6 +1069,7 @@ final class NativeWorkspace {
                     item.optString("date"), item.optString("end"), page.date)) continue;
             if (page.taxOnly && !item.optString("kind").equals("tax")) continue;
             if (!query.isEmpty() && !matches(item, query)) continue;
+            if (!page.statusGroup.isEmpty() && !inGroup(item, page.statusGroup)) continue;
             if (++count > page.limit) {
                 add(rows, action("显示更多", false, () -> {
                     page.limit += PAGE_SIZE;
@@ -1090,7 +1126,91 @@ final class NativeWorkspace {
         return shown(value);
     }
 
+    private boolean inGroup(JSONObject item, String group) {
+        String status = item.optString("status");
+        if (group.isEmpty()) return true;
+        if (page.route.equals("tax")) return switch (group) {
+            case "先处理" -> status.equals("已过参考日") || status.equals("今天");
+            case "待核对" -> !item.optBoolean("done");
+            case "已登记" -> item.optBoolean("done");
+            default -> false;
+        };
+        return group.equals(status);
+    }
+
+    private void scopeBar(LinearLayout panel) {
+        HorizontalScrollView strip = new HorizontalScrollView(host);
+        strip.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = horizontal();
+        strip.addView(chips);
+        boolean tax = page.route.equals("tax");
+        JSONArray items = snapshot.optJSONArray("items");
+        String[] groups = tax ? new String[]{"", "先处理", "待核对", "已登记"} :
+                new String[]{"", "需求沟通", "准备方案", "已提交", "待反馈", "暂停", "已中选", "未中选", "已转商机", "已归档"};
+        for (String group : groups) {
+            int count = 0;
+            for (int i = 0; items != null && i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null && inGroup(item, group)) count++;
+            }
+            if (count == 0 && !group.isEmpty() && !page.statusGroup.equals(group)) continue;
+            Button chip = action((group.isEmpty() ? "全部" : group) + "  " + count, false, () -> {
+                page.statusGroup = group;
+                page.resetLimit();
+                for (int i = 0; i < chips.getChildCount(); i++) {
+                    Button child = (Button) chips.getChildAt(i);
+                    boolean active = group.equals(child.getTag());
+                    child.setSelected(active);
+                    child.setBackground(host.buttonBackground(active ? host.accentContainer : Color.TRANSPARENT));
+                }
+                drawRows();
+            });
+            chip.setTag(group);
+            chip.setSelected(page.statusGroup.equals(group));
+            chip.setTextSize(14);
+            chip.setTextColor("先处理".equals(group) ? host.errorTone : host.accent);
+            chip.setBackground(host.buttonBackground(chip.isSelected() ? host.accentContainer : Color.TRANSPARENT));
+            chips.addView(chip);
+        }
+        add(panel, strip, 12);
+    }
+
+    private View leadCard(JSONObject item) {
+        LinearLayout card = horizontal();
+        card.setPaddingRelative(host.dp(16), host.dp(12), host.dp(12), host.dp(12));
+        card.setBackground(host.buttonBackground(host.surface));
+        card.setOnClickListener(v -> studioAction("lead", item.optString("id")));
+        card.setFocusable(true);
+        LinearLayout details = host.column();
+        TextView name = host.text(item.optString("title"), 17, host.text, true);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        details.addView(name);
+        String next = item.optString("detail");
+        if (!next.isEmpty()) add(details, host.text(next, 14, host.muted, false), 4);
+        String date = dateLabel(item);
+        if (!date.isEmpty()) add(details, host.text(date, 13, host.muted, false), 4);
+        card.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+        String phase = item.optString("status");
+        Button tag = action(phase, false, () -> studioAction("timeline", item.optString("id")));
+        int color = switch (item.optString("ref")) {
+            case "paused", "archived" -> host.muted;
+            case "lost" -> host.errorTone;
+            case "waiting" -> Color.luminance(host.surface) > .5 ? 0xff8f510b : 0xffffbe6f;
+            case "submitted", "won" -> Color.luminance(host.surface) > .5 ? 0xff6a42b2 : 0xffc6b3ff;
+            default -> host.accent;
+        };
+        tag.setTextColor(color);
+        tag.setTextSize(13);
+        tag.setContentDescription(phase + "，查看推进时间线");
+        tag.setBackground(host.buttonBackground((color & 0x00ffffff) | 0x16000000));
+        card.addView(tag);
+        return card;
+    }
+
     private View row(JSONObject item) {
+        if ("lead".equals(item.optString("kind")) && snapshot.optBoolean("studioActions") && !stale)
+            return leadCard(item);
         LinearLayout card = horizontal();
         boolean home = page.route.equals("overview");
         boolean schedule = page.route.equals("project");
@@ -1143,6 +1263,11 @@ final class NativeWorkspace {
         }
         if (!value.isEmpty()) add(description, host.text(value, 18, host.accent, true), 6);
         card.addView(description, new LinearLayout.LayoutParams(0, -2, 1));
+        if (page.route.equals("calendar") && !stale && snapshot.optBoolean("studioActions")
+                && item.optString("kind").equals("task") && !item.optBoolean("done") && !item.optString("date").isEmpty())
+            card.addView(action("排期", false, () -> studioAction("schedule", item.optString("id"))));
+        if (page.route.equals("contacts") && !stale && snapshot.optBoolean("canReport"))
+            card.addView(host.iconButton(R.drawable.ic_search, "查看信息报告", () -> studioAction("report", item.optString("id"))));
         ImageView next = new ImageView(host);
         next.setImageResource(R.drawable.ic_next);
         next.setColorFilter(host.muted);

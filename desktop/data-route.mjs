@@ -72,7 +72,7 @@ export async function GET(request) {
     const more = a.results.length > rows.length;
     return json({ records: rows.map((x) => visibleReimbursementRecord({ ...JSON.parse(x.data), id: x.id, kind: x.kind })), revision: meta?.revision || 0, next: more ? rows[rows.length - 1].id : null });
 }
-export async function POST(request, reimbursementCommand = '', adoption) {
+export async function POST(request, reimbursementCommand = '', adoption, screeningCommand = '') {
     const owner = ownerOf(request);
     if (!owner)
         return json({ error: '登录后才能保存正式账套。' }, 401);
@@ -110,6 +110,18 @@ export async function POST(request, reimbursementCommand = '', adoption) {
             const old = next.find(x => x.id === r.id);
             if (!reimbursementCommand && (r.kind === REIMBURSEMENT || managedEntries.has(r.id) || linkedAdvances.has(r.id) || r.reimbursementId || old?.reimbursementId))
                 return json({ error: '该记录由项目报销单管理，请进入报销单处理。迁移时请使用完整备份。' }, 409);
+            if (r.kind === 'contractTemplate' && op.action === 'save' && !screeningCommand) {
+                if (r.screening && !old?.screening)
+                    return json({ error: '请通过来稿审查创建筛查记录。' }, 409);
+                if (old?.screening) {
+                    // Old clients may omit review metadata during edits. Preserve the immutable original.
+                    if (!r.attachments?.some((a) => a.id === (old.originalFileId || old.fileId)))
+                        return json({ error: '修订不能移除来稿原件。' }, 409);
+                    r.screening = old.screening;
+                    if (old.originalFileId)
+                        r.originalFileId = old.originalFileId;
+                }
+            }
             if (old?.kind === 'projectDocument')
                 return json({ error: '已确认项目资料与原件不可覆盖或删除，请新增版本或恢复引用。' }, 400);
             if (old?.kind === 'contractEvent' && ['version', 'signed'].includes(old.eventType))
@@ -153,6 +165,8 @@ export async function POST(request, reimbursementCommand = '', adoption) {
             }
             if (c.action !== 'delete' && c.record.kind === 'contract') {
                 const t = next.find(x => x.kind === 'contractTemplate' && x.id === c.record.templateId);
+                if (t?.screening && !t.screening.confirmedAt && c.old?.templateId !== t.id)
+                    return json({ error: '请先在模板库核对来稿条款和待填项。' }, 409);
                 if (t?.archived && c.old?.templateId !== t.id)
                     return json({ error: '该模板已归档，请选择常用模板，或先在模板库恢复。' }, 400);
             }

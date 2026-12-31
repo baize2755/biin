@@ -30,6 +30,7 @@ struct TaxReminders {
   @State private section: number = 0;
   @State private editing: boolean = false;
   @State private completed: boolean = false;
+  @State private urgency: string = '';
   @State private expanded: string = '';
   @State private limit: number = 6;
   @State private filter: string = '';
@@ -47,7 +48,8 @@ struct TaxReminders {
     this.scope = app.scope;
     const params = this.getUIContext().getRouter().getParams() as DataRecord;
     this.requestedEvent = params ? text(params, 'eventId') : '';
-    this.refresh();
+    const month = params ? text(params, 'month') : '';
+    this.refresh(/^20\d\d-(0[1-9]|1[012])$/.test(month) ? month : '');
   }
 
   aboutToDisappear(): void {
@@ -66,6 +68,7 @@ struct TaxReminders {
     this.notice = '';
     this.expanded = '';
     this.pinned = '';
+    this.urgency = '';
   }
 
   private visibilityChanged(): void {
@@ -98,7 +101,8 @@ struct TaxReminders {
   }
 
   private events(): DataRecord[] {
-    const events = taxEvents(this.data, this.completed);
+    const events = taxEvents(this.data, this.completed).filter((row: DataRecord): boolean =>
+      this.completed || !this.urgency || this.urgency === text(row, 'status'));
     if (this.pinned) {
       const index = events.findIndex((row: DataRecord): boolean => text(row, 'id') === this.pinned);
       if (index > 0) {
@@ -133,6 +137,20 @@ struct TaxReminders {
   private switchGroup(): void {
     if (this.busy || !this.valid(this.generation)) return;
     this.completed = !this.completed;
+    this.urgency = '';
+    this.limit = 6;
+    this.expanded = '';
+    this.pinned = '';
+  }
+
+  private countDue(status: string): number {
+    return taxEvents(this.data, false).filter((event: DataRecord): boolean => text(event, 'status') === status).length;
+  }
+
+  private focusDue(status: string): void {
+    if (this.busy || !this.valid(this.generation)) return;
+    this.urgency = this.urgency === status ? '' : status;
+    this.completed = false;
     this.limit = 6;
     this.expanded = '';
     this.pinned = '';
@@ -172,8 +190,11 @@ struct TaxReminders {
     if (!this.requestedEvent) {
       return;
     }
+    if (this.requestedEvent === 'evidence') this.change(1);
+    if (this.requestedEvent === 'settings' && this.data['canConfigure'] === true) this.edit(true);
     const event = recordList(this.data['events']).find((row: DataRecord): boolean => text(row, 'id') === this.requestedEvent);
     if (event) {
+      this.urgency = '';
       this.completed = event['done'] === true;
       this.expanded = this.requestedEvent;
       this.pinned = this.requestedEvent;
@@ -602,11 +623,14 @@ struct TaxReminders {
       Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
         Row({ space: 10 }) {
           Column({ space: 7 }) {
-            Text(text(event, 'title')).fontSize(17).fontWeight(FontWeight.Medium)
+            Text(text(event, 'title')).fontSize(18).fontWeight(FontWeight.Medium)
               .fontColor($r('app.color.text_primary')).width('100%')
             Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
               Text(text(event, 'dueDate')).fontSize(14).fontColor($r('app.color.text_secondary')).margin({ right: 12 })
               Text(taxStatus(event)).fontSize(14).fontWeight(FontWeight.Medium).fontColor(statusInk(this.eventTone(event)))
+                .padding({ left: 9, right: 9, top: 4, bottom: 4 }).borderRadius(10)
+                .backgroundColor(this.eventTone(event) === 'danger' ? $r('app.color.contract_danger_surface') :
+                  this.eventTone(event) === 'warning' ? $r('app.color.warning_surface') : $r('app.color.input_surface'))
             }.width('100%')
             if (this.eventContext(event)) {
               Text(this.eventContext(event)).fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
@@ -641,6 +665,21 @@ struct TaxReminders {
   }
 
   @Builder
+  deadlineCount(status: string, label: string, color: Resource) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: 4 }) {
+        Text(String(this.countDue(status))).fontSize(25).fontWeight(FontWeight.Bold)
+          .fontColor(this.countDue(status) ? color : $r('app.color.text_secondary'))
+        Text(label).fontSize(14).fontColor($r('app.color.text_primary'))
+      }.width('100%')
+    }.padding({ top: 12, bottom: 12 }).layoutWeight(1).borderRadius(16)
+      .backgroundColor(this.urgency === status ? $r('app.color.accent_container') : $r('app.color.surface'))
+      .accessibilitySelected(this.urgency === status)
+      .accessibilityText(label + '，' + String(this.countDue(status)) + ' 项，点按筛选')
+      .onClick(() => { this.focusDue(status); })
+  }
+
+  @Builder
   timeline() {
     Column({ space: 8 }) {
       Row({ space: 12 }) {
@@ -655,6 +694,17 @@ struct TaxReminders {
         }.width('44%').constraintSize({ minHeight: 44 }).padding(0).backgroundColor(Color.Transparent)
           .accessibilityText('查看' + this.groupLabel(!this.completed) + '项').onClick(() => { this.switchGroup(); })
       }.width('100%')
+      if (!this.completed) {
+        Row({ space: 8 }) {
+          this.deadlineCount('overdue', '已逾期', $r('app.color.contract_danger'))
+          this.deadlineCount('today', '今天', $r('app.color.warning_text'))
+          this.deadlineCount('soon', '临近', $r('app.color.accent'))
+        }.width('100%')
+        if (this.urgency) {
+          Button('显示全部待办').constraintSize({ minHeight: 44 }).fontSize(14)
+            .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(() => { this.focusDue(''); })
+        }
+      }
       Row({ space: 6 }) {
         SymbolGlyph($r('sys.symbol.calendar')).fontSize(15).fontColor([$r('app.color.text_secondary')]).accessibilityLevel('no')
         Text('今天 ' + text(this.data, 'today')).fontSize(14).fontColor($r('app.color.text_secondary')).layoutWeight(1)
@@ -663,16 +713,15 @@ struct TaxReminders {
         .fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
     }.width('100%').alignItems(HorizontalAlign.Start)
     if (!this.events().length) {
-      LedgerEmpty({ title: this.completed ? '暂无登记记录' : '暂无提醒', subtitle: '请按核定情况核对纳税身份与周期。' })
+      LedgerEmpty({ title: this.completed ? '暂无登记记录' : this.urgency ? '这一组没有待办' : '暂无提醒',
+        subtitle: this.urgency ? '点「显示全部待办」查看其他日期。' : '请按核定情况核对纳税身份与周期。' })
     } else {
-      Column() {
-        ForEach(this.events().slice(0, this.limit), (event: DataRecord, index: number) => {
-          if (index > 0) {
-            Divider().color($r('app.color.contract_line'))
-          }
-          this.eventCard(event)
+      Column({ space: 10 }) {
+        ForEach(this.events().slice(0, this.limit), (event: DataRecord) => {
+          Column() { this.eventCard(event) }.width('100%').padding({ left: 16, right: 16 }).borderRadius(18)
+            .backgroundColor($r('app.color.surface'))
         }, (event: DataRecord, index: number) => index + '-' + JSON.stringify(event))
-      }.width('100%').padding({ left: 18, right: 18 }).borderRadius(20).backgroundColor($r('app.color.surface'))
+      }.width('100%')
       if (this.events().length > this.limit) {
         Button('更多日程').width('100%').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
           .backgroundColor(Color.Transparent).onClick(() => { this.limit += 10; })

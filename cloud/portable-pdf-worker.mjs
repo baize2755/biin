@@ -59,7 +59,7 @@ async function run(){
    const p=doc.getPage(requested-1);
    try{return {count,pages:[{text:'',image:await raster(p,true,1)}]}}finally{p.close()}
   }
-  const max=mode==='project'?40:6;
+  const max=mode==='project'||mode==='contract'?40:6;
   if(count<1||count>max)fail('PDF 自动识别支持1至'+max+'页，请拆分后上传。');
   for(let i=0;i<count;i++){
    const page=doc.getPage(i);
@@ -69,7 +69,7 @@ async function run(){
     pages.push({text:text.slice(0,mode==='project'?16000:80000),image:null});
    }finally{page.close()}
   }
-  const textOnly=mode==='text'||(mode==='receipt'&&pages.every(p=>usableText(p.text))&&pages.reduce((n,p)=>n+p.text.length,0)<=100000);
+  const textOnly=mode==='contract'||mode==='text'||(mode==='receipt'&&pages.every(p=>usableText(p.text))&&pages.reduce((n,p)=>n+p.text.length,0)<=100000);
   if(!textOnly)for(let i=0;i<count;i++){
    // If one receipt page is a scan, send all pages as images in one request.
    // Never drop pages silently, and never share the raw PDF.

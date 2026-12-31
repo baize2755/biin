@@ -76,8 +76,21 @@ test('税务提醒按类同步到全局日历和首页，关闭保留选择，�
  await save();
  assert.deepEqual((await snapshot()).calendar,{enabled:false,kinds:['vat']});
  assert.ok((await snapshot()).events.some(e=>e.id===selected.id));
- await nav('全局日历');
- await page.locator('.ac-categories').waitFor();
+ // The cached month must reflect the saved choice before the background GET can finish.
+ const calendarRoute='**/api/calendar/state*';
+ let release;
+ const gate=new Promise(done=>release=done);
+ const delayed=async route=>{await gate;await route.fallback()};
+ await page.route(calendarRoute,delayed);
+ const fresh=page.waitForResponse(r=>r.url().includes('/api/calendar/state')&&r.status()===200);
+ try{
+  await nav('全局日历');
+  await page.locator('.ac-categories').waitFor();
+  assert.equal(await page.locator('.ac-calendar button.ac-event[data-kind="tax"]').count(),0);
+  assert.equal(await btn('刷新日历').isDisabled(),true);
+ }finally{release();await page.unroute(calendarRoute,delayed)}
+ await fresh;
+ await page.waitForFunction(()=>document.querySelector('button[aria-label="刷新日历"]')?.disabled===false);
  assert.equal(await page.locator('.ac-calendar button.ac-event[data-kind="tax"]').count(),0);
  await nav('工作台');
  await btn('税务',todos).click();

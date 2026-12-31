@@ -21,6 +21,10 @@ final class OverviewPrivacy {
     OverviewPrivacy(MainActivity host, String account) {
         this.account = account;
         settings = host.getSharedPreferences("overview-privacy", MainActivity.MODE_PRIVATE);
+        refresh();
+    }
+
+    void refresh() {
         hidden = !account.isEmpty() && settings.getBoolean(account, false);
     }
 

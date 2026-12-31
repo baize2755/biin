@@ -5,8 +5,8 @@ import {Sparkles,Tags,CalendarDays,CalendarPlus,Monitor,ChevronLeft,ChevronRight
 import {calendarToday,gridDays,shiftDay,betweenDays,covers,shiftProposal,timeOverlap,CAL_PHASES,CAL_KINDS} from '../lib/calendar.mjs';
 
 type Row=Record<string,any>;
-type Props={memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
-type State={aliases?:AliasData;events:Row[],projects:Row[],screen:Row|null,warning:string,orderSync:string,personalVersion:number,revision:number,crmVersion:number};
+type Props={privateTax?:{revision:number;apply:(events:Row[])=>Row[]},focusDay?:{day:string;event?:string};memory?:{current:State|null},onTax?:(id:string)=>void,notify:(s:string)=>void,onReload?:()=>unknown,onProject?:(id:string)=>void,onOrders?:()=>void,onFull?:()=>void};
+type State={participants?:{id:string;name:string}[];aliases?:AliasData;events:Row[],projects:Row[],screen:Row|null,warning:string,orderSync:string,personalVersion:number,revision:number,crmVersion:number};
 const api=(op:string,body?:Row)=>(window as any).filmledger.calendar(op,body);
 const kinds:Row=CAL_KINDS,phases:Row=CAL_PHASES;
 const labels=['一','二','三','四','五','六','日'];
@@ -17,7 +17,7 @@ const dayOf=(s:string)=>'周'+labels[(new Date(s).getUTCDay()+6)%7];
 const week=(d:string)=>{const first=shiftDay(d,-((new Date(d).getUTCDay()+6)%7));return Array.from({length:7},(_,n)=>shiftDay(first,n))};
 const titles=(e:Row)=>[e.projectName||e.partner,e.title].filter(Boolean).join(' · ');
 const period=(r:Row)=>!r.start?'待排期':r.start!==r.end?short(r.start)+' – '+short(r.end):short(r.start)+(r.fromTime?' '+r.fromTime+'–'+r.toTime:'');
-const section=(e:Row)=>e.done?'已完成':e.kind==='task'?phases[e.phase]||'项目':e.kind==='order'?e.proposed?'变更中':e.pending?'待确认':e.incoming?'我承接':'我委托':e.kind==='personal'&&!e.busy?'不占档':e.detail||kinds[e.kind];
+const section=(e:Row)=>e.done?'已完成':e.tentative?'暂占':e.kind==='task'?phases[e.phase]||'项目':e.kind==='order'?e.proposed?'变更中':e.pending?'待确认':e.incoming?'我承接':'我委托':e.kind==='personal'&&!e.busy?'不占档':e.detail||kinds[e.kind];
 const errText=(e:any)=>e.message||'日历同步失败，请刷新重试。';
 function useData(frozen:boolean,memory:Props['memory']){
  const [data,set]=useState<State|null>(()=>memory?.current||null),[loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -198,7 +198,7 @@ function EditEvent({initial,data,close,commit,onOrders,onProject,onTax}:{onTax?:
    if(order){
     if(!confirm('确认向对方发送改期提议？双方确认后生效。'))return;
     await (window as any).filmledger.opc('/action',{action:'propose',id:form.orderId,version:form.version,requestId:crypto.randomUUID(),deltaCents:0,workStart:start,workEnd:end,due,payDue,note:form.reason||'调整委托工作日期'});
-   }else if(task)await api('/task',{revision:data.revision,id:form.ref,projectId:form.projectId,phase:form.phase,title:form.title,start,end,scope});
+   }else if(task)await api('/task',{revision:data.revision,id:form.ref,projectId:form.projectId,phase:form.phase,title:form.title,start,end,scope,...(data.participants?.length?{assigneeId:form.assigneeId||''}:{}),tentative:!!form.tentative});
    else if(personal)await api('/personal',{personalVersion:data.personalVersion,id:form.ref,title:form.title,note:form.note,busy:form.reserve!==false,done:!!form.done,fromTime:form.fromTime,toTime:form.toTime,start,end,remove});
    else if(follow)await api('/follow',{id:form.ref,source:form.source,crmVersion:data.crmVersion,start});
    commit(remove?'日程已移除':order?'改期已提议，待对方确认':task?'已写入项目全周期排期':follow?'跟进日期已同步至 CRM':'已保存个人日程',order?current.start:start);
@@ -218,6 +218,8 @@ function EditEvent({initial,data,close,commit,onOrders,onProject,onTax}:{onTax?:
   <label>{follow?'下次跟进':'开始日期'}<input required type="date" min="2000-01-01" max="2099-12-31" value={start} onChange={e=>moveStart(e.target.value)}/></label>
   {!follow&&<label>结束日期<input type="date" required disabled={scope!=='one'} min={start} max="2099-12-31" value={end} onChange={e=>patch({end:e.target.value,...(personal&&e.target.value!==start?{fromTime:'',toTime:''}:{})})}/></label>}
  </div>}
+ {task&&canEdit&&<div className="ac-fields">{!!data.participants?.length&&<label>节点负责人<select value={form.assigneeId||''} onChange={e=>patch({assigneeId:e.target.value})}><option value="">暂未指定</option>{data.participants.map(person=><option key={person.id} value={person.id}>{person.name}</option>)}</select></label>}
+   <label>档期状态<select value={form.tentative?'hold':'confirmed'} onChange={e=>patch({tentative:e.target.value==='hold'})}><option value="confirmed">已确认</option><option value="hold">暂占</option></select></label></div>}
  {task&&canEdit&&<><p>保存后同步到项目全周期，按日期推算的节点会重算。已完成、实际发生日和固定合同约定不变。</p>
  {scope!=='one'&&valid&&<div className="ac-review"><b>将调整 {targets.length} 个制作节点</b>{targets.map((t:Row)=><p key={t.id}>{titles(t)} · {period(t)}</p>)}</div>}</>}
  {personal&&<>{start===end&&<div className="ac-fields"><label>开始时刻（可选）<input type="time" value={form.fromTime||''} onChange={e=>patch({fromTime:e.target.value})}/></label>
@@ -245,7 +247,19 @@ function Calendar({mini=false,...props}:Props&{mini?:boolean}){
  const today=calendarToday(),[key,setKey]=useState(()=>today),[mode,setMode]=useState(mini?'week':'month');
  const [filter,setFilter]=useState(''),[edit,setEdit]=useState<Row|null>(null),[showScreen,setShowScreen]=useState(false);
  const [showNames,setShowNames]=useState(false);
- const {data,loading,error,refresh}=useData(!!edit||showScreen||showNames,props.memory);
+ useEffect(()=>{if(!mini&&props.focusDay?.day){setKey(props.focusDay.day);setFilter('')}},[mini,props.focusDay]);
+ const {data:stored,loading,error,refresh}=useData(!!edit||showScreen||showNames,props.memory);
+ const data=useMemo(()=>stored&&props.privateTax&&props.privateTax.revision>stored.revision?
+   {...stored,events:props.privateTax.apply(stored.events)}:stored,[stored,props.privateTax]);
+ const opened=useRef<Props['focusDay']>(undefined);
+ useEffect(()=>{
+  const target=props.focusDay;
+  if(mini||!target?.event||opened.current===target||loading||!data||error||edit||showScreen||showNames)return;
+  const row=data.events.find(e=>e.id===target.event&&e.kind==='task');
+  opened.current=target;
+  if(!row?.editable||!row.start){props.notify('节点已变化，请刷新日历。');return}
+  setKey(row.start);setFilter('');setEdit(row);
+ },[mini,props.focusDay,loading,data,error,edit,showScreen,showNames,props.notify]);
  const [over,setOver]=useState(''),drag=useRef<Row|null>(null);
  const dates=mode==='week'?week(key):gridDays(key);
  const events=data?.events||[];

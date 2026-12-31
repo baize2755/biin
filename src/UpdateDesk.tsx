@@ -12,6 +12,7 @@ const newer=(a:string,b:string)=>a.localeCompare(b,'en',{numeric:true})>0
 type Release={id:string;platform:string;version:string;sha256:string;url?:string;size:number;notes:string;at:string}
 type Status={connected:boolean;current:string;items:Release[];installEnabled:boolean;mode?:'cloud'|'local';origin?:string;trusted?:boolean;fingerprint?:string;last?:{version:string,status:string,archive:string,note:string}}
 export default function UpdateDesk({notify}:{notify:(s:string)=>void}){
+ const [platformGroup,chooseGroup]=useState('');
  const [open,toggle]=useState(false),[busy,wait]=useState(false),[info,setInfo]=useState<Status|null>(null),[error,err]=useState(''),[message,say]=useState(''),[pin,setPin]=useState(''),[selected,select]=useState<Release|null>(null),[pw,setPw]=useState(''),[repeat,setRepeat]=useState('')
  async function request(task:()=>Promise<void>){if(busy)return;wait(true);err('');say('');try{await task()}catch(e:any){say('');err(e.message||'暂时无法完成请求。')}finally{wait(false)}}
  function check(){request(async()=>{setInfo(null);select(null);setPw('');setRepeat('');setPin('');setInfo(await api('/status'))})}
@@ -41,34 +42,34 @@ export default function UpdateDesk({notify}:{notify:(s:string)=>void}){
  }
  const desktop=info?.items.find(m=>m.platform==='workspace')
  const can=desktop&&newer(desktop.version,VERSION)
+ const currentGroup=platformGroup||info?.mode||'cloud'
  return <details className="w31-entry up32" onToggle={e=>toggle(e.currentTarget.open)}>
   <summary><span><PackageCheck size={18}/>版本与升级</span><small>工作台 {VERSION}　·　OTA 升级与应用下载</small><ChevronRight size={18}/></summary>
   {open&&<div className="up32-in">
-   <div className="up32-bar"><div><b>工作台 {VERSION}</b><p>{info?.origin||'连接柏应后，可获取本网络发布的版本。'}</p></div><button type="button" disabled={busy} onClick={check}><RefreshCw size={15}/>检查更新</button></div>
-   {info?.last&&<p>上次升级　{info.last.version}　{info.last.note} {info.last.archive}</p>}
+   <div className="up32-bar"><div><small>{info?.mode==='local'?'本地工作台':info?.mode==='cloud'?'云端工作台':'工作台服务'} · 当前版本</small><h2>{VERSION}</h2><p>{!info?'正在获取版本信息':!info.connected?'连接柏应后，可获取本网络发布的版本。':can?'可升级至 '+desktop.version:desktop?'已是当前可用版本':'尚无可用更新'}</p></div><button type="button" disabled={busy} onClick={check}><RefreshCw size={15}/>检查更新</button></div>
+   {info&&(info.last||info.origin)&&<details className="up65-history"><summary>发布来源与上次升级</summary><p>{info.origin}</p>{info.last&&<p>版本 {info.last.version}　{info.last.note} {info.last.archive}</p>}</details>}
    {busy&&!message&&<p>正在核对版本…</p>}{error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
    {info?.connected&&<>
-   <h3>{info.mode==='cloud'?'云端工作台':'本地工作台'} · OTA 升级</h3>
-   <p>此处更新工作台服务。更换电脑或更新客户端时，请使用下方对应的安装包。</p>
-   {desktop?<div className="up32-row"><div><b>{can?'有新版本':'已是当前可用版本'} · {desktop.version}</b><p>{desktop.notes}</p></div>{can&&<button type="button" className="up32-primary" disabled={!info.trusted||!info.installEnabled||busy} onClick={()=>select(desktop)}>升级工作台</button>}</div>:<p>本网络暂未发布工作台升级。</p>}
+   {desktop&&<div className="up32-row up65-notes"><div><b>{can?'升级工作台服务':'版本说明'} · {desktop.version}</b><p>{desktop.notes}</p></div>{can&&<button type="button" className="up32-primary" disabled={!info.trusted||!info.installEnabled||busy} onClick={()=>select(desktop)}>升级工作台</button>}</div>}
    {can&&!info.installEnabled&&<p>当前实例由外部运维管理，不能在页面中切换程序。</p>}
    {!info.trusted&&info.items.length>0&&<div className="up32-verify"><b><ShieldCheck size={16}/>首次安装，核对发布方</b><p>向柏应运营人索取完整签名指纹，核对网络地址后粘贴。不要使用陌生人提供的指纹。</p><input aria-label="发布方签名指纹" value={pin} placeholder="64 位签名指纹" onChange={e=>setPin(e.target.value)}/><button type="button" disabled={busy||pin.replace(/\s/g,'').length!==64} onClick={trust}>核对并信任</button></div>}
    {selected&&<div className="up32-verify"><b>升级到 {selected.version}</b><p>请先保存其他页面。备份密码由你保管，用于恢复本次自动生成的整套加密备份。密码不会发给柏应。</p>
     <input type="password" autoComplete="new-password" value={pw} onChange={e=>setPw(e.target.value)} aria-label="备份密码" placeholder="备份密码，至少 12 位"/><input type="password" autoComplete="new-password" value={repeat} onChange={e=>setRepeat(e.target.value)} aria-label="确认备份密码" placeholder="再次输入备份密码"/>
     <button type="button" disabled={busy||pw.trim().length<12||pw!==repeat} onClick={install} className="up32-primary">备份并升级</button> <button type="button" disabled={busy} onClick={()=>{select(null);setPw('');setRepeat('')}}>取消</button></div>}
-   {channels.map(channel=><section key={channel.id}>
-    <h3>{channel.name}{channel.id===info.mode?' · 当前部署方式':''}</h3>
+   <h3>应用下载</h3>
+   <div className="up65-groups" role="group" aria-label="安装包类型">{channels.map(item=><button type="button" key={item.id} aria-pressed={currentGroup===item.id} onClick={()=>chooseGroup(item.id)}>{item.name}</button>)}</div>
+   {channels.filter(x=>x.id===currentGroup).map(channel=><section key={channel.id}>
     <p>{channel.hint}</p>
-    {channel.platforms.map(p=>{
+    <div className="up65-platforms">{channel.platforms.map(p=>{
      const row=info.items.find(m=>m.platform===p)
      return <div key={p} className="up32-row"><div>
-      <b>{names[p.split('-')[0]]}　{row?.version}</b><p>{row?.notes||'暂无发布'}</p>
+      <b>{names[p.split('-')[0]]}　{row?.version}</b>{!row&&<p>暂无发布</p>}
       {row&&<small>{row.url?new URL(row.url).hostname:(row.size/1048576).toFixed(1)+' MB'}</small>}
-      {row&&(!row.url||channel.id!=='mobile')&&<details><summary>核对文件 SHA-256</summary><code>{row.sha256}</code>{row.url&&<p>外部链接文件请在安装前自行核对。</p>}</details>}
+      {row&&<details><summary>安装说明{(!row.url||channel.id!=='mobile')?'与校验值':''}</summary><p>{row.notes}</p>{(!row.url||channel.id!=='mobile')&&<><small>SHA-256</small><code>{row.sha256}</code>{row.url&&<p>外部链接文件请在安装前自行核对。</p>}</>}</details>}
      </div>
      {row&&info.trusted&&(row.url?<a href={row.url} target="_blank" rel="noreferrer noopener">前往下载 <ArrowUpRight size={14}/></a>:<a href={'/ledger/api/updates/download?id='+encodeURIComponent(row.id)} download><Download size={15}/>下载安装包</a>)}
      </div>
-    })}
+    })}</div>
    </section>)}
    </>}
   </div>}

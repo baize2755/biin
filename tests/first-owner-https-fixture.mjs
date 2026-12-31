@@ -97,7 +97,7 @@ async function untilReady(callback, jobs) {
     throw Error('Temporary setup process did not become ready');
 }
 
-export async function firstOwnerFixture(t, { managed = false, mockServerMove = false } = {}) {
+export async function firstOwnerFixture(t, { managed = false, mockServerMove = false, mockStudioModel = false } = {}) {
     const scratch = process.env.BIIN_TEST_SCRATCH || codeRoot;
     const directory = fs.mkdtempSync(path.join(scratch, '.test-biin-first-owner-'));
     const jobs = [];
@@ -145,6 +145,7 @@ export async function firstOwnerFixture(t, { managed = false, mockServerMove = f
         fs.writeFileSync(path.join(dataRoot, 'bridge.secret'), bridge, { mode: 0o600, flag: 'wx' });
     }
     const preload = mockServerMove ? ['--import', new URL('./server-move-fixture.mjs', import.meta.url).href] : [];
+    if (mockStudioModel) preload.push('--import',new URL('./studio-model-fixture.mjs',import.meta.url).href);
     const launch = () => child(managed ? 'start.mjs' : 'cloud/server.mjs', directory, env, preload);
     jobs.push(launch());
     await untilReady(() => directRequest('/health'), jobs);

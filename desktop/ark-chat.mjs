@@ -28,17 +28,50 @@ async function bounded(res){
  }
  return new Response(n?Buffer.concat(parts):null,{status:res.status,headers:res.headers});
 }
+function boundedStream(res){
+ if(!res.body||!/^text\/event-stream\b/i.test(res.headers.get('content-type')||''))
+   throw arkError('当前接入点暂不支持流式输出。');
+ let size=0;
+ const limited=res.body.pipeThrough(new TransformStream({transform(part,controller){
+   size+=part.byteLength;
+   if(size>2*1024*1024)throw arkError('方舟响应过大，已停止本次读取。');
+   controller.enqueue(part);
+ }}));
+ return new Response(limited,{status:res.status,headers:res.headers});
+}
+async function streamAnswer(data,onChunk,key,signal){
+ let text='',shown=0,finish='',usage={};
+ for await(const part of data){
+   if(signal.aborted)throw arkError('任务已停止。',409);
+   if(part.usage)usage=part.usage;
+   const item=part.choices?.[0];
+   if(item?.finish_reason)finish=item.finish_reason;
+   const delta=item?.delta?.content;
+   if(!delta||typeof delta!=='string')continue;
+   text+=delta;
+   if(text.length>16000||text.includes(key))throw arkError('输出过长或含敏感信息，已拦截。');
+   // Don't release a partial credential at a chunk boundary.
+   let stop=text.length;
+   for(let i=Math.min(key.length-1,stop);i>0;i--)if(text.endsWith(key.slice(0,i))){stop-=i;break}
+   if(stop>shown){await onChunk(text.slice(shown,stop));shown=stop}
+ }
+ if(finish!=='stop'||!text.trim())throw arkError('流式回复不完整，已停止。');
+ if(shown<text.length)await onChunk(text.slice(shown));
+ return {choices:[{message:{content:text},finish_reason:finish}],usage};
+}
 function waitMillis(header,attempt){
  if(!header)return 400*2**attempt+Math.floor(Math.random()*100);
  const ms=/^\d+(\.\d+)?$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
  return Number.isFinite(ms)?Math.max(0,ms):500;
 }
-export async function arkChat({mode='agent_plan',key,messages,maxTokens,fetcher=fetch,timeout=90000,retries=2,cancel,responseFormat}){
+export async function arkChat({mode='agent_plan',key,messages,maxTokens,fetcher=fetch,timeout=90000,retries=2,cancel,responseFormat,onChunk}){
  if(mode!=='agent_plan')throw arkError('此工作台只连接 Agent Plan。',409);
  const model=PLAN_MODEL;
  if(!key||!/^[\x21-\x7e]{10,512}$/.test(key))throw arkError('请填写有效的 Agent Plan 专属 API Key。',409);
  const images=messages.some(m=>Array.isArray(m.content)&&m.content.some(i=>i.type==='image_url'));
- const payload={model,messages,stream:false,...(responseFormat?{response_format:responseFormat}:{}),thinking:{type:'disabled'},...(maxTokens?{max_tokens:maxTokens}:{})};
+ const stream=typeof onChunk==='function';
+ if(stream)retries=0;
+ const payload={model,messages,stream,...(responseFormat?{response_format:responseFormat}:{}),thinking:{type:'disabled'},...(maxTokens?{max_tokens:maxTokens}:{})};
  const cutOff=Date.now()+timeout;
  for(let attempt=0;attempt<=retries;attempt++){
   const left=cutOff-Date.now();
@@ -53,12 +86,13 @@ export async function arkChat({mode='agent_plan',key,messages,maxTokens,fetcher=
      if(String(url)!==baseURL+'/chat/completions'||opts.method!=='POST')throw arkError('模型请求地址错误。');
      // Only these headers are needed by Ark. Never forward other SDK/environment credentials.
      const res=await fetcher(String(url),{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:opts.body,signal});
-     return await bounded(res);
+     return stream&&res.ok?boundedStream(res):await bounded(res);
     }catch(e){networkCode=e?.cause?.code||e?.code;if(e?.arkSafe)transportError=e;throw e}
    }
   });
   try{
-   const data=await client.chat.completions.create(payload,{signal});
+   const response=await client.chat.completions.create(payload,{signal});
+   const data=stream?await streamAnswer(response,onChunk,key,signal):response;
    const item=data?.choices?.[0],text=item?.message?.content;
    if(item?.finish_reason!=='stop'||typeof text!=='string'||!text.trim())throw arkError('已收到模型响应，但输出不完整或为空。请缩短问题或切换模型。');
    if(text.includes(key))throw arkError('输出含敏感信息，已拦截。');

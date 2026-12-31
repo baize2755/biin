@@ -1,4 +1,4 @@
-import {taxTimeline} from '../lib/tax-reminders.mjs';
+import {withPrivateTaxRows} from '../lib/tax-reminders.mjs';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {calendarRows,shiftProposal} from '../lib/calendar.mjs';
 import {emptyPlan,validDate,validateLifecycle,PHASES} from '../lib/project-lifecycle.mjs';
@@ -56,7 +56,7 @@ function booking(input){
  if(!validDate(start)||!validDate(end)||end<start)fail('结束日期不得早于开始日期，支持 2000 至 2099 年。');
  return {start,end};
 }
-function personalChange(store,body){
+function personalChange(store,body,actor){
  const data=get(store,'personal')||{version:0,items:[]};
  if(body.personalVersion!==data.version)fail('个人日程已更新，请刷新后重试。',409);
  const old=body.id&&data.items.find(e=>e.id===body.id);
@@ -70,13 +70,20 @@ function personalChange(store,body){
     const clock=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
     if(!clock.test(fromTime)||!clock.test(toTime)||range.end!==range.start||toTime<=fromTime)fail('请填写同一天的起止时刻，跨天请清空时刻。');
   }
-  const e={id:old?.id||randomUUID(),title:field(body.title,96,true),note:field(body.note,360),...range,fromTime,toTime,busy:body.busy!==false,done:body.done===true};
+  const e={id:old?.id||randomUUID(),assigneeId:old?old.assigneeId||'':actor?.id||'',title:field(body.title,96,true),note:field(body.note,360),...range,fromTime,toTime,busy:body.busy!==false,done:body.done===true};
   if(old)data.items=data.items.map(x=>x.id===e.id?e:x);
   else{if(data.items.length>=2000)fail('请先整理旧日程，个人日程最多 2,000 条。');data.items.push(e)}
  }
  set(store,'personal',{...data,version:data.version+1});
 }
+function participants(store,actor){
+ if(!actor?.permissions?.includes('accounts.manage')||
+    !store.sqlite.prepare("SELECT 1 FROM sqlite_schema WHERE name='agency_accounts'").get())return [];
+ return store.sqlite.prepare("SELECT id,display_name AS name FROM agency_accounts WHERE status='active' ORDER BY display_name,id").all();
+}
 export function taskChange(records,body){
+ if(Object.hasOwn(body,'tentative')&&typeof body.tentative!=='boolean')fail('请选择档期状态。');
+ if(Object.hasOwn(body,'assigneeId')&&(typeof body.assigneeId!=='string'||body.assigneeId.length>120))fail('请选择负责人。');
  const project=records.find(p=>p.kind==='project'&&p.id===body.projectId);
  if(!project||['已归档','已完工'].includes(project.status))fail('请先选择进行中的项目。');
  const original=records.find(p=>p.kind==='projectPlan'&&p.projectId===project.id);
@@ -85,7 +92,7 @@ export function taskChange(records,body){
  if(!['all','tail','one'].includes(scope))fail('请选择改期范围。');
  if(!body.id){
    if(scope!=='one'||!PHASES.includes(body.phase))fail('请选择项目阶段。');
-   plan.tasks.push({id:randomUUID(),title:field(body.title,96,true),phase:body.phase,startDate:start,endDate:end,actualDate:'',manual:true,done:false,archived:false,remind:true,overrides:{},location:''});
+   plan.tasks.push({id:randomUUID(),title:field(body.title,96,true),phase:body.phase,startDate:start,endDate:end,assigneeId:body.assigneeId||'',tentative:body.tentative===true,actualDate:'',manual:true,done:false,archived:false,remind:true,overrides:{},location:''});
  }else{
    const rows=calendarRows(records).filter(e=>e.kind==='task'&&e.projectId===project.id);
    const event=rows.find(r=>r.ref===body.id);
@@ -96,8 +103,15 @@ export function taskChange(records,body){
    if(scope!=='one'&&moves.find(e=>e.ref===body.id)?.end!==end)fail('整体平移不能改变节点持续天数。');
    for(const move of moves){
     const task=plan.tasks.find(t=>t.id===move.ref);
-    task.startDate=move.start;task.endDate=move.end;
-    task.overrides={...task.overrides,startDate:true,endDate:true};
+    const dateChanged=move.start!==(task.startDate||task.endDate)||move.end!==(task.endDate||task.startDate);
+    if(dateChanged){
+      task.startDate=move.start;task.endDate=move.end;
+      task.overrides={...task.overrides,startDate:true,endDate:true};
+    }
+    if(task.id===body.id){
+      if(Object.hasOwn(body,'assigneeId'))task.assigneeId=body.assigneeId;
+      if(Object.hasOwn(body,'tentative'))task.tentative=body.tentative===true;
+    }
    }
  }
  const errors=validateLifecycle(plan,records.filter(e=>e.id!==plan.id).concat(plan));
@@ -202,18 +216,12 @@ export function createCalendar({store,saveOps,opc,crm,askAI,serial=fn=>fn()}){
   const records=ledger(store),cache=orderCache(store),personal=get(store,'personal')||{version:0,items:[]},screen=shareInfo(store);
   const canWrite=actor?.permissions?.includes('project.write')!==false;
   const aliases=namesAt(store,records,cache);
-  const events=labelCalendarRows(calendarRows(records,cache.orders,cache.meCode,personal.items,true,sales),aliases.list);
+  let events=labelCalendarRows(calendarRows(records,cache.orders,cache.meCode,personal.items,true,sales),aliases.list);
   for(const e of events)if(e.kind==='task'&&!canWrite||e.kind==='order'&&warning||e.kind==='follow'&&!actor.permissions?.includes('sales.write'))e.editable=false;
   // Only private authenticated calendars. Never add tax events to calendarRows,
   // which is also used for the public screen and partner availability.
-  if(actor?.permissions?.includes('finance.read')){
-   for(const item of taxTimeline(records))if(item.calendarSelected)events.push({
-    id:'tax:'+item.id,kind:'tax',ref:item.id,title:item.title,start:item.dueDate,end:item.dueDate,
-    detail:item.period+' · '+item.source,note:item.detail,done:item.done,busy:false,editable:false
-   });
-   events.sort((a,b)=>(a.start||'9999').localeCompare(b.start||'9999'));
-  }
-  return {events,aliases:canWrite?aliases:null,warning,orderSync:cache.at,revision:store.revision(),crmVersion:sales?.revision??null,personalVersion:personal.version,
+  if(actor?.permissions?.includes('finance.read'))events=withPrivateTaxRows(events,records);
+  return {events,participants:canWrite?participants(store,actor):[],aliases:canWrite?aliases:null,warning,orderSync:cache.at,revision:store.revision(),crmVersion:sales?.revision??null,personalVersion:personal.version,
     projects:canWrite?records.filter(p=>p.kind==='project'&&!['已归档','已完工'].includes(p.status)).map(p=>({id:p.id,name:p.name,code:p.code||''})):[],
     screen:screen?{label:screen.label,theme:screen.theme,detail:screen.detail,expiresAt:screen.expiresAt}:null};
  }
@@ -247,7 +255,7 @@ export function createCalendar({store,saveOps,opc,crm,askAI,serial=fn=>fn()}){
      return send(newShare(store,input,req));
    }
    if(path==='/api/calendar/personal'){
-     personalChange(store,input);
+     personalChange(store,input,actor);
      if(opc?.syncProjects)void Promise.resolve().then(()=>opc.syncProjects()).catch(()=>{});
      return send({ok:true});
    }
@@ -256,6 +264,7 @@ export function createCalendar({store,saveOps,opc,crm,askAI,serial=fn=>fn()}){
      await serial(async()=>{
        if(input.revision!==store.revision())fail('项目排期已被修改，请刷新日历后重试。',409);
        // A plan may reference existing documents, suppliers, allocations and ledger entries.
+       if(input.assigneeId&&!participants(store,actor).some(a=>a.id===input.assigneeId))fail('请选择在用的工作室成员。');
        const plan=taskChange(store.snapshot().records,input);
        await saveOps([{action:'save',record:plan}],input.revision,input.id?'全局日历调整制片排期':'全局日历新增制片节点');
      });

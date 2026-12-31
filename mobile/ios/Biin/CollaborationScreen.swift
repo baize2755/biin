@@ -229,6 +229,21 @@ struct CollaborationScreen: View {
             }
         }
         .task(id: page.myCode) { await DeliveredPurchase.reconcile(client) }
+        if page.canPitch == true {
+            Button { client.open(.networkPitches) } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "person.2.circle.fill").font(.title)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("线索协作").font(.headline).foregroundStyle(.primary)
+                        Text("提案、打样与共担进度").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote)
+                }
+                .padding(16).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+            }
+            .accessibilityIdentifier("network-pitches")
+        }
         Picker("协作功能", selection: $section) {
             ForEach(SectionChoice.allCases, id: \.self) { selection in
                 Text(selection.rawValue).tag(selection)

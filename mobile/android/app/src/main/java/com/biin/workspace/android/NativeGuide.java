@@ -18,17 +18,30 @@ import java.util.Map;
 final class NativeGuide {
     private final MainActivity host;
     private final NativeBridge channel;
+    private final NativeInsights chat;
     private AlertDialog active;
 
     NativeGuide(MainActivity host, NativeBridge channel) {
+        this(host, channel, null);
+    }
+
+    NativeGuide(MainActivity host, NativeBridge channel, NativeBridge insightChannel) {
+        chat = insightChannel == null ? null : new NativeInsights(host, insightChannel, this::close);
         this.host = host;
         this.channel = channel;
     }
 
     void close() {
         if (channel != null) channel.cancel();
-        if (active != null) active.dismiss();
+        if (chat != null) chat.detach();
+        AlertDialog popup = active;
         active = null;
+        if (popup != null) popup.dismiss();
+    }
+
+    void dispose() {
+        close();
+        if (chat != null) chat.dispose();
     }
 
     // Available instantly, including on a disconnected device or with an older workspace.
@@ -55,7 +68,9 @@ final class NativeGuide {
         };
     }
 
-    void open(String topic) {
+    void open(String topic) { open(topic, null); }
+
+    void open(String topic, String projectId) {
         close();
         String[] tips = hints(topic);
         LinearLayout content = host.panel(20);
@@ -69,6 +84,7 @@ final class NativeGuide {
         heading.setPaddingRelative(host.dp(10), 0, 0, 0);
         title.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         host.addBlock(content, title, 12, -2);
+        if (chat != null) chat.mount(content, topic, projectId == null ? "" : projectId, projectId != null);
         host.addBlock(content, host.text("注意事项", 14, host.accent, true), 20, -2);
         host.addBlock(content, host.text(tips[1], 16, host.text, false), 6, -2);
         host.addBlock(content, host.text("操作与填写", 14, host.accent, true), 18, -2);

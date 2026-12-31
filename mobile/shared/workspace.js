@@ -10,6 +10,7 @@
     entries: { hash: 'entries', label: '收支与报销' },
     reimbursements: { hash: 'entries', label: '收支与报销' },
     'quick-entry': { hash: 'overview', label: '工作台' },
+    'network-pitches': { hash: 'network', label: '协作网络', selector: '.op-net' },
     'network-jobs': { hash: 'network', label: '协作网络', selector: '.op-net' },
     'network-find': { hash: 'network', label: '协作网络', selector: '.op-net' },
     'network-profile': { hash: 'network', label: '协作网络', selector: '.op-net' },
@@ -279,7 +280,7 @@
   const writes = new Set(['createLead', 'createEvent', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { insight:'经营问答', studioAction:'工作台', billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
   let documentActor, projectOpening = false;
@@ -451,24 +452,38 @@
   }
 
   function leads(data) {
-    const statuses = { open: '跟进中', converted: '已转商机', archived: '已归档' };
+    const stages = { brief:'需求沟通', proposal:'准备方案', submitted:'已提交', waiting:'待反馈',
+      paused:'暂停', won:'已中选', lost:'未中选', converted:'已转商机', archived:'已归档' };
+    const opportunities=new Map((data.opportunities||[]).map(o=>[o.id,o.stage]));
+    const phase=lead=>{
+      if(lead.status==='archived')return 'archived';
+      if(lead.status==='converted'){
+        const next=opportunities.get(lead.opportunityId);
+        return ['won','lost'].includes(next)?next:'converted';
+      }
+      return lead.phase||'brief';
+    };
     return { revision: data.revision, canWrite: data.permissions?.includes('sales.write') === true,
       items: data.leads.map(lead => row({ id: lead.id, title: lead.title, kind: 'lead',
         subtitle: joined(lead.company, lead.person), date: lead.followUpDate,
-        status: statuses[lead.status], amount: fen(lead.expectedCents), note: lead.notes,
+        status: stages[phase(lead)]||'跟进中', ref: phase(lead), detail: joined(lead.next,lead.owner),
+        amount: fen(lead.expectedCents), note: lead.notes,
         fields: fields([['客户', lead.company], ['联系人', lead.person], ['联系方式', lead.contact],
           ['来源', lead.source], ['下次跟进', lead.followUpDate], ['最近沟通', lead.history?.[0]?.note]]) })) };
   }
 
   function calendar(data, canWrite) {
+    const people = new Map((data.participants || []).map(item => [item.id, item.name]));
+    const assignee = event => event.kind === 'task' && people.get(event.assigneeId) || '';
     const kinds = { personal: '个人日程', task: '项目排期', follow: '商务跟进', order: '委托',
       milestone: '履约节点', tax: '税务提醒' };
     return { revision: data.personalVersion, canWrite, subtitle: data.warning || '',
       items: data.events.map(event => row({ id: event.id, ref: event.ref, kind: event.kind,
-        title: event.title, subtitle: joined(kinds[event.kind], event.projectName), detail: event.detail,
+        title: event.title, subtitle: joined(kinds[event.kind], event.projectName, assignee(event)), detail: event.detail,
         note: event.note, done: event.done, date: event.start, end: event.end,
-        fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.busy ? '占用档期' : '',
-        fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner]]) })) };
+        fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.tentative ? '暂占' : event.busy ? '占用档期' : '',
+        fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner],
+          ['负责人', assignee(event)], ['档期状态', event.kind === 'task' && !event.done ? event.tentative ? '暂占' : '已确认' : '']]) })) };
   }
 
   const taxKinds = { vat: '增值税及附加', cit: '企业所得税预缴', pit: '个税扣缴', stamp: '印花税',
@@ -489,7 +504,7 @@
     return { revision: data.revision, canWrite: data.canConfigure, taxCalendar, subtitle: data.month + ' · 凭证核对',
       metrics: fields([['年内待补凭证', fen(evidence.missingFen)],
         ['待确认进项税额', data.periodProfile?.vatType === 'general' ? fen(evidence.pendingFen) : '']]),
-      items: data.events.map(event => row({ id: event.id, ref: event.id, kind: 'tax', title: event.title,
+      items: [...data.events].sort((a,b)=>Number(a.done)-Number(b.done)||a.dueDate.localeCompare(b.dueDate)).map(event => row({ id: event.id, ref: event.id, kind: 'tax', title: event.title,
         subtitle: joined(event.period, event.source), detail: event.detail, status: taxStatus[event.status],
         date: event.dueDate, done: event.done, fields: fields([['所属期', event.period], ['日期来源', event.source]]) })) };
   }
@@ -519,7 +534,7 @@
   // Keep the app's network snapshot narrow. Never expose invite tokens, raw notes,
   // private files, profiles, or counterparties' orders through the native bridge.
   const codePattern = /^[1-9]\d{5}$/;
-  const networkRoutes = { 'network-jobs':'协作单', 'network-find':'找伙伴',
+  const networkRoutes = { 'network-pitches':'线索', 'network-jobs':'协作单', 'network-find':'找伙伴',
     'network-profile':'我的主页', 'network-settings':'连接管理' };
   let joinAllowed = false, joining = false, memberConnected = false;
 
@@ -910,6 +925,9 @@
     const canFinance = admin && has('finance.write') && has('project.read');
     const canReport = admin && actor.isWorkspaceOwner === true;
     const projectsEnabled = workspace()?.dataset.biinProjects === '1';
+    const currentStudio = workspace()?.dataset.biinStudio === '1';
+    const canPitch = currentStudio && canFinance && has('sales.approve') && has('sales.read');
+    const canReview = currentStudio && canFinance && canReport;
     const finance = has('finance.read');
     const record = projectsEnabled && finance && has('finance.write');
     const edit = record;
@@ -921,6 +939,7 @@
       if (action === 'projects') return { ...page, canCreate: edit, canFinance };
       if (action === 'entries') return { ...page, canWrite: has('finance.write') };
       if (action === 'contacts') return { ...page, canReport };
+      if (action === 'contracts') return { ...page, canReview };
       return page;
     }
     switch (action) {
@@ -952,6 +971,7 @@
         if (!admin) throw failure(403, '请由工作室管理员查看协作网络。');
         joinAllowed = memberConnected = false;
         const result = networkReply(await call(signal, 'opc/state'), canFinance);
+        result.canPitch = canPitch;
         if (!signal.aborted) {
           joinAllowed = result.canJoin;
           memberConnected = result.connected;
@@ -1029,7 +1049,60 @@
           call(signal, 'mobile/guide?topic=' + topic));
         return {summary: guide.summary, canAsk: guide.canAsk === true, ai: guide.ai === true};
       }
-      case 'project': return { ...await projectDetail(signal, input.id), canEdit: edit,
+      case 'insight': {
+        if (!currentStudio) throw failure(409,'当前工作台未启用问答，可继续使用本页提示。');
+        const {action}=input;
+        const allowed={
+          ask:['text','id','previous','analyze','context'],read:['id','offset'],stop:['id'],forget:[],
+          resume:['ids'],settings:[],configure:['enabled','financial','modules','origin','revision']
+        };
+        if(typeof action!=='string'||!Object.hasOwn(allowed,action)||
+          Object.keys(input).some(k=>k!=='action'&&!allowed[action].includes(k))||
+          JSON.stringify(input).length>6400)throw failure(400,'请从小星星提问。');
+        if(action==='configure'&&!canReport)throw failure(403,'请由工作台主账号管理智能分析。');
+        const insight=await call(signal,'mobile/insights',input);
+        const accountKey=action==='ask'?await cityScope(actor.id):undefined;
+        return {insight,accountKey};
+      }
+      case 'studioAction': {
+        const {operation,id=''}=input;
+        const financeView=['sourceEntries','sourceReports','sourceTax'].includes(operation);
+        const permitted={sourceEntries:finance,sourceReports:finance,sourceTax:finance,sourceProject:has('project.read'),
+          opportunities:has('sales.read'),schedule:admin && has('project.read') && has('project.write'),lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch,
+          sharedPitch:canPitch,localPitch:canPitch,day:admin&&has('project.read'),proof:finance};
+        if (!currentStudio) throw failure(409,'请先升级工作台。');
+        if(typeof operation!=='string'||!Object.hasOwn(permitted,operation)||typeof id!=='string'||id.length>160||
+           (!id&&operation!=='review'&&!financeView)||Object.keys(input).some(k=>!['id','operation'].includes(k)&&!(financeView&&k==='month'))||
+           financeView&&(typeof input.month!=='string'||!/^20\d\d-(0[1-9]|1[012])$/.test(input.month))||
+           operation==='sourceReports'&&id||operation==='opportunities'&&id!=='opportunities')
+          throw failure(400,'请重新打开工作台。');
+        if(!permitted[operation])throw failure(403,'当前账号无权办理此业务。');
+        if (!canLeave() || projectOpening) throw failure(409,'请先完成或关闭工作台中的表单。');
+        projectOpening=true;
+        try{
+          if(id&&['lead','timeline','pitch'].includes(operation)){
+            const seen=(await call(signal,'crm')).leads?.some(l=>l.id===id);
+            if(!seen)throw failure(404,'线索已变化，请刷新。');
+          }else if(operation==='day'){
+            if(!/^20\d\d-\d\d-\d\d$/.test(id)||!Number.isFinite(Date.parse(id))||new Date(id).toISOString().slice(0,10)!==id)
+              throw failure(400,'请先核对日历日期。');
+          }else if(operation==='proof'){
+            if(!/^20\d\d-(0[1-9]|1[012])$/.test(id))throw failure(400,'请先核对催票月份。');
+          }else if(operation==='localPitch'||operation==='sharedPitch'){
+            // The pitch detail endpoint checks actor and membership again on open.
+            if(!/^[A-Za-z0-9_-]+$/.test(id))throw failure(400,'请先刷新线索。');
+          }else if(operation==='schedule'){
+            const target = (await call(signal,'calendar/state')).events?.find(e => e.id===id && e.kind==='task');
+            if(!target?.editable || !target.start) throw failure(409,'节点已变化，请先刷新日历。');
+          }else if(id&&!['sourceTax','opportunities'].includes(operation))await projectDetail(signal,id);
+          if(signal.aborted||!canLeave())throw failure(409,'请先完成当前操作。');
+          const detail={operation,id,actor:actor.id,...(financeView?{period:input.month}:{})};
+          if(window.dispatchEvent(new CustomEvent('biin-open-studio-action',{detail,cancelable:true})))
+            throw failure(409,'工作台状态有变化，请刷新后再打开。');
+          return {};
+        }finally{projectOpening=false}
+      }
+      case 'project': return { ...await projectDetail(signal, input.id), canEdit: edit,canPitch,canReview,
         canFinance, canRecord: record, canContracts: projectsEnabled && finance, canLifecycle: lifecycle };
       case 'projectAction': {
         const {operation, id} = input;
@@ -1053,8 +1126,9 @@
           return {};
         } finally { projectOpening = false; }
       }
-      case 'leads': return leads(await call(signal, 'crm'));
-      case 'calendar': return calendar(await call(signal, 'calendar/state'), has('project.write'));
+      case 'leads': return {...leads(await call(signal, 'crm')), canPitch,studioActions:currentStudio};
+      case 'calendar': return {...calendar(await call(signal, 'calendar/state'), has('project.write')),
+        studioActions:currentStudio && admin && has('project.read') && has('project.write')};
       case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));
       case 'drive': return drive(await call(signal, 'drive/state'));
       case 'createLead': {

@@ -1,6 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {Sparkles,ChevronRight,CheckCircle2,KeyRound,RefreshCw,ShieldCheck} from 'lucide-react';
 
+import {InsightSettings} from './InsightPanel';
+
 type Status={model:string;origin?:string;configured:boolean;mode:'agent_plan';error?:string;tested?:boolean;available:boolean};
 type Action='save'|'test'|'clear';
 async function invoke(data?:Record<string,unknown>):Promise<Status>{
@@ -46,6 +48,7 @@ export default function AssistantSettings(){
  return <details className="w31-entry wa33" id="assistant-settings" onToggle={e=>{if(!e.currentTarget.open){if(input.current)input.current.value='';edit(false)}}}>
    <summary><span><Sparkles size={17}/>豆包助手</span><small>{hub?(ready?'柏应中台 · 按授权使用':'柏应中台 · 待核对'):ready?'已连接 · 自动识别':status?'连接 Agent Plan':error?'请检查连接':'读取中…'}</small><ChevronRight size={16}/></summary>
    <div className="wa33-body">
+    <InsightSettings/>
     <section className="wa33-panel wa34-plan">
      <div className="wa33-header"><h3>{ready?<CheckCircle2 size={18}/>:<KeyRound size={18}/>}火山方舟 Agent Plan</h3>
      <span className="wa33-label">{ready?'已启用':hub?'待核对':'仅用订阅接口'}</span></div>

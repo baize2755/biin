@@ -73,6 +73,9 @@ test('鸿蒙线索上传保留自己分配的 ArrayBuffer', () => {
   const [upload] = matchingNodes(source, node =>
     ts.isFunctionDeclaration(node) && node.name?.text === 'uploadLeadMaterial');
   assert.ok(upload);
+  const [reader] = matchingNodes(source, node =>
+    ts.isFunctionDeclaration(node) && node.name?.text === 'readPrivateMaterial');
+  assert.ok(reader);
   const boundary = `export {};
     type DataRecord = Record<string, Object>;
     interface LeadMaterial { id: string; name: string; mime: string; size: number }
@@ -101,12 +104,16 @@ test('鸿蒙线索上传保留自己分配的 ArrayBuffer', () => {
   assert.ok(request);
   const buffer = request.arguments[1];
   assert.ok(buffer && ts.isIdentifier(buffer), '将保留的原始缓冲区传给客户端');
-  const [allocation] = matchingNodes(upload, node => ts.isVariableDeclaration(node) &&
+  const [read] = matchingNodes(upload, node => ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) && node.name.text === buffer.text);
+  assert.match(read.initializer.getText(source), /^await readPrivateMaterial\(selection, current\)$/);
+  assert.match(reader.getText(source), /return current\(\) \? buffer : undefined/);
+  const [allocation] = matchingNodes(reader, node => ts.isVariableDeclaration(node) &&
     ts.isIdentifier(node.name) && node.name.text === buffer.text);
   assert.equal(allocation?.type?.getText(source), 'ArrayBuffer');
   assert.ok(allocation.initializer && ts.isNewExpression(allocation.initializer) &&
     allocation.initializer.expression.getText(source) === 'ArrayBuffer');
-  const errors = diagnostics(boundary + upload.getText(source));
+  const errors = diagnostics(boundary + reader.getText(source) + upload.getText(source));
   assert.deepEqual(errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, ' ')), []);
   const legacyErrors = diagnostics(boundary + `declare const client: CloudClient;
     const legacy = new Uint8Array(16);

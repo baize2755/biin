@@ -315,6 +315,12 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
       return {id,name:info.name,mime:info.mime,size:info.bytes.length};
     });
   }
+  // Keep scheduling and administrative changes out of activity counts, including
+  // after conversion. Only an actual communication belongs in lead.history.
+  function timelineChange(actor,old,at,summary,note){
+    return [{id:newId('leadchange'),note,date:localDate(),createdAt:at,actorName:displayName(actor),
+      followUpDate:'',summary},...(old.changes||[])];
+  }
   function setFollowup(actor,input){
     if(!has(input,'revision'))fail('请先刷新日历再调整联系日期。',409);
     const followUpDate=date(input.followUpDate,'下次联系日期');
@@ -326,6 +332,7 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
     if(!lead)closeCheck(old);
     if(old.followUpDate===followUpDate)return result(id,{followUpDate});
     const row={...old,followUpDate,updatedAt:timestamp()};
+    row.changes=timelineChange(actor,old,row.updatedAt,'调整跟进日期',(old.followUpDate||'未排期')+' → '+followUpDate);
     commit(actor,'set_followup',id,()=>lead?putLead(row):saveOpportunityRow(row));
     return result(id,{followUpDate});
   }
@@ -339,10 +346,15 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
     if(action==='archive_lead') {
       if(typeof input.archived!=='boolean') fail('请选择归档或恢复。');
       next={...old,updatedAt:at,status:input.archived?'archived':'open'};
+      if(next.status!==old.status)next.changes=timelineChange(actor,old,at,input.archived?'归档线索':'恢复线索',old.title);
     } else if(action==='touch_lead') {
       const note=field(input.note,'沟通记录',2200,true);
-      const entry={id:newId('leadnote'),note,date:localDate(),createdAt:at,actorName:displayName(actor),followUpDate};
-      next={...old,history:[entry,...old.history],followUpDate,updatedAt:at};
+      const phase=input.phase??old.phase??'brief';
+      if(!['brief','proposal','submitted','waiting','paused','won','lost'].includes(phase))fail('请选择线索阶段。');
+      const step=field(input.next??old.next,'下一步',120)||'';
+      const scheduled=phase==='lost'?'':followUpDate;
+      const entry={id:newId('leadnote'),note,date:localDate(),createdAt:at,actorName:displayName(actor),followUpDate:scheduled,phase,next:step};
+      next={...old,phase,next:step,history:[entry,...old.history],followUpDate:scheduled,updatedAt:at};
     } else {
       const data={...old,...input};
       const source=field(data.source,'来源',50)||'其他';
@@ -354,7 +366,9 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
         title:field(data.title,'线索内容',160,true),company:field(data.company,'客户名称',160),
         person:field(data.person,'联系人',140),contact:field(data.contact,'联系方式',140),
         notes:field(data.notes,'需求备注',2000),expectedCents:integer(data.expectedCents,'预计金额（分）',MAX_CENTS,null),
-        history:old?.history||[],createdAt:old?.createdAt||at,updatedAt:at,followUpDate};
+        phase:old?.phase||'brief',next:old?.next||'',history:old?.history||[],changes:old?.changes||[],createdAt:old?.createdAt||at,updatedAt:at,followUpDate};
+      if(old&&old.followUpDate!==followUpDate)next.changes=timelineChange(actor,old,at,'调整跟进日期',
+        (old.followUpDate||'未排期')+' → '+(followUpDate||'未排期'));
     }
     commit(actor,action,next.id,()=>putLead(next));
     return result(next.id);
@@ -415,7 +429,7 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
         db.prepare('INSERT INTO agency_crm_activities(id,opportunity_id,created_at,data) VALUES(?,?,?,?)')
           .run(activity.id,id,activity.createdAt,JSON.stringify(activity));
       }
-      putLead({...lead,status:'converted',opportunityId:id,updatedAt:at});
+      putLead({...lead,status:'converted',opportunityId:id,updatedAt:at,changes:timelineChange(actor,lead,at,'转为商机',title)});
     });
     return result(id,{clientId:client.id,leadId:lead.id,ledgerRevision:store.revision()});
   }

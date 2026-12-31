@@ -203,7 +203,16 @@ struct Updates {
           Scroll(this.chromeScroll) {
             Column({ space: 15 }) {
               Column({ space: 12 }) {
-                LedgerHeading({ title: '当前版本', subtitle: this.installed || '暂时无法读取版本' })
+                Row({ space: 14 }) {
+                  Column({ space: 5 }) {
+                    Text('当前版本').fontSize(14).fontColor($r('app.color.text_secondary'))
+                    Text(this.installed || '版本待核对').fontSize(28).fontWeight(FontWeight.Bold)
+                      .fontColor($r('app.color.text_primary'))
+                  }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+                  LedgerStatus({ label: '鸿蒙客户端', tone: 'neutral' })
+                }.width('100%')
+                Text('此处只更新设备上的应用。工作台服务请在管理员的「公司与设置」中升级。')
+                  .fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
                 Button('检查更新').enabled(!this.locked && !this.busy).width('100%').constraintSize({ minHeight: 48 })
                   .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container')).onClick(() => { this.check(); })
                 if (this.progress || this.message) {
@@ -211,7 +220,8 @@ struct Updates {
                     .fontColor(this.failure ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
                     .accessibilityDescription(this.progress || this.message)
                 }
-              }.width('100%').padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
+              }.width('100%').padding(20).borderRadius(22)
+                .linearGradient({ angle: 150, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.home_lilac'), 1]] })
               if (this.latest) {
                 this.releaseCard(this.latest)
               }

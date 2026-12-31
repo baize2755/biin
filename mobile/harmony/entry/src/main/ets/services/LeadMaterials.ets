@@ -49,8 +49,7 @@ export async function selectLeadMaterials(context: common.UIAbilityContext, capa
   return result;
 }
 
-export async function uploadLeadMaterial(client: CloudClient, selection: LeadSelection,
-  current: () => boolean): Promise<LeadMaterial | undefined> {
+export async function readPrivateMaterial(selection: LeadSelection, current: () => boolean): Promise<ArrayBuffer | undefined> {
   if (!current()) return undefined;
   const buffer: ArrayBuffer = new ArrayBuffer(selection.size);
   const bytes = new Uint8Array(buffer);
@@ -70,7 +69,13 @@ export async function uploadLeadMaterial(client: CloudClient, selection: LeadSel
   } finally {
     await fileIo.close(file);
   }
-  if (!current()) return undefined;
+  return current() ? buffer : undefined;
+}
+
+export async function uploadLeadMaterial(client: CloudClient, selection: LeadSelection,
+  current: () => boolean): Promise<LeadMaterial | undefined> {
+  const buffer = await readPrivateMaterial(selection, current);
+  if (!buffer || !current()) return undefined;
   const reply = await client.workspaceUploadBytes('/ledger/api/drive/upload?private=1&name=' +
     encodeURIComponent(selection.name), buffer);
   const material = reply as Object as UploadedMaterial;

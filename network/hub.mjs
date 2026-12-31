@@ -1,6 +1,6 @@
 // Only explicitly shared business terms are sent here. No local ledger or address book imports.
 import {checkOrderBankRef, cleanFinance, finance, financeSchema, financeTasks} from './finance.mjs';
-import {partnership,cleanPartnership} from './partnerships.mjs';
+import {partnership,cleanPartnership,pitch,cleanPitch} from './partnerships.mjs';
 import {createProviders,createEnrollment,createContractLibrary} from './providers.mjs';
 import {randomBytes, randomInt, createPublicKey, verify} from 'node:crypto';
 import {HUB_VERSION,hubOriginAliases} from './hub-update.mjs';
@@ -387,7 +387,7 @@ export function openHub(directory,config={}) {
     const target=requestOrigin(req);
     checkSign(target,op,envelope);
     const {publicKey:pub,nonce}=envelope;
-    const x=op==='finance'?cleanFinance(envelope.data):op==='partnerships'?cleanPartnership(envelope.data):clean(op,envelope.data);
+    const x=op==='finance'?cleanFinance(envelope.data):op==='partnerships'?(envelope.data?.action==='pitch'?cleanPitch:cleanPartnership)(envelope.data):clean(op,envelope.data);
     checkMediaOrigin(origin,x);
     return commit(()=>{
       run('DELETE FROM nonces WHERE expiry<?',Date.now());
@@ -398,7 +398,7 @@ export function openHub(directory,config={}) {
       allowed(code);
       const caps=permissions(code);
       if(op==='finance')return finance(db,code,x);
-      if(op==='partnerships')return partnership(db,code,x,who=>(hub.enrollment.end(who)??Infinity)>Date.now());
+      if(op==='partnerships')return (x.action==='pitch'?pitch:partnership)(db,code,x,who=>(hub.enrollment.end(who)??Infinity)>Date.now());
       if(op==='order'&&!caps.order)fail('运营方暂停了该工作室的发单权限。',403);
       if(op==='profile'&&!caps.publish)fail('运营方暂停了该工作室的名片编辑权限。',403);
       if(op==='action'&&['accept','quote'].includes(x.action)&&!caps.receive)fail('运营方暂停了该工作室的接单权限。',403);

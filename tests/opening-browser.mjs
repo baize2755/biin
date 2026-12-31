@@ -23,7 +23,7 @@ const app=await build({
   bundle:true,write:false,jsx:'automatic',platform:'browser',define:{'process.env.NODE_ENV':'"production"'},
   plugins:[{name:'test-style',setup(b){b.onLoad({filter:/[.]css$/},()=>({contents:'',loader:'js'}));b.onResolve({filter:/[.]css$/},args=>({path:args.path,namespace:'mock'}))}}]
 });
-const exe=process.env.CHROME_BIN||['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
+const exe=process.env.CHROME_BIN||process.env.BROWSER_EXECUTABLE||['C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(existsSync);
 const browser=await chromium.launch({executablePath:exe,headless:true});
 try{
  const p=await browser.newPage({viewport:{width:1090,height:900}});

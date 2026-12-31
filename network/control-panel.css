@@ -404,3 +404,11 @@ body{min-height:100vh;background:radial-gradient(ellipse 65% 340px at 95% 0,#eae
  #by-service-rows td:nth-child(4)::before{content:'计费方式'}
  #by-service-rows td:nth-child(5)::before{content:'可用服务点'}
 }
+
+.bb-view #by-tariff section {border:1px solid var(--line);padding:clamp(14px,2vw,22px);border-radius:18px;background:#fff}
+.bb-view #by-tariff .bb-doubao {background:linear-gradient(115deg,#edf1ff,#f3f0ff,#ebf8fa);padding:18px}
+.bb-view #by-tariff .bb-costs>div {background:#f6f8fd;padding:13px;border-radius:14px}
+.bb-view #by-tariff .bb-costs output{font-size:16px}
+.bb-view #by-tariff .bb-save{position:static;backdrop-filter:none;box-shadow:none}
+.bb-view #by-tariff section h2{font-size:18px}
+.bb-view #by-tariff section>p{max-width:64em;line-height:1.7;margin:0}

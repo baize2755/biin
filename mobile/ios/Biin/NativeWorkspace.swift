@@ -199,6 +199,91 @@ struct CreditWallet: Decodable {
     }
 }
 
+// Scoped to this authenticated browser. None of these types is part of LastPage.
+struct InsightResult: Decodable, Sendable {
+    struct Card: Decodable, Sendable {
+        let kind, label, value, detail, tone: String
+    }
+    var cards: [Card]?
+    struct Source: Decodable, Sendable {
+        let page, label: String
+        let id, month: String?
+        let pitch, timeline: Bool?
+        var target: (operation: String, key: String, topic: GuideTopic)? {
+            if let id, !id.isEmpty {
+                if page == "calendar" { return ("day", id, .calendar) }
+                if page == "projects" { return ("sourceProject", id, .project) }
+                if page == "crm", timeline == true { return ("timeline", id, .leads) }
+                if page == "crm", id == "opportunities", pitch != true { return ("opportunities", id, .leads) }
+                if pitch == true && (page == "crm" || page == "network") {
+                    return (page == "crm" ? "localPitch" : "sharedPitch", id, page == "crm" ? .leads : .network)
+                }
+                if page == "tax", id == "evidence", let month, !month.isEmpty {
+                    return ("proof", month, .tax)
+                }
+            }
+            if let month, !month.isEmpty {
+                if page == "entries" { return ("sourceEntries", id ?? "", .entries) }
+                if page == "reports" { return ("sourceReports", "", .general) }
+                if page == "tax" { return ("sourceTax", id ?? "", .tax) }
+            }
+            return nil
+        }
+        var destination: WorkspaceModule? {
+            switch page {
+            case "network": .networkPitches
+            case "crm": .leads
+            case "calendar", "projects", "entries", "tax", "reports", "contracts": WorkspaceModule(rawValue: page)
+            default: nil
+            }
+        }
+    }
+    struct Choice: Decodable, Sendable {
+        let label, text: String
+        let projectId: String?
+    }
+    var revision, offset: Int?
+    var done, stopped, running, canManage, canAnalyze, valid, ready, changed, enabled, financial: Bool?
+    var id, topic, scope, period, summary, notice, asOf, used, analysis, chunk, warning: String?
+    var origin, source, model, charge: String?
+    var lines, prompts, modules, shared: [String]?
+    var choices: [Choice]?
+    var sources: [Source]?
+}
+
+struct InsightTurn: Identifiable, Sendable {
+    let id, query: String
+    let result: InsightResult
+    let amountPreference: String?
+    var hidden: Bool { amountPreference.map { UserDefaults.standard.bool(forKey: $0) } ?? true }
+    var plain = false
+    var analysis = ""
+    var warning = ""
+    let opened = Date()
+}
+
+@MainActor
+final class InsightHistory {
+    private var items = [InsightTurn]()
+    private var expiry: Task<Void, Never>?
+    func retrieve() -> [InsightTurn] {
+        items.filter { (0..<595).contains(-$0.opened.timeIntervalSinceNow) }
+    }
+    func keep(_ values: [InsightTurn]) {
+        expiry?.cancel()
+        items = Array(values.suffix(10))
+        expiry = Task { [weak self] in
+            while let first = self?.items.first {
+                let delay = max(0.1, min(595, 595 + first.opened.timeIntervalSinceNow))
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                if Task.isCancelled { return }
+                self?.items.removeAll { !(0..<595).contains(-$0.opened.timeIntervalSinceNow) }
+            }
+        }
+    }
+    func clear() { items = []; expiry?.cancel(); expiry = nil }
+}
+
 struct WorkspaceReply: Decodable {
     let ok: Bool
     let status: Int
@@ -214,6 +299,8 @@ struct WorkspaceReply: Decodable {
     var taxCalendar: TaxCalendarSelection?
     var accountKey, date, greeting, summary: String?
     var canAsk, ai: Bool?
+    var canReview, canPitch, studioActions: Bool?
+    var insight: InsightResult?
     var agenda, projects, recentEntries: [WorkspaceItem]?
     var connected, revoked, needsRecovery, canJoin, canInvite, canFinance, canOrder, canReceive, canPublish, canReport: Bool?
     var myCode, myName, myCity, myHeadline, myContact, myIdentity: String?
@@ -323,6 +410,7 @@ struct NativeClient {
     let available: Bool
     // contactReport only prepares the report form. No further navigation or query.
     var revealReport: () -> Void = {}
+    var revealStudio: (GuideTopic) -> Void = { _ in }
     var snapshots: NativeSnapshots?
     var recentView: (String) async -> RecentView? = { _ in nil }
 }
@@ -418,6 +506,7 @@ struct RecentView {
 /// projection may outlive the process, but is inaccessible before a new owner check.
 @MainActor
 final class NativeSnapshots {
+    let insights = InsightHistory()
     private struct Entry {
         let reply: WorkspaceReply
         let time: TimeInterval
@@ -536,6 +625,7 @@ final class NativeSnapshots {
     }
 
     func clear(forget: Bool = true) {
+        insights.clear()
         if forget { vault?.erase() }
         confirmedScope = nil
         confirmedAt = nil

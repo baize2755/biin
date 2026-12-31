@@ -51,7 +51,7 @@ type Editor =
   | { kind:"confirm"; title:string; description:string; action:Command };
 type Command = { action:string; [key:string]: unknown };
 type Outcome = { ok:boolean; revision?:number; id?:string; projectId?:string };
-type Props = { permissions?:string[]; initial?:{projectId?:string;view?:View;opportunityId?:string;quickAdd?:boolean;dueOnly?:boolean}; onCollaborate?:(id:string)=>void; records:LegacyRow[]; onOpenProject(id:string):void; onOpenContract(projectId:string):void; onOpenLedger(projectId:string):void; onRefresh():void };
+type Props = { permissions?:string[]; initial?:{targetLead?:string;timeline?:boolean;projectId?:string;view?:View;opportunityId?:string;quickAdd?:boolean;dueOnly?:boolean}; onCollaborate?:(id:string)=>void; records:LegacyRow[]; onOpenProject(id:string):void; onOpenContract(projectId:string):void; onOpenLedger(projectId:string):void; onRefresh():void };
 type Browser = Window & {
   FLCloud?: {call(path:string, body?:Command):Promise<unknown>};
   filmledger?: {agency?:{overview?:()=>Promise<unknown>;command?:(action:Command)=>Promise<unknown>;exportData?:()=>Promise<unknown>}};
@@ -584,7 +584,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
   return <div className="acrm">
     {frames}{loadError&&<Alert>{loadError} <button type="button" className="acrm-text" onClick={()=>void refresh()}>重新读取</button></Alert>}
     {status&&<p role="status" className="acrm-status">{status}</p>}
-    {view==="leads"?<LeadDesk crm={crm} dueOnly={filter==="due"} quickAdd={quickAdd&&workspaceUser} canWrite={workspaceUser} canMaintain={masterUser} today={dateToday} error={error} saving={saving} clearError={()=>setError("")} save={save} jump={id=>{selectView("opportunities");jumpTo(id)}}/>:view==="clients"?clientDirectory():selected?opportunityDetail(selected):opportunityList()}
+    {view==="leads"?<LeadDesk targetLead={initial?.targetLead} timeline={initial?.timeline} crm={crm} canPitch={!!onCollaborate&&admin&&projectUser&&!!permissions?.includes("finance.write")} dueOnly={filter==="due"} quickAdd={quickAdd&&workspaceUser} canWrite={workspaceUser} canMaintain={masterUser} today={dateToday} error={error} saving={saving} clearError={()=>setError("")} save={save} jump={id=>{selectView("opportunities");jumpTo(id)}}/>:view==="clients"?clientDirectory():selected?opportunityDetail(selected):opportunityList()}
     {editor&&<EditorForm editor={editor} data={data} busy={saving} error={error} close={()=>{setEditor(null);setError("");}} save={x=>void save(x)}/>}
   </div>;
 }

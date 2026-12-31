@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
+    "pages/AnswerDay",
     "pages/SetupGuide",
     "pages/ProductInfo",
     "pages/Leads",
@@ -20,6 +21,8 @@
     "pages/TaxReminders",
     "pages/EnterpriseChecks",
     "pages/TeamPlanner",
+    "pages/Pitches",
+    "pages/IncomingReview",
     "pages/Updates"
   ]
 }
