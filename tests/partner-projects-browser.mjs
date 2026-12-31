@@ -11,7 +11,7 @@ const shots=process.env.PARTNERS_SHOTS==='1';
 if(shots)console.log('测试截图和临时账套',here);
 const require=createRequire(new URL('../package.json',import.meta.url));
 const { chromium }=require('playwright');
-const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
+const browser=process.env.BROWSER_EXECUTABLE?await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true}):await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
 const processes=[],pages=[],errors=[];
 const hub=openHub(path.join(scratch,'hub'),{origin:'http://127.0.0.1:19653'});
 const server=hubServer(hub);server.listen(19653,'127.0.0.1');await once(server,'listening');
@@ -20,7 +20,7 @@ async function api(page,route,body){
  const json=await result.json();if(!result.ok())throw Error('API '+route+' '+result.status()+' '+json.error);return json
 }
 async function setup(port,name){
- const child=spawn(process.execPath,['start.mjs','--no-open'],{windowsHide:true,cwd:root,env:{...process.env,BAICE_PUBLIC_ORIGIN:'',BAICE_LEAD_ARK_KEY:'',BAICE_STATEMENT_ARK_KEY:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:path.join(scratch,String(port))}});
+ const child=spawn(process.execPath,['start.mjs','--no-open'],{windowsHide:true,cwd:root,env:{...process.env,BIIN_ENROLLMENT_ORIGIN:'http://127.0.0.1:19653',BAICE_PUBLIC_ORIGIN:'',BAICE_LEAD_ARK_KEY:'',BAICE_STATEMENT_ARK_KEY:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:path.join(scratch,String(port))}});
  processes.push(child);
  child.stdout.resume();
  child.stderr.on('data',d=>{const err=d.toString();if(!err.includes('ExperimentalWarning'))console.log(err.slice(0,500))});

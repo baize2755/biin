@@ -10,7 +10,7 @@ const shots=process.env.OPC_E2E_SCREENSHOTS==='1';
 if(shots)console.log('测试截图和临时账套',here);
 const require=createRequire(new URL('../package.json',import.meta.url));
 const { chromium }=require('playwright');
-const browser=await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
+const browser=process.env.BROWSER_EXECUTABLE?await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE,headless:true}):await chromium.launch({channel:'chrome',headless:true}).catch(()=>chromium.launch({channel:'msedge',headless:true})).catch(()=>chromium.launch({headless:true}));
 const processes=[],pages=[],errors=[];
 const hub=openHub(path.join(scratch,'hub'),{origin:'http://127.0.0.1:19923'});
 const server=hubServer(hub);server.listen(19923,'127.0.0.1');await once(server,'listening');
@@ -19,7 +19,7 @@ async function api(page,route,body){
  const json=await result.json();if(!result.ok())throw Error('API '+route+' '+result.status()+' '+json.error);return json
 }
 async function setup(port,name){
- const child=spawn(process.execPath,['start.mjs','--no-open'],{windowsHide:true,cwd:root,env:{...process.env,BAICE_PUBLIC_ORIGIN:'',AI_INTERNAL_URL:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:path.join(scratch,String(port))}});
+ const child=spawn(process.execPath,['start.mjs','--no-open'],{windowsHide:true,cwd:root,env:{...process.env,BIIN_ENROLLMENT_ORIGIN:'http://127.0.0.1:19923',BAICE_PUBLIC_ORIGIN:'',AI_INTERNAL_URL:'',BAICE_STATEMENT_ARK_KEY:'',BAICE_STATEMENT_ARK_MODEL:'',LEDGER_PORT:String(port),LEDGER_DATA_DIR:path.join(scratch,String(port))}});
  processes.push(child);
  child.stdout.resume();
  child.stderr.on('data',d=>{const err=d.toString();if(!err.includes('ExperimentalWarning'))console.log(err.slice(0,500))});
@@ -42,15 +42,15 @@ async function setup(port,name){
  await api(p,'data',{revision:c.revision,ops:[contact,item].map(record=>({action:'save',record}))});
  await p.reload();
  await p.locator('.sidebar button').filter({hasText:'协作网络'}).first().click();
- await p.waitForSelector('.op-join');return p;
+ await p.waitForSelector('.en-card form.op-form');return p;
 }
 const snap=async(p,name)=>shots&&p.screenshot({path:path.join(here,name+'.png'),animations:'disabled',fullPage:['profile','mobile','join'].includes(name)});
 const click=(p,s)=>p.getByRole('button',{name:s,exact:true}).first().click();
 const done=async p=>p.locator('dialog.op-sheet').waitFor({state:'detached'});
 async function join(p,name,inv){
- await p.locator('.op-join input[type=password]').fill(inv);
- assert.equal(await p.locator('.op-join input[maxlength="50"]').inputValue(),name);
- await click(p,'确认加入');await p.waitForSelector('.op-mast');const state=await api(p,'opc/state');assert.match(state.me.code,/^[1-9]\d{5}$/);return state.me.code;
+ await p.locator('.en-card form.op-form input[type=password]').fill(inv);
+ assert.equal(await p.locator('.en-card form.op-form input[maxlength="50"]').inputValue(),name);
+ await click(p,'确认加入');await p.waitForSelector('.op-net .op-settings');const state=await api(p,'opc/state');assert.match(state.me.code,/^[1-9]\d{5}$/);return state.me.code;
 }
 try{
  const [a,b]=await Promise.all([setup(19921,'柏策'),setup(19922,'北双')]);
