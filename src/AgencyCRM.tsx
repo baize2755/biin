@@ -584,7 +584,7 @@ export default function AgencyCRM({permissions,initial,records,onOpenProject,onO
   return <div className="acrm">
     {frames}{loadError&&<Alert>{loadError} <button type="button" className="acrm-text" onClick={()=>void refresh()}>重新读取</button></Alert>}
     {status&&<p role="status" className="acrm-status">{status}</p>}
-    {view==="leads"?<LeadDesk crm={crm} dueOnly={filter==="due"} quickAdd={quickAdd&&workspaceUser} canWrite={workspaceUser} canMaintain={masterUser} today={dateToday} error={error} saving={saving} clearError={()=>setError("")} save={save} jump={id=>{selectView("opportunities");jumpTo(id)}}/>:view==="clients"?clientDirectory():selected?opportunityDetail(selected):opportunityList()}
+    {view==="leads"?<LeadDesk crm={crm} canPitch={!!onCollaborate&&admin&&projectUser&&!!permissions?.includes("finance.write")} dueOnly={filter==="due"} quickAdd={quickAdd&&workspaceUser} canWrite={workspaceUser} canMaintain={masterUser} today={dateToday} error={error} saving={saving} clearError={()=>setError("")} save={save} jump={id=>{selectView("opportunities");jumpTo(id)}}/>:view==="clients"?clientDirectory():selected?opportunityDetail(selected):opportunityList()}
     {editor&&<EditorForm editor={editor} data={data} busy={saving} error={error} close={()=>{setEditor(null);setError("");}} save={x=>void save(x)}/>}
   </div>;
 }

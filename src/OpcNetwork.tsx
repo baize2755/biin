@@ -1,7 +1,8 @@
+import PitchBoard from './PitchDesk';
 import {Enrollment,Support} from './Enrollment';
 import {FinanceHighlight,useOpenFunds} from './JointFinance';
 import { useEffect, useState, useRef, type ReactNode, type CSSProperties } from 'react';
-import { Unplug, ShieldCheck, ArrowRightLeft, Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
+import { Unplug, ShieldCheck, ArrowRightLeft, Sparkles, ArrowLeft, ArrowUpRight, ArrowRight, Check, ChevronRight, Copy, Plus, Minus, Search, X, ChevronDown, CircleAlert, Link2, RefreshCw, Pencil, ImagePlus, Settings2, CheckCircle2, Inbox, FileClock, BriefcaseBusiness, Handshake, BookOpen, Clock3, UserRound, ClipboardList, Folder, Wallet, CalendarDays, MapPin, Trash2, LoaderCircle, ExternalLink, Camera, CircleCheck } from 'lucide-react';
 import {httpsValid,validOpcSnapshot,sameHubHost} from '../lib/opc-snapshot.mjs';
 import {availableActions,pending,pendingOrders,uniqueOrders} from '../lib/order-inbox.mjs';
 import {CostCard,type Sheet as CostSheet} from './ProjectPartners';
@@ -28,7 +29,7 @@ type Order = {pendingCost?:CostSheet;approvedCost?:CostSheet;id:string;workStart
 type Connection={origin:string;code:string;revision:string};
 type State = { previous?:Connection;revision?:string;created?:number;cardError?:string;capabilities?:{publish:boolean;order:boolean;receive:boolean;invite:boolean};localPersonal?:any[];availabilityPending?:boolean;connected:boolean;origin:string;me:Profile|null;members:Profile[];orders:Order[];canInvite:boolean;invitation?:string;revoked?:boolean };
 type Props = {records:any[];initialPartnershipId?:string;budgetSeed?:BudgetDraft;initialOrderId?:string;onWebsite?:()=>void;initialTab?:Keys;initialProjectId?:string;initialInvitation?:string;workspaceName?:string;notify:(message:string)=>void;onBook?:(job:any)=>void};
-type Keys = 'partnerships'|'find'|'jobs'|'own'|'settings';
+type Keys = 'pitches'|'partnerships'|'find'|'jobs'|'own'|'settings';
 type Request = (route:string,body:Record<string,unknown>,message:string)=>Promise<State>;
 const menu:Catalog[]=baseServices;
 const groups=[...new Set(menu.map(item=>item.group))];
@@ -890,6 +891,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
   </>:<>
    <nav className="op-tabs op-rail pt-rail" aria-label="协作工具">
     <button type="button" aria-pressed={tab==='jobs'} onClick={()=>{switchTab('jobs');filter('')}}><Inbox/>协作单{!!pendingCount&&<span>{pendingCount}</span>}</button>
+    <button type="button" data-biin-open="pitches" aria-pressed={tab==='pitches'} onClick={()=>switchTab('pitches')}><FileClock/>线索</button>
     <button type="button" data-biin-open="partnerships" aria-pressed={tab==='partnerships'} onClick={()=>switchTab('partnerships')}><Wallet/>项目合伙</button>
     <button type="button" aria-pressed={tab==='find'} onClick={()=>switchTab('find')}><Handshake/>找伙伴</button>
     <button type="button" aria-pressed={tab==='own'} onClick={()=>switchTab('own')}><UserRound/>我的主页</button>
@@ -920,6 +922,7 @@ export default function OpcNetwork({records,initialPartnershipId,budgetSeed,onWe
     <div className="op-line op-panel"><div><small>我的承接记录 · 仅自己可见</small><h3>已验收 {checked.length} 单 · 确认到账 {yuan(marker)}</h3></div>
     <button type="button" className="op-btn" onClick={()=>{switchTab('jobs');filter('');refine('我收到')}}>查看明细<ChevronRight/></button></div></>}
    {tab==='jobs'&&(job?<Job state={data} records={records} key={job.id+'-'+job.version+'-'+job.projectId} me={me} o={job} busy={busy} projects={projects} request={request} back={()=>inspect('')} onBook={onBook}/>:<WorkDesk data={data} me={me} projects={projects} project={project} q={q} change={search} filter={jobFilter} refine={refine} inspect={inspect} tab={switchTab} member={code=>{switchTab('find');view(code)}}/>)}
+   {tab==='pitches'&&<PitchBoard members={data.members}/>}
    {tab==='partnerships'&&<Partnerships initialId={initialPartnershipId} key={me.code} ctx={{me,members:data.members,records,orders:data.orders,onBook}} seed={budgetSeed} projectId={project} canInvite={data.capabilities?.order!==false} notify={notify}/>}
    {tab==='settings'&&<section className="op-panel op-form">
     <div className="op-line"><h3>已连接 · {data.origin}</h3><span className="op-badge">柏应号 {me.code}</span></div>

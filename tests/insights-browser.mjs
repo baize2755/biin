@@ -45,7 +45,48 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await nav('公司与设置');await shot('settings');
  await page.getByText('版本与升级',{exact:true}).first().click();
  await b('检查更新').waitFor();await page.locator('details.up32').evaluate(e=>e.scrollIntoView({block:'center'}));await shot('updates');
- await nav('商务与客户');await shot('leads');
+ const crm=async body=>{
+   const saved=await app.public('/ledger/api/crm',{method:'POST',headers,body});
+   assert.equal(saved.status,200,JSON.stringify(saved.data).slice(0,160));return saved.data;
+ };
+ for(const [i,title] of ['山野 · 品牌视觉更新','沐夏 · 包装打样','前湾 · 展陈设计','栖岛 · 城市短片','椿谷 · 电商详情页','回声 · 新品提案'].entries()){
+   const {id}=await crm({action:'save_lead',title,followUpDate:today});
+   await crm({action:'touch_lead',id,note:'已核对首轮需求',next:['核对色板','确认纸样','交付初稿','确定拍摄档期','补产品图','回访客户'][i],
+     phase:['proposal','submitted','brief','waiting','paused','won'][i]});
+ }
+ await nav('商务与客户');await b('线索池').click();
+ await page.locator('.pitch-card').first().waitFor().catch(async e=>{console.log(errors,(await page.locator('body').innerText()).slice(-680));throw e});
+ await shot('leads');
+ await b('准备方案，查看推进时间线').click();await shot('lead-history');
+ await b('更新进展').click();
+ await page.locator('dialog [name=phase]').selectOption('submitted');
+ await page.locator('dialog [name=note]').fill('初稿已发出');
+ await page.locator('dialog [name=next]').fill('回访确认');
+ await b('保存',page.locator('dialog[open]')).click();
+ await page.locator('dialog[open]').waitFor({state:'hidden'});
+ await b('查看线索 山野 · 品牌视觉更新').click();
+ await b('前期投入与协作').click();
+ const pitch=page.locator('dialog.pitch-dialog');
+ await b('登记内部投入',pitch).click();
+ await pitch.locator('[name=budgetCents]').fill('10000');
+ await pitch.locator('input[type=checkbox]').check();
+ await b('确认 · 登记内部投入',pitch).click();
+ await b('服务任务',pitch).click();await b('外部采购',pitch).click();
+ for(const [k,v] of Object.entries({label:'提案',vendor:'外部策划',fee:'8000',scope:'一套提案及合并修改'}))await pitch.locator('[name='+k+']').fill(v);
+ await b('确认 · 外部采购',pitch).click();
+ for(const [k,v] of [['登记交付','提案已收齐'],['确认验收','客户确认交付内容']]){
+  await b(k,pitch).click();await pitch.locator('[name=note]').fill(v);await b('确认 · '+k,pitch).click();
+ }
+ await b('投入概况',pitch).click();
+ await pitch.getByText('¥8,000').first().waitFor();await shot('pitch');
+ await page.setViewportSize({width:390,height:844});
+ for(const tab of ['服务任务','共担约定','收付核对','推进时间线']){
+   await b(tab,pitch).click();
+   assert.ok(await pitch.evaluate(n=>n.scrollWidth<=n.clientWidth+1),tab);
+ }
+ await shot('pitch-history');
+ await b('关闭线索协作',pitch).click();await page.keyboard.press('Escape');
+ await page.setViewportSize({width:1440,height:900});
  await nav('合同中心');await shot('contracts');
  await nav('工作台');await b('小星星操作提示').click();await shot('star');
  assert.deepEqual(errors,[]);

@@ -877,6 +877,19 @@ async function route(req,res){
         throw fail('账号已变化，请重新登录。',403);
       return send(res,result);
     }
+    if(p==='/api/opc/pitches'){
+      if(req.method!=='POST')throw fail('需要 POST 请求。',405);
+      const validate=current=>{
+        if(!studioAdmin(current)||current.id!==actor.id||scopedStaff(current)||!has(current,'sales.read')||
+          !has(current,'sales.approve')||!has(current,'project.read')||!has(current,'finance.write'))
+          throw fail('需要本工作室管理员、商务审批及财务写入权限。',403);
+      };
+      validate(actor);
+      const result=await opc.handle({method:'POST',path:'/opc/pitches',body,actor});
+      validate(await requestActor(req));
+      if(!['list','detail','sources'].includes(body.kind))autoBackup();
+      return send(res,result);
+    }
     if(p==='/api/opc/templates'){
       if(req.method!=='POST')throw fail('需要 POST 请求。',405);
       const verify=current=>{

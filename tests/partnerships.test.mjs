@@ -249,18 +249,36 @@ test('三家 OPC 经签名 HTTP 协作 · 独立项目和真实权限，竞态�
   async function workspace(name, records) {
     const root = path.join(dir, name);
     fs.mkdirSync(root);
-    const opc = createOpcNetwork({root, store: {snapshot: () => ({records})}, bridgeToken: randomBytes(32).toString('hex')});
+    const {initializeStore}=await import('../desktop/store.mjs');
+    const storage=initializeStore(path.join(root,'data'));
+    const {sqlite}=storage;
+    t.after(()=>storage.close());
+    sqlite.exec('CREATE TABLE agency_crm_leads(id PRIMARY KEY,data);CREATE TABLE agency_crm_opportunities(id PRIMARY KEY,data,project_id,stage)');
+    sqlite.prepare('INSERT INTO agency_crm_leads VALUES(?,?)').run('l-secret',JSON.stringify({title:'不能上传',notes:'内部',status:'open'}));
+    const opc = createOpcNetwork({root, store: {sqlite,snapshot: () => ({records})}, bridgeToken: randomBytes(32).toString('hex')});
     const post = (route, body, roles = ['admin']) => opc.handle({
       path: '/opc/' + route, method: 'POST', actor: {source: 'local', roles}, body
     });
     const {me} = await post('join', {name, invitation: hub.invite()});
     const request = async (body, roles) => (await post('partnerships', {requestId: randomUUID(), ...body}, roles)).items;
-    return {code: me.code, request, list: () => request({action: 'list'})};
+    const pitch=body=>post('pitches',{requestId:randomUUID(),audience:'network',expectedCode:me.code,...body});
+    return {code: me.code, request,pitch, list: () => request({action: 'list'})};
   }
   const cost = {kind:'entry', type:'vendor_ap', id:'LOCAL-COST', projectId:project.id,
     amount:'10000.00', invoice:'NO-UPLOAD', doc:'LOCAL-DOC', vat:600};
   const owned = [project,cost];
   const a = await workspace('本地', owned), b = await workspace('北双', []), c = await workspace('大清', []);
+  const command={kind:'create',leadId:'l-secret',values:{title:'匿名主视觉比稿',people:b.code+' 10\n'+c.code+' 30',budgetCents:'10000',confirmed:'true',loss:'shared'}};
+  await assert.rejects(a.pitch({...command,expectedCode:c.code}),/工作室已变化/);
+  const {item}=await a.pitch(command);
+  assert.doesNotMatch(hub.db.prepare('SELECT data FROM agency_pitches').get().data,/l-secret|不能上传|内部/);
+  assert.equal(item.source,'l-secret');
+  assert.equal((await c.pitch({kind:'list'})).items[0].source,'');
+  assert.equal((await b.pitch({kind:'detail',id:item.id})).item.forms[0].kind,'approveTerms');
+  const req={kind:'approveTerms',id:item.id,version:item.version,confirmed:true};
+  const confirmed=await b.pitch(req);
+  await assert.rejects(c.pitch(req),/变化/);
+  assert.equal((await c.pitch({...req,version:confirmed.item.version})).item.agreement,'active');
   const proposal = {action: 'create', projectId: project.id, title: '合拍', invitees: [b.code,c.code],
     budgetCents: 1000000, revenueCents: 3000000, poolBps: 2000, riskAccepted: true, raw: project};
   await assert.rejects(a.request(proposal, ['editor']), {status: 403});
@@ -309,4 +327,124 @@ test('三家 OPC 经签名 HTTP 协作 · 独立项目和真实权限，竞态�
   const [settled] = await a.request(settle);
   assert.equal(settled.my.profitCents,1680000);
   assert.equal((await c.list())[0].my.profitCents,100000);
+});
+
+// All commands cross the real signed endpoint and the same transactional boundary
+// as formal partnerships. Money is in integer cents.
+function opportunity(t,loss='shared') {
+  const f=fixture(t);
+  const {a,b,c}=f;
+  const base={action:'pitch',kind:'create',title:'主视觉竞稿',source:'alias',requestId:randomUUID(),
+    loss,confirmed:true,budgetCents:1000000,invitees:[{code:b.code,bps:1000},{code:c.code,bps:3000}]};
+  const submit=(by,fields)=>by.signed('partnerships',{action:'pitch',requestId:randomUUID(),...fields});
+  let item=submit(a,base).item;
+  const current=()=>item;
+  const step=(by,kind,fields={})=>{
+    item=submit(by,{id:item.id,version:item.version,kind,...fields}).item;
+    return item;
+  };
+  const view=by=>submit(by,{kind:'detail',id:item.id}).item;
+  const accept=()=>{step(b,'approveTerms',{confirmed:true});step(c,'approveTerms',{confirmed:true})};
+  const proposal={type:'vendor',label:'策划',scope:'提案大纲',vendor:'策划组',fee:800000};
+  const demo={type:'member',label:'试片',scope:'10 秒试片',vendor:c.code,fee:200000};
+  return {...f,current,submit,view,step,base,accept,proposal,demo};
+}
+test('比稿 · 双重身份、独立共担与服务款、落选、垫付和退款',t=>{
+  const {a,b,c,d,base,current,step,view,submit,accept,proposal,demo,restart}=opportunity(t);
+  assert.deepEqual(current(),submit(a,base).item);
+  assert.throws(()=>submit(a,{...base,title:'更换内容'}),{status:409});
+  assert.throws(()=>view(d),{status:404});
+  assert.equal(view(b).source,'');
+  assert.deepEqual(view(c).rounds[0].caps,[600000,100000,300000]);
+  assert.throws(()=>step(a,'task',proposal),/确认/);
+  assert.throws(()=>step(b,'approveTerms'),/约定/);
+  const old=current();
+  accept();
+  assert.throws(()=>step(a,'task',{...proposal,version:old.version}),/变化/);
+  const first=step(a,'task',proposal).tasks[0].id;
+  const second=step(a,'task',demo).tasks[1].id;
+  assert.equal(view(a).remaining,0);
+  assert.throws(()=>step(a,'task',demo),/预算不足/);
+  assert.throws(()=>step(b,'accept',{task:second}),{status:409});
+  step(c,'accept',{task:second});
+  step(a,'pay',{task:first,note:'预付凭据',amount:50000});
+  assert.equal(view(b).prepaid,50000);
+  assert.equal(view(b).spent,0);
+  step(a,'deliver',{task:first,note:'收到策划文件'});
+  step(a,'approve',{task:first,note:'已验收'});
+  step(c,'deliver',{task:second,note:'试片一'});
+  assert.throws(()=>step(c,'approve',{task:second,note:'自行验收'}),/发起方/);
+  step(a,'revise',{task:second,note:'缺片头'});
+  step(c,'deliver',{task:second,note:'试片二'});
+  step(a,'approve',{task:second,note:'验收通过'});
+  assert.deepEqual(view(b).people.map(m=>m.share),[600000,100000,300000]);
+  assert.equal(view(c).mine.service,200000);
+  assert.equal(view(c).mine.due,300000);
+  step(a,'pay',{task:first,note:'尾款凭据',amount:750000});
+  const rec=step(a,'pay',{task:second,note:'付款确认',amount:200000}).entries.at(-1);
+  assert.equal(view(c).paid,800000);
+  assert.throws(()=>step(a,'receipt',{entry:rec.id,note:'代签'}),{status:403});
+  step(c,'receipt',{entry:rec.id,note:'收到'});
+  step(a,'stage',{stage:'lost',note:'落选确认'});
+  assert.deepEqual(view(a).people.map(m=>m.due),[-400000,100000,300000]);
+  assert.equal(view(a).outstanding,0);
+  const transfer=step(b,'transfer',{to:a.code,amount:100000,note:'补给发起方'}).entries.at(-1);
+  step(a,'receipt',{entry:transfer.id,note:'确认'});
+  assert.throws(()=>step(b,'transfer',{to:a.code,amount:1,note:'重复'}),/差额/);
+  assert.throws(()=>step(a,'stage',{stage:'won',note:'重写'}),/重写/);
+  assert.throws(()=>step(a,'link',{project:'anything'}),/中选/);
+  step(a,'refund',{task:first,amount:100000,note:'部分退款'});
+  restart();
+  assert.deepEqual(view(c).people.map(m=>m.share),[540000,90000,270000]);
+  assert.deepEqual(view(a).people.map(m=>m.due),[-260000,-10000,270000]);
+});
+test('比稿 · 发起方兜底、拒绝后换约、另议增量、仅供应商隔离、争议冻结',t=>{
+  const {a,b,c,d,base,step,view,submit,accept,proposal}=opportunity(t,'owner');
+  step(b,'declineTerms',{note:'请核对费用'});
+  assert.throws(()=>step(c,'approveTerms',{confirmed:true}),/邀请/);
+  const terms={budgetCents:1000000,loss:'owner',confirmed:true,invitees:base.invitees};
+  step(a,'terms',terms);
+  accept();
+  const time=step(a,'task',{...proposal,type:'time',hours:240,fee:200000});
+  assert.equal(time.estimated,200000);
+  assert.equal(time.reserved,0);
+  step(a,'comment',{note:'伙伴可见备注'});
+  const id=step(a,'task',{...proposal,vendor:d.code,type:'member'}).tasks.at(-1).id;
+  const supplier=view(d);
+  assert.equal(supplier.tasks.length,1);
+  assert.equal(supplier.spent,undefined);
+  assert.deepEqual(supplier.rounds,[]);
+  assert.doesNotMatch(JSON.stringify(supplier),/伙伴可见备注|策划组/);
+  step(d,'accept',{task:id});
+  assert.throws(()=>step(a,'terms',terms),/在途/);
+  step(d,'deliver',{task:id,note:'初稿'});
+  step(a,'approve',{task:id,note:'核对通过'});
+  step(c,'dispute',{note:'有疑问'});
+  assert.throws(()=>step(b,'resolve',{note:'代为解除'}),/提出/);
+  assert.throws(()=>step(a,'stage',{stage:'lost',note:'关闭'}),/异议/);
+  step(c,'resolve',{note:'已核对'});
+  step(a,'terms',{...terms,budgetCents:100});
+  assert.throws(()=>step(a,'task',{...proposal,fee:50}),/确认/);
+  accept();
+  assert.equal(view(a).rounds.length,2);
+  step(a,'stage',{stage:'lost',note:'未采用'});
+  assert.deepEqual(view(c).people.slice(0,3).map(m=>m.share),[800000,0,0]);
+  assert.equal(view(d).mine.service,800000);
+  assert.equal(view(a).estimated,200000);
+  assert.equal(submit(d,{kind:'list',source:'alias'}).items.length,0);
+});
+test('比稿 · 中选唯一绑定、整数分、待确认期间和本地资料隔离',t=>{
+  const {a,b,c,accept,view,step,proposal,submit,base}=opportunity(t);
+  assert.throws(()=>submit(a,{...base,source:'other',requestId:randomUUID(),due:'2026-02-30'}),/日期/);
+  accept();
+  assert.throws(()=>step(a,'task',{...proposal,fee:0.6}),/金额/);
+  const task=step(a,'task',{...proposal,fee:7,personal:'禁止透传'}).tasks[0];
+  assert.equal(task.personal,undefined);
+  step(a,'deliver',{task:task.id,note:'交稿'});
+  step(a,'approve',{task:task.id,note:'验收'});
+  assert.equal(view(b).people.reduce((s,v)=>s+v.share,0),7);
+  step(a,'stage',{stage:'won',note:'中选'});
+  step(a,'link',{project:'opaque-project'});
+  assert.equal(view(c).project,'');
+  assert.throws(()=>step(a,'link',{project:'second'}),/仅中选/);
 });

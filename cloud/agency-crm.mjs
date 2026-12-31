@@ -326,6 +326,7 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
     if(!lead)closeCheck(old);
     if(old.followUpDate===followUpDate)return result(id,{followUpDate});
     const row={...old,followUpDate,updatedAt:timestamp()};
+    if(lead)row.history=[{id:newId('leadnote'),note:'调整跟进日期至 '+followUpDate,date:localDate(),createdAt:row.updatedAt,actorName:displayName(actor),followUpDate,phase:old.phase||'brief'},...old.history];
     commit(actor,'set_followup',id,()=>lead?putLead(row):saveOpportunityRow(row));
     return result(id,{followUpDate});
   }
@@ -341,8 +342,12 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
       next={...old,updatedAt:at,status:input.archived?'archived':'open'};
     } else if(action==='touch_lead') {
       const note=field(input.note,'沟通记录',2200,true);
-      const entry={id:newId('leadnote'),note,date:localDate(),createdAt:at,actorName:displayName(actor),followUpDate};
-      next={...old,history:[entry,...old.history],followUpDate,updatedAt:at};
+      const phase=input.phase??old.phase??'brief';
+      if(!['brief','proposal','submitted','waiting','paused','won','lost'].includes(phase))fail('请选择线索阶段。');
+      const step=field(input.next??old.next,'下一步',120)||'';
+      const scheduled=phase==='lost'?'':followUpDate;
+      const entry={id:newId('leadnote'),note,date:localDate(),createdAt:at,actorName:displayName(actor),followUpDate:scheduled,phase,next:step};
+      next={...old,phase,next:step,history:[entry,...old.history],followUpDate:scheduled,updatedAt:at};
     } else {
       const data={...old,...input};
       const source=field(data.source,'来源',50)||'其他';
@@ -354,7 +359,7 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
         title:field(data.title,'线索内容',160,true),company:field(data.company,'客户名称',160),
         person:field(data.person,'联系人',140),contact:field(data.contact,'联系方式',140),
         notes:field(data.notes,'需求备注',2000),expectedCents:integer(data.expectedCents,'预计金额（分）',MAX_CENTS,null),
-        history:old?.history||[],createdAt:old?.createdAt||at,updatedAt:at,followUpDate};
+        phase:old?.phase||'brief',next:old?.next||'',history:old?.history||[],createdAt:old?.createdAt||at,updatedAt:at,followUpDate};
     }
     commit(actor,action,next.id,()=>putLead(next));
     return result(next.id);

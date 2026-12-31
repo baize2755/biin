@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {studioPitch} from './pitch-desk.mjs';
 import {workspaceFinance} from './finance-service.mjs';
 import {financeEntryLinked} from './finance-postings.mjs';
 import {assertPartnershipExpense} from '../lib/partnership-reconcile.mjs';
@@ -217,7 +218,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
  async function handle({method,path:route,body,actor},background=false){
   const support=route==='/opc/enroll'&&body?.action==='support';
   if(actor?.source!=='local'||(!support&&!actor.roles?.includes('admin')))fail('仅限工作台管理员。',403);
-  const match=route.match(/^\/opc\/(state|partners|connection|enroll|billing|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|finance)$/);
+  const match=route.match(/^\/opc\/(state|partners|connection|enroll|billing|forget|restore|replace|join|profile|order|action|cost|costFile|costPreview|disconnect|invite|bind|partnerships|pitches|finance)$/);
   if(!match)fail('无此协作入口。',404);
   const routeName=match[1],compact=routeName==='partners',restoring=routeName==='restore';
   const op=compact?'state':restoring||routeName==='replace'?'join':routeName;
@@ -225,6 +226,11 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   let c=read(),data;
   const active=c?.code&&!c.revoked;
   if(op==='connection')return active?summary(c):null;
+  if(op==='pitches'){
+    const expected=active?providerKey(c):'';
+    return studioPitch({body,store,c,send:data=>remote(c.origin,'partnerships',memberPacket(c,'partnerships',data)),
+      current:()=>providerIdentity()===expected});
+  }
   if(op==='billing'){
    if(!active)fail('请先接入协作网络。',409);
    if(!['status','accept','order','verify','invoice'].includes(body?.action))fail('请核对服务点操作。');

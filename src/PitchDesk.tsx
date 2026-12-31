@@ -1,0 +1,208 @@
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {createPortal} from 'react-dom';
+import {ArrowLeft,ArrowRight,ArrowUpRight,CalendarDays,ChevronRight,FileClock,Plus,RefreshCw,Users,X} from 'lucide-react';
+
+export const leadStages:Record<string,string>={brief:'需求沟通',proposal:'准备方案',submitted:'已提交',waiting:'待反馈',paused:'暂停',won:'已中选',lost:'未中选',cancelled:'已取消',converted:'已转商机',archived:'已归档'};
+type Audience='local'|'network';
+type Member={code:string;name:string};
+type Link={leadId?:string;projectId?:string;id?:string;network?:boolean;timeline?:boolean;members?:Member[]};
+type Field={key:string;label:string;kind:string;value:string;required:boolean;options:{label:string;value:string}[]};
+type Action={kind:string;label:string;hint:string;fields:Field[];extra:Record<string,string>;section:string;subject:string};
+type TextRow={title:string;text:string;id?:string};
+type Pitch={
+  id:string;version:number;source:string;title:string;code:string;owner:string;partner:boolean;inviteState:string;assignee:string;
+  stage:string;next:string;due:string;todo:string;agreement:string;issue?:{note:string};linkedProject:string;
+  mine?:{share:number;paid:number;due:number;service:number;collected:number};
+  reserved:number;spent:number;paid:number;outstanding:number;remaining:number;estimated:number;prepaid:number;
+  forms:Action[];rounds:{state:string;budgetCents:number;loss:string;solo:boolean;shares:{code:string;bps:number;state:string}[];amounts:number[];caps:number[];lines:{id:string;cents:number[]}[]}[];
+  display:{tasks:TextRow[];headings:TextRow[];statement:TextRow[];entries:TextRow[];events:TextRow[]};
+};
+type Result={available:string;code:string;forms?:Action[];item?:Pitch;items?:Pitch[];lead?:{title:string;id:string};more:boolean};
+const request=(data:Record<string,unknown>):Promise<Result>=>window.filmledger.opc('/pitches',data);
+const money=(n:number)=>'¥'+(n/100).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const tabs={overview:'投入概况',tasks:'服务任务',agreement:'共担约定',payments:'收付核对',timeline:'推进时间线'};
+type Tab=keyof typeof tabs;
+const labels:Record<string,string>={pending:'待确认',active:'约定生效',declined:'已拒绝',accepted:'已接受'};
+export function Stage({stage,open}:{stage:string;open?:()=>void}){
+ const text=leadStages[stage]||stage;
+ return open?<button type="button" className="pitch-stage" data-phase={stage} aria-label={text+'，查看推进时间线'} onClick={open}>{text}<ChevronRight size={12}/></button>:<span className="pitch-stage" data-phase={stage}>{text}</span>;
+}
+function PartnerLines({value,members,onChange}:{value:string;members:Member[];onChange:(v:string)=>void}){
+ const [rows,change]=useState(()=>value?value.split('\n').map(s=>s.split(' ')):[] as string[][]);
+ function apply(next:string[][]){change(next);onChange(next.map(r=>r.join(' ')).join('\n'))}
+ const left=10000-rows.reduce((v,r)=>v+Math.round(Number(r[1])*100),0);
+ return <div className="pitch-people"><div className="pitch-row"><strong>合伙人</strong><span>我方承担 {Number.isFinite(left)?left/100:'—'}%</span></div>
+  {rows.map(([code,share],i)=><div className="pitch-row" key={i}>
+    <input aria-label={'伙伴柏应号 '+(i+1)} list="pitch-members" maxLength={6} placeholder="6 位柏应号" required pattern="[1-9][0-9]{5}" inputMode="numeric" value={code} onChange={e=>apply(rows.map((r,j)=>i===j?[e.target.value,share]:r))}/>
+    <input type="number" aria-label={'承担比例 '+(i+1)} min=".01" max="99.99" step=".01" required placeholder="承担比例" value={share} onChange={e=>apply(rows.map((r,j)=>i===j?[code,e.target.value]:r))}/><span>%</span>
+    <button type="button" aria-label="移除伙伴" onClick={()=>apply(rows.filter((_,j)=>i!==j))}><X size={15}/></button>
+  </div>)}
+  <datalist id="pitch-members">{members.map(m=><option key={m.code} value={m.code}>{m.name}</option>)}</datalist>
+  {rows.length<12&&<button type="button" onClick={()=>apply([...rows,['','']])}><Plus size={14}/> 添加伙伴</button>}
+ </div>;
+}
+function PitchForm({action,back,submit,busy,members}:{action:Action;back:()=>void;submit:(values:Record<string,string>)=>void;busy:boolean;members:Member[]}){
+ const [values,change]=useState(()=>Object.fromEntries(action.fields.map(f=>[f.key,f.value])));
+ const send=(e:FormEvent)=>{e.preventDefault();e.stopPropagation();submit(values)};
+ return <form className="pitch-form" onSubmit={send}>
+  <h3>{action.label}</h3>
+  {action.hint&&<p>{action.hint}</p>}
+  {action.fields.map(f=>{
+    const update=(v:string)=>change({...values,[f.key]:v});
+    const common={required:f.required,value:values[f.key]||'',name:f.key};
+    if(f.key==='people')return <PartnerLines key={f.key} members={members} value={values[f.key]} onChange={update}/>;
+    return <label key={f.key} className={'pitch-'+f.kind}>
+      {f.kind!=='check'&&<span>{f.label}</span>}
+      {f.kind==='check'?<><input type="checkbox" required checked={values[f.key]==='true'} onChange={e=>update(String(e.target.checked))}/>{f.label}</>:
+       f.kind==='long'?<textarea rows={3} {...common} onChange={e=>update(e.target.value)}/>:
+       f.kind==='choice'?<select {...common} onChange={e=>update(e.target.value)}>{f.options.map(a=><option key={a.value} value={a.value}>{a.label}</option>)}</select>:
+       <input {...common} list={f.label.includes('柏应号')?'pitch-members':undefined} autoComplete="off" type={f.kind==='amount'?'number':f.kind} min={f.kind==='amount'?0.01:f.kind==='number'?1:undefined} step={f.kind==='amount'?.01:undefined} onChange={e=>update(e.target.value)}/>}
+    </label>;
+  })}
+  {!action.fields.some(f=>f.key==='people')&&<datalist id="pitch-members">{members.map(m=><option key={m.code} value={m.code}>{m.name}</option>)}</datalist>}
+  <div className="pitch-actions"><button type="button" onClick={back} disabled={busy}>返回</button><button className="pitch-primary" disabled={busy}>{busy?'正在提交…':'确认 · '+action.label}</button></div>
+ </form>;
+}
+function Content({p,tab,select,show}:{p:Pitch;tab:Tab;select:(t:Tab)=>void;show:(a:Action)=>void}){
+ const labelsOf=(section:string,id='')=>p.forms.filter(a=>a.section===section&&a.subject===id);
+ const actions=(section:string,id='')=>labelsOf(section,id).length>0&&<div className="pitch-actions">{labelsOf(section,id).map((a,i)=><button type="button" className={i===0?'pitch-primary':''} onClick={()=>show(a)} key={a.label}>{a.label}</button>)}</div>;
+ const rows=(items:TextRow[],section='')=>items.map((e,i)=><article key={e.id||i}><strong>{e.title}</strong><p>{e.text}</p>{section&&actions(section,e.id)}</article>);
+ const own=p.mine,has=p.partner;
+ const scope=p.code==='local';
+ const title=has?scope?'本工作室投入':labels[p.agreement]:'服务任务';
+ return <>
+  <div className="pitch-hero"><div className="pitch-row"><Stage stage={p.stage}/><span>{title}</span></div>
+    <h3>{p.title}</h3><div>{[p.next,p.due,p.assignee&&p.assignee!=='local'?'负责人 '+p.assignee:''].filter(Boolean).join(' · ')||'暂无下一步安排'}</div>
+    {p.todo&&<b>{p.todo}</b>}{p.issue&&<strong>异议核对中 · {p.issue.note}</strong>}
+  </div>
+  <nav aria-label="线索详情">{(Object.keys(tabs) as Tab[]).filter(t=>t!=='agreement'||p.rounds.length).map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>select(t)}>{tabs[t]}</button>)}</nav>
+  {tab==='overview'&&<>
+    {p.inviteState==='pending'&&p.agreement==='pending'&&<button type="button" className="pitch-primary" onClick={()=>select('agreement')}>查看并确认共担约定 <ArrowRight size={15}/></button>}
+    {has&&<div className="pitch-summary">{[['已确认投入',p.spent],['我方承担',own?.share||0],['已承诺',p.reserved],['本轮可用',p.remaining],['已付（含预付）',p.paid],['验收后待付',p.outstanding]].map(([k,v])=><div key={k}>{k}<b>{money(Number(v))}</b></div>)}</div>}
+    {has&&<p>工时估值 {money(p.estimated)}，未计入现金共担。预付 {money(p.prepaid)}。{!p.remaining&&'本轮预算已用满。'}</p>}
+    {own&&own.service>0&&<article><strong>我方服务应收 {money(own.service)}</strong><p>实收 {money(own.collected)} · 合伙份额另算</p></article>}
+    {actions('overview')}
+    {p.linkedProject&&<p>已按原商机追溯至正式项目。前期投入单列，不会重复写入流水。</p>}
+    {p.owner===p.code&&p.stage==='won'&&!p.linkedProject&&<p>在本地线索转商机、批准报价并赢单立项后，可关联原项目。</p>}
+    {p.todo&&<button type="button" onClick={()=>select(p.todo==='确认收付'?'payments':p.todo.includes('约定')||p.issue?'agreement':'tasks')}>{p.todo} <ChevronRight size={15}/></button>}
+    {p.display.events.length>0&&<><h4>最近进展</h4>{rows(p.display.events.slice(0,2))}</>}
+  </>}
+  {tab==='tasks'&&<>{actions('tasks')}{!p.display.tasks.length&&<p>尚无任务。可先登记提案、初稿、打样等投入。</p>}{rows(p.display.tasks,'task')}</>}
+  {tab==='agreement'&&<>
+    {p.rounds.map((r,i)=><article key={i}><div className="pitch-row"><strong>{p.display.headings[i].title}</strong><span>{labels[r.state]}</span></div>
+     <p>{r.loss==='owner'?'未中选或取消由发起方独自承担':'未中选或取消仍按比例共担已确认投入'}</p>
+     {r.shares.map((s,j)=><div className="pitch-row pitch-share" key={s.code}><b>{s.code===p.code?'我方':s.code} · {s.bps/100}%</b><span>{labels[s.state]}</span><strong>{r.state==='active'?money(r.amounts[j]):'上限 '+money(r.caps[j])}</strong></div>)}
+     {r.lines.map(l=><details key={l.id}><summary>{p.display.tasks.find(t=>t.id===l.id)?.title} · 分担明细</summary>
+       {l.cents.map((v,k)=><div key={k}>{r.shares[k].code===p.code?'我方':r.shares[k].code} · {money(v)}</div>)}</details>)}</article>)}
+     {actions('agreement')}<p>接受前请核对各方比例与上限。补充约定只适用于后续支出。</p>
+  </>}
+  {tab==='payments'&&<><p>仅用于协作对账。正数待承担，垫付款、补款和服务费分别核对。不会自动付款或入账。</p>
+    {rows(p.display.statement)}{actions('payments')}<h4>收付记录</h4>{!p.display.entries.length&&<p>暂无收付记录</p>}{rows(p.display.entries,'payment')}</>}
+  {tab==='timeline'&&<>{actions('timeline')}<div className="pitch-line">{rows(p.display.events)}</div></>}
+ </>;
+}
+
+export function PitchDialog({link,close}:{link:Link;close:()=>void}){
+ const dialog=useRef<HTMLDialogElement>(null);
+ const [scope,setScope]=useState<Audience>(link.network?'network':'local');
+ const [data,set]=useState<Result>();
+ const [tab,select]=useState<Tab>(link.timeline?'timeline':'overview');
+ const [form,show]=useState<Action>();
+ const [error,warn]=useState('');
+ const [busy,spin]=useState(false);
+ const [refresh,force]=useState(0);
+ const last=useRef({body:'',requestId:''});
+ const [partners,people]=useState<Member[]>(link.members||[]);
+ useEffect(()=>{dialog.current?.showModal()},[]);
+ useEffect(()=>{
+   let live=true;
+   spin(true);warn('');set(undefined);
+   (async()=>{
+     const args={leadId:link.leadId,projectId:link.projectId,audience:scope};
+     const collection=link.id?null:await request({...args,kind:'list'});
+     const id=link.id||collection?.items?.[0]?.id;
+     const result=id?await request({kind:'detail',id,audience:scope}):collection!;
+     if(live)set(result);
+   })().catch(e=>{if(live)warn(e.message)}).finally(()=>{if(live)spin(false)});
+   return ()=>{live=false};
+ },[scope,refresh,link.id,link.leadId,link.projectId]);
+ useEffect(()=>{
+   if(!form||scope!=='network'||partners.length||!['create','task','terms'].includes(form.kind))return;
+   let alive=true;
+   window.filmledger.opc('/state').then((d:{members:Member[]})=>{if(alive)people(d.members||[])}).catch(()=>{});
+   return ()=>{alive=false};
+ },[form,scope]);
+ const p=data?.item;
+ useEffect(()=>{
+   if(!p)return;
+   window.dispatchEvent(new CustomEvent('biin-pitch-context',{detail:{id:p.id,audience:scope,title:p.title}}));
+   return ()=>{window.dispatchEvent(new CustomEvent('biin-pitch-context'))};
+ },[p,scope]);
+ useEffect(()=>{if(dialog.current)dialog.current.scrollTop=0},[form,tab]);
+ function back(){
+   if(busy&&form)return;
+   if(form){if(!confirm('放弃本次填写的内容？'))return;show(undefined);warn('');return}
+   close();
+ }
+ async function submit(values:Record<string,string>){
+   if(!form||busy||!data)return;
+   const payload={audience:scope,kind:form.kind,expectedCode:data.code,...form.extra,id:p?.id,version:p?.version,values,
+     leadId:p?.source||link.leadId||data.lead?.id};
+   const body=JSON.stringify(payload);
+   if(last.current.body!==body)last.current={body,requestId:crypto.randomUUID()};
+   warn('');spin(true);
+   try{
+     const r=await request({...payload,requestId:last.current.requestId});
+     set(r);show(undefined);if(form.kind==='create')select('agreement');
+   }catch(e){warn((e as Error).message)}finally{spin(false)}
+ }
+ return createPortal(<dialog ref={dialog} className="pitch pitch-dialog" aria-label="线索协作" onCancel={e=>{e.preventDefault();back()}} onClick={e=>e.stopPropagation()}>
+   <header className="pitch-row"><strong><Users size={17}/> 线索协作</strong>
+     <div className="pitch-actions">{!form&&<button type="button" aria-label="刷新线索" disabled={busy} onClick={()=>force(x=>x+1)}><RefreshCw size={16}/></button>}<button type="button" onClick={back} aria-label={form?'返回':'关闭线索协作'}><X size={18}/></button></div>
+   </header>
+   {!form&&!link.id&&<nav aria-label="投入范围"><button type="button" aria-pressed={scope==='local'} onClick={()=>setScope('local')}>工作室内部</button><button type="button" aria-pressed={scope==='network'} onClick={()=>setScope('network')}>协作网络</button></nav>}
+   {busy&&!form&&<p role="status">正在读取线索…</p>}
+   {form?<PitchForm action={form} busy={busy} members={partners} back={back} submit={submit}/>:p?<Content p={p} tab={tab} select={select} show={show}/>:data&&<>
+    <div className="pitch-hero"><h3>{data.lead?.title||'前期投入'}</h3><p>{!data.lead?'此项目没有关联已立项的原线索。':scope==='local'?'外部采购、内部酬劳或只记工时。这里的记录留在本工作室。':'与伙伴分担提案、设计或打样成本。接受邀请前不产生共担义务。'}</p>
+     {data.forms?.map(f=><button type="button" className="pitch-primary" onClick={()=>show(f)} key={f.kind}>{f.label}<ArrowUpRight size={16}/></button>)}</div>
+    {scope==='local'&&data.available&&<button type="button" onClick={()=>setScope('network')}>查看协作网络投入 <ChevronRight size={15}/></button>}
+   </>}
+   {error&&<p role="alert">{error}</p>}
+ </dialog>,document.body);
+}
+
+export function PitchButton({children, ...link}:Link&{children?:string}){
+ const [show,open]=useState(false);
+ return <><button className="button pitch-launch" type="button" onClick={()=>open(true)}><FileClock size={15}/>{children||'前期投入与协作'}</button>{show&&<PitchDialog link={link} close={()=>open(false)}/>}</>;
+}
+export default function PitchBoard({members}:{members:Member[]}){
+ const [result,set]=useState<Result>(),[offset,page]=useState(0),[reload,refresh]=useState(0);
+ const [selected,open]=useState<Link>(),[filter,choose]=useState(''),[search,find]=useState('');
+ const [error,warn]=useState(''),[picking,pick]=useState(false);
+ useEffect(()=>{
+   let live=true;set(undefined);warn('');
+   request({kind:picking?'sources':'list',audience:'network',offset,search:picking?search:''}).then(d=>{if(live)set(d)}).catch(e=>{if(live)warn(e.message)});
+   return ()=>{live=false};
+ },[offset,reload,picking,picking?search:'']);
+ const list=(result?.items||[]).filter(p=>picking||(!filter||p.stage===filter)&&[p.title,p.owner,p.next].join('').includes(search))
+   .sort((a,b)=>Number(!!b.todo)-Number(!!a.todo)||(a.due||'9999').localeCompare(b.due||'9999'));
+ return <section className="pitch pitch-board">
+   <div className="pitch-row"><h3>{picking?'选择工作室线索':'协作线索'}</h3>
+    <div className="pitch-actions"><button type="button" aria-label="刷新协作线索" onClick={()=>refresh(r=>r+1)}><RefreshCw size={15}/></button>
+    <button type="button" className="pitch-primary" onClick={()=>{pick(!picking);page(0);find('');choose('')}}>{picking?<ArrowLeft size={15}/>:<Plus size={15}/>}{picking?'返回协作线索':'邀请协作'}</button></div></div>
+   <p>{picking?'此处仅本人可见。确认共享内容后才发出邀请。':'仅显示已共享的线索。点阶段看进展，点卡片核对任务、投入和共担。'}</p>
+   <div className="pitch-actions"><input type="search" aria-label="查找线索" value={search} onChange={e=>{find(e.target.value);page(0)}} placeholder={picking?'查找本地线索':'在本页搜索标题或柏应号'}/>
+    {!picking&&<select aria-label="按阶段筛选" value={filter} onChange={e=>choose(e.target.value)}><option value="">全部阶段</option>{Object.entries(leadStages).slice(0,8).map(([s,t])=><option value={s} key={s}>{t}</option>)}</select>}</div>
+   {error?<p role="alert">{error}</p>:!result?<p>正在读取…</p>:!list.length?<p>{picking?'请先在「商务与客户」中记一条线索。':'暂无符合条件的协作线索。'}</p>:
+    <div className="pitch-grid">{list.map(p=><article className="pitch-card" key={p.id}>
+      <button type="button" className="pitch-face" onClick={()=>open(picking?{leadId:p.id,network:true,members}:{id:p.id,network:true,members})}>
+        <strong>{p.title}</strong>
+        <span>{picking?p.owner:p.todo||p.next||'查看详情'}</span>
+        {!picking&&<small><CalendarDays size={13}/>{p.due||'未排期'} · {p.owner===p.code?'我发起':p.owner}</small>}
+      </button>
+      {!picking&&<Stage stage={p.stage} open={()=>open({id:p.id,network:true,timeline:true,members})}/>}
+    </article>)}</div>}
+   {(!!offset||result?.more)&&<div className="pitch-row"><button type="button" disabled={!offset} onClick={()=>page(offset-(picking?30:40))}>上一页</button><button type="button" disabled={!result?.more} onClick={()=>page(offset+(picking?30:40))}>下一页</button></div>}
+   {selected&&<PitchDialog link={selected} close={()=>{open(undefined);refresh(n=>n+1)}}/>}
+ </section>;
+}
