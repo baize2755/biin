@@ -100,7 +100,13 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('查看卡片',article).click();
  await article.getByLabel('关键数据').waitFor();
  assert.equal(queries,count);
- await shot('star-pitch');await b('清空对话',star).click();await b('关闭操作提示',star).click();
+ await shot('star-pitch');
+ await ask('报价10万元，后续执行成本6万元，再做2000元样片还剩多少预算？',/30,000/);
+ await article.getByText('我方预计新增承担',{exact:true}).waitFor();
+ await shot('star-forecast');
+ await ask('再做3000元样片会超预算吗？',/本轮预算缺口/);
+ await article.getByText('¥1,000.00',{exact:true}).waitFor();
+ await b('清空对话',star).click();await b('关闭操作提示',star).click();
  await page.setViewportSize({width:390,height:844});
  for(const tab of ['服务任务','共担约定','收付核对','推进时间线']){
    await b(tab,pitch).click();
@@ -202,6 +208,17 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('保存到项目').waitFor({state:'detached'});
  const dayReply=await native('insight',{action:'ask',id:randomUUID(),text:today+' 有没有活？'});
  assert.match(dayReply.insight.summary,/你有 1 项已确认/);
+ assert.equal((await native('studioAction',{operation:'day',id:'2026-02-31'})).status,400);
+ assert.equal((await native('studioAction',{operation:'day',id:dayReply.insight.sources[0].id})).ok,true);
+ const evidence=(await native('insight',{action:'ask',id:randomUUID(),text:'本月要催哪些票？'})).insight;
+ assert.equal(evidence.sources[0].id,'evidence');
+ assert.equal((await native('studioAction',{operation:'proof',id:evidence.sources[0].month})).ok,true);
+ await tax.getByRole('button',{name:'催票清单',pressed:true}).waitFor();
+ const pitchReply=(await native('insight',{action:'ask',id:randomUUID(),text:'我方垫付多少？',context:{leadId:sample.id}})).insight;
+ assert.equal(pitchReply.sources[0].pitch,true);
+ assert.equal((await native('studioAction',{operation:'localPitch',id:pitchReply.sources[0].id})).ok,true);
+ await pitch.getByText('¥8,000').first().waitFor();
+ await b('关闭线索协作',pitch).click();
  const reply=await native('insight',{action:'ask',id:randomUUID(),text:'这单回款多少？',context:{projectId:'p-sample'}});
  assert.match(reply.insight.scope,/品牌更新/);
  assert.equal((await native('insight',{action:'ask',raw:[],id:randomUUID(),text:'今天'})).status,400);

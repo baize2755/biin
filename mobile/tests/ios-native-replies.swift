@@ -115,8 +115,12 @@ enum NativeReplyTests {
         let data = FileHandle.standardInput.readDataToEndOfFile()
         let pages = try JSONDecoder().decode([String: WorkspaceReply].self, from: data)
         let question = try JSONDecoder().decode(InsightResult.self, from: Data(
-            #"{"id":"turn","summary":"今天有 2 项安排。","choices":[{"label":"山野","text":"这个项目","projectId":"p1"}],"sources":[{"page":"network","label":"线索"}],"running":true}"#.utf8))
+            #"{"id":"turn","summary":"今天有 2 项安排。","choices":[{"label":"山野","text":"这个项目","projectId":"p1"}],"sources":[{"page":"network","label":"线索","id":"pitch-1","pitch":true},{"page":"tax","label":"催票清单","id":"evidence","month":"2026-12"},{"page":"calendar","label":"工作日历","id":"2026-12-02"}],"cards":[{"kind":"count","label":"已确认","detail":"今天","value":"2 项","tone":"ink"}],"running":true}"#.utf8))
         precondition(question.sources?.first?.destination == .networkPitches && question.choices?.first?.projectId == "p1")
+        precondition(question.cards?.first?.value == "2 项")
+        precondition(question.sources?.first?.target?.operation == "sharedPitch")
+        precondition(question.sources?[1].target?.key == "2026-12")
+        precondition(question.sources?.last?.target?.topic == .calendar)
         precondition(NativeSnapshots.key("insight", month: "", id: "turn") == nil)
         let snapshots = NativeSnapshots()
         snapshots.insights.keep([InsightTurn(id: "turn", query: "今天安排", result: question, hidden: false)])

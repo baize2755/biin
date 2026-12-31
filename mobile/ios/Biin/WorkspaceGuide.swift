@@ -285,12 +285,9 @@ private struct InsightConversation: View {
                     if let stamp = result.asOf, let at = parse(stamp) { Text("核对于 \(at.formatted())") }
                     if let shared = result.shared, !masked { Text(shared.joined(separator: "\n")) }
                     ForEach(result.sources ?? [], id: \.label) { item in
-                        if let destination = item.destination {
-                            Button(hide(item.label)) {
-                                stop()
-                                dismiss()
-                                client.open(destination)
-                            }.frame(minHeight: 40)
+                        if let destination = item.destination, !topic.rawValue.hasSuffix("Form") {
+                            Button(hide(item.label)) { openSource(item, destination: destination) }
+                                .frame(minHeight: 44).disabled(busy)
                         } else { Text(hide(item.label)) }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -341,6 +338,32 @@ private struct InsightConversation: View {
             Button(useCards ? "查看原文" : "查看卡片") {
                 if useCards { plain.insert(turn.id) } else { plain.remove(turn.id) }
             }.font(.footnote).frame(minHeight: 44).accessibilityIdentifier("insight-toggle-facts")
+        }
+    }
+
+    private func openSource(_ source: InsightResult.Source, destination: WorkspaceModule) {
+        guard !busy, client.available else { return }
+        guard let target = source.target else {
+            dismiss()
+            client.open(destination)
+            return
+        }
+        loading = true
+        issue = ""
+        work = Task {
+            defer { loading = false }
+            do {
+                let reply = try await client.request("studioAction", ["operation": target.operation, "id": target.key])
+                try Task.checkCancellation()
+                guard reply.ok else {
+                    issue = reply.error.isEmpty ? "请刷新工作台后重试。" : reply.error
+                    return
+                }
+                dismiss()
+                client.revealStudio(target.topic)
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
+            }
         }
     }
 

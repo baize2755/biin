@@ -335,18 +335,41 @@ final class NativeInsights {
                 String route=switch(link.optString("page")){
                     case "network" -> "network-pitches";
                     case "crm" -> "leads";
-                    case "calendar","projects","reports","tax","entries" -> link.optString("page");
+                    case "calendar","projects","reports","tax","entries","contracts" -> link.optString("page");
                     default -> "";
                 };
                 String caption="来源 · "+link.optString("label");
                 if(allowLinks&&!route.isEmpty())
-                    add(transcript,button(caption,()->{close.run(); host.shortcut(route);}),4);
+                    add(transcript,button(caption,()->openSource(link,route)),4);
                 else add(transcript,host.text(caption,13,host.muted,false),6);
             }
             if(!busy&&r.optBoolean("canAnalyze")&&!r.has("shared"))
                 add(transcript,button("进一步分析",()->ask(t.query,true,"")),8);
             if(!busy)suggestions(strings(r.optJSONArray("prompts")));
         }
+    }
+
+    private void openSource(JSONObject link, String route) {
+        if(!visible || !allowLinks || busy) return;
+        String key=link.optString("id"), operation="";
+        if(link.optBoolean("pitch") && ("leads".equals(route)||"network-pitches".equals(route)))
+            operation="leads".equals(route)?"localPitch":"sharedPitch";
+        else if("calendar".equals(route) && !key.isEmpty()) operation="day";
+        else if("tax".equals(route) && "evidence".equals(key)) {
+            operation="proof";
+            key=link.optString("month");
+        }
+        if(operation.isEmpty() || key.isEmpty()) { close.run();host.shortcut(route);return; }
+        Map<String,Object> args=new HashMap<>();
+        args.put("operation",operation);args.put("id",key);
+        busy=true;
+        api.send("studioAction",args,reply->{
+            if(!visible) return;
+            reset();
+            if(reply!=null && reply.optBoolean("ok")) { close.run();host.showProjectAction(); }
+            else if(reply!=null && reply.optInt("status")==401){close.run();host.signInAgain();}
+            else info.setText(reply==null?"请刷新工作台后重试。":reply.optString("error","请先完成当前表单。"));
+        });
     }
 
     private CheckBox check(String caption,boolean on){

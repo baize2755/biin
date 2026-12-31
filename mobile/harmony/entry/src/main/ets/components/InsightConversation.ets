@@ -265,7 +265,7 @@ export struct InsightConversation {
 
   private allowLink(page: string): boolean {
     return !this.topic.toLowerCase().includes('form') &&
-      ['tax', 'network', 'crm', 'calendar', 'projects', 'reports', 'entries'].includes(page);
+      ['tax', 'network', 'crm', 'calendar', 'projects', 'reports', 'entries', 'contracts'].includes(page);
   }
 
   private openSource(source: DataRecord): void {
@@ -273,15 +273,17 @@ export struct InsightConversation {
     if (!this.allowLink(page) || !this.valid(this.ticket)) {
       return;
     }
-    const screen = page === 'tax' ? 'pages/TaxReminders' : page === 'crm' ? 'pages/Leads' :
+    const pitch = source['pitch'] === true && (page === 'network' || page === 'crm');
+    const screen = pitch ? 'pages/Pitches' : page === 'tax' ? 'pages/TaxReminders' : page === 'crm' ? 'pages/Leads' :
       page === 'network' ? 'pages/Pitches' : 'pages/Workbench';
     const params: DataRecord = { section: page === 'crm' ? 'leads' : page };
-    if (page === 'network') {
-      params['audience'] = 'network';
+    if (page === 'network' || pitch) {
+      params['audience'] = page === 'network' ? 'network' : 'local';
       params['pitchId'] = text(source, 'id');
     }
     if (page === 'tax') {
       params['eventId'] = text(source, 'id');
+      params['month'] = text(source, 'month');
     }
     this.getUIContext().getRouter().pushUrl({ url: screen, params: params }).then((): void => {
       this.closePanel();

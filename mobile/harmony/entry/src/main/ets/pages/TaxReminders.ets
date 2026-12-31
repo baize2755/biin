@@ -48,7 +48,8 @@ struct TaxReminders {
     this.scope = app.scope;
     const params = this.getUIContext().getRouter().getParams() as DataRecord;
     this.requestedEvent = params ? text(params, 'eventId') : '';
-    this.refresh();
+    const month = params ? text(params, 'month') : '';
+    this.refresh(/^20\d\d-(0[1-9]|1[012])$/.test(month) ? month : '');
   }
 
   aboutToDisappear(): void {
@@ -189,6 +190,8 @@ struct TaxReminders {
     if (!this.requestedEvent) {
       return;
     }
+    if (this.requestedEvent === 'evidence') this.change(1);
+    if (this.requestedEvent === 'settings' && this.data['canConfigure'] === true) this.edit(true);
     const event = recordList(this.data['events']).find((row: DataRecord): boolean => text(row, 'id') === this.requestedEvent);
     if (event) {
       this.urgency = '';

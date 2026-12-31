@@ -1066,7 +1066,8 @@
       }
       case 'studioAction': {
         const {operation,id=''}=input;
-        const permitted={schedule:admin && has('project.read') && has('project.write'),lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch};
+        const permitted={schedule:admin && has('project.read') && has('project.write'),lead:has('sales.read'),timeline:has('sales.read'),review:canReview,pitch:canPitch,projectPitch:canPitch,
+          sharedPitch:canPitch,localPitch:canPitch,day:admin&&has('project.read'),proof:finance};
         if (!currentStudio) throw failure(409,'请先升级工作台。');
         if(typeof operation!=='string'||!Object.hasOwn(permitted,operation)||typeof id!=='string'||id.length>160||
            (!id&&operation!=='review')||Object.keys(input).some(k=>!['id','operation'].includes(k)))
@@ -1078,6 +1079,14 @@
           if(id&&['lead','timeline','pitch'].includes(operation)){
             const seen=(await call(signal,'crm')).leads?.some(l=>l.id===id);
             if(!seen)throw failure(404,'线索已变化，请刷新。');
+          }else if(operation==='day'){
+            if(!/^20\d\d-\d\d-\d\d$/.test(id)||!Number.isFinite(Date.parse(id))||new Date(id).toISOString().slice(0,10)!==id)
+              throw failure(400,'请先核对日历日期。');
+          }else if(operation==='proof'){
+            if(!/^20\d\d-(0[1-9]|1[012])$/.test(id))throw failure(400,'请先核对催票月份。');
+          }else if(operation==='localPitch'||operation==='sharedPitch'){
+            // The pitch detail endpoint checks actor and membership again on open.
+            if(!/^[A-Za-z0-9_-]+$/.test(id))throw failure(400,'请先刷新线索。');
           }else if(operation==='schedule'){
             const target = (await call(signal,'calendar/state')).events?.find(e => e.id===id && e.kind==='task');
             if(!target?.editable || !target.start) throw failure(409,'节点已变化，请先刷新日历。');

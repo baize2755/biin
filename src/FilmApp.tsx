@@ -144,7 +144,7 @@ export default function FilmApp(){
  }
  const logo=useBrandLogo(canLink);
  const addonRoute=useRef<Row|null>(null);
- const [studioSheet,showStudio]=useState<{review?:boolean;projectId?:string;leadId?:string}>();
+ const [studioSheet,showStudio]=useState<{review?:boolean;projectId?:string;leadId?:string;id?:string;network?:boolean}>();
  const [focusDay,focusCalendar]=useState<{day:string;event?:string}>();
  const [insightPitch,focusPitch]=useState(false);
  useEffect(()=>{if(page!=='calendar')focusCalendar(undefined);if(page!=='network')focusPitch(false)},[page]);
@@ -258,7 +258,16 @@ export default function FilmApp(){
    const project=records.find(row=>row.kind==='project'&&row.id===id);
    if(event.type==='biin-open-studio-action'){
     if(studioSheet||typeof id!=='string'||id.length>160)return;
-    if(operation==='schedule'){
+    if(operation==='day'){
+      if(!canLink||!seeProject||!/^20\d\d-\d\d-\d\d$/.test(id))return;
+      navigate('calendar');focusCalendar({day:id});
+    }else if(operation==='proof'){
+      if(!canPage('tax')||!/^20\d\d-(0[1-9]|1[012])$/.test(id))return;
+      navigate('tax');setMonth(id);openTax('evidence');
+    }else if(operation==='sharedPitch'||operation==='localPitch'){
+      if(!canLink||!writeFinance||!seeProject||!right('sales.approve')||!right('sales.read')||!id)return;
+      showStudio({id,network:operation==='sharedPitch'});
+    }else if(operation==='schedule'){
       if(!canLink||!seeProject||!right('project.write')||!id)return;
       navigate('calendar');focusCalendar({day:'',event:id});
     }else if(operation==='lead'||operation==='timeline'){
@@ -345,9 +354,15 @@ export default function FilmApp(){
  go={(source,period)=>{
    const {page:dest,id}=source;
    if(!allowedPages.includes(dest)){notify('当前账号无法打开此来源。');return}
-   if(period&&/^20\d\d-\d\d/.test(period)&&['entries','reports','tax'].includes(dest))setMonth(period.slice(0,7));
+   if(source.pitch&&id&&(dest==='crm'||dest==='network')){
+    showStudio({id,network:dest==='network'});
+    return;
+   }
+   const endMonth=source.month||period?.split(' 至 ').at(-1)?.slice(0,7);
+   if(endMonth&&/^20\d\d-(0[1-9]|1[012])$/.test(endMonth)&&['entries','reports','tax'].includes(dest))setMonth(endMonth);
    navigate(dest);
-   if(dest==='crm')setCrmStart({view:'leads'});
+   if(dest==='crm')setCrmStart({view:id==='opportunities'?'opportunities':'leads',
+       ...(source.timeline&&id?{timeline:true,targetLead:id}:{}),stamp:crypto.randomUUID()});
    if(dest==='network')focusPitch(true);
    if(dest==='calendar'&&/^20\d\d-\d\d-\d\d$/.test(id))focusCalendar({day:id});
    if(dest==='tax')openTax(id);

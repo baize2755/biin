@@ -383,6 +383,11 @@ export default function TaxReminderDesk(props:Props){
  const [editing,edit]=useState(false);
  const {save,busy,error,clear}=useSave(props);
  const configure=!!canConfigure&&!!mutate;
+ useEffect(()=>{
+   if(!props.targetId||editing)return;
+   if(props.targetId==='settings'&&configure)edit(true);
+   else select(props.targetId==='evidence'?'evidence':'schedule');
+ },[props.targetId,configure]);
  const ai=!!canAnalyze&&!!canConfigure&&profile.vatType!=='unknown'&&!!window.filmledger?.workspaceFetch;
  const urgent=events.filter(due).length;
  const count=available?evidence.rows.length:0;

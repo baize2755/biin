@@ -129,3 +129,128 @@ test('授权 · 撤权、停止与重新登录禁止读取进行中的内容',as
  const last=await ask();await run({...config,enabled:false,revision:1});assert.ok(signals[2].aborted);
  await assert.rejects(run({action:'read',id:last}),{status:404});
 });
+
+test('日期理解 · 年月、跨年、周末、中文日期、日区间、追问不丢失年份',async t=>{
+ const {ask}=await fixture(t);
+ const range=(q,a={})=>queryRange(q,today,a,'calendar');
+ assert.deepEqual(range('2026-12'),{from:'2026-12-01',to:'2026-12-31',period:'2026-12'});
+ assert.equal(range('十二月二十日').from,'2026-12-20');
+ assert.equal(range('下个星期三').from,'2026-12-09');
+ assert.equal(range('星期天').from,'2026-12-06');
+ assert.equal(range('本周末').from,'2026-12-05');
+ assert.equal(range('下个月5号').from,'2027-01-05');
+ assert.equal(range('12月1到3号').to,'2026-12-03');
+ assert.equal(range('2026-12-30至2027-01-02').to,'2027-01-02');
+ assert.equal(range('近7天').from,'2026-11-25');
+ assert.equal(range('上季度').to,'2026-09-30');
+ assert.throws(()=>range('2月3到2号'),/早于/);
+ const selected=await ask('2027年1月2号有活吗？');
+ assert.equal((await ask('那3号呢？',{prior:selected.context})).period,'2027-01-03');
+ const ambiguous=await ask('一月二号有没有活');
+ assert.equal(ambiguous.choices.length,2);
+ assert.equal((await ask(ambiguous.choices[0].text)).period,'2027-01-02');
+ await assert.rejects(ask('P20回款多少'),{status:404});
+ assert.equal((await ask('P202 12月2号有没有活')).period,'2026-12-02');
+});
+test('经营数字 · 原文、卡片与比较月份一致，区分月末余额、实收和净利',async t=>{
+ const {ask}=await fixture(t);
+ const res=await ask('本月比上月回款少了多少？');
+ assert.equal(res.period,'2026-12');
+ const diff=res.cards.find(c=>c.label==='客户实收变化');
+ assert.equal(diff.value,'¥-106,000.00');
+ assert.match(diff.detail,/2026-11/);
+ assert.equal(res.stats.对比期实收,10600000);
+ assert.equal((await ask('本月比上月利润变化？')).cards.at(-1).value,'¥-17,730.00');
+ const profit=await ask('11月赚了多少？');
+ assert.equal(profit.cards[0].label,'净利润');
+ assert.match(profit.summary,/17,730.00/);
+ assert.equal((await ask('那上月呢？',{prior:profit.context})).cards[0].label,'净利润');
+ assert.equal((await ask('11月营业收入')).cards[0].label,'确认收入');
+ assert.equal((await ask('本季度收入')).cards[0].value,'¥100,000.00');
+ assert.equal((await ask('今天的利润')).cards.length,0);
+ for(const q of ['11月应收','11月银行余额','11月应付','11月付款','11月毛利','本月比上月回款少了多少','这季度回了多少钱']){
+    const r=await ask(q);
+    assert.ok(r.cards.length>=3,q);
+    const raw=[r.summary,...r.lines].join(' ');
+    for(const c of r.cards)assert.ok(raw.includes(c.value),q+' 没有列出 '+c.label);
+ }
+});
+
+
+test('催票 · 对照凭证日期和销售合同的有效票，原文有依据，分析不带对方名称',async t=>{
+ const {ask,p,put,store}=await fixture(t);
+ const s=store.snapshot().records.find(r=>r.kind==='settings');
+ put({...s,taxReminders:{vatType:'general',vatCycle:'month',citCycle:'quarter',leadDays:7,pit:true,ad:false,stamp:false,dates:{},done:{}}});
+ const missing={kind:'entry',id:'missing',date:today,type:'vendor_bank',doc:'提前制作',amount:7100,merchant:'仅在本地显示的供应商',evidence:'待补'};
+ put(missing);put({...missing,id:'old',date:'2026-11-19'});
+ const res=await ask('本月要催哪些票？');
+ assert.equal(res.cards[0].value,'1 笔');
+ assert.equal(res.cards[1].value,'¥7,100.00');
+ assert.match(res.lines[0],/本地显示的供应商/);
+ assert.doesNotMatch(JSON.stringify(res.stats),/供应商|提前制作/);
+ assert.equal(res.sources[0].id,'evidence');
+ assert.equal(res.sources[0].month,'2026-12');
+ assert.match(res.notice,/往期/);
+ const c={kind:'contract',role:'乙方',id:'sale',projectId:p.id,name:'包装设计',status:'已签署',amount:20000};
+ put(c);put({...c,id:'draft',status:'草稿'});put({...c,id:'buyer',role:'甲方'});
+ const inv={kind:'contractEvent',date:today,contractId:c.id,id:'i1',eventType:'invoice',color:'蓝字',status:'有效',amount:12500};
+ put(inv);put({...inv,id:'i2',status:'作废'});put({...inv,id:'i3',color:'红字',amount:500});
+ const gap=await ask('有多少合同待开票？');
+ assert.equal(gap.cards[0].value,'¥8,000.00');
+ assert.equal(gap.cards[1].value,'1 份');
+ assert.match(gap.lines[0],/包装设计/);
+ assert.doesNotMatch(JSON.stringify(gap.stats),/包装/);
+});
+
+
+test('商务复盘 · 按上海结果日期计算中选率，分组不泄露客户或重复加总投入',async t=>{
+ const {ask,lead,store,p}=await fixture(t);
+ const c={id:'brand',name:'私有品牌客户'};
+ store.sqlite.prepare('INSERT INTO agency_crm_clients VALUES(?,?,?,?)').run(c.id,c.id,JSON.stringify(c),today);
+ function opp(id,stage,closedAt,l,project=null){
+   const data={title:id,stage,clientId:c.id,categoryId:'packaging',followUpDate:'2026-08-05',leadId:l,closedAt};
+   store.sqlite.prepare('INSERT INTO agency_crm_opportunities VALUES(?,?,?,?,?,?,?)').run(id,c.id,owner.id,stage,project,JSON.stringify(data),today);
+ }
+ opp('old','lost','2026-11-30T12:00:00Z','oldLead');
+ opp('lost','lost','2026-11-30T16:10:00Z',lead);
+ opp('won','won','2026-12-01T03:00:00Z','converted',p.id);
+ opp('open','proposal','','consider');
+ const rate=await ask('本月中标率？');
+ assert.equal(rate.cards[0].value,'50.0%');
+ assert.match(rate.lines[0],/私有品牌客户/);
+ assert.doesNotMatch(JSON.stringify(rate.stats),/私有/);
+ assert.equal((await ask('那上月呢？',{prior:rate.context})).cards[0].value,'0.0%');
+ const readPitch=async args=>{
+   assert.equal(args.audience,'local');assert.equal(args.kind,'list');
+   return {items:[{id:'p-shared',code:'local',owner:'local',partner:true,source:lead,mine:{share:600000,service:200000}}]};
+ };
+ const res=await ask('本月按业务类型复盘未中选投入',{readPitch});
+ assert.match(res.lines[0],/包装设计/);
+ assert.deepEqual(res.cards.map(x=>x.value),['50.0%','¥6,000.00','¥106,000.00']);
+ assert.doesNotMatch(JSON.stringify(res.stats),/包装|私有/);
+ const personal=await ask('这周要交哪几份方案，各投了多少钱？',{readPitch});
+ assert.equal(personal.cards[0].value,'¥6,000.00');
+ assert.doesNotMatch(JSON.stringify(personal.stats),/客户名/);
+ const actor={source:'local',id:'other',permissions:['sales.read']};
+ assert.equal((await ask('中选率',{actor})).cards[0].value,'样本不足');
+ await assert.rejects(ask('按客户复盘未中选投入',{actor,readPitch}),{status:403});
+ await assert.rejects(ask('线索进展',{context:{leadId:lead},actor}),{status:404});
+});
+test('投标试算 · 最多可再承诺的金额与合伙人承担分列，不写账也不外发假设值',async t=>{
+ const {ask,store}=await fixture(t);
+ const shares=[{code:'me',bps:6000},{code:'b',bps:1000},{code:'d',bps:3000}];
+ const reel={state:'active',budgetCents:1000000,shares,amounts:[480000,80000,240000],spent:800000,reserved:800000};
+ const item={id:'source',code:'me',title:'提案',updated:'2026-12-01T03:12:12Z',partner:true,stage:'waiting',rounds:[reel],
+    estimated:70000,spent:800000,reserved:800000,remaining:200000,display:{headings:[]},
+    mine:{share:480000,paid:0,due:480000,sent:0,received:0}};
+ const context={pitch:{id:'source',audience:'network'}};
+ const readPitch=async x=>{assert.equal(x.kind,'detail');return {item}};
+ const before=store.revision();
+ const res=await ask('报价10万，执行成本6万，再做2000元样片，还有多少预算？',{context,readPitch});
+ assert.deepEqual(res.cards.map(x=>x.value),['¥30,000.00','¥32,000.00','¥2,000.00','¥0.00','¥1,200.00']);
+ assert.equal(res.stats,undefined);
+ const high=await ask('再花3000块会超预算吗',{prior:res.context,readPitch});
+ assert.equal(high.cards.at(-1).tone,'attention');
+ assert.equal(high.cards.at(-1).value,'¥1,000.00');
+ assert.equal(store.revision(),before);
+});

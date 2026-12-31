@@ -207,12 +207,25 @@ struct InsightResult: Decodable, Sendable {
     var cards: [Card]?
     struct Source: Decodable, Sendable {
         let page, label: String
-        let id: String?
+        let id, month: String?
+        let pitch: Bool?
+        var target: (operation: String, key: String, topic: GuideTopic)? {
+            if let id, !id.isEmpty {
+                if page == "calendar" { return ("day", id, .calendar) }
+                if pitch == true && (page == "crm" || page == "network") {
+                    return (page == "crm" ? "localPitch" : "sharedPitch", id, page == "crm" ? .leads : .network)
+                }
+                if page == "tax", id == "evidence", let month, !month.isEmpty {
+                    return ("proof", month, .tax)
+                }
+            }
+            return nil
+        }
         var destination: WorkspaceModule? {
             switch page {
             case "network": .networkPitches
             case "crm": .leads
-            case "calendar", "projects", "entries", "tax", "reports": WorkspaceModule(rawValue: page)
+            case "calendar", "projects", "entries", "tax", "reports", "contracts": WorkspaceModule(rawValue: page)
             default: nil
             }
         }

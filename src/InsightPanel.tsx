@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type ReactNode,type MutableRefObject} from 'react';
 import {ArrowUp,ArrowUpRight,ArrowLeft,ChevronDown,Settings2,Square,Trash2,X,BookOpen,ShieldCheck,CalendarDays,WalletCards,ListChecks,AlignLeft,PanelsTopLeft} from 'lucide-react';
 
-export type Source={page:string;label:string;id:string};
+export type Source={page:string;label:string;id:string;pitch?:boolean;timeline?:boolean;month?:string};
 type Choice={projectId?:string;label:string;text:string};
 export type Scope={page:string;projectId?:string;leadId?:string;pitch?:{audience:string;id:string}};
 type InsightCard={kind:'date'|'amount'|'count';label:string;value:string;detail:string;tone:'ink'|'attention'};
@@ -113,7 +113,7 @@ export type Thread={turns:Turn[];at:number};
 const hints=(scope:Scope)=>scope.pitch||scope.leadId?['我方承担多少？','我方垫付了多少？','我方服务费多少？']:
  scope.projectId?['这个项目的进度？','这单还有多少钱没回来？','本周排期？']:
  scope.page==='tax'?['本月税务还要核对什么？','本月要催哪些票？']:
- scope.page==='crm'?['这周跟进哪些线索？','商机中选率？']:['明天我有活吗？','本月回款多少？','线索进展怎么样？'];
+ scope.page==='crm'?['这周跟进哪些线索？','按客户看中选率','按业务类型看中选率']:['明天我有活吗？','本月回款多少？','线索进展怎么样？'];
 
 export function InsightPanel({cache,scope,scopeLabel,account,go,children}:{
  cache:MutableRefObject<Thread>;scope:Scope;scopeLabel:string;account:string;go?:(source:Source,period?:string)=>void;children:ReactNode
