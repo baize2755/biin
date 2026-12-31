@@ -188,9 +188,8 @@ export function TaxReminderSettings(props:Access){
  </section>;
 }
 
-function EventRow({item,profile,busy,save,focused}:{item:Item;profile:Profile;busy:boolean;save?:Save;focused:boolean}){
- const [expanded,toggle]=useState(focused);
- const [date,change]=useState(focused?(profile.dates[item.id]||item.dueDate):'');
+function EventRow({item,profile,busy,save,focused,expanded,toggle}:{item:Item;profile:Profile;busy:boolean;save?:Save;focused:boolean;expanded:boolean;toggle:(flag:boolean)=>void}){
+ const [date,change]=useState(profile.dates[item.id]||item.dueDate);
  const row=useRef<HTMLElement>(null);
  useEffect(()=>{
   if(!focused)return;
@@ -214,25 +213,25 @@ function EventRow({item,profile,busy,save,focused}:{item:Item;profile:Profile;bu
   }
   if(await save({...profile,dates,done},reason+' · '+item.title+' '+item.period))toggle(false);
  }
- return <article className="tr29-row" ref={row}>
+ return <article className="tr29-row tr65-event" data-priority={tone(item)} data-active={expanded} ref={row}>
   <div>
    <div className="tr29-inline"><strong>{item.title}</strong><span className="tr29-flag" data-tone={tone(item)}>{relative(item)}</span></div>
    <small className="tr29-deadline">
-    <time dateTime={item.dueDate}>{item.dueDate}</time><span>{item.source}</span><span>所属期 {item.period}</span>
+    <time dateTime={item.dueDate}>{item.dueDate}</time><span>{item.source.startsWith("内部")?"内部核对":item.source}</span><span>所属期 {item.period}</span>
    </small>
   </div>
-  <button type="button" aria-label={(expanded?'收起':'查看')+item.title+' '+item.period} aria-expanded={expanded} disabled={busy} onClick={()=>{change(manual||item.dueDate);toggle(!expanded)}}>
+  <button type="button" aria-label={(expanded?'收起':'查看')+item.title+' '+item.period} aria-expanded={expanded} disabled={busy} onClick={()=>toggle(!expanded)}>
    {expanded?'收起':'查看'}{expanded?<ChevronDown size={15}/>:<ChevronRight size={15}/>}
   </button>
   {expanded&&<div className="tr29-wide tr29-highlight">
    <p>{item.detail}</p>
    {item.done&&<p className="tr29-note"><Check size={14}/> {profile.done[item.id]} 已在工作台登记完成，请以实际回执为准。</p>}
    {save&&<>
-    {!item.done&&<form className="tr29-inline tr29-note" onSubmit={e=>{e.preventDefault();void update('date')}}>
+    {!item.done&&<details className="tr65-reschedule"><summary>调整日期 · {item.source}</summary><form className="tr29-inline tr29-note" onSubmit={e=>{e.preventDefault();void update('date')}}>
      <label>{item.source.startsWith('内部催票节点')?'调整内部日期':'税务机关核定期限'}<input type="date" min="2000-01-01" max="2099-12-31" value={date} required disabled={busy} onChange={e=>change(e.target.value)}/></label>
      <button type="submit" className="tr29-light" disabled={busy||!date||date===manual}>保存期限</button>
      {manual&&<button type="button" disabled={busy} onClick={()=>void update('reset')}>恢复参考日期</button>}
-    </form>}
+    </form></details>}
     <div className="tr29-between tr29-note">
      <small>实际办结后再登记。此操作仅更新工作台提醒。</small>
      <button type="button" className={item.done?'tr29-light':'tr29-primary'} disabled={busy} onClick={()=>void update('done')}>
@@ -245,22 +244,32 @@ function EventRow({item,profile,busy,save,focused}:{item:Item;profile:Profile;bu
 }
 function Schedule({today,events,profile,busy,save,targetId}:{targetId?:string;today:string;events:Item[];profile:Profile;busy:boolean;save?:Save}){
  const [completed,history]=useState(()=>!!events.find(e=>e.id===targetId)?.done);
- const rows=events.filter(item=>item.done===completed);
+ const [selected,select]=useState(targetId||'');
+ const [filter,choose]=useState('all');
+ const rows=events.filter(item=>item.done===completed&&(completed||filter==='all'||(filter==='late'?item.days<0:filter==='today'?item.days===0:item.days>0&&item.days<=7)));
  const [limit,setLimit]=useState(()=>Math.max(4,rows.findIndex(e=>e.id===targetId)+1));
- const count=events.length-rows.length;
+ const count=events.filter(item=>item.done!==completed).length;
+ const queue=events.filter(item=>!item.done);
+ const items=[['late','已过期',queue.filter(item=>item.days<0).length],['today','今天到期',queue.filter(item=>item.days===0).length],['week','未来 7 天',queue.filter(item=>item.days>0&&item.days<=7).length]] as const;
+ useEffect(()=>{if(targetId){choose('all');select(targetId);history(!!events.find(e=>e.id===targetId)?.done)}},[targetId]);
  const upcoming=rows.findIndex(item=>item.days>=0);
  if(profile.vatType==='unknown')return null;
  return <>
-  <div className="tr29-between">
-   <p>{completed?'已登记的事项仅供工作台核对。':'今天 '+today+' · 日程不随账月切换。参考期限请按主管税务机关通知核实。'}</p>
-   {(completed||count>0)&&<button type="button" disabled={busy} onClick={()=>{history(!completed);setLimit(4)}}>
+  {!completed&&<div className="tr65-strip" role="group" aria-label="按时间筛选">{items.map(([key,title,total])=>
+   <button type="button" key={key} data-period={key} disabled={busy} aria-pressed={filter===key} onClick={()=>{choose(filter===key?'all':key);select('');setLimit(4)}}>
+    <span>{title}</span><b>{total}</b>
+   </button>)}</div>}
+  <div className="tr29-between tr65-context">
+   <p>{completed?'已登记的事项仅供工作台核对。':today+' · 按日历日排列，申报期限以主管税务机关通知为准。'}</p>
+   {filter!=='all'&&!completed&&<button type="button" disabled={busy} onClick={()=>{choose('all');setLimit(4)}}>全部日程</button>}
+   {(completed||count>0)&&<button type="button" disabled={busy} onClick={()=>{history(!completed);select('');choose('all');setLimit(4)}}>
     {completed?'查看待办':'已登记'} {count}
    </button>}
   </div>
   <div className="tr29-note">
    {!completed&&upcoming>=limit&&<p className="tr29-empty">下个节点 {rows[upcoming].dueDate} · {rows[upcoming].title}</p>}
-   {rows.slice(0,limit).map(item=><EventRow focused={item.id===targetId} key={item.id} item={item} profile={profile} busy={busy} save={save}/>)}
-   {!rows.length&&<p className="tr29-empty">{completed?'暂无已登记事项。':'当前未列出待办，请核对纳税身份和税费种认定。'}</p>}
+   {rows.slice(0,limit).map(item=><EventRow expanded={selected===item.id} toggle={v=>select(v?item.id:'')} focused={item.id===targetId} key={item.id} item={item} profile={profile} busy={busy} save={save}/>)}
+   {!rows.length&&<p className="tr29-empty">{completed?'暂无已登记事项。':filter!=='all'?'这段时间没有待办。':'当前未列出待办，请核对纳税身份和税费种认定。'}</p>}
    {rows.length>limit&&<button type="button" onClick={()=>setLimit(n=>n+8)}>更多日程 · 还有 {rows.length-limit} 项<ChevronDown size={15}/></button>}
   </div>
  </>;

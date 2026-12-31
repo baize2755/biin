@@ -21,7 +21,10 @@ test('中台自身升级 · 主管理员上传、确认、恢复和窄屏', {tim
  const item={name:'BIIN 示例',group:'ota',types:['bup']};
  const json={
   state:{now:'2026-06-15T04:00:00Z',members:[],orders:[]},
-  'releases/list':{fingerprint:'0'.repeat(64),platforms:{workspace:item},items:[]}
+  'releases/list':{fingerprint:'0'.repeat(64),platforms:{workspace:item},items:Array.from({length:10},(_,i)=>({
+    id:'sample'+i,name:'biin.bup',platform:'workspace',size:12345678,at:'2026-06-15T04:00:00Z',
+    notes:'工作台演示说明',version:'3.6.'+(10-i),withdrawn:i===8,sha256:'1'.repeat(64)
+   }))}
  };
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',async route=>{
@@ -62,7 +65,19 @@ test('中台自身升级 · 主管理员上传、确认、恢复和窄屏', {tim
  await button('版本发布').click();
  const draft=page.locator('.brp-form [name=notes]');
  await draft.fill('未提交的工作台发布说明');
+ const history=page.locator('.brp-history article');
+ assert.equal(await history.count(),4);
  await shot('releases');
+ await button('下一页').click();
+ assert.match(await history.first().innerText(),/3\.6\.6/);
+ await button('下一页').click();
+ assert.equal(await history.count(),2);
+ assert.ok(await button('下一页').isDisabled());
+ await page.locator('[data-history]').selectOption('withdrawn');
+ assert.equal(await history.count(),1);
+ assert.equal(await history.getByText('撤回发布').count(),0);
+ await page.locator('[data-history]').selectOption('all');
+ assert.equal(await draft.inputValue(),'未提交的工作台发布说明');
  assert.equal(reads,0);
  const open=button('中台自身升级'),panel=page.locator('dialog.brp-hub[open]');
  const refresh=button('刷新状态'),picker=panel.locator('input[type=file]');
