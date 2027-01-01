@@ -11,7 +11,7 @@ permissions:
 jobs:
   release-resources:
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -101,6 +101,7 @@ jobs:
         run: |
           if test -d "$RUNNER_TEMP/Intake.xcresult"; then
             xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Intake.xcresult" --output-path "$RUNNER_TEMP/shots"
+            find "$RUNNER_TEMP/shots" -type f ! -name '*.png' ! -name '*.txt' ! -name '*.json' -delete
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

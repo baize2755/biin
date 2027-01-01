@@ -1216,6 +1216,13 @@
       const s=await call(signal,'leads/status');
       return {intake:{intakeVersion:s.intakeVersion||1,aiReady:s.aiReady===true}};
     }
+    if(input.action==='documentText'){
+      if(!uuid.test(input.id))throw invalid();
+      const form=new FormData();
+      form.append('id',input.id);
+      const data=await call(signal,'leads/read-text',form);
+      return {text:data.text+(data.truncated?'\n（仅显示前 48,000 字）':'')};
+    }
     if(input.action==='preview') {
       const {id,offset,size}=input;
       if(!uuid.test(id)||!Number.isSafeInteger(offset)||!Number.isSafeInteger(size)||
@@ -1374,6 +1381,7 @@
           ...(Array.isArray(brief?.agenda) ? { agenda: calendar({ events: brief.agenda }, false).items } : {}),
           projects: brief?.projects?.map(p => row({id:p.id, kind:'project',
             title:p.name, subtitle:p.code, status:p.status})),
+          categories:crm?.categories||[], canIntake:!!crm&&admin&&has('sales.write'),
           canWrite: has('sales.write') && crm?.permissions?.includes('sales.write') === true &&
             Number.isSafeInteger(crm?.revision), revision: crm?.revision ?? 0 };
         if (!data) {

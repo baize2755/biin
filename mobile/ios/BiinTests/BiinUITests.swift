@@ -101,7 +101,9 @@ final class BiinUITests: XCTestCase {
         text.typeText("Brief 24000")
         let read = app.buttons["lead-material-recognize"]
         show(read)
+        XCTAssertTrue(read.isEnabled)
         read.tap()
+        capture("02-Review")
         let match = app.buttons["lead-append-match"]
         show(match)
         capture("02-Match")
