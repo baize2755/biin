@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "a4117061c97094509b7df1a7849561d78c206fb6",
+  "sourceCommit": "38a3f7ffeaeb7c2e278d1cb227b836059d39d246",
   "sourceTrees": {
-    "mobile/android": "1be100761da9de0528277081e5d2521734d5eb6a",
-    "mobile/shared": "e09acc47bf6a5c3ce3fd7a8951a096ec3e5cc0cb"
+    "mobile/android": "f8dfb5a42cbc8fa6d7a4f95c43efe8627b73387f",
+    "mobile/shared": "4aefde693c99e15b92f345266ec78d627a1a6bb3"
   },
   "artifacts": [
     {
       "platform": "android",
       "variant": "release",
       "applicationId": "com.biin.workspace.android",
-      "versionName": "0.4.6",
-      "versionCode": 406,
+      "versionName": "0.4.7",
+      "versionCode": 407,
       "minSdk": 26,
       "targetSdk": 35,
-      "path": "dist/mobile/android/BIIN-Android-0.4.6-406.apk",
-      "size": 542923,
-      "sha256": "1590e2c69ff661fac169d6204dfe6de5383b9854df47e2a7c6d02023520c4f0c",
+      "path": "dist/mobile/android/BIIN-Android-0.4.7-407.apk",
+      "size": 624899,
+      "sha256": "f2de78395061e34f577345ad9d84687665fa701cde438372ef95695c5524eaba",
       "signed": true,
       "signingCertificateSha256": "1af5aadea46fe343a4e073a683816a383238640f7961545fc24ffb40fc2b3c11",
       "signingSchemes": [
