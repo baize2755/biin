@@ -41,6 +41,8 @@ final class SyntheticWebView extends WebView {
     private final java.util.Map<String, Request> pending = new java.util.HashMap<>();
     boolean holdIdentity;
     int identityCalls;
+    int contractBytes, contractParts;
+    String contractRequest;
     private JSONObject failure;
 
     SyntheticWebView(MainActivity app) throws Exception {
@@ -86,7 +88,10 @@ final class SyntheticWebView extends WebView {
         String encoded = args.substring(start + PAYLOAD.length(), args.length() - 2);
         payload = new JSONObject(new JSONArray("[" + encoded + "]").getString(0));
         assertTrue(pending.put(lastId,new Request(action,payload))==null);
-        if (List.of("createLead", "createEvent", "markTax", "taxCalendar", "joinNetwork").contains(action)
+        if (List.of("leadChange", "createLead", "createEvent", "changeEvent", "scheduleEvent", "taskCompletion", "saveTask", "saveProject", "markTax", "taxCalendar", "joinNetwork").contains(action)
+                || action.equals("contractReview") && List.of("confirm","start","stop").contains(payload.optString("action"))
+                || action.equals("networkAction") && payload.optBoolean("confirmed")
+                || action.equals("pitches") && !List.of("list", "sources", "detail").contains(payload.optString("kind"))
                 || action.equals("billing") && !payload.optString("action").equals("status")
                 || action.equals("enroll") && !List.of("catalog", "support").contains(payload.optString("action"))) {
             mutations.add(action);
@@ -110,7 +115,12 @@ final class SyntheticWebView extends WebView {
         String key = action.equals("weather") && payload.length() == 0 ? "cities" : action;
         JSONObject response;
         if (failure != null) response = failure;
-        else if (key.equals("studioAction") || key.equals("projectAction") || key.equals("contactReport")) response = new JSONObject().put("ok", true);
+        else if (key.equals("projectForm") && payload.optString("id").isEmpty()) response = fixture.getJSONObject("newProject");
+        else if (key.equals("saveProject")) response = new JSONObject().put("ok",true).put("projectId","mock-p1");
+        else if (key.equals("companyDossier")) response = new JSONObject().put("ok", true)
+                .put("raw", new JSONObject().put("name", "云岚文化").put("allow", true).put("via", "hub")
+                        .put("cost", "12 点 / 次").put("history", new JSONArray()));
+        else if (key.equals("changeEvent") || key.equals("scheduleEvent") || key.equals("taskCompletion") || key.equals("saveTask") || key.equals("studioAction") || key.equals("projectAction") || key.equals("contactReport")) response = new JSONObject().put("ok", true);
         else if (key.equals("insight")) {
             String op = payload.getString("action");
             JSONObject value = new JSONObject();
@@ -144,6 +154,18 @@ final class SyntheticWebView extends WebView {
         if (source.contains("return 'ledger'")) return JSONObject.quote("ledger");
         if (source.contains("Boolean(window.BiinMobile")) return "true";
         if (source.contains("biinSaveBlob")) return "null"; // Export channel initialization.
+        String marker = "window.BiinMobile.contractPart(";
+        if (source.contains(marker)) {
+            assertTrue(source.startsWith("location.origin==="));
+            JSONArray parts = new JSONArray("[" + source.substring(source.indexOf(marker)+marker.length(),source.length()-1)+"]");
+            if (contractRequest == null) contractRequest = parts.getString(0);
+            assertTrue(contractRequest.equals(parts.getString(0)));
+            assertTrue(parts.getInt(1) == contractBytes);
+            assertTrue(parts.getString(2).length() <= 131072);
+            contractBytes += parts.getString(2).length();
+            contractParts++;
+            return "1";
+        }
         if (source.contains(REQUEST)) {
             request(source);
             return "1";

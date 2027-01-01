@@ -123,7 +123,7 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    throw e;
   }
  }
- const cashier=createWechatCashier({config,origin,checkout,available,read,gateway,get,run,observeWx});
+ const cashier=createWechatCashier({config,origin,checkout,available,read,gateway,get,run,observeWx,checking:id=>recovering.has(id)});
  // Guard prepay and lookup across interactive requests and notification workers.
  // The original merchant, app and price are immutable, including after rotation.
  const starting=new Set(),recovering=new Set();
@@ -134,27 +134,33 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   if(!canRetire(id))fail('原订单有付款或退款记录待核对，请联系运营方，勿重复支付。 [WX-REVIEW]',424);
  }
  async function startPayment(order,credentials){
-  if(order.channel!=='wechat')return gateway.createPayment(order,read(credentials));
+  if(stores.includes(order.channel))return gateway.createPayment(order,read(credentials));
   if(busy(order.id))fail('正在核对原订单，请稍后刷新。',409);
   starting.add(order.id);
   try{
    return order.wechatH5?cashier.open(order):await observeWx(order,'prepay',()=>gateway.createPayment(order,read(credentials)));
   }finally{starting.delete(order.id)}
  }
- async function checkPayment(order,credentials,proof){
-  if(order.channel!=='wechat')return gateway.verifyPayment(order,read(credentials),proof);
+ async function checkPayment(order,credentials,proof,cancel){
+  if(stores.includes(order.channel))return gateway.verifyPayment(order,read(credentials),proof);
   const id=order.id;
   if(busy(id))return {paid:false};
   recovering.add(id);
   try{
-   if(order.wechatH5&&!order.wechatStarted)return {paid:false,closed:order.expiresAt<=Date.now()};
+   // Only this authenticated command may ask a gateway to close before expiry.
+   // The proof is user-supplied and can never carry cancellation authority.
+   const canClose=()=>{
+    cancel?.ensure();
+    return (!!cancel||order.expiresAt<=Date.now())&&canRetire(id);
+   };
+   if(order.wechatH5&&!order.wechatStarted)return {paid:false,closed:canClose()};
    const original=read(credentials);
-   const query=cfg=>observeWx(order,'query',()=>gateway.verifyPayment(order,cfg,{},()=>order.expiresAt<=Date.now()&&canRetire(id)));
+   const query=cfg=>observeWx(order,'query',()=>gateway.verifyPayment(order,cfg,{},canClose,!!cancel));
    try{return await query(original)}
    catch(error){
     // A corrected key must not strand a historical order. Only re-query on
     // credential errors, only with the very same app and merchant. Never replay prepay.
-    if(!production||error.status!==424||!/\[WX-(SIGN|KEY)\]$/.test(error.message))throw error;
+    if(order.channel!=='wechat'||!production||error.status!==424||!/\[WX-(SIGN|KEY)\]$/.test(error.message))throw error;
     const enabled=get("SELECT sealed FROM by_channel WHERE channel='wechat' AND enabled=1");
     if(!enabled?.sealed)throw error;
     const current=read(enabled.sealed);
@@ -332,9 +338,32 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   if(!data.order.wechatH5)run('UPDATE by_checkout SET metadata=? WHERE id=?',JSON.stringify({...data.order,appAccountToken,developerPayload}),data.order.id);
   return {order:{...exposed(checkout(data.order.id)),payload}};
  }
- async function verify(pub,body,expected){
+ async function cancelOrder(body,user,ensure){
+  ensure();
+  if(body.confirmed!==true)fail('请先核对并确认取消订单。');
+  const row=checkout(str(body.orderId,'订单号',32));
+  if(!row)fail('订单不存在。',404);
+  const request={action:'cancel',orderId:row.id,confirmed:true,platform:JSON.parse(row.metadata).platform};
+  const credit=get('SELECT code FROM by_credit WHERE id=?',row.id);
+  const actor='ops:'+user;
+  if(!credit)return verify(row.pub,request,undefined,{actor,ensure});
+  const stillMember=()=>{
+   ensure();
+   if(active(row.pub)!==credit.code||get('SELECT suspended FROM by_permissions WHERE code=?',credit.code)?.suspended)
+    fail('请核对原充值工作室状态。',403);
+  };
+  return billing.serve(credit.code,{...request,expectedCode:credit.code},stillMember,actor);
+ }
+ async function verify(pub,body,expected,cancel){
   const old=checkout(str(body.orderId,'订单号',32));
   if(!old||old.pub!==pub||get('SELECT 1 FROM by_credit WHERE id=?',old.id))fail('订单不存在。',404);
+  if(cancel){
+   if(body.confirmed!==true)fail('请先核对并确认取消订单。');
+   if(!['wechat','alipay'].includes(old.channel))fail('请在原应用商店核对购买记录。',409);
+   if(JSON.parse(old.metadata).platform!==body.platform)fail('请使用原支付平台核对订单。',409);
+   if(old.status==='closed')return {paid:false,closed:true};
+   if(old.status==='ordered')assertRetirable(old.id);
+  }
   if(old.status==='paid')return {paid:true};
   if(old.status==='closed'&&!find(pub)?.order_id)return {paid:false,closed:true};
   if(old.status!=='ordered'||find(pub)?.order_id!==old.id)fail('订单已结束。',409);
@@ -342,15 +371,16 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   if(order.platform!==body.platform)fail('请使用原支付平台核对订单。',409);
   if(order.channel==='apple'&&(typeof proof.transactionId!=='string'||!/^\d{1,32}$/.test(proof.transactionId)))fail('请从 App Store 恢复购买。');
   if(order.channel==='huawei')for(const k of ['purchaseOrderId','purchaseToken'])str(proof[k],'华为购买凭据',256);
-  const result=await checkPayment(order,old.credentials,proof);
+  const result=await checkPayment(order,old.credentials,proof,cancel);
   return commit(()=>{
+   cancel?.ensure();
    const latest=checkout(old.id);
    if(latest.status==='paid')return {paid:true};
    if(latest.status!=='ordered'||find(pub)?.order_id!==old.id)fail('订单已变更，请刷新。',409);
    if(result.paid!==true){
     if(result.closed===true&&!stores.includes(old.channel)){
-     if(old.channel==='wechat')assertRetirable(old.id);
-     audit('enroll','checkout.closed',{id:old.id,channel:old.channel});
+     assertRetirable(old.id);
+     audit(cancel?.actor||'enroll',cancel?'admission.cancelled':'checkout.closed',{id:old.id,channel:old.channel});
      run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",old.id);
      run("UPDATE by_enrollment SET status='approved',order_id=NULL,created=? WHERE pub=?",Date.now(),pub);
     }
@@ -388,6 +418,7 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    run("UPDATE by_enrollment SET status='joined',code=? WHERE pub=?",code,pub);
    return snapshot(code);
   });
+  if(action==='cancel')return verify(pub,body,undefined,{actor:'enroll',ensure:()=>{}});
   if(action==='verify')return verify(pub,body);
   if(action==='order')return order(pub,body);
   if(action==='withdraw'){
@@ -409,5 +440,5 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   }
   fail('当前未开放自动识别，请手动填写。',409);
  }
- return {serve,admin,billing,cashier,experience:createExperience(config,trialRules),end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
+ return {serve,admin,cancelOrder,billing,cashier,experience:createExperience(config,trialRules),end,mode:()=>config().mode,handleNotification:notices.handleNotification,close:()=>{clearInterval(timer);notices.close()}};
 }

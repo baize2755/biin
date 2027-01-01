@@ -277,12 +277,13 @@
   // cookies nor complete ledger records cross the WebKit / WebView boundary.
   const requests = new Map();
   const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
-  const writes = new Set(['createLead', 'createEvent', 'markTax', 'taxCalendar']);
+  const writes = new Set(['createLead', 'leadChange', 'createEvent', 'changeEvent', 'scheduleEvent', 'taskCompletion', 'saveTask', 'saveProject', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { insight:'经营问答', studioAction:'工作台', billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { contractReview:'审查来稿合同', companyDossier:'信息报告', networkAction:'协作网络', leadDetail:'线索详情', pitches:'线索协作', pitchMembers:'选择伙伴', insight:'经营问答', studioAction:'工作台', billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
-    reimbursements: '项目报销', drive: '工作云盘', project: '项目详情' };
+    reimbursements: '项目报销', drive: '工作云盘', project: '项目详情', lifecycle: '全周期管理',
+    projectForm:'项目资料', projectContracts:'关联合同' };
   let documentActor, projectOpening = false;
 
   function failure(status, message) {
@@ -355,11 +356,7 @@
   }
 
   // Pages of a ledger must describe one revision, including for scoped staff.
-  async function ledger(signal, action, month) {
-    const kind = ledgerKinds[action];
-    const records = [];
-    const names = new Map();
-    const signed = new Map();
+  async function scanLedger(signal, visit) {
     let cursor = '', revision;
     do {
       const page = await call(signal, 'data' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
@@ -367,20 +364,32 @@
         throw failure(409, '账套已更新，请刷新后查看。');
       }
       revision = page.revision;
-      for (const record of page.records) {
-        if (record.kind === 'contact' || record.kind === 'project') names.set(record.id, record.name);
-        if (kind === 'contract' && record.kind === 'contractEvent' && record.eventType === 'signed') {
-          const previewIds = covers(record);
-          const date = record.createdAt || record.date || '';
-          if (previewIds.length && (!signed.has(record.contractId) || signed.get(record.contractId).date < date)) {
-            signed.set(record.contractId, { date, previewIds });
-          }
-        }
-        if (record.kind === kind && (kind !== 'entry' || record.date?.slice(0, 7) === month)) records.push(record);
-      }
+      for (const record of page.records) visit(record);
       if (page.next && page.next === cursor) throw failure(409, '分页位置已变化，请刷新。');
       cursor = page.next;
     } while (cursor);
+    return revision;
+  }
+
+  async function ledger(signal, action, month, projectId) {
+    const kind = ledgerKinds[action];
+    const records = [];
+    const names = new Map();
+    const signed = new Map();
+    let projectTitle;
+    const revision = await scanLedger(signal, record => {
+      if (projectId && record.kind === 'project' && record.id === projectId) projectTitle = record.name;
+      if (record.kind === 'contact' || record.kind === 'project') names.set(record.id, record.name);
+      if (kind === 'contract' && record.kind === 'contractEvent' && record.eventType === 'signed') {
+        const previewIds = covers(record);
+        const date = record.createdAt || record.date || '';
+        if (previewIds.length && (!signed.has(record.contractId) || signed.get(record.contractId).date < date)) {
+          signed.set(record.contractId, { date, previewIds });
+        }
+      }
+      if (record.kind === kind && (!projectId || record.projectId === projectId) && (kind !== 'entry' || record.date?.slice(0, 7) === month)) records.push(record);
+    });
+    if (projectId && !projectTitle) throw failure(404, '未找到这个项目，请返回项目列表刷新。');
 
     const items = records.map(record => {
       const project = names.get(record.projectId);
@@ -418,7 +427,52 @@
     });
     if (['entry', 'contract', 'projectReimbursement'].includes(kind)) items.sort(byDate);
     else items.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'));
-    return { items, revision, subtitle: kind === 'entry' ? month : '' };
+    return { items, revision, subtitle: kind === 'entry' ? month : '', ...(projectId && {title:projectTitle}) };
+  }
+
+  // Only the editable projection crosses the native bridge. On save, re-read the complete
+  // record at the original revision so status, attachments and other workbench fields survive.
+  async function projectForm(signal, input, save) {
+    const {id, requestId} = input;
+    if (typeof id !== 'string' || id.length > 256 ||
+        (save && (typeof requestId !== 'string' || !uuid.test(requestId)))) throw failure(400, '请重新打开项目。');
+    const contacts = [];
+    let original, rate = '6', duplicate = false;
+    const revision = await scanLedger(signal, record => {
+      if (id && record.kind === 'project' && record.id === id) original = record;
+      if (!id && save && record.id === requestId) duplicate = true;
+      if (record.kind === 'settings' && record.rate != null) rate = String(record.rate);
+      if (record.kind === 'contact') contacts.push({id:record.id,name:record.name});
+    });
+    if (save && (revision !== input.revision || duplicate || !canLeave()))
+      throw failure(409, '账套已更新，请刷新核对后再修改项目。');
+    if (id && !original) throw failure(404, '未找到这个项目，请刷新项目列表。');
+    if (!save) return {revision, projectForm:{id, code:original?.code || '', name:original?.name || '',
+      contactId:original?.contactId || '', contract:String(original?.contract ?? ''), budget:String(original?.budget ?? ''),
+      rate:String(original?.rate ?? rate), contacts:contacts.sort((a,b) => a.name.localeCompare(b.name,'zh-CN'))}};
+    if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 160)
+      throw failure(400, '请填写项目名称，最多 160 个字。');
+    if (typeof input.contactId !== 'string' || (input.contactId && !contacts.some(c => c.id === input.contactId)))
+      throw failure(400, '请重新选择客户或代理。');
+    const record = {...(original || {kind:'project', id:requestId, code:'', status:'制作中'}),
+      name:input.name.trim(), contactId:input.contactId};
+    for (const key of ['contract','budget','rate']) {
+      if (typeof input[key] !== 'string') throw failure(400, '请核对项目金额和税率。');
+      const value = input[key].trim();
+      // Avoid turning a cleared amount on an existing contract into an implicit zero.
+      if (!value && original && Number(original[key])) throw failure(400, '清空原金额或税率时，请明确填写 0。');
+      if (original && value === String(original[key])) continue;
+      if (key === 'rate') {
+        if (!/^\d{1,3}(\.\d{1,4})?$/.test(value) || Number(value)>100)
+          throw failure(400,'请按合同填写税率，范围 0–100，最多四位小数。');
+      } else if (value && (!/^(0|[1-9]\d{0,10})(\.\d{1,2})?$/.test(value) || Number(value)>1e10))
+        throw failure(400,'金额须为非负数，最多两位小数，最高 100 亿元。');
+      record[key]=Number(value);
+    }
+    const result = await call(signal, 'data', {revision, ops:[{action:'save',record}]});
+    if (!result.ok || !result.records?.some(r => r.id === record.id && r.kind === 'project'))
+      throw failure(409, '未取得保存确认，请先刷新核对。');
+    return {projectId:record.id,revision:result.revision};
   }
 
   // Match CAL_PHASES and timeOverlap in lib/calendar.mjs in this standalone client asset.
@@ -434,7 +488,7 @@
     return true;
   }
 
-  async function projectDetail(signal, id) {
+  async function projectDetail(signal, id, lifecycle) {
     const data = await call(signal, 'projects/overview?compact=1&projectId=' + encodeURIComponent(id));
     const { project, finance } = data;
     if (project.id !== id) throw failure(409, '项目已变化，请刷新。');
@@ -448,12 +502,71 @@
         end: t.endDate || t.startDate, status: done ? '已完成' : '待完成', done,
         fields: fields([['地点', t.location], ['实际完成', t.actualDate]]) });
     });
-    return { title: project.name, subtitle: joined(project.code, project.status, client), metrics, items };
+    const result = { title: project.name, subtitle: joined(project.code, project.status, client), metrics, items };
+    if (!lifecycle) return result;
+    const active = !['已归档','已完工'].includes(project.status);
+    const state = lifecycle.schedule && active ? await call(signal, 'calendar/state') : null;
+    if (state && state.revision !== data.revision) throw failure(409, '项目排期已变化，请刷新。');
+    const canWrite = !!state && Number.isSafeInteger(state.revision) && state.revision >= 0;
+    const tasks = new Map((state?.events || []).filter(e => e.kind === 'task' && e.projectId === id).map(e => [e.ref,e]));
+    const people = new Map((state?.participants || []).map(p => [p.id,p.name]));
+    const planned = new Map((data.plan?.tasks || []).map(t => [t.id,t]));
+    result.items = items.map(item => {
+      const event = tasks.get(item.id);
+      const assigneeId = event?.assigneeId || '';
+      const assignee = people.get(assigneeId) || '';
+      return {...item, ref:item.id, id:event?.id || item.id, phase:planned.get(item.id)?.phase || 'custom',
+        location:planned.get(item.id)?.location || '',
+        editable:canWrite && event?.editable === true, tentative:event?.tentative === true, assigneeId,
+        detail:assignee, fields:[...item.fields,...fields([['负责人',assignee]])]};
+    });
+    for (const n of data.nodes || []) {
+      if (n.status === 'cancelled') continue;
+      const done = n.status === 'done';
+      result.items.push(row({id:n.id, kind:'milestone', title:n.title, subtitle:'履约节点', date:n.dueDate, done,
+        status:done ? '已完成' : n.dueDate ? '待办理' : '待定日期'}));
+    }
+    return {...result, canWrite, taskRevision:canWrite ? state.revision : -1,
+      participants:canWrite ? [...people].map(([id,name]) => ({id,name})) : []};
+  }
+
+  const leadStages = { brief:'需求沟通', proposal:'准备方案', submitted:'已提交', waiting:'待反馈',
+      paused:'暂停', won:'已中选', lost:'未中选', converted:'已转商机', archived:'已归档' };
+  // Use the same CRM visibility and timeline ordering as the desktop lead desk.
+  function leadRecord(data, id, canPitch, mayWrite) {
+    const record = data.leads.find(item => item.id === id);
+    if (!record) throw failure(404, '线索不存在或已不可见，请刷新。');
+    const {title,company,person,contact,source,notes,expectedCents,owner,status,phase,next,followUpDate,
+      createdAt,updatedAt,categoryId,opportunityId,history = [],changes = []} = record;
+    const opportunity = opportunityId && data.opportunities?.find(o=>o.id === opportunityId);
+    const events = new Map();
+    const add = (row, caption, note) => events.set(row.id, {id:row.id, stamp:row.createdAt||row.date||'',
+      title:caption, note:note||''});
+    add(record, '登记线索 · '+owner, title);
+    for (const item of history) add(item, (leadStages[item.phase]||'联系')+' · '+item.actorName,
+      joined(item.note, item.next, item.followUpDate));
+    for (const item of [...changes, ...(opportunity?.changes||[])]) add(item,item.summary+' · '+item.actorName,item.note);
+    if (opportunity) {
+      add({id:opportunityId,date:opportunity.updatedAt||updatedAt},
+        opportunity.projectId?'已赢单立项':opportunity.stage==='lost'?'未中选':'跟进商机',opportunity.title);
+      for (const item of data.activities||[]) if (item.opportunityId===opportunityId && !events.has(item.id))
+        add(item, '商机跟进 · '+(item.actorName||owner), item.note);
+      for (const q of data.quotes||[]) if(q.opportunityId===opportunityId)
+        add({id:q.id,date:q.updatedAt}, '报价 V'+q.version+' · '+(q.status==='approved'?'已批准':q.status==='submitted'?'待审批':'草稿'),q.title);
+    }
+    const canWrite = mayWrite && data.permissions?.includes('sales.write') === true && Number.isSafeInteger(data.revision);
+    return {canWrite, canMaintain:canWrite, canPitch, revision:data.revision, categories:data.categories||[],
+      clients:canWrite ? (data.clients||[]).map(({id,name,ledgerMissing})=>({id,name,ledgerMissing})) : [],
+      team:canWrite ? (data.people||[]).map(({id,clientId,name,phone})=>({id,clientId,name,phone})) : [],
+      opportunity:opportunity ? {id:opportunityId,title:opportunity.title,stage:opportunity.stage,projectId:opportunity.projectId} : undefined,
+      lead:{id,title,company,person,contact,source,notes,expectedCents,owner,status,phase,next,followUpDate,
+        createdAt,updatedAt,categoryId,opportunityId,history,changes,
+        materials:(record.materials||[]).map(({id,name,mime,size})=>({id,name,mime,size})),
+        timeline:[...events.values()].sort((a,b)=>b.stamp.localeCompare(a.stamp))}};
   }
 
   function leads(data) {
-    const stages = { brief:'需求沟通', proposal:'准备方案', submitted:'已提交', waiting:'待反馈',
-      paused:'暂停', won:'已中选', lost:'未中选', converted:'已转商机', archived:'已归档' };
+    const stages=leadStages;
     const opportunities=new Map((data.opportunities||[]).map(o=>[o.id,o.stage]));
     const phase=lead=>{
       if(lead.status==='archived')return 'archived';
@@ -472,18 +585,21 @@
           ['来源', lead.source], ['下次跟进', lead.followUpDate], ['最近沟通', lead.history?.[0]?.note]]) })) };
   }
 
-  function calendar(data, canWrite) {
+  function calendar(data, canWrite, schedule = false) {
     const people = new Map((data.participants || []).map(item => [item.id, item.name]));
     const assignee = event => event.kind === 'task' && people.get(event.assigneeId) || '';
     const kinds = { personal: '个人日程', task: '项目排期', follow: '商务跟进', order: '委托',
       milestone: '履约节点', tax: '税务提醒' };
     return { revision: data.personalVersion, canWrite, subtitle: data.warning || '',
-      items: data.events.map(event => row({ id: event.id, ref: event.ref, kind: event.kind,
+      items: data.events.map(event => ({busy:event.busy === true, reserve:event.reserve !== false,
+        phase:event.phase || '', editable:canWrite && event.editable === true,
+        ...(schedule && event.kind === 'task' ? {assigneeId:event.assigneeId || '', tentative:event.tentative === true} : {}),
+        ...row({ id: event.id, ref: event.ref, kind: event.kind,
         title: event.title, subtitle: joined(kinds[event.kind], event.projectName, assignee(event)), detail: event.detail,
         note: event.note, done: event.done, date: event.start, end: event.end,
         fromTime: event.fromTime, toTime: event.toTime, status: event.done ? '已完成' : event.tentative ? '暂占' : event.busy ? '占用档期' : '',
         fields: fields([['阶段', phaseName(event.phase)], ['项目', event.projectName], ['伙伴', event.partner],
-          ['负责人', assignee(event)], ['档期状态', event.kind === 'task' && !event.done ? event.tentative ? '暂占' : '已确认' : '']]) })) };
+          ['负责人', assignee(event)], ['档期状态', event.kind === 'task' && !event.done ? event.tentative ? '暂占' : '已确认' : '']]) }) })) };
   }
 
   const taxKinds = { vat: '增值税及附加', cit: '企业所得税预缴', pit: '个税扣缴', stamp: '印花税',
@@ -537,6 +653,64 @@
   const networkRoutes = { 'network-pitches':'线索', 'network-jobs':'协作单', 'network-find':'找伙伴',
     'network-profile':'我的主页', 'network-settings':'连接管理' };
   let joinAllowed = false, joining = false, memberConnected = false;
+
+  // A native detail view uses an explicit allowlist. No arbitrary URL, storage
+  // access or replay across a membership change. State is never cached offline.
+  let networkBusy = false;
+  async function nativeNetwork(signal,input,canFinance) {
+    const {route,body={},expectedCode,confirmed} = input;
+    if (!['state','profile','invite','disconnect','join','restore','replace','forget','order','action','bind',
+      'partnerships','finance','cost','disclosure','connection','budget','assessment'].includes(route) || !body || typeof body!=='object' || Array.isArray(body))
+      throw failure(400,'请核对协作操作。');
+    if (route==='connection') return {raw:await call(signal,'opc/connection')};
+    if (route==='state') {
+      const data=await call(signal,'opc/state');
+      const snapshot=networkReply(data,canFinance);
+      if (!signal.aborted) { joinAllowed=snapshot.canJoin; memberConnected=snapshot.connected; }
+      let projects = [];
+      if (canFinance && data.connected) {
+        try { projects = await call(signal,'opc/project-options'); }
+        catch (error) {
+          // Earlier workspaces have no compact project picker endpoint.
+          if (error.status !== 404) throw error;
+          const page = await ledger(signal,'projects');
+          projects = page.items.map(({id,title,status}) => ({id,name:title,status}));
+        }
+      }
+      return {raw:{...data,projects}};
+    }
+    if ((route==='finance' || route==='disclosure') && !canFinance) throw failure(403);
+    const read=route==='disclosure' || (['budget','assessment'].includes(route) && body.action==='read') || (['partnerships','finance'].includes(route) && body.action==='list');
+    if (!read && (networkBusy || joining || !canLeave() || confirmed!==true)) throw failure(409,'请先核对本次协作操作。');
+    if (['join','replace','restore'].includes(route)) {
+      joinFields({invitation:body.invitation,name:route==='restore'?'恢复':body.name,city:body.city||''});
+      if (route==='join' && !joinAllowed) throw failure(409,'请刷新后核对邀请。');
+    }
+    if (['forget','disconnect','restore','replace'].includes(route) && (!body.revision || body.confirm!==true))
+      throw failure(409,'请刷新后核对柏应号。');
+    if (route==='disclosure') {
+      if (typeof body.projectId!=='string' || !body.projectId) throw failure(400);
+      return {raw:await call(signal,'opc/disclosure?projectId='+encodeURIComponent(body.projectId))};
+    }
+    if (!read) networkBusy=true;
+    try {
+      const data={...body};
+      if (!['join','restore','replace','forget'].includes(route)) {
+        const connection=await call(signal,'opc/connection');
+        if (!codePattern.test(expectedCode) || expectedCode!==connection?.code || !connection.revision ||
+            (input.expectedRevision && input.expectedRevision!==connection.revision))
+          throw failure(409,'协作身份已变化，请刷新核对。');
+        if (!['budget','assessment'].includes(route)) data.expectedMembership={code:expectedCode,revision:connection.revision};
+      }
+      if (signal.aborted || (!read && !canLeave())) throw failure(409);
+      const raw=await call(signal,'opc/'+route,data);
+      if (!read && !signal.aborted) {
+        window.dispatchEvent(new CustomEvent('biin-mobile-saved',{detail:'networkAction'}));
+        if (route==='join') joinAllowed=false;
+      }
+      return {raw};
+    } finally { if (!read) networkBusy=false; }
+  }
 
   function networkOrder(order, code) {
     if (!order || !order.id || order.from === order.to ||
@@ -606,7 +780,15 @@
 
   const purchaseBlock = value => ['billing_off','free','no_access','fee_unset','no_channel','no_plan'].includes(value) ? value : '';
 
-  // Only verify can refer to another channel's platform. The hub checks ownership
+  function cancelInput(input, body) {
+    const platform=input.originalPlatform ?? input.orderPlatform ?? input.platform;
+    if (input.confirmed!==true || !['android','web'].includes(platform) ||
+        !['wechat','alipay'].includes(input.channel) || !/^[a-f0-9]{32}$/.test(input.orderId)) throw failure(400);
+    Object.assign(body,{platform,confirmed:true,orderId:input.orderId,channel:input.channel});
+    if (platform==='web' && input.channel==='wechat' && input.wechatH5===true) body.wechatH5=true;
+  }
+
+  // Only reconciliation can refer to another channel's platform. The hub checks ownership
   // and the stored order platform. A web order can never be launched by the SDK.
   function useOriginalPlatform(input, body) {
     if (input.orderPlatform == null || input.orderPlatform === input.platform) return;
@@ -689,6 +871,7 @@
         Object.assign(body, { planId:input.planId, revision:input.revision, channel:input.channel });
         bindOriginalOrder(input, body);
         break;
+      case 'cancel': cancelInput(input,body); break;
       case 'verify':
         if (!text(input.orderId)) throw invalid();
         useOriginalPlatform(input, body);
@@ -724,7 +907,7 @@
           if (data.connected !== true) throw failure(409);
           joinAllowed = false;
           return { connected:true };
-        case 'verify': return { paid:data.paid === true, closed:data.closed === true };
+        case 'cancel': case 'verify': return { paid:data.paid === true, closed:data.closed === true };
         case 'order': return { enrollmentOrder:order(data.order) };
         case 'recognize': return { recognizedName:text(data.name) };
         default: {
@@ -779,6 +962,7 @@
           bindOriginalOrder(input, body);
         }
         break;
+      case 'cancel': cancelInput(input,body); break;
       case 'verify':
         if (!/^[a-f0-9]{32}$/.test(string(orderId))) throw invalid();
         useOriginalPlatform(input, body);
@@ -814,7 +998,7 @@
     try {
       const data = await call(signal, 'opc/billing', body);
       if (signal.aborted) throw failure(408);
-      if (action === 'verify') return {paid:data.paid === true, closed:data.closed === true};
+      if (action === 'cancel' || action === 'verify') return {paid:data.paid === true, closed:data.closed === true};
       if (action === 'order') return {billingOrder:order(data.order, true)};
       if (!Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.balance) ||
           !Number.isSafeInteger(data.held) || typeof data.free !== 'boolean' || typeof data.accepted !== 'boolean' ||
@@ -876,6 +1060,63 @@
 
   // Navigate to a fresh, unconfirmed draft only. The query, consent and price review
   // stay entirely in the original workspace dialog, including the final submit.
+  // Never request a paid report during navigation. Only return display fields
+  // to native views, not service settings, grant details or credentials.
+  let searchingCompany=false;
+  async function companyDossier(signal,input) {
+    const {id,kind='open'}=input;
+    if (typeof id!=='string'||!id||!['open','read','query','generate'].includes(kind)) throw failure(400);
+    const paid=kind==='query'||kind==='generate';
+    if (paid && (searchingCompany || !canLeave() || input.confirmed!==true)) throw failure(409,'请核对企业全称与服务费用。');
+    if (paid) searchingCompany=true;
+    try {
+      const {items}=await ledger(signal,'contacts');
+      const name=items.find(r=>r.id===id)?.title.trim();
+      if (!name || name.length<2 || name.length>160) throw failure(400,'请先核对往来方全称。');
+      const history=kind==='open' ? await call(signal,'opc/company',{action:'history',contactId:id}) : null;
+      const info=kind==='read' ? {} : await call(signal,'opc/providers',{action:'status'})
+        .catch(error=>{if(kind!=='open'||[401,403].includes(error.status))throw error;return {};});
+      const ai=info.doubao?.source||'', via=info.qcc?.source||'';
+      const fee=(key,service,source)=>{
+        if(source==='hub'){
+          const billing=info.billing, cost=billing?.rates?.[key];
+          if (!Number.isSafeInteger(cost)) return '请核对服务授权与价格';
+          if (cost===0 || billing.free) return '工作室免扣点';
+          return cost+' 点 / 次 · 可用 '+billing.balance+' 点';
+        }
+        const price=service?.prices?.local?.[key];
+        return Number.isFinite(price)?'参考价 ¥'+price+' / 次':'按自有服务套餐计费';
+      };
+      const cost=fee('risk',info.qcc,via), aiCost=fee('doubao',info.doubao,ai);
+      const allow=via==='hub'? !info.qcc.problem && info.billing?.rates?.risk!=null : via==='local'&&info.qcc?.configured===true;
+      const raw={name,via,ai,cost,aiCost,allow,history:history?.items||[]};
+      if (kind==='open') return {raw};
+      if (paid && (input.name!==name || signal.aborted || !canLeave())) throw failure(409,'请重新核对企业全称。');
+      let report, evidence;
+      if (kind==='query') {
+        if(!allow || input.via!==via || input.cost!==cost) throw failure(409,'服务来源或价格已变化，请重新打开。');
+        evidence=await call(signal,'opc/company',{scene:'report',keyword:name,companyName:name,expectedSource:via,confirmed:true});
+        if (evidence.scene!=='report' || !evidence.summary) throw failure(409,'查询结果待核对，请勿重复查询。');
+        if (evidence.matches?.some(m=>m.id===id) && ['hub','local'].includes(ai)) raw.reportId=evidence.reportId;
+      } else {
+        if (typeof input.reportId!=='string'||!input.reportId) throw failure(400);
+        if (kind==='generate' && (!ai || input.ai!==ai || input.aiCost!==aiCost)) throw failure(409,'请重新核对豆包来源和价格。');
+        ({report}=await call(signal,'opc/company',kind==='read'?{action:'read',contactId:id,id:input.reportId}
+          :{action:'generate',contactId:id,reportId:input.reportId,expectedAiSource:ai,confirmed:true}));
+        if(report?.contactId!==id) throw failure(409,'报告归属已变化，请刷新。');
+        evidence=report.evidence;
+        raw.analysis=report.analysis;
+        raw.name=report.name;
+      }
+      raw.summary=evidence.summary;
+      raw.asOf=evidence.asOf;
+      raw.sections=(evidence.sections||[]).map(s=>({title:s.title,
+        lines:[...(s.fields||[]),...(s.records||[]).flat()].filter(f=>f?.label && f.value).map(f=>f.label+' · '+f.value)}))
+        .filter(s=>s.lines.length);
+      return {raw};
+    } finally { if (paid) searchingCompany=false; }
+  }
+
   async function reportDraft(signal, id) {
     const { items } = await ledger(signal, 'contacts');
     const name = items.find(item => item.id === id)?.title?.trim();
@@ -1005,6 +1246,21 @@
         }
         throw failure(404, '暂无预览。');
       }
+      case 'contractReview': {
+        if (!canReview) throw failure(403,'请使用工作室主账号审查来稿。');
+        const verb=input.action;
+        if (!['status','start','detail','read','stop','confirm'].includes(verb)) throw failure(400);
+        if (['start','confirm'].includes(verb) && (input.confirmed!==true || !canLeave()))
+          throw failure(409,'请先核对合同和操作内容。');
+        if (verb==='start' && (typeof input.content!=='string' || !input.content || input.content.length>16777216))
+          throw failure(400,'请重新选择不超过 12 MB 的 DOCX 或文字版 PDF。');
+        const raw=await call(signal,'mobile/contract-review',input);
+        if ((verb==='read' && raw.done) || verb==='confirm') window.dispatchEvent(new CustomEvent('biin-mobile-saved',{detail:action}));
+        return {raw};
+      }
+      case 'companyDossier':
+        if (!canReport) throw failure(403,'仅工作室主账号可查询。');
+        return companyDossier(signal,input);
       case 'contactReport': {
         if (!canReport) throw failure(403, '仅工作室主账号可打开综合调查报告。');
         if (projectOpening || !canLeave() || typeof input.id !== 'string' || !input.id ||
@@ -1015,6 +1271,9 @@
       }
       case 'billing': return billing(signal, input, canReport);
       case 'enroll': return enrollment(signal, input, admin);
+      case 'networkAction':
+        if (!admin) throw failure(403,'请由工作室管理员操作协作网络。');
+        return nativeNetwork(signal,input,canFinance);
       case 'network': {
         if (!admin) throw failure(403, '请由工作室管理员查看协作网络。');
         joinAllowed = memberConnected = false;
@@ -1150,6 +1409,64 @@
           return {};
         }finally{projectOpening=false}
       }
+      case 'lifecycle': {
+        if (!lifecycle) throw failure(403, '当前账号无权查看项目排期。');
+        if (typeof input.id !== 'string' || !input.id || input.id.length > 256) throw failure(400, '请重新选择项目。');
+        return projectDetail(signal, input.id, {schedule:currentStudio && admin && has('project.read') && has('project.write')});
+      }
+      case 'saveTask': {
+        if (!currentStudio || !admin || !has('project.read') || !has('project.write')) throw failure(403, '当前账号没有排期权限。');
+        const {projectId,id,phase,start,end,title,location,requestId} = input;
+        const validDay = day => !day || (/^20\d\d-\d\d-\d\d$/.test(day) && Number.isFinite(Date.parse(day)) &&
+          new Date(day).toISOString().slice(0,10) === day);
+        if (![projectId,id,phase,start,end,title,location,requestId].every(v => typeof v === 'string') ||
+            !projectId || projectId.length > 256 || !uuid.test(requestId) || !Object.hasOwn(phases,phase) ||
+            !title.trim() || title.length > 240 || location.length > 240 || !validDay(start) || !validDay(end) ||
+            (start && end && start > end)) throw failure(400, '请核对任务名称、阶段和日期。');
+        const data = await call(signal, 'projects/overview?compact=1&projectId=' + encodeURIComponent(projectId));
+        const task = id && data.plan?.tasks?.find(t => !t.archived && t.id === id);
+        if (data.project.id !== projectId || data.revision !== revision || ['已归档','已完工'].includes(data.project.status) ||
+            (id && (!task || task.done || task.actualDate))) throw failure(409,'任务状态已变化，请刷新项目。');
+        const range = {start:start || end, end:end || start};
+        const changed = !task || (task.startDate || task.endDate || '') !== range.start ||
+          (task.endDate || task.startDate || '') !== range.end;
+        if (changed && range.start && input.confirmOverlap !== true) {
+          const state = await call(signal, 'calendar/state');
+          if (state.revision !== revision) throw failure(409, '项目排期已变化，请刷新。');
+          const clash = state.events.find(e => !(id && e.kind === 'task' && e.ref === id && e.projectId === projectId) && occupied(range,e));
+          if (clash) throw failure(412, '与「' + clash.title + '」时间重叠，请核对档期。');
+        }
+        const saved = await call(signal,'projects/command',{projectId,revision,mutationId:requestId,action:'saveTask',compact:true,
+          input:{...(id && {id}), title:title.trim(), phase, location:location.trim(), remind:task?.remind === true,
+            ...(changed && {startDate:range.start,endDate:range.end})}});
+        if (saved.ok && saved.project?.id === projectId) return {};
+        break;
+      }
+      case 'taskCompletion': {
+        if (!currentStudio || !admin || !has('project.read') || !has('project.write')) throw failure(403, '当前账号没有排期权限。');
+        if (typeof input.projectId !== 'string' || !input.projectId || input.projectId.length > 256 ||
+            typeof input.id !== 'string' || !input.id || typeof input.done !== 'boolean' || input.confirmed !== true ||
+            typeof input.requestId !== 'string' || !uuid.test(input.requestId) || typeof input.actualDate !== 'string' ||
+            (input.done ? !/^20\d\d-\d\d-\d\d$/.test(input.actualDate) : input.actualDate !== ''))
+          throw failure(400, '请确认节点及实际完成日期。');
+        const data = await call(signal, 'projects/overview?compact=1&projectId=' + encodeURIComponent(input.projectId));
+        const task = data.plan?.tasks?.find(t => !t.archived && t.id === input.id);
+        if (data.project.id !== input.projectId || data.revision !== revision || !task ||
+            ['已归档','已完工'].includes(data.project.status) || !!(task.done || task.actualDate) === input.done)
+          throw failure(409, '节点或项目已变化，请刷新核对。');
+        const saved = await call(signal, 'projects/command', {projectId:data.project.id, revision, mutationId:input.requestId,
+          action:'saveTask', compact:true, input:{id:task.id, done:input.done, actualDate:input.actualDate, remind:task.remind === true}});
+        if (saved.ok && saved.project?.id === data.project.id) return {};
+        break;
+      }
+      case 'projectContracts':
+        if (!projectsEnabled || !finance) throw failure(403, '当前账号无权查看项目合同。');
+        if (typeof input.id !== 'string' || !input.id || input.id.length > 256) throw failure(400, '请先选择项目。');
+        return ledger(signal, 'contracts', '', input.id);
+      case 'projectForm':
+      case 'saveProject':
+        if (!edit) throw failure(403, '当前账号无权修改项目资料。');
+        return projectForm(signal, input, action === 'saveProject');
       case 'project': return { ...await projectDetail(signal, input.id), canEdit: edit,canPitch,canReview,
         canFinance, canRecord: record, canContracts: projectsEnabled && finance, canLifecycle: lifecycle };
       case 'projectAction': {
@@ -1174,9 +1491,65 @@
           return {};
         } finally { projectOpening = false; }
       }
+      case 'leadDetail':
+        if (!has('sales.read')) throw failure(403);
+        return leadRecord(await call(signal,'crm'), input.id, canPitch, has('sales.write'));
+      case 'leadChange': {
+        if (!has('sales.read') || !has('sales.write')) throw failure(403);
+        const {kind,id} = input;
+        if (!['touch_lead','archive_lead','convert_lead','save_lead'].includes(kind) ||
+            typeof id!=='string' || !id.trim()) throw failure(400,'请重新选择线索。');
+        const body={action:kind,id,revision};
+        for (const key of ['requestId','title','categoryId','company','person','contact','source','notes',
+          'followUpDate','expectedCents','archived','note','phase','next','clientId','personId','createPerson','stage'])
+          if (Object.hasOwn(input,key)) body[key]=input[key];
+        const saved=await call(signal,'crm',body);
+        if (!saved.ok || !saved.id) throw failure(409,'请刷新线索并核对保存结果。');
+        return {revision:saved.revision,...(kind==='convert_lead'?{opportunityId:saved.id}:{})};
+      }
+      case 'pitchMembers': {
+        if (!canPitch) throw failure(403);
+        const data=await call(signal,'opc/state');
+        return {pitchMembers:(data.members||[]).map(({code,name})=>({code,name}))};
+      }
+      case 'pitches': {
+        if (!canPitch) throw failure(403,'请核对管理员、商务审批和财务写入权限。');
+        const read=['list','detail','sources'].includes(input.kind);
+        if (!read && (!canLeave() || !uuid.test(input.requestId))) throw failure(409,'请先完成当前操作并刷新线索。');
+        const pitch=await call(signal,'opc/pitches',input);
+        if (!read) window.dispatchEvent(new CustomEvent('biin-mobile-saved',{detail:'pitches'}));
+        return {pitch};
+      }
       case 'leads': return {...leads(await call(signal, 'crm')), canPitch,studioActions:currentStudio};
-      case 'calendar': return {...calendar(await call(signal, 'calendar/state'), has('project.write')),
-        studioActions:currentStudio && admin && has('project.read') && has('project.write')};
+      case 'calendar': {
+        const state = await call(signal, 'calendar/state');
+        const schedule = currentStudio && admin && has('project.read') && has('project.write');
+        return {...calendar(state, has('project.write'), schedule), studioActions:schedule,
+          ...(schedule && Number.isSafeInteger(state.revision) && state.revision >= 0 ?
+            {taskRevision:state.revision, participants:(state.participants || []).map(({id,name}) => ({id,name}))} : {})};
+      }
+      case 'scheduleEvent': {
+        if (!currentStudio || !admin || !has('project.read') || !has('project.write')) throw failure(403, '当前账号没有排期权限。');
+        if (typeof input.id !== 'string' || !input.id || typeof input.tentative !== 'boolean' ||
+            typeof input.start !== 'string' || typeof input.end !== 'string' || input.start > input.end)
+          throw failure(400, '请核对项目及排期日期。');
+        const state = await call(signal, 'calendar/state');
+        const task = state.events.find(e => e.kind === 'task' && e.id === input.id);
+        if (state.revision !== revision || !task?.editable || !task.ref || !task.projectId)
+          throw failure(409, '项目排期已变化，请刷新日历。');
+        if (input.assigneeId !== undefined && input.assigneeId !== '' &&
+            !(state.participants || []).some(p => p.id === input.assigneeId)) throw failure(409, '负责人已变化，请刷新日历。');
+        const range = {start:input.start, end:input.end};
+        if (input.confirmOverlap !== true && (task.start !== range.start || task.end !== range.end)) {
+          const clash = state.events.find(e => e !== task && occupied(range, e));
+          if (clash) throw failure(412, '与「' + clash.title + '」时间重叠，请核对档期。');
+        }
+        // Rebind the task to its current project, never accept project IDs or bulk shifts from the UI.
+        const saved = await call(signal, 'calendar/task', {revision, id:task.ref, projectId:task.projectId,
+          ...range, scope:'one', tentative:input.tentative, assigneeId:input.assigneeId});
+        if (saved.ok) return {};
+        break;
+      }
       case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));
       case 'drive': return drive(await call(signal, 'drive/state'));
       case 'createLead': {
@@ -1187,18 +1560,31 @@
         if (saved.ok && saved.id) return {};
         break;
       }
-      case 'createEvent': {
+      case 'createEvent':
+      case 'changeEvent': {
         if (!has('project.write')) throw failure(403, '当前账号没有排期权限。');
-        if (input.busy === true && input.confirmOverlap !== true) {
+        const change = action === 'changeEvent';
+        const remove = change && input.remove === true;
+        if (change && (typeof input.id !== 'string' || !uuid.test(input.id) ||
+            (remove ? input.confirmed !== true : typeof input.done !== 'boolean' || typeof input.busy !== 'boolean'))) {
+          throw failure(400, '请重新选择个人日程并确认操作。');
+        }
+        const done = change && input.done === true;
+        const check = !remove && !done && input.busy === true && input.confirmOverlap !== true;
+        if (change || check) {
           const current = await call(signal, 'calendar/state');
           if (current.personalVersion !== revision) throw failure(409, '个人日程已更新，请刷新后重试。');
-          const clashes = current.events.filter(event => occupied(input, event));
+          const target = change && current.events.find(e => e.kind === 'personal' && e.ref === input.id && e.editable);
+          if (change && !target) throw failure(409, '原个人日程已变化，请刷新核对。');
+          const clashes = check ? current.events.filter(event => event !== target && occupied(input, event)) : [];
           if (clashes.length) throw failure(412, '与「' + clashes[0].title + '」' +
             (clashes.length > 1 ? '等 ' + clashes.length + ' 项安排' : '') + '时间重叠，请核对档期。');
         }
-        const saved = await call(signal, 'calendar/personal', { personalVersion: revision, title: input.title,
-          start: input.start, end: input.end, fromTime: input.fromTime, toTime: input.toTime,
-          note: input.note, busy: input.busy === true, done: false });
+        const saved = await call(signal, 'calendar/personal', remove ?
+          { personalVersion: revision, id: input.id, remove: true } :
+          { personalVersion: revision, ...(change ? { id: input.id } : {}), title: input.title,
+            start: input.start, end: input.end, fromTime: input.fromTime, toTime: input.toTime,
+            note: input.note, busy: input.busy === true, done });
         if (saved.ok) return {};
         break;
       }
@@ -1231,7 +1617,7 @@
 
   async function runRequest(job, action, input) {
     const { signal } = job.controller;
-    const timeout = setTimeout(() => job.controller.abort(), ['billing','enroll'].includes(action) ? 56000 : 28000);
+    const timeout = setTimeout(() => job.controller.abort(), action==='companyDossier'?108000:['billing','enroll'].includes(action) ? 56000 : 28000);
     try {
       if (action !== 'cacheIdentity') {
         for (let i = 0; i < 80 && !workspace() && !signal.aborted; i++) {
@@ -1286,10 +1672,39 @@
     }
   }
 
+  // Bound base64 transport to one document in this session. Never persist parts.
+  let upload;
+  function dropParts() {
+    if (upload) clearTimeout(upload.expiry);
+    upload=undefined;
+  }
+  function contractPart(id,offset,chunk) {
+    if (!uuid.test(id) || requests.has(id) || !Number.isSafeInteger(offset) || offset<0 ||
+        typeof chunk!=='string' || !chunk.length || chunk.length>131072 ||
+        offset+chunk.length>16777216 || !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk) ||
+        upload && upload.id!==id) return 0;
+    if (!upload && offset===0) upload={id,size:0,parts:[]};
+    if (!upload || upload.size!==offset || upload.parts.length>=512) return 0;
+    upload.parts.push(chunk);
+    upload.size+=chunk.length;
+    clearTimeout(upload.expiry);
+    upload.expiry=setTimeout(dropParts,30000);
+    return 1;
+  }
   function request(id, action, input) {
     if (!uuid.test(id) || requests.has(id) || requests.size >= 12 || !input || typeof input !== 'object' ||
         (!Object.hasOwn(titles, action) && !writes.has(action))) return 0;
-    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), ['billing','enroll'].includes(action) ? 70000 : 45000) };
+    if (input.chunked===true) {
+      if (action!=='contractReview'|| input.action!=='start'||input.confirmed!==true||
+          upload?.id!==id || input.contentLength!==upload.size || input.content!==undefined) {
+        if (upload?.id===id) dropParts();
+        return 0;
+      }
+      const {chunked,contentLength,...rest}=input;
+      input={...rest,content:upload.parts.join('')};
+      dropParts();
+    }
+    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), action==='companyDossier'?120000:['billing','enroll'].includes(action) ? 70000 : 45000) };
     requests.set(id, job);
     runRequest(job, action, input);
     return 1;
@@ -1304,6 +1719,7 @@
   }
 
   function cancel(id) {
+    if (upload?.id===id) dropParts();
     const job = requests.get(id);
     if (!job) return;
     clearTimeout(job.cleanup);
@@ -1312,8 +1728,9 @@
   }
 
   window.addEventListener('pagehide', () => {
+    dropParts();
     for (const id of requests.keys()) cancel(id);
   });
 
-  window.BiinMobile = Object.freeze({ open, ready, canLeave, request, take, cancel });
+  window.BiinMobile = Object.freeze({ open, ready, canLeave, request, take, cancel, contractPart });
 })();

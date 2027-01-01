@@ -375,15 +375,18 @@ final class NativeInsights {
     private void openSource(JSONObject link, String route) {
         if(!visible || !allowLinks || busy) return;
         String key=link.optString("id"), operation="";
-        if(link.optBoolean("pitch") && ("leads".equals(route)||"network-pitches".equals(route)))
-            operation="leads".equals(route)?"localPitch":"sharedPitch";
-        else if("calendar".equals(route) && !key.isEmpty()) operation="day";
+        if ("network-pitches".equals(route) || "leads".equals(route) && !"opportunities".equals(key)) {
+            NativeLeadDesk.Route target = NativeLeadDesk.Route.source(route, key, link.optBoolean("pitch"), link.optBoolean("timeline"));
+            close.run();
+            if (target == null || !host.openLeadSource(target)) host.shortcut(route);
+            return;
+        }
+        if("calendar".equals(route) && !key.isEmpty()) operation="day";
         else if("tax".equals(route) && "evidence".equals(key)) {
             operation="proof";
             key=link.optString("month");
         }
         else if("projects".equals(route) && !key.isEmpty()) operation="sourceProject";
-        else if("leads".equals(route) && link.optBoolean("timeline")) operation="timeline";
         else if("leads".equals(route) && "opportunities".equals(key)) operation="opportunities";
         else if(!link.optString("month").isEmpty()) {
             operation=switch(route) {

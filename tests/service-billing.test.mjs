@@ -519,3 +519,49 @@ test('充值被中断后保留原单。跨端查单、通知争议、已关闭�
  await assert.rejects(a.buy({...resume},'android'),conflict);
  assert.equal((await a.bill()).pending.id,next.id);
 });
+
+test('工作室和运营端共用取消流程，确认、身份、并发和支付优先',async t=>{
+ const f=await fixture(t),a=await f.studio(),b=await f.studio();
+ f.set(prices);
+ const {order}=await a.buy();
+ const cmd={confirmed:true,orderId:order.id};
+ const cancel=()=>a.bill('cancel',cmd);
+ const ops=()=>f.hub.enrollment.cancelOrder(cmd,'owner',()=>{});
+ await assert.rejects(a.bill('cancel',{orderId:order.id}),invalid);
+ await assert.rejects(a.bill('cancel',cmd,'android'),conflict);
+ await assert.rejects(b.bill('cancel',cmd),{status:404});
+ await assert.rejects(f.hub.enrollment.cancelOrder(cmd,'owner',()=>{throw Error('revoked')}),/revoked/);
+ let attempts=0;
+ f.gateway.verifyPayment=async(o,c,proof,canClose,cancelRequested)=>{
+   attempts++;
+   assert.equal(cancelRequested,true);
+   assert.equal(canClose(),true);
+   return {paid:false,closed:true};
+ };
+ assert.deepEqual(await ops(),{paid:false,closed:true});
+ assert.deepEqual(await cancel(),{paid:false,closed:true});
+ assert.equal(attempts,1);
+ assert.equal((await a.bill()).balance,0);
+ assert.equal(f.hub.db.prepare('SELECT credentials FROM by_checkout WHERE id=?').get(order.id).credentials,null);
+ const next=await a.buy();
+ assert.notEqual(next.order.id,order.id);
+ let release,entered;
+ const started=new Promise(resolve=>{entered=resolve});
+ const resume=new Promise(resolve=>{release=resolve});
+ f.gateway.verifyPayment=async o=>{
+   entered(); await resume;
+   return {paid:true,transactionId:'concurrent-member',amountCents:o.amountCents};
+ };
+ cmd.orderId=next.order.id;
+ const pending=cancel();
+ await started;
+ await assert.rejects(ops(),conflict);
+ release();
+ assert.deepEqual(await pending,{paid:true});
+ assert.deepEqual(await ops(),{paid:true});
+ assert.equal((await a.bill()).balance,plan.points);
+ const store=await a.buy({channel:'apple'},'ios');
+ cmd.orderId=store.order.id;
+ await assert.rejects(ops(),conflict);
+ assert.equal((await a.bill()).pending.id,store.order.id);
+});

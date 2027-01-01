@@ -469,9 +469,6 @@ private struct WorkspaceShell: View {
                     NavigationLink {
                         SupportChannels(client: client)
                     } label: { Label("帮助与反馈", systemImage: "bubble.left.and.bubble.right") }
-                    Button { showingWeb = true } label: {
-                        Label("返回工作台当前页面", systemImage: "rectangle.on.rectangle")
-                    }
                 }
                 Section { ProductInformationLinks() }
                 Section("本机") {
@@ -480,6 +477,15 @@ private struct WorkspaceShell: View {
                     Button { showExitOptions = true } label: {
                         Label("工作台连接", systemImage: "arrow.left.arrow.right")
                     }
+                }
+                Section {
+                    Button { webTopic = .general; showingWeb = true } label: {
+                        Label("打开完整工作台", systemImage: "rectangle.on.rectangle")
+                            .font(.footnote).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .accessibilityIdentifier("open-full-workspace")
+                    .listRowBackground(Color.clear)
                 }
             }
             .listStyle(.insetGrouped)
@@ -501,6 +507,11 @@ private struct WorkspaceShell: View {
                     Label(module.title, systemImage: module.symbol)
                 }
                 .accessibilityIdentifier("workspace-shortcut-opc-network")
+            } else if module == .finance || module == .partnerships {
+                NavigationLink {
+                    NetworkDesk(client: client, route: module == .finance ? .finance : .partnerships)
+                } label: { Label(module.title, systemImage: module.symbol) }
+                .accessibilityIdentifier("workspace-shortcut-\(module.rawValue)")
             } else if let section = NativeSection(rawValue: module.rawValue) {
                 NavigationLink {
                     NativeScreen(section: section, client: client)

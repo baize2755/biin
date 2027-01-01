@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct NativeDetail: View {
@@ -17,7 +18,6 @@ struct NativeDetail: View {
     @State private var failure: String?
 
     @State private var openingReport = false
-    @State private var reportIssue = false
 
     private var markLabel: String { item.done ? "撤销完成登记" : "登记已完成" }
 
@@ -94,10 +94,6 @@ struct NativeDetail: View {
                         Label("查看项目", systemImage: "folder")
                     }
                 }
-                Button { client.open(section.module) } label: {
-                    Label("打开完整工作台", systemImage: "rectangle.on.rectangle")
-                }
-                .disabled(sending)
             }
         }
         .navigationTitle(section.title)
@@ -111,7 +107,7 @@ struct NativeDetail: View {
                     Button { openingReport = true } label: {
                         Label("综合调查报告", systemImage: "magnifyingglass")
                     }
-                    .disabled(openingReport || !client.available)
+                    .disabled(!client.available)
                     .accessibilityIdentifier("native-contact-report")
                     .accessibilityHint("只打开预填页面。在线查询需另行确认，可能产生费用。")
                 }
@@ -120,25 +116,8 @@ struct NativeDetail: View {
                     .disabled(sending)
             }
         }
-        .task(id: openingReport) {
-            guard openingReport else { return }
-            defer { openingReport = false }
-            guard section == .contacts, canReport, client.available, !item.id.isEmpty else { return }
-            do {
-                let prepared = try await client.request("contactReport", ["id": item.id])
-                try Task.checkCancellation()
-                if prepared.ok { client.revealReport() }
-                else { reportIssue = true }
-            } catch is CancellationError {
-                return
-            } catch {
-                if !Task.isCancelled { reportIssue = true }
-            }
-        }
-        .alert("无法打开综合调查报告", isPresented: $reportIssue) {
-            Button("知道了") {}
-        } message: {
-            Text("请核对工作室权限，确认没有未完成的表单后重试。此操作不会自行发起付费查询。")
+        .navigationDestination(isPresented: $openingReport) {
+            CompanyDossier(client: client, contactID: item.id)
         }
     }
 
@@ -402,4 +381,137 @@ struct PrimarySaveStyle: ViewModifier {
             content.buttonStyle(.borderedProminent).controlSize(.large)
         }
     }
+}
+
+
+// A report is transient. Navigating here reads saved research and prices only.
+@MainActor
+struct CompanyDossier: View {
+    let client: NativeClient
+    let contactID: String
+    @State private var data = NetworkData.null
+    @State private var pending = ""
+    @State private var busy = false
+    @State private var problem = ""
+    @State private var command = "open"
+    @State private var record = ""
+    @State private var refresh = UUID()
+
+    private func load(_ kind: String, _ id: String = "") {
+        command = kind
+        record = id
+        refresh = UUID()
+    }
+    private var price: String {
+        let service = data.str("via") == "hub" ? "通过柏应中台" : "使用工作室自有账号"
+        return service + "查询企查查 · " + data.str("cost")
+    }
+
+    @ViewBuilder private var controls: some View {
+        if !data.str("reportId").isEmpty {
+            Section {
+                Button("生成并保存分析报告") { pending = "generate" }
+                Text("豆包 · " + data.str("aiCost")).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        if !data.str("summary").isEmpty {
+            Section { Button("返回历史报告与查询") { load("open") } }
+        } else if data["name"].present {
+            Section("已存报告") {
+                if data["history"].rows.isEmpty { Text("暂无已存报告").foregroundStyle(.secondary) }
+                ForEach(data["history"].rows, id: \.selfIdentifier) { row in
+                    Button { load("read", row.str("id")) } label: {
+                        Label(row.str("name") + " · " + String(row.str("asOf").prefix(10)), systemImage: "doc.text")
+                    }
+                }
+            }
+            Section {
+                Text(data.yes("allow") ? price : "请先核对企查查服务授权与定价。")
+                    .foregroundStyle(.secondary)
+                Button("查询综合调查报告") { pending = "query" }
+                    .disabled(!data.yes("allow"))
+            } header: { Text("在线查询") } footer: { Text("打开历史报告不会产生查询费用。") }
+        }
+    }
+
+    private var breakdown: some View {
+        ForEach(Array(data["sections"].rows.enumerated()), id: \.offset) { _, section in
+            DisclosureGroup(section.str("title")) {
+                ForEach(Array(section["lines"].rows.enumerated()), id: \.offset) { _, row in
+                    Text(row.text).font(.subheadline).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        List {
+            if !data.str("name").isEmpty {
+                Section {
+                    Text(data.str("name")).font(.title3.bold())
+                    if !data.str("summary").isEmpty {
+                        Text(data.str("summary"))
+                        Text("资料截至 " + String(data.str("asOf").prefix(10))).font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !problem.isEmpty {
+                Section {
+                    Text(problem)
+                    Button("重新读取历史记录") { load("open") }
+                }
+            }
+            if busy { ProgressView("正在核对…") }
+            if data["analysis"].present {
+                Section("经营提示") {
+                    Text(data["analysis"].str("overview"))
+                    ForEach(["focus","steps"], id: \.self) { key in
+                        Text(key == "focus" ? "注意事项" : "下一步").font(.headline)
+                        ForEach(Array(data["analysis"][key].rows.enumerated()), id: \.offset) { _, item in Text(item.text) }
+                    }
+                }
+            }
+            controls
+            breakdown
+        }
+        .disabled(busy || !client.available)
+        .navigationTitle("信息报告")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden)
+        .background(MobileCanvas())
+        .alert(pending == "query" ? "确认查询企业？" : "确认生成报告？",
+               isPresented: Binding(get: { !pending.isEmpty }, set: { if !$0 { pending = "" } }), presenting: pending) { operation in
+            Button("取消", role: .cancel) {}
+            Button("确认") { load(operation) }
+        } message: { pending in
+            Text(data.str("name") + "\n" + (pending == "query" ? price :
+                "将脱敏的查询资料发送至豆包分析并保存到该往来方。可能多次调用，每次按当前价格计费。\n" + data.str("aiCost")))
+        }
+        .task(id: refresh) {
+            guard client.available else { return }
+            busy = true
+            problem = ""
+            defer { if !Task.isCancelled { busy = false } }
+            var args: [String: Any] = ["kind":command, "id":contactID, "reportId":record]
+            if command == "query" || command == "generate" {
+                // A re-mounted view may refresh history but must never repeat a paid request.
+                command = "open"
+                record = ""
+                args["confirmed"] = true
+                for field in ["name","via","cost","ai","aiCost","reportId"] { args[field] = data.str(field) }
+            }
+            do {
+                let reply = try await client.request("companyDossier", args)
+                try Task.checkCancellation()
+                if reply.ok, let report = reply.raw { data = report }
+                else { problem = reply.error.isEmpty ? "请核对权限和连接。" : reply.error }
+            } catch {
+                if !Task.isCancelled { problem = "未能核对结果，请先查看调用记录，避免重复扣点。" }
+            }
+        }
+    }
+}
+
+private extension NetworkData {
+    var selfIdentifier: String { str("id") }
 }

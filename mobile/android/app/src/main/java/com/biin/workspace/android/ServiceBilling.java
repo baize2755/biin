@@ -55,7 +55,7 @@ final class ServiceBilling {
             if (!active.getAsBoolean()) return;
             if (reply == null || !reply.optBoolean("ok")) {
                 String error = reply == null ? "请刷新核对。已付款请勿重复支付。" : reply.optString("error");
-                if (action.equals("order") || action.equals("verify")) {
+                if (action.equals("order") || action.equals("verify") || action.equals("cancel")) {
                     // The server may have created a pending order before the payment app opened.
                     // Force a status read before another attempt and keep the reason visible.
                     actions.removeAllViews();
@@ -161,7 +161,7 @@ final class ServiceBilling {
     private void pending(JSONObject wallet, JSONObject order, boolean chargeable) {
         boolean android = "android".equals(order.optString("platform"));
         String channel = order.optString("channel");
-        String origin = android ? "安卓" : NetworkPayment.webWechat(order) ? "网页" : "其他平台";
+        String origin = android ? "安卓" : "web".equals(order.optString("platform")) ? "网页" : "其他平台";
         title(actions, "待确认订单");
         hint(actions, origin + " · " + paymentName(channel) + " · " + order.optLong("points") + " 点 · " + money(order));
         TextView reference = host.text(order.optString("id"), 13, host.muted, false);
@@ -169,15 +169,24 @@ final class ServiceBilling {
         add(actions, reference, 6);
         if (!android && !NetworkPayment.webWechat(order)) {
             hint(actions, "请在下单的平台核对结果，再刷新本页。");
+            cancelOption(order);
             refreshOrders(actions);
             return;
         }
         TextView notice = host.text(android ? "已付款请先核对结果，勿重复支付。" : "请在原网页付款，也可在这里核对结果。", 14, host.muted, false);
         add(actions, notice, 8);
-        Button verify = button(actions, "核对付款结果", true, () -> verify(order));
+        Button verify = button(actions, "核对付款结果", true, () -> reconcile(order, false));
         Button resume = android && chargeable && NetworkPayment.configured(channel)
                 ? button(actions, "继续原订单", false, () -> confirm(wallet, order, channel, true)) : null;
         NetworkPayment.watchWindow(order, notice, verify, resume, "核对后重新选购");
+        cancelOption(order);
+    }
+
+    private void cancelOption(JSONObject order) {
+        if (NetworkPayment.canCancel(order)) button(actions, "取消订单", false, () -> {
+            if (!busy && active.getAsBoolean()) present.accept(NetworkPayment.confirmCancel(host, order,
+                    order.optLong("points") + " 服务点  " + money(order), () -> reconcile(order, true)));
+        });
     }
 
     private void offer(JSONObject wallet) {
@@ -253,16 +262,17 @@ final class ServiceBilling {
                         host.notice("订单已变化，请刷新核对。");
                         return;
                     }
-                    NetworkPayment.launch(host, order, () -> verify(order));
+                    NetworkPayment.launch(host, order, () -> reconcile(order, false));
                     if (active.getAsBoolean()) refresh.accept(0);
                 });
             }).create());
     }
 
-    private void verify(JSONObject order) {
+    private void reconcile(JSONObject order, boolean cancel) {
         var fields = new HashMap<String, Object>();
-        NetworkPayment.verification(fields, order);
-        send("verify", fields, result -> {
+        if (cancel) NetworkPayment.cancellation(fields, order);
+        else NetworkPayment.verification(fields, order);
+        send(cancel ? "cancel" : "verify", fields, result -> {
             host.notice(result.optBoolean("paid") ? "已核验到账。" : result.optBoolean("closed") ?
                 "原订单已关闭，可以重新选购。" : "付款待确认，请勿重复支付。");
             refresh.accept(0);

@@ -93,6 +93,7 @@ struct EnrollmentView: View {
     @State private var busy = false
     @State private var issue = ""
     @State private var withdraw = false
+    @State private var cancelling: PendingMerchantOrder?
     @State private var showingApplication = false
     @State private var alive = false
 
@@ -123,6 +124,19 @@ struct EnrollmentView: View {
             }
         }
         .onDisappear { alive = false }
+        .alert("取消未付款订单？", isPresented: Binding(
+            get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }
+        ), presenting: cancelling) { target in
+            Button("确认取消", role: .destructive) {
+                run {
+                    guard currentOrder?.id == target.id else { try await load(); return }
+                    let reply = try await client.enroll("cancel", target.payload)
+                    try await load()
+                    issue = target.outcome(reply)
+                }
+            }
+            Button("保留订单", role: .cancel) {}
+        } message: { target in Text(target.message) }
         .confirmationDialog("撤回申请后需重新提交资料。", isPresented: $withdraw, titleVisibility: .visible) {
             Button("撤回申请", role: .destructive) {
                 run { try await load(using: "withdraw") }
@@ -238,7 +252,13 @@ struct EnrollmentView: View {
             .background(.background, in: RoundedRectangle(cornerRadius: 20))
         }
         if !catalog.plans.contains(where: { product($0) != nil }) {
-            Text("尚未匹配可购买的 App Store 商品，请联系运营方。").foregroundStyle(.secondary)
+            if catalog.purchaseBlock == "no_channel" || !catalog.channels.contains("apple") {
+                Text("运营方尚未启用 App Store 内购。").foregroundStyle(.secondary)
+            } else if catalog.purchaseBlock == "no_plan" || catalog.plans.isEmpty {
+                Text("暂无可购买的入网方案。").foregroundStyle(.secondary)
+            } else {
+                Text("未能匹配 App Store 商品或价格，请刷新或联系运营方核对。").foregroundStyle(.secondary)
+            }
         } else if !approved { applicationButton }
     }
 
@@ -246,6 +266,11 @@ struct EnrollmentView: View {
     private func pending(_ order: EnrollmentOrder, _ catalog: EnrollmentCatalog) -> some View {
         if order.account == nil {
             Text("请在原支付平台核对未完成订单，避免重复付款。")
+            Text("订单号  " + order.id).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+            if let target = PendingMerchantOrder(id: order.id, channel: order.channel,
+                                                 platform: order.platform, wechatH5: order.wechatH5) {
+                Button("取消订单", role: .destructive) { cancelling = target }.frame(minHeight: 44)
+            }
         } else {
             Text("付款待确认，已购买请先恢复。").font(.headline)
             Text("订单号  " + order.id).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)

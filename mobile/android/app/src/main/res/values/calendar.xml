@@ -1,0 +1,6 @@
+<resources>
+    <color name="calendar_shoot">#A6493D</color>
+    <color name="calendar_delivery">#6251A7</color>
+    <color name="calendar_prep">#8B641F</color>
+    <color name="calendar_post">#385B93</color>
+</resources>

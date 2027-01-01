@@ -13,6 +13,7 @@ struct ServiceBillingView: View {
     @State private var page = 0
     @State private var accept = false
     @State private var selected: CreditPlan?
+    @State private var cancelling: PendingMerchantOrder?
 
     var body: some View {
         List {
@@ -27,6 +28,21 @@ struct ServiceBillingView: View {
         .privacySensitive()
         .disabled(busy)
         .navigationTitle("服务点与订单")
+        .alert("取消未付款订单？", isPresented: Binding(
+            get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }
+        ), presenting: cancelling) { target in
+            Button("确认取消", role: .destructive) {
+                Task {
+                    await perform {
+                        guard let data = wallet, data.pending?.id == target.id else { try await refresh(page); return }
+                        let reply = try await send("cancel", target.payload, code: data.code)
+                        try await refresh(page)
+                        issue = target.outcome(reply)
+                    }
+                }
+            }
+            Button("保留订单", role: .cancel) {}
+        } message: { target in Text(target.message) }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 WorkspaceGuide(topic: .billing, client: nil)
@@ -57,14 +73,17 @@ struct ServiceBillingView: View {
                 }
             }
         }
-        .alert(item: $selected) { plan in
+        .alert("购买服务点？", isPresented: Binding(
+            get: { selected != nil }, set: { if !$0 { selected = nil } }
+        ), presenting: selected) { plan in
+            Button("确认购买") {
+                guard let wallet, let item = product(plan) else { return }
+                Task { await perform { try await buy(plan, item, wallet) } }
+            }
+            Button("取消", role: .cancel) {}
+        } message: { plan in
             let price = product(plan)?.displayPrice ?? ""
-            return Alert(title: Text("购买 \(plan.points) 服务点？"),
-                         message: Text("柏应号 \(wallet?.code ?? "") · \(price)\n确认本页计费标准。服务点不过期，不能提现。"),
-                         primaryButton: .default(Text("确认购买")) {
-                            guard let wallet, let item = product(plan) else { return }
-                            Task { await perform { try await buy(plan, item, wallet) } }
-                         }, secondaryButton: .cancel(Text("取消")))
+            Text("柏应号 \(wallet?.code ?? "") · \(plan.points) 点 · \(price)\n确认本页计费标准。服务点不过期，不能提现。")
         }
     }
 
@@ -76,8 +95,7 @@ struct ServiceBillingView: View {
                     .foregroundStyle(LinearGradient(colors:[.blue, .indigo], startPoint:.leading, endPoint:.trailing))
                 if data.held > 0 { Text("调用中预留 \(data.held) 点").font(.footnote) }
             }.padding(.vertical, 6)
-            if data.free { Text("工作室已获免费授权") }
-            else if data.paidAccess {
+            if data.paidAccess {
                 Text("免费服务可直接使用。收费项目按成功调用扣点，一个任务可能调用多次。缓存与自有凭据不扣点。")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -93,14 +111,22 @@ struct ServiceBillingView: View {
     }
 
     @ViewBuilder private func purchaseOptions(_ data: CreditWallet) -> some View {
-        if data.pending != nil || data.paidAccess {
+        if data.pending == nil && !data.paidAccess {
+            Section("购买服务点") {
+                Text(data.purchaseHint).font(.subheadline).foregroundStyle(.secondary)
+            }
+        } else {
             Section(data.pending == nil ? "购买服务点" : "待确认订单") {
                 if let pending = data.pending {
                     Text(pending.id).font(.caption).textSelection(.enabled)
+                    if let target = PendingMerchantOrder(id: pending.id, channel: pending.channel,
+                                                         platform: pending.platform, wechatH5: pending.wechatH5) {
+                        Button("取消订单", role: .destructive) { cancelling = target }.frame(minHeight: 44)
+                    }
                     Text("已付款请刷新核对，勿重复购买。").font(.footnote)
                 }
                 if !data.choices.contains(where: { product($0) != nil }) {
-                    Text(data.pending == nil ? "暂无可用的充值方案。" : "请在原购买渠道核对订单。")
+                    Text(data.purchaseHint)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(data.choices) { plan in

@@ -17,8 +17,10 @@ import { issueFirstOwner } from '../../../tests/first-owner-fixture.cjs';
 import ts from 'typescript';
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
-const hostname = 'harmony-fixture.example.test';
+// This isolated HTTPS client connects to a loopback test hub. Public installations must reject that hub.
+const hostname = 'localhost';
 const origin = 'https://' + hostname;
+const clientOrigin = 'https://harmony-fixture.example.test';
 const nativeSource = fileURLToPath(new URL('../entry/src/main/ets/', import.meta.url));
 
 function loadNativeModules(http) {
@@ -95,7 +97,15 @@ function nativeNetworkKit(port, ca) {
       return {
         async request(url, options) {
           assert.equal(options.maxRedirects, 0);
+          // NetworkKit maps the app's synthetic DNS name to the isolated TLS edge.
+          const target = new URL(url);
+          assert.equal(target.origin, clientOrigin);
+          url = origin + target.pathname + target.search;
           const headers = { ...options.header };
+          if (headers.Origin) {
+            assert.equal(headers.Origin, clientOrigin);
+            headers.Origin = origin;
+          }
           let body = options.extraData;
           if (body instanceof ArrayBuffer) body = Buffer.from(body);
           if (options.multiFormDataList) {
@@ -231,9 +241,9 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
   const ownerCookie = loginCookie.split(';')[0];
 
   const { CloudClient, addonForms, collaboration, scheduleForms, workspaceHome, partnerships, finance, enterprise, tax, pageGuide } = loadNativeModules(nativeNetworkKit(edgePort, ca));
-  const api = new CloudClient(origin);
+  const api = new CloudClient(clientOrigin);
   const nativeSession = await api.login(owner.username, owner.password);
-  assert.equal(nativeSession.origin, origin);
+  assert.equal(nativeSession.origin, clientOrigin);
   assert.equal(nativeSession.username, owner.username);
   assert.equal(nativeSession.isWorkspaceOwner, true);
   assert.equal(nativeSession.offlineAllowed, true);
@@ -582,7 +592,7 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     assert.ok(activationToken);
     await json('/ledger/auth/activate', { body: { token: activationToken, password } });
 
-    const staff = new CloudClient(origin);
+    const staff = new CloudClient(clientOrigin);
     const staffSession = await staff.login(username, password);
     assert.equal(staffSession.isWorkspaceOwner, false);
     assert.equal(staffSession.offlineAllowed, false);

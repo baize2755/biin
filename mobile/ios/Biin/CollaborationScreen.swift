@@ -11,6 +11,7 @@ struct CollaborationScreen: View {
     }
 
     @State private var page: WorkspaceReply?
+    @State private var destination: NetworkRoute?
     @State private var section = SectionChoice.jobs
     @State private var onlyPending = false
     @State private var query = ""
@@ -68,12 +69,11 @@ struct CollaborationScreen: View {
                     Text("中台已解除接入？请在「管理连接」选择「恢复原号」，使用运营方提供的恢复邀请。")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                Button { client.open(.network) } label: {
-                    Label(page == nil || page?.recoveryRequired == true ? "管理连接" : "打开完整协作工作台",
-                          systemImage: "rectangle.on.rectangle")
-                        .font(.subheadline).frame(minHeight: 44)
+                if page?.connected == true || page?.recoveryRequired == true {
+                    Button { destination = .settings } label: {
+                        Label("管理连接", systemImage: "link").font(.subheadline).frame(minHeight: 44)
+                    }.disabled(!client.available || loading)
                 }
-                .disabled(!client.available || loading)
             }
             .frame(maxWidth: 700, alignment: .leading).padding(20)
             .frame(maxWidth: .infinity)
@@ -93,6 +93,11 @@ struct CollaborationScreen: View {
         }
         .refreshable { await refresh() }
         .disabled(submitting)
+        .navigationDestination(item: $destination) { route in
+            NetworkDesk(client: client, route: route, expectedCode: page?.myCode ?? "") {
+                Task { await refresh() }
+            }
+        }
         .task(id: requestKey) {
             requestID = UUID()
             page = nil
@@ -218,7 +223,7 @@ struct CollaborationScreen: View {
     @ViewBuilder
     private func connected(_ page: WorkspaceReply) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.teal)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
                 .font(.title2).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(page.myName.flatMap { $0.isEmpty ? nil : $0 } ?? "本工作室")
@@ -230,7 +235,7 @@ struct CollaborationScreen: View {
         }
         .task(id: page.myCode) { await DeliveredPurchase.reconcile(client) }
         if page.canPitch == true {
-            Button { client.open(.networkPitches) } label: {
+            NavigationLink { PitchBoard(client: client) } label: {
                 HStack(spacing: 14) {
                     Image(systemName: "person.2.circle.fill").font(.title)
                     VStack(alignment: .leading, spacing: 4) {
@@ -266,10 +271,10 @@ struct CollaborationScreen: View {
                 Text(first.title).font(.title3.weight(.semibold))
                 Text(first.detail).font(.subheadline)
                 if !first.subtitle.isEmpty {
-                    Text("在协作工作台找到「\(first.subtitle)」的这笔委托，核对后再操作。")
+                    Text("核对与「\(first.subtitle)」的委托内容后再操作。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                primary("处理协作单") { client.open(.networkJobs) }
+                primary("处理协作单") { destination = .job(first.id) }
             }
             .padding(20).background(.background, in: RoundedRectangle(cornerRadius: 22))
             Toggle("只看待我处理", isOn: $onlyPending).font(.subheadline)
@@ -307,7 +312,7 @@ struct CollaborationScreen: View {
                 ForEach(records) { item in
                     Divider()
                     NavigationLink {
-                        CollaborationOrder(item: item, client: client)
+                        NetworkDesk(client: client, route: .job(item.id), expectedCode: page?.myCode ?? "") { Task { await refresh() } }
                     } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 6) {
@@ -346,11 +351,11 @@ struct CollaborationScreen: View {
                     .textSelection(.enabled)
                 if !member.detail.isEmpty { Text(member.detail).font(.subheadline) }
                 if !member.note.isEmpty { Text(member.note).font(.subheadline).textSelection(.enabled) }
-                Button("前往伙伴列表，按柏应号查找") {
-                    client.open(.networkFind)
+                Button("查看主页与服务") {
+                    destination = .partner(member.id)
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                .accessibilityHint("在工作台搜索柏应号 \(member.id)，不会自动发送委托")
+                .accessibilityHint("查看伙伴 \(member.id)，不会自动发送委托")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16).background(.background, in: RoundedRectangle(cornerRadius: 18))
@@ -380,11 +385,8 @@ struct CollaborationScreen: View {
                     .joined(separator: " · ")).font(.footnote).foregroundStyle(.secondary)
             }
             if page.canPublish == true {
-                primary("编辑公开主页") { client.open(.networkProfile) }
+                primary("查看或编辑公开主页") { destination = .profile }
             }
-        }
-        if page.canInvite == true {
-            route(.networkSettings, note: "核对工作室连接和邀请权限")
         }
         if page.canFinance == true {
             route(.partnerships, note: "查看项目的合作关系和预算")
@@ -392,7 +394,7 @@ struct CollaborationScreen: View {
     }
 
     private func route(_ destination: WorkspaceModule, note: String) -> some View {
-        Button { client.open(destination) } label: {
+        Button { self.destination = destination == .finance ? .finance : .partnerships } label: {
             HStack(spacing: 12) {
                 Image(systemName: destination.symbol)
                 VStack(alignment: .leading, spacing: 5) {
@@ -411,37 +413,5 @@ struct CollaborationScreen: View {
         }
         .modifier(PrimarySaveStyle())
         .tint(Color(red: 0.23, green: 0.31, blue: 0.67))
-    }
-}
-
-@MainActor
-private struct CollaborationOrder: View {
-    let item: WorkspaceItem
-    let client: NativeClient
-
-    var body: some View {
-        List {
-            Section {
-                Text(item.title).font(.title3.weight(.semibold))
-                LabeledContent("状态", value: item.status)
-                LabeledContent(item.kind == "received" ? "委托方" : "接单方", value: item.subtitle)
-                if !item.ref.isEmpty { LabeledContent("柏应号", value: item.ref) }
-                if !item.date.isEmpty { LabeledContent("日期", value: item.date) }
-                if !item.amount.isEmpty { LabeledContent("约定金额", value: item.amount).monospacedDigit() }
-            }
-            Section("下一步") {
-                Text(item.detail).font(.subheadline)
-                Text("进入完整工作台后，按委托名称和伙伴核对这笔协作单。")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("前往协作单列表") { client.open(.networkJobs) }.frame(minHeight: 44)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(MobileCanvas())
-        .navigationTitle("协作单详情")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { WorkspaceGuide(topic: .network, client: client) }
-        }
     }
 }

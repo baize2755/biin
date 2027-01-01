@@ -9,7 +9,7 @@ const [bridgePath, date, outputPath] = process.argv.slice(2);
 const month = date.slice(0, 7);
 const offset = days => new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10);
 const project = { kind: 'project', id: 'mock-p1', name: '山海之间 · 春季品牌片', code: 'P-026',
-  status: '制作中', contactId: 'mock-c1', dueDate: offset(7) };
+  status: '制作中', contactId: 'mock-c1', dueDate: offset(7), contract:98000, budget:62000, rate:6 };
 const client = { kind: 'contact', id: 'mock-c1', name: '云岚文化', role: '客户', person: '林然' };
 const related = { contactId: client.id, projectId: project.id };
 const invoiceFile = randomUUID(), signedFile = randomUUID();
@@ -39,7 +39,7 @@ const samples = {
   },
   data: { revision: 41, records },
   'projects/overview': {
-    project, clientName: client.name,
+    revision: 41, project, clientName: client.name,
     finance: { quoteGrossCents: 9800000, budgetCents: 6200000, actualCents: 4235000, forecastCents: 5870000 },
     plan: { tasks: [
       { id: 't0', title: '分镜脚本确认', phase: 'preproduction', actualDate: offset(-1), startDate: offset(-1), done: true },
@@ -56,10 +56,10 @@ const samples = {
     ]
   },
   'calendar/state': {
-    personalVersion: 11, events: [
-      { id: 'a1', title: '外景勘察与机位确认', ref: project.id, kind: 'task', phase: 'preproduction', projectName: project.name,
+    revision:41, personalVersion: 11, events: [
+      { id: 'a1', editable: true, title: '外景勘察与机位确认', projectId:project.id, ref:'t1', kind: 'task', phase: 'preproduction', projectName: project.name,
         start: date, end: date, detail: '与摄影指导核对路线和光线', busy: true, fromTime: '09:30', toTime: '11:00' },
-      { id: 'a2', title: '客户提案沟通', kind: 'personal', start: date, end: date,
+      { id: 'a2', ref: '11111111-1111-4444-8888-000000000002', editable: true, title: '客户提案沟通', kind: 'personal', start: date, end: date,
         fromTime: '14:00', toTime: '15:30', note: '确认第二版创意方向及拍摄档期', busy: true },
       { id: 'a3', title: '跟进新品发布会报价', kind: 'follow', start: date, end: date,
         fromTime: '16:00', toTime: '16:30', busy: false }
@@ -236,6 +236,17 @@ for (const action of ['overview', 'network', 'projects', 'project', 'calendar', 
   'tax', 'contracts', 'drive', 'reimbursements']) {
   responses[action] = await request(action, { month, id: project.id });
 }
+const previousShell = document.querySelector;
+document.querySelector = selector => selector.includes('app-shell') ? {dataset:{biinProjects:'1',biinStudio:'1'}} : null;
+responses.projectForm = await request('projectForm', {id:project.id});
+responses.newProject = await request('projectForm', {id:''});
+responses.projectContracts = await request('projectContracts', {id:project.id});
+assert.equal(responses.projectForm.projectForm.name, project.name);
+assert.equal(responses.projectContracts.items.length, 1);
+assert.equal(responses.projectContracts.items[0].id, 'ct1');
+responses.lifecycle = await request('lifecycle', {id: project.id});
+document.querySelector = previousShell;
+assert.ok(responses.lifecycle.canWrite && responses.lifecycle.items.some(row => row.editable));
 assert.match(responses.cacheIdentity.cacheScope, /^[0-9a-f]{64}$/);
 for (const id of ['overview','calendar','projects','project','entries','contracts']) {
   assert.equal(responses[id].cacheScope, responses.cacheIdentity.cacheScope);

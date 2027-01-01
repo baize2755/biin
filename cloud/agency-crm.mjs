@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isCategoryId } from '../lib/categories.mjs';
+import { categories, isCategoryId } from '../lib/categories.mjs';
 import { OWNER } from '../desktop/store.mjs';
 
 export const CRM_STAGES = Object.freeze(['brief', 'proposal', 'quote', 'negotiation', 'won', 'lost']);
@@ -249,6 +249,7 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
       ? db.prepare('SELECT data FROM agency_crm_activities ORDER BY created_at DESC,id').all()
       : db.prepare('SELECT a.data FROM agency_crm_activities a JOIN agency_crm_opportunities o ON o.id=a.opportunity_id WHERE o.created_by=? ORDER BY a.created_at DESC,a.id').all(actor.id);
     return { ok: true, role: actor.role, permissions: controlled(actor) ? actor.permissions : null, actorId: actor.id, actorName: displayName(actor), revision: revision(), ledgerRevision: store.revision(),
+      categories: categories.map(({id,name})=>({id,name})),
       leads, clients, brands: master('brand'), departments: master('department'), people: master('person'),
       ledgerContacts: manageMaster ? actualContacts.filter(c=>!controlled(actor)||c.role==='客户').map(contactSummary) : [],
       projects: mayReadProjects ? actualProjects.filter(p => admin || linkedIds.has(p.id)).map(projectSummary) : [],

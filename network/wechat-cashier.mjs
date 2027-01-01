@@ -57,7 +57,7 @@ function page({mode,plans,support,publishOffers},nonce,enabled){
  '<footer>开发运营、销售及开票由杭州推拉摇移文化传媒有限公司负责。网站备案及微信支付商户为福毛养猫（杭州）科技有限公司。<br>咨询、投诉或退款申请请发邮件至 <a href="mailto:'+help+'">'+help+'</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main>'+
  '<script nonce="'+nonce+'">('+browser.toString()+')()</script></html>';
 }
-export function createWechatCashier({origin,checkout,available,read,gateway,run,config,observeWx=(_order,_action,fn)=>fn()}){
+export function createWechatCashier({origin,checkout,available,read,gateway,run,config,checking=()=>false,observeWx=(_order,_action,fn)=>fn()}){
  const ready=(origin==='https://hub-biin.bzhome.site:9443'&&!!isIP(process.env.BIIN_WECHAT_H5_RELAY_IP||''))||
   /^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(origin);
  const tickets=new Map(),inFlight=new Set();
@@ -84,7 +84,7 @@ export function createWechatCashier({origin,checkout,available,read,gateway,run,
  }
  async function prepare(ticket,payerClientIp){
   const {order,row}=lookup(ticket);
-  if(!isIP(payerClientIp)||inFlight.has(order.id))fail('请重新核对订单。',409);
+  if(!isIP(payerClientIp)||inFlight.has(order.id)||checking(order.id))fail('请重新核对订单。',409);
   wxSceneInfo(payerClientIp);
   if(!(order.expiresAt>Date.now()+60000))fail('请重新核对订单。',409);
   tickets.delete(ticket);

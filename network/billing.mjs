@@ -276,12 +276,18 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
       return {order:{...exposed(current),payload}};
     }finally{processing.delete(row.id)}
   }
-  async function verify(code,body,stillMember,expected){
+  async function verify(code,body,stillMember,expected,cancel){
     const id=str(body.orderId,'订单号',32);
     const row=get('SELECT o.* FROM by_credit c JOIN by_checkout o ON o.id=c.id WHERE c.code=? AND c.id=?',code,id);
     if(!row)fail('找不到该工作室的充值订单。',404);
     const o=JSON.parse(row.metadata),proof=obj(body.proof??{});
     if(o.platform!==body.platform)conflict('请从原平台核对订单。');
+    if(cancel){
+      if(body.confirmed!==true)fail('请先核对并确认取消订单。');
+      if(!['wechat','alipay'].includes(o.channel))conflict('请在原应用商店核对购买记录。');
+      if(!['ordered','paid','closed'].includes(row.status))conflict('请核对原订单状态。');
+      if(row.status==='ordered')assertRetirable(id);
+    }
     if(o.channel==='apple'&&(typeof proof.transactionId!=='string'||!/^\d{1,32}$/.test(proof.transactionId)))fail('请从 App Store 恢复购买记录。');
     if(o.channel==='huawei')for(const k of ['purchaseOrderId','purchaseToken'])str(proof[k],'华为购买凭据',256);
     function paid(r){
@@ -291,7 +297,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
     }
     if(row.status==='paid')return paid(row);
     if(row.status!=='ordered')return {paid:false,closed:true};
-    const result=await checkPayment(o,row.credentials,proof);
+    const result=await checkPayment(o,row.credentials,proof,cancel);
     return commit(()=>{
       stillMember();
       const current=checkout(id);
@@ -300,9 +306,9 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
       if(result.paid!==true){
         const closed=result.closed===true&&!stores.includes(o.channel);
         if(closed){
-          if(o.channel==='wechat')assertRetirable(id);
+          assertRetirable(id);
           run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",id);
-          audit(code,'billing.closed',{id,channel:o.channel});
+          audit(cancel?.actor||code,cancel?'billing.cancelled':'billing.closed',{id,channel:o.channel,...(cancel?{code}:{})});
         }
         return {paid:false,closed};
       }
@@ -317,18 +323,18 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
       return {paid:true};
     });
   }
-  async function serve(code,body,stillMember){
+  async function serve(code,body,stillMember,actor=code){
     const {action,platform}=obj(body);
     if(typeof platform!=='string'||!Object.hasOwn(policies,platform))fail('请使用支持的客户端。');
     if(body.wechatH5!==undefined&&(typeof body.wechatH5!=='boolean'||body.wechatH5&&platform!=='web'))fail('请核对微信收款场景。');
     stillMember();
     if(action!=='status'&&body.expectedCode!==code)conflict('请重新核对工作室身份。');
-    if(action==='order'||action==='verify')limitPayment(code);
+    if(['order','verify','cancel'].includes(action))limitPayment(code);
     if(action==='order')return order(code,body,stillMember);
-    if(action==='verify'){
+    if(action==='verify'||action==='cancel'){
       if(checking.has(code))conflict('正在核对原渠道交易，请稍后再试。');
       checking.add(code);
-      try{return await verify(code,body,stillMember)}finally{checking.delete(code)}
+      try{return await verify(code,body,stillMember,undefined,action==='cancel'?{actor,ensure:stillMember}:undefined)}finally{checking.delete(code)}
     }
     return commit(()=>{
       if(action==='accept')accept(code,body);

@@ -10,6 +10,7 @@ import { appController as app } from '../services/AppController';
 import { buyProduct, pendingPurchase, finishProduct } from '../services/HuaweiEnrollment';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { objectRecord, amountText, recordList } from '../core/Collaboration';
+import { canCancelDirect, cancelDirect } from '../core/NetworkEnrollment';
 import { BILLING_API, checkedWallet, creditPlans, checkCreditOrder, rateLines, hasPaidService,
   billingDate, billState, invoiceInfo } from '../core/ServiceBilling';
 
@@ -134,6 +135,23 @@ struct ServiceBilling {
     });
   }
 
+  private cancelPending(): void {
+    this.execute(async (): Promise<void> => {
+      const order = this.pending();
+      const code = text(this.wallet, 'code');
+      if (!canCancelDirect(order) || !this.active() || app.offline) return;
+      if (!await this.confirm('取消未付充值订单？', amountText(order['amountCents']) + ' · ' + text(order, 'id') +
+        '。如已付款，服务点仍会到账。', '确认取消')) return;
+      const body = cancelDirect(order);
+      body['expectedCode'] = code;
+      const result = await app.client.workspacePost(BILLING_API, body);
+      if (!this.active()) return;
+      await this.loadWallet(0);
+      this.notice = result['paid'] === true ? '已付款，服务点已到账。' :
+        result['closed'] === true ? '订单已取消。' : '尚未确认关闭，请稍后刷新，勿重复付款。';
+    });
+  }
+
   private settle(previous: DataRecord, restoring: boolean): void {
     this.execute(async (): Promise<void> => {
       const host = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -216,6 +234,10 @@ struct ServiceBilling {
           .backgroundColor($r('app.color.accent_container')).onClick(() => { this.settle(this.pending(), true); })
       } else {
         this.note('请在原付款渠道核对订单，无需重复购买。')
+        if (canCancelDirect(this.pending())) {
+          Button('取消订单').width('100%').constraintSize({ minHeight: 48 }).fontColor($r('app.color.text_secondary'))
+            .backgroundColor(Color.Transparent).enabled(!this.busy && !app.offline).onClick(() => { this.cancelPending(); })
+        }
       }
     }
     if (creditPlans(this.wallet).length) {

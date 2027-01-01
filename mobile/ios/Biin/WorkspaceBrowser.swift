@@ -132,14 +132,37 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         let unavailable = WorkspaceLoadError(message: "连接中断，请检查网络并刷新。若刚才已提交，请先核对结果。")
         do {
             // Pass values as WebKit arguments, never splice form text into JavaScript.
+            var input = payload
+            if action == "contractReview", payload["action"] as? String == "start",
+               let content = input.removeValue(forKey: "content") as? String {
+                let size = content.utf8.count
+                guard size > 0, size <= 16_777_216 else { throw unavailable }
+                var start = content.utf8.startIndex
+                var offset = 0
+                while offset < size {
+                    try checkSession()
+                    let length = min(size - offset, 131072)
+                    let end = content.utf8.index(start, offsetBy: length)
+                    let piece = String(decoding: content.utf8[start..<end], as: UTF8.self)
+                    let appended = try await view.callAsyncJavaScript(
+                        "return window.BiinMobile?.contractPart(id,offset,piece) ?? 0",
+                        arguments: ["id":id, "offset":offset, "piece":piece], in: nil, contentWorld: .page)
+                    guard (appended as? NSNumber)?.intValue == 1 else { throw unavailable }
+                    start = end
+                    offset += length
+                }
+                try checkSession()
+                input["contentLength"] = size
+                input["chunked"] = true
+            }
             let accepted = try await view.callAsyncJavaScript(
                 "return window.BiinMobile?.request(id, action, payload) ?? 0",
-                arguments: ["id": id, "action": action, "payload": payload], in: nil, contentWorld: .page)
+                arguments: ["id": id, "action": action, "payload": input], in: nil, contentWorld: .page)
             try checkSession()
             guard (accepted as? NSNumber)?.intValue == 1 else {
                 throw WorkspaceLoadError(message: "工作台尚未就绪，请稍后刷新或打开完整工作台。")
             }
-            let deadline = ContinuousClock.now + .seconds(["enroll", "billing"].contains(action) ? 65 : 35)
+            let deadline = ContinuousClock.now + .seconds(action == "companyDossier" ? 115 : ["enroll", "billing"].contains(action) ? 65 : 35)
             while ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(action == "cacheIdentity" ? 50 : 120))
                 try checkSession()
@@ -155,7 +178,9 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
                     notify("登录已过期，请重新登录工作室。")
                     throw CancellationError()
                 }
-                if reply.status == 403 || (reply.ok && ["createLead", "createEvent", "markTax", "taxCalendar"].contains(action)) {
+                let networkWrite = (action == "networkAction" && payload["confirmed"] as? Bool == true) ||
+                    (action == "pitches" && payload["requestId"] != nil)
+                if reply.status == 403 || (reply.ok && networkWrite) || (reply.ok && ["saveProject", "saveTask", "createLead", "leadChange", "createEvent", "changeEvent", "scheduleEvent", "taskCompletion", "markTax", "taxCalendar"].contains(action)) {
                     snapshots.clear()
                 } else if generation == snapshots.generation && (reply.ok || reply.status == 404) {
                     // A refresh or second open may have superseded a slow older request.
