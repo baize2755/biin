@@ -8,7 +8,29 @@ const empty=()=>({revision:0,enabled:false,financial:false,modules:['calendar','
 const admin=a=>a?.source==='local'&&a.isWorkspaceOwner&&a.roles?.includes('admin')&&!scopedStaff(a)&&
   ['accounts.manage','settings.manage','finance.read','procurement.approve','project.read'].every(p=>has(a,p));
 const fingerprint=a=>digest(JSON.stringify([a.id,a.isWorkspaceOwner,a.roles,a.permissions,a.assignedProjects]));
-const interrupted='分析未完成，已保留工作台核对结果。请核对连接和服务额度。';
+const interrupted='方舟未完成分析，已保留工作台核对结果。请核对连接和服务额度。';
+const scopeLabel={calendar:'排期',projects:'项目',leads:'线索',pitch:'共担',money:'收支',tax:'税务'};
+const local='工作台核对 · 未调用外部模型';
+function provenance(job){
+  if(!job.binding)return {analysisState:'local',used:job.reply.used};
+  const via=job.origin==='hub'?'经柏应中台':'工作台直连';
+  const [analysisState,detail]=job.canceled?['stopped','分析已停止']:
+    job.warning?['failed','分析未完成']:job.running?['running',job.text?'正在回复':'正在请求']:['complete','已回复'];
+  return {analysisState,used:'工作台核对 · 火山方舟 '+detail+'（'+via+'）'};
+}
+// Highlight decisions are deterministic on the private workspace. A generated
+// reply cannot manufacture figures, switch a scope or choose financial cards.
+function highlights({cards=[],topic,stats,summary,lines}){
+  if(!cards.length)return [];
+  if(topic==='projects'&&(!stats?.项目数||!stats?.未完成节点&&!stats?.已完成节点))return [];
+  if(topic==='calendar'&&!stats?.本人确认&&!stats?.本人暂占&&!stats?.工作室其他安排&&!stats?.提醒或已完成)return [];
+  if(topic==='leads'&&!lines.length&&/未找到|没有|样本不足/.test(summary))return [];
+  const meaningful=c=>c.kind==='date'?!['未排期','待核对',''].includes(c.value):
+    !/^(?:¥\s*)?0(?:\.00)?\s*(?:项|笔|份|个|次|条|天|%)?$/.test(c.value);
+  if(!cards.some(meaningful))return [];
+  return cards.filter((c,i)=>meaningful(c)||i===0&&c.kind==='amount'||
+    c.kind==='count'&&c.detail&&/[1-9]/.test(c.detail)).slice(0,4);
+}
 const invalid=()=>fail('账号或授权已变化，请重新提问。',403);
 const idOf=value=>{
   const v=str(value,'会话编号',84);
@@ -134,7 +156,7 @@ export function createInsights({store,standalone=true,calendar,readPitch,connect
       if(jobs.get(id)!==job)invalid();
       idle(job);
       if(offset>job.text.length)fail('进度已变化。',409);
-      return {chunk:job.text.slice(offset),offset:job.text.length,done:!job.running,stopped:!!job.canceled,warning:job.warning||''};
+      return {chunk:job.text.slice(offset),offset:job.text.length,done:!job.running,stopped:!!job.canceled,warning:job.warning||'',...provenance(job)};
     }
     if(action!=='ask')fail('没有此助手操作。');
     const text=str(body.text,'问题',600);
@@ -146,7 +168,7 @@ export function createInsights({store,standalone=true,calendar,readPitch,connect
       if(!job||hash!==requests.get(id).hash)fail('这次提问已处理，请使用新的问题编号。',409);
       checkJob(actor,job);
       if(!job.reply)fail('正在读取，请稍后重试。',409);
-      return {...job.reply,running:job.running,analysis:job.text};
+      return {...job.reply,running:job.running,analysis:job.text,warning:job.warning||'',...provenance(job)};
     }
     const prior=body.previous?jobs.get(scope+':'+idOf(body.previous)):null;
     if(prior)checkJob(actor,prior);
@@ -164,20 +186,20 @@ export function createInsights({store,standalone=true,calendar,readPitch,connect
       const facts=await answerFacts({actor,store,text,context,prior:prior?.context,calendar:()=>calendar(actor),readPitch:body=>readPitch(actor,body)});
       checkJob(await verify(),j);
       if(j.canceled||jobs.get(id)!==j)invalid();
-      const {stats,context:next,analyze,...reply}=facts;
+      const {stats,context:next,analyze,requiredModules=[facts.topic],...reply}=facts;
       j.context=next;
       const pref=preferences(actor);
-      const canAnalyze=!!stats&&owner(actor)&&pref.enabled&&pref.modules.includes(facts.topic)&&
-         (!sensitive.has(facts.topic)||pref.financial);
-      j.reply={...reply,id:requestId,canAnalyze,canManage:owner(actor),running:false,
-        used:'仅在工作台内核对，未调用外部模型。'};
+      const missing=requiredModules.filter(m=>!pref.modules.includes(m)||sensitive.has(m)&&!pref.financial);
+      const canAnalyze=!!stats&&owner(actor)&&pref.enabled&&!missing.length&&!!status().configured;
+      j.reply={...reply,cards:highlights(facts),id:requestId,canAnalyze,canManage:owner(actor),running:false,
+        analysisState:'local',used:local};
       if(stats&&canAnalyze&&(body.analyze===true||analyze&&body.analyze!==false)){
-        j.binding=connection();j.revision=pref.revision;
+        j.binding=connection();j.revision=pref.revision;j.origin=status().origin;
         checkJob(await verify(),j);
         if(j.canceled||!j.binding)invalid();
         j.running=true;
         j.reply.running=true;
-        j.reply.used=sourceInfo(status()).source+'。仅发送以下汇总，未发送原问题和明细。';
+        Object.assign(j.reply,provenance(j));
         j.reply.shared=Object.entries(stats).map(([k,v])=>k+' · '+v);
         const signal=j.controller.signal;
         idle(j);
@@ -194,10 +216,15 @@ export function createInsights({store,standalone=true,calendar,readPitch,connect
           checkJob(await verify(),j);
           if(signal.aborted)invalid();
           await explain({facts:stats,cancel:signal,onChunk:deliver});
+          if(signal.aborted)return;
+          checkJob(await verify(),j);
+          if(!j.text.trim())throw Error('Empty analysis');
           finish(j);
         }).catch(()=>{if(!signal.aborted)finish(j,interrupted)});
-      }else if(stats&&analyze&&!canAnalyze){
-        j.reply.used+=owner(actor)?'如需进一步分析，请在经营问答设置中核对可用范围。':'';
+      }else if((analyze||body.analyze===true)&&!canAnalyze&&owner(actor)){
+        j.reply.used+='。'+(!stats?'暂无足够的汇总数据。':pref.changed?'服务来源已变更，请在设置中重新确认。':
+          !pref.enabled?'可在问答设置中开启智能分析。':missing.length?'未授权分析'+missing.map(m=>scopeLabel[m]).join('、')+'，请在问答设置中核对范围。':
+          '当前方舟连接不可用，请核对服务来源。');
       }
       return j.reply;
     }catch(e){cancel(j,true);throw e}

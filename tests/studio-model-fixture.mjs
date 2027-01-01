@@ -13,8 +13,9 @@ globalThis.fetch=async(url,options)=>{
   if(/机密|杭州|山野|青岚|为什么|原问题|今天|客户名称/.test(text))throw Error('Expected numeric summary only');
   const event=(s,finish_reason=null)=>new TextEncoder().encode('data: '+JSON.stringify({choices:[{index:0,delta:{content:s},finish_reason}]})+'\n\n');
   return new Response(new ReadableStream({async start(out){
-   out.enqueue(event('先核对到期安排。'));await sleep(450);
-   out.enqueue(event('可在日历中调整优先顺序。','stop'));out.close();
+   const project=text.includes('项目进度');
+   out.enqueue(event(project?'目前仍有未完成的节点。':'先核对到期安排。'));await sleep(450);
+   out.enqueue(event(project?'可以先跟负责人确认下一步交付。':'可在日历中调整优先顺序。','stop'));out.close();
   }}),{headers:{'Content-Type':'text/event-stream'}});
  }
  let answer;

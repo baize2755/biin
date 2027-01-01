@@ -6,7 +6,9 @@ import {calendarToday,calendarRows,spanIntersects} from '../lib/calendar.mjs';
 import {validDate} from '../lib/project-lifecycle.mjs';
 import {addMonth,calculate,cents,monthEnd,monthlyFlow,money} from '../lib/ledger.mjs';
 import {PAY_IN,PAY_OUT,REFUND_IN,REFUND_OUT,contractTotals} from '../lib/contracts.mjs';
-import {taxDashboard} from '../lib/tax-reminders.mjs';
+import {projectPosition} from '../lib/business-view.mjs';
+import {projectContractAmounts} from '../lib/project-addons.mjs';
+import {taxDashboard,taxProfileForMonth} from '../lib/tax-reminders.mjs';
 import {splitExpense} from '../lib/partnership-money.mjs';
 import {commercialRows,closed,localDay,percent,decisionGroups,ownPitches,linkOutcomes} from './insight-crm.mjs';
 import {fail} from '../network/protocol.mjs';
@@ -16,8 +18,16 @@ export {queryRange};
 const label=c=>'¥'+money(c);
 const restricted=()=>fail('当前账号没有查看这部分数据的权限。',403);
 const localAdmin=a=>a.roles?.includes('admin')&&has(a,'accounts.manage')&&has(a,'settings.manage')&&has(a,'finance.read')&&has(a,'procurement.approve')&&!scopedStaff(a);
-const isMoney=q=>/收款|回款|收回|回了多少|没回来|收到|实收|营收|盈利|赚|亏|收入|利润|净利|毛利|应收|应付|未回|没收|付款|付了|实付|账面|流水|开支|花了|支出|现金流|逾期款|尾款|银行余额|谁欠|欠我|欠谁|欠了谁|没回款/.test(q);
-const wantsAnalysis=q=>/为什么|原因|怎么做|怎么办|帮我分析|分析一下|智能分析|建议|优先|应该先|如何改善|怎么优化/.test(q);
+const isMoney=q=>/收款|回款|收回|回了多少|没回来|收到|实收|营收|盈利|赚|亏|收入|利润|净利|毛利|应收|应付|未回|没收|付款|付了|实付|账面|流水|开支|花了|支出|现金流|逾期款|尾款|银行余额|谁欠|欠我|欠谁|欠了谁|没回款|剩多少款|没到账|没到帐|没收齐|还有多少款|未到账|款.*没回|收齐/.test(q);
+const assessment=q=>/评估|分析|解读|复盘一下|点评|判断一下|优先|建议|怎么做|怎么办|为什么|原因|如何改善|怎么优化|风险|注意什么|需不需要|要不要|是否需要|需要.{0,8}吗/.test(q);
+const overview=q=>/整体|综合|总览|概况|大致|总体|情况如何|情况怎样|怎么样|进展如何|什么情况|如何了|好不好|说说|总结|帮我看看|帮我看一下/.test(q);
+const wantsAnalysis=q=>assessment(q)||overview(q)&&!/多少|几[笔个单次项]|哪[天些个]/.test(q);
+// Only sales invoicing belongs with collections. Suppliers' receipts, input
+// VAT and filing reminders use a separate query and authorization.
+const salesInvoice=q=>!/进项|供应商|收票|收到.{0,5}发票|催票|催收.*票|缺票|催哪些票|补票|报销|抵扣|收.*发票.*凭证|申报|税负|报税|税务/.test(q)&&
+  /开(?:具|出|过|了|完|齐|给客户)?(?:多少|几张|多大金额|多少金额|多少的|增值税|电子|增值税专用)?(?:发票|票|专票|普票)|销项|发票.*(?:开|出|差额|还差|还剩)|给客户.*票|(?:税票|专票|普票).{0,6}开/.test(q);
+const collectionGap=q=>/没回来|未收|没收|待收|尾款|还差|未回|没回|没到[帐账]|未到账|剩多少款|还[有剩]多少.*款|收齐|回款.*(?:差|剩|还|情况|怎样|怎么样|到哪|进度)|合同.*(?:还欠|欠款|应收)|(?:还[有剩]|尚有).*应收|(?:客户|甲方).{0,6}(?:欠|未付|没付)/.test(q);
+const projectReference=q=>/这单|这笔|这个项目|本项目|当前项目|该项目|这家项目|这份项目|这次项目/.test(q);
 const followUp=q=>/^(那|再|然后|为什么|分析|建议|还有)|呢[?。]?$/.test(q)||onlyPeriod(q);
 const asksForService=q=>/服务费|服务款|我方酬劳|我的酬劳/.test(q);
 const asksForPayment=q=>/垫付|垫了|先付|先出|已付|实际付/.test(q);
@@ -29,10 +39,11 @@ const leadCosts=q=>/线索|比稿|方案|提案|打样|投标/.test(q)&&/各投|
 const askLead=q=>/线索|商机|跟进|回访|比稿|提案|中标|中选|打样|竞标|投标|交方案|交几份方案|交哪几份方案|待反馈|赢单/.test(q);
 // A month can be a follow-up to any topic. Explicit tax questions outrank
 // dates and the previous topic, while qualifiers such as 含税回款 stay financial.
-const asksTax=q=>/税务|申报|催票|催哪些票|缺票|催收发票|补票|进项|待开票|未开票|税负|增值税|纳税|税金|凭证|发票|月结|交税|报税|催收.*票/.test(q)
+const asksTax=q=>/税务|申报|催票|催哪些票|缺票|催收发票|补票|进项|待开票|未开票|税负|增值税|纳税|税金|凭证|发票|月结|交税|报税|催收.*票|开票|销项/.test(q)
   ||/税/.test(q.replace(/(?:含税|不含税|税[前后]|价税合计)/g,''));
 function scopeOf(q,prior,context){
   const {page,pitch,leadId}=context;
+  if(salesInvoice(q))return /收款|回款|未收|待收|实收|应收|收回|没收|未回|没回|尾款|已收|收齐|欠款|还欠|未到账|到账|客户.*欠/.test(q)?'money':'tax';
   if(asksTax(q))return 'tax';
   if(retrospective(q)||leadCosts(q))return 'pitch';
   if(asksRate(q)||/复盘/.test(q)&&askLead(q))return 'leads';
@@ -40,10 +51,11 @@ function scopeOf(q,prior,context){
   if((pitch||leadId||prior?.pitch&&followUp(q))&&!/公司|账面|全工作室|全部项目/.test(q)&&
       (asksForTotal(q)||asksForPayment(q)||asksForService(q)||/成本|预算|付了多少/.test(q)))return 'pitch';
   if(asksPitch(q)&&!/成本投入|项目投入/.test(q))return 'pitch';
-  if(isMoney(q)||/项目投入|成本投入/.test(q))return 'money';
+  if(isMoney(q)||collectionGap(q)||/项目投入|成本投入/.test(q))return 'money';
   if(/有活|有没有活|有工作|有事|排期|安排|有空|有没有空|哪天|空闲|档期|日历|忙吗|开会|日程|什么时候|几点|空不空|时间冲突|有没有工作|要交方案/.test(q)&&!/跟进|回访/.test(q))return 'calendar';
   if(askLead(q))return 'leads';
   if(/项目|进度|做到哪|延期|卡在哪|还有几单|交付|进展|完工|到哪了/.test(q))return 'projects';
+  if(context.projectId&&(assessment(q)||overview(q)))return 'projects';
   if(prior?.topic&&(followUp(q)||dateMentioned(q)||/为什么|分析|建议|再说|另外|比较/.test(q)))return prior.topic;
   if(dateMentioned(q))return 'calendar';
   if(/怎么样|什么情况|要做什么|待办|怎么了|看一下/.test(q))return ({tax:'tax',project:'projects',projects:'projects',network:'pitch',crm:'leads',reports:'money',entries:'money'})[page]||'calendar';
@@ -61,8 +73,9 @@ function canSee(actor,id){try{checkProjectScope(actor,id);return true}catch{retu
 const items=(rows,format,max=7)=>rows.slice(0,max).map(format);
 const projectName=p=>[p.code,p.name].filter(Boolean).join(' · ');
 function selectProject(q,visible,ctx,prior){
-  if(/全部项目|全工作室|整个公司|所有项目|工作室整体|公司整体/.test(q))return null;
-  const ref=ctx?.projectId||(/这单|该项目|这个项目|它|这笔|这项|还有多少/.test(q)||followUp(q)?prior?.projectId:'');
+  if(/全(?:部|部的|部在做的)项目|全工作室|全公司|整个公司|各个项目|所有的?项目|整个工作室|工作室整体|公司整体/.test(q))return null;
+  const keep=projectReference(q)||/它|这项|还有多少/.test(q)||followUp(q)||salesInvoice(q)||collectionGap(q);
+  const ref=ctx?.projectId||(keep?prior?.projectId:'');
   const chosen=visible.find(p=>p.id===ref);
   if(ref&&!chosen)fail('当前项目不可用，请重新选择。',404);
   const codes=q.match(/(?<![a-z\d])p\d+(?![a-z\d])/ig)?.map(s=>s.toLowerCase())??[];
@@ -77,7 +90,7 @@ function selectProject(q,visible,ctx,prior){
   const partial=!match.length&&q.match(/[「《“](.{2,50})[」》”]/)?.[1];
   const candidates=partial?visible.filter(p=>p.name?.includes(partial)):match;
   if(candidates.length===1)return candidates[0];
-  if(candidates.length>1||partial||!chosen&&/这单|这笔|这个项目|该项目|这家项目/.test(q))
+  if(candidates.length>1||partial||!chosen&&projectReference(q))
     return {choices:(candidates.length?candidates:visible).slice(0,12)};
   return chosen;
 }
@@ -226,7 +239,35 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    return result;
  }
  if(['tax','money'].includes(topic)&&(!has(actor,'finance.read')||scopedStaff(actor)))restricted();
+ // Resolve project references before selecting a studio-wide tax report.
+ const billing=salesInvoice(q)||topic==='tax'&&prior?.focus==='unbilled'&&followUp(q)&&!asksTax(q);
+ if(billing&&topic==='tax'){
+   const scoped=context.projectId||prior?.projectId||/项目|这单|这笔|「|《|“|p\d+/i.test(q);
+   if(scoped&&!has(actor,'project.read'))restricted();
+   const selected=has(actor,'project.read')?selectProject(q,projectsFor(store,actor,false).visible,context,prior):null;
+   if(selected?.choices)return projectChoices(result,q,selected.choices);
+   result.context.focus='unbilled';
+   if(selected){
+     result.context.projectId=selected.id;
+     result.scope=projectName(selected);
+     return projectCollection({store,result,selected,asOf:to<today?to:today,invoice:true,collection:false,issued:/已开|开了|开过|开出|开具了|开完|开齐/.test(q)});
+   }
+   if(!/多少|哪些|几份|全部|所有|全工作室|公司|工作室|待开票|未开票/.test(q))
+     return {...result,summary:'需要先核对哪一份合同？请打开项目详情，或告诉我项目编号。',sources:[link('contracts','合同中心')]};
+   return signedContractGaps({records:store.snapshot().records,result,actor,today});
+ }
  if(topic==='tax'){
+    if(/发票|开票/.test(q)&&!/税|申报|月结|催|凭证|补票|缺票|进项|抵扣|未开票|待开票/.test(q)){
+      if(/供应商|收到|收票|报销|费用/.test(q)){
+        return {...result,summary:'是要核对供应商的来票吗？可以先查看工作室的催票清单，按业务核对凭证。',
+          prompts:['本月要催哪些票？','进项还有哪些待核对？'],sources:[link('tax','催票清单','evidence')]};
+      }
+      const p=has(actor,'project.read')?selectProject(q,projectsFor(store,actor,false).visible,context,prior):null;
+      if(p?.choices)return projectChoices(result,q,p.choices);
+      return {...result,summary:'你想核对给客户开的发票，还是供应商应该提供的凭证？',
+        choices:[{label:'给客户开票',text:p?'这个项目还有多少未开票？':'工作室有哪些合同待开票？',...(p?{projectId:p.id}:{})},
+          {label:'向供应商催票',text:'本月要催哪些票？'}]};
+    }
     result.scope='工作室 · 税务与月结';
     const records=store.snapshot().records;
     const focus=/待开票|未开票/.test(q)?'unbilled':/进项/.test(q)?'vat':/催票|催哪些票|催收.*票|缺票|补票|凭证/.test(q)?'evidence':
@@ -237,8 +278,11 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     if(focus==='evidence'||focus==='vat'&&profile.vatType!=='unknown')
       return expenseProof({result,evidence,range,focus,q,today});
     if(profile.vatType==='unknown')return {...result,summary:'尚未设置纳税人身份，无法据此判断申报安排。',sources:[link('tax','提醒设置','settings')]};
-    const active=events.filter(e=>e.dueDate>=from&&e.dueDate<=to);
-    const pending=active.filter(e=>!e.done),overdue=events.filter(e=>!e.done&&e.days<0&&e.dueDate<=to);
+    const filter=/个税|个人所得税/.test(q)?'pit':/企业所得税|企税/.test(q)?'cit':/印花税/.test(q)?'stamp':
+      /增值税|附加税/.test(q)?'vat':/文化事业/.test(q)?'ad':'';
+    const relevant=filter?events.filter(e=>e.id.startsWith(filter+'-')):events;
+    const active=relevant.filter(e=>e.dueDate>=from&&e.dueDate<=to);
+    const pending=active.filter(e=>!e.done),overdue=relevant.filter(e=>!e.done&&e.days<0&&e.dueDate<=to);
     result.summary=period+' 期限内有 '+pending.length+' 项待核对，已登记 '+(active.length-pending.length)+' 项。';
     result.cards=[countCard('期限内待核对',pending.length,period+' · 已登记 '+(active.length-pending.length)+' 项'),countCard('已过参考日',overdue.length,'含以前期间',true),
         card('count','凭证待补',evidence.missingCount+' 笔',evidence.year+' 年截至 '+evidence.asOf)];
@@ -248,22 +292,36 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     result.lines.push(evidence.year+' 年截至 '+evidence.asOf+' 凭证待补 '+evidence.missingCount+' 笔，待核对进项 '+evidence.pendingCount+' 笔。');
     result.notice='以税务提醒记录为准，登记完成不能代替申报回执。请向主管机关或专业人员核实。';
     result.sources=[{...link('tax','税务与月结',pending[0]?.id),month}];result.prompts=['本月要催哪些票？','下月有哪些申报提醒？'];
-    result.stats=safeStats('税务提醒核对',{期限内待核对:pending.length,含历史逾期:overdue.length,缺凭证:evidence.missingCount,待核对进项:evidence.pendingCount});
+    const subject={pit:'个人所得税',cit:'企业所得税',stamp:'印花税',vat:'增值税及附加税费',ad:'文化事业建设费'}[filter]||'';
+    if(subject)result.summary=subject+' · '+result.summary;
+    if(!active.length)result.summary=period+' 没有查到'+subject+'到期提醒，请确认提醒设置和所属期。';
+    else if(overview(q)&&pending.length)result.summary+='建议先看'+pending[0].dueDate+' 的'+pending[0].title+'。';
+    result.stats=safeStats(subject+'税务提醒核对',{期限内待核对:pending.length,含历史逾期:overdue.length,缺凭证:evidence.missingCount,待核对进项:evidence.pendingCount});
+    if(/交多少|缴多少|多少[钱元税]|多少钱|测算|估算|预估|税额|要交|应交|要缴|应缴|税.{0,4}(?:是|有|要|为)?多少(?:呢|吗|\?|$)/.test(q)||result.context.focus==='estimate'){
+      result.context.focus='estimate';
+      return taxEstimate({records,month,today,from,to,result,filter});
+    }
     return result;
  }
  if(topic==='money'&&!has(actor,'project.read')){
-   if(context.projectId||prior.projectId||/这单|项目|这笔|「/.test(q))restricted();
+   if(billing||context.projectId||prior.projectId||/这单|项目|这笔|「/.test(q))restricted();
    return financial({store,result,range,q,month,visible:[],today});
  }
  const {visible,plans}=projectsFor(store,actor);
  const selected=selectProject(q,visible,context,prior);
- if(selected?.choices){
-   const text=clarifyProject(q,selected.choices);
-   return {...result,summary:selected.choices.length?'请选要核对的项目。':'还没有可核对的项目。',
-     choices:selected.choices.map(p=>({label:projectName(p),projectId:p.id,text}))};
- }
+ if(selected?.choices)return projectChoices(result,q,selected.choices);
  const projectId=selected?.id;
  if(projectId){result.context.projectId=projectId;result.scope=projectName(selected)}
+ if(topic==='money'){
+   const combined=billing||prior?.focus==='collectionInvoice'&&onlyPeriod(q);
+   const checkBalance=combined||collectionGap(q)||prior?.focus==='collection'&&onlyPeriod(q);
+   if(combined&&!selected)
+     return projectChoices(result,q,visible.slice(0,12));
+   if(selected&&checkBalance){
+     result.context.focus=combined?'collectionInvoice':'collection';
+     return projectCollection({store,result,selected,asOf:to<today?to:today,invoice:combined,collection:true});
+   }
+ }
  if(topic==='calendar'){
    const details=full?await calendar():{events:calendarRows([...visible,...plans]).filter(e=>e.kind==='task'),warning:'当前权限只覆盖获准项目的节点，未核对私人日程和委托。'};
    const rows=details.events.filter(e=>e.start&&spanIntersects(e,from,to)&&(!projectId||e.projectId===projectId)&&
@@ -305,13 +363,160 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    if(milestones.length)result.cards.push(dateCard('优先核对',milestones[0].endDate,milestones[0].title,late.includes(milestones[0])));
    result.lines=milestones.length?items(milestones,t=>[t.endDate||'未排期',visible.find(p=>p.id===t.project)?.name,t.title,t.tentative?'暂占':''].filter(Boolean).join(' · ')):
      items(projects,p=>projectName(p)+' · '+p.status);
+   if(overview(q)||assessment(q)||/项目进度/.test(q)&&!/几个|多少|何时|哪天|哪个/.test(q)){
+     const next=milestones[0];
+     const start=selected?projectName(selected)+(selected.status?'目前为“'+selected.status+'”':''):'当前有 '+projects.length+' 个符合条件的项目';
+     const progress=!projects.length?'。':!tasks.length?'。暂时没有可见的排期节点，还不能判断进度。':
+       '，已完成 '+(tasks.length-open.length)+' 个节点，共 '+tasks.length+' 个。'+
+       (!open.length?'已登记的节点都已完成。':late.length?'有 '+late.length+' 个节点超过计划日期，建议先核对实际进展。':'没有发现超期未完成的节点。');
+     result.summary=start+progress+(next?(next.endDate&&next.endDate<today?'优先核对':'下一项是')+'“'+next.title+'”'+(next.endDate?'，计划日期为 '+next.endDate:'，暂未排期')+'。':'');
+     // A general progress question gets prose. Only a specific, actionable
+     // overdue milestone warrants a highlight, with the narrative retained.
+     result.cards=next?.endDate&&next.endDate<today?[dateCard('待核对的节点',next.endDate,next.title,true)]:[];
+     result.lines=next&&milestones.length>1?result.lines.slice(1,4):[];
+     if(!tasks.length&&!projects.length)result.analyze=false;
+   }
    result.sources=[link('projects',projectId?'项目详情':'项目管理',projectId)];
    result.prompts=['这周有哪些交付？','哪些项目延期了？'];
    if(projectId&&has(actor,'finance.read'))result.prompts.push('这单还有多少钱没回来？');
-   result.stats=safeStats('项目进度',{项目数:projects.length,未完成节点:open.length,逾期:late.length,已完成节点:tasks.length-open.length});
+   if(tasks.length||projects.length>1)result.stats=safeStats('项目进度',{项目数:projects.length,未完成节点:open.length,逾期:late.length,已完成节点:tasks.length-open.length});
    return result;
  }
  return financial({store,projectId,result,range,q,month,visible,today});
+}
+
+// Reuse the figures and reporting scopes displayed by Tax & Closing. Never
+// turn a reminder, an accrual or a cumulative estimate into a bill to pay.
+function taxEstimate({records,month,today,from,to,result,filter}){
+ const start=records.find(r=>r.kind==='settings')?.startDate;
+ const limited=reason=>({...result,summary:reason,cards:[],lines:[],stats:undefined,prompts:['本月还有哪些申报提醒？']});
+ if(from!==month+'-01'||to!==monthEnd(month)||month>today.slice(0,7))
+   return limited('税费测算按账套月份核对。请指定本月或以前一个完整月份。');
+ if(start&&to<start)return limited('这段时间早于账套启用日，暂时没有可核对的测算。');
+ if(filter&&!['vat','cit'].includes(filter))return limited('当前仅能核对这项税费的提醒，不能根据提醒推算应缴金额。请查看税务与月结及实际申报记录。');
+ const p=taxProfileForMonth(records,month,today);
+ const tax=calculate(records,month).tax;
+ if(!tax)return limited('当前月份还没有可用的测算，请在税务与月结核对账套。');
+ const parts=[],cards=[],values={};
+ function entry(key,v,hint){
+   if(!Number.isSafeInteger(v))return;
+   parts.push(key+' '+label(v)+'（'+hint+'）');
+   values[key]=v;
+   if(v)cards.push(amountCard(key,v,hint));
+ }
+ if(filter!=='cit'){
+   if(p.vatType==='general'){
+     const basis=p.vatCycle==='quarter'?'仅本月计提，需另核对季度申报':'按当月已登记资料';
+     entry('增值税测算',tax.due,basis);
+     entry('附加税费测算',tax.surcharge,basis);
+   }else parts.push('当前身份不适用工作台的一般计税测算');
+ }
+ if(filter!=='vat'&&p.citCycle!=='off')entry('企业所得税累计测算',tax.citCumulative,'从年初到月末，未扣已预缴额');
+ if(!parts.length)return limited('这个月没有匹配的测算项目，请核对税务设置。');
+ result.summary=month+'，'+parts.join('。')+'。';
+ result.cards=cards;
+ result.lines=[];
+ result.sources=[{...link('tax','税务与月结'),month}];
+ result.notice='测算受记账和参数影响，实际应缴及已缴金额请核对申报表和缴款回执。';
+ result.stats=Object.keys(values).length?safeStats('账套税费测算（金额单位为分，非缴款金额）',values):undefined;
+ return result;
+}
+
+function projectChoices(result,q,candidates){
+ const text=clarifyProject(q,candidates);
+ return {...result,summary:candidates.length?'请选要核对的项目。':'还没有可核对的项目。',
+   choices:candidates.map(p=>({label:projectName(p),projectId:p.id,text}))};
+}
+
+// Reuse the project's own settlement, refund allocation and contract measures.
+// Cash linked to a project is not necessarily allocated to a contract. Unknown
+// invoice coverage must never be presented as an instruction to issue invoices.
+function projectCollection({store,result,selected,asOf,invoice,collection,issued=false}){
+ const {id}=selected,records=store.snapshot().records;
+ const start=records.find(r=>r.kind==='settings')?.startDate;
+ if(start&&asOf<start)return {...result,summary:'这段时间早于账套启用日 '+start+'，请核对期初资料。'};
+ const position=projectPosition(records,id,asOf);
+ if(!position)fail('当前项目不可用，请重新选择。',404);
+ const contracts=records.filter(c=>c.kind==='contract'&&c.role==='乙方'&&c.projectId===id&&
+    ['已签署','履约中','已完结'].includes(c.status)&&(!c.signDate||c.signDate<=asOf));
+ const signed=contracts.reduce((n,c)=>n+cents(c.amount),0);
+ const totals=projectContractAmounts(records,asOf).get(id);
+ const target=totals.baseCents+totals.signedCents;
+ const amount=Object.fromEntries(position.metrics.map(m=>[m.key,m.value]));
+ result.period='截至 '+asOf;
+ result.sources=[link('projects','项目详情',id)];
+ result.prompts=['这个项目进度怎么样？'];
+ const stats={},sentences=[],notices=[];
+ if(collection){
+   const wait=position.contractWait,net=amount.received;
+   const known=wait&&!wait.unmatched;
+   const expected=target||signed;
+   const difference=expected-net;
+   const balance=known?wait.value:difference;
+   const comparable=known||expected>0;
+   const name=known?'已签合同待收':'项目未收差额';
+   const receiptInfo='项目累计净实收 '+label(net)+'。';
+   if(!comparable){
+     sentences.push(receiptInfo+'还缺少合同金额，暂时算不出剩余回款。');
+   }else if(balance>0){
+     sentences.push((known?'按已签合同分摊，尚待收款 ':'按项目金额与已登记收款估算，尚差 ')+label(balance)+'。'+receiptInfo);
+     result.cards.push(amountCard(name,balance,known?'按合同分别核对，已扣退款':'估算值，未判断款项是否到期'));
+     stats[name]=balance;
+   }else{
+     sentences.push(receiptInfo+(difference<0?'实收超过项目金额 '+label(-difference)+'，请核对分摊或退款。':
+       known?'已签合同按现有分摊没有待收差额。':'按项目金额暂未发现未收差额。'));
+     if(difference<0)stats.实收超过项目金额=-difference;
+     stats[name]=0;
+   }
+   if(net||expected)result.cards.push(amountCard('客户净实收',net,'累计到账扣除退款'));
+   if(amount.ar)result.cards.push(amountCard('账面应收',amount.ar,'以已登记的应收为准'));
+   result.lines.push('客户净实收 '+label(net)+'，账面应收 '+label(amount.ar)+'。');
+   if(expected)result.lines.push('项目参考金额 '+label(expected)+'，不含暂估报价。');
+   if(target&&signed&&target!==signed)notices.push('项目金额与已签销售合同合计不一致，请核对增项及合同范围。');
+   if(totals.provisionalCents)notices.push('未计入暂估增项 '+label(totals.provisionalCents)+'。');
+   if(wait?.unmatched)notices.push('有回款或退款尚未分摊到合同，需先匹配。');
+   if(!wait&&target)notices.push('未找到已签销售合同，按项目登记金额估算。');
+   if(comparable)notices.push('未收差额不等于逾期欠款。');
+   Object.assign(stats,{项目合同额:expected||null,累计净实收:net,账面应收:amount.ar,存在未分摊收付:wait?.unmatched?1:0});
+   result.sources.push({...link('entries','核对收支',id),month:asOf.slice(0,7)});
+   if(!invoice)result.prompts.push('这个项目需要开票吗？');
+ }
+ if(invoice){
+   if(collection)result.requiredModules=['money','tax'];
+   stats.已签销售合同数=contracts.length;
+   if(!contracts.length){
+     sentences.push('没有查到已签的销售合同，暂时无法确认开票差额。');
+   }else{
+     const events=records.filter(r=>r.kind==='contractEvent'&&r.date<=asOf&&r.eventType==='invoice'&&r.status==='有效');
+     const amounts=contracts.map(c=>contractTotals(c,events));
+     const net=amounts.reduce((s,t)=>s+t.invoiced,0);
+     const gap=amounts.reduce((s,t)=>s+Math.max(0,t.unbilled),0);
+     const excess=amounts.reduce((s,t)=>s+Math.max(0,-t.unbilled),0);
+     const unmatched=records.some(r=>r.kind==='entry'&&r.projectId===id&&r.date<=asOf&&r.invoice&&
+       ['sale_ar','sale_bank','early_invoice','advance_sale','discount'].includes(r.type)&&
+       !amounts.some(t=>t.events.some(e=>e.invoiceEntryId===r.id||e.number===r.invoice)));
+     if(issued){
+       sentences.push('已签销售合同的有效开票净额为 '+label(net)+'。');
+       result.cards.push(amountCard('有效开票净额',net,'已扣红字，不含作废发票'));
+     }
+     sentences.push(gap?'已签销售合同还有 '+label(gap)+' 的开票记录差额。':'已签销售合同暂未查到开票缺口。');
+     if(gap)result.cards.splice(collection||issued?1:0,0,amountCard('合同开票差额',gap,'合同金额减有效发票净额'));
+     if(!collection&&!issued&&net)result.cards.push(amountCard('有效开票净额',net,'已扣红字，不含作废发票'));
+     if(excess)notices.push('部分合同开票净额超过合同金额 '+label(excess)+'，没有冲抵其他合同。');
+     if(unmatched)notices.push('流水中还有未匹配合同的票号，先核对已有发票，避免重开。');
+     result.lines.push('已签销售合同 '+contracts.length+' 份，合计 '+label(signed)+'，有效开票净额 '+label(net)+'。');
+     Object.assign(stats,{销售合同合计:signed,有效开票净额:net,合同开票差额:gap,超过合同额开票:excess,存在未匹配票号:unmatched?1:0});
+   }
+   sentences.push('是否现在开票，还要核对合同约定、实际履约和已开票记录。');
+   result.sources.push(link('contracts','合同中心'));
+   if(!collection)result.prompts.push('这单还有多少没回来？');
+ }
+ result.summary=sentences.join('');
+ result.notice=notices.join(' ');
+ if(contracts.length||collection&&(target||amount.received||amount.ar)){
+   result.stats=safeStats('当前项目'+(collection?(invoice?'回款与销售开票':'回款'):'销售开票')+'评估（金额单位为分）',stats);
+ }
+ return result;
 }
 
 function moneyFocus(q,prior){
@@ -479,8 +684,9 @@ function signedContractGaps({records,result,actor,projectId,today}){
   if(projectId&&!project)fail('当前项目不可用，请重新选择。',404);
   if(project)result.scope=projectName(project);
   const contracts=records.filter(c=>c.kind==='contract'&&c.role==='乙方'&&(!projectId||c.projectId===projectId)&&
-    ['已签署','履约中','已完结'].includes(c.status));
-  const gaps=contracts.map(c=>({c,amount:contractTotals(c,records).unbilled})).filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount);
+    ['已签署','履约中','已完结'].includes(c.status)&&(!c.signDate||c.signDate<=today));
+  const invoices=records.filter(r=>r.kind==='contractEvent'&&r.eventType==='invoice'&&r.date<=today);
+  const gaps=contracts.map(c=>({c,amount:contractTotals(c,invoices).unbilled})).filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount);
   const sum=gaps.reduce((s,x)=>s+x.amount,0);
   result.period='当前合同记录 · '+today;
   result.summary='我方为乙方的合同中，'+gaps.length+' 份有开票差额，合计 '+label(sum)+'。';
