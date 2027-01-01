@@ -1,4 +1,4 @@
-name: BIIN 073 native intake and share verification
+name: BIIN 074 iOS 0.4.5 unsigned verification
 on:
   push:
     branches: [test/BIIN-073-ios]
@@ -36,8 +36,8 @@ jobs:
           plutil -extract CFBundleShortVersionString raw "$app/Info.plist"
           plutil -extract CFBundleIdentifier raw "$app/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.biin.workspace
-          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 0.4.4
-          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 404
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 0.4.5
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 405
           python3 -c 'import sys,plistlib; assert sorted(plistlib.load(open(sys.argv[1],"rb"))["UIDeviceFamily"])==[1,2]' "$app/Info.plist"
           ext="$app/PlugIns/BiinShare.appex"
           test -e "$ext/BiinShare"
@@ -51,6 +51,21 @@ jobs:
           assert a==b and a["com.apple.security.application-groups"]==["group.com.biin.workspace.leads"]
           print("PASS embedded share extension, host application group and device families")
           PYQA
+          test "$(plutil -extract CFBundleShortVersionString raw "$ext/Info.plist")" = 0.4.5
+          test "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")" = 405
+          test -f "$app/PrivacyInfo.xcprivacy"
+          cmp mobile/shared/workspace.js "$app/workspace.js"
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -e "$ext/embedded.mobileprovision"
+          cd "$(dirname "$app")"
+          ditto -c -k --keepParent Biin.app "$RUNNER_TEMP/BIIN-iOS-0.4.5-unsigned.app.zip"
+          shasum -a 256 "$RUNNER_TEMP/BIIN-iOS-0.4.5-unsigned.app.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BIIN-074-unsigned
+          path: ${{ runner.temp }}/BIIN-iOS-0.4.5-unsigned.app.zip
+          if-no-files-found: error
+          retention-days: 2
 
   simulator:
     strategy:
@@ -107,7 +122,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: BIIN-073-${{ matrix.family }}
+          name: BIIN-074-${{ matrix.family }}
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
           retention-days: 2
