@@ -112,3 +112,9 @@ UI 测试覆盖初始连接页和对明文 HTTP/IP 地址的拒绝。模拟器 D
 swiftc mobile/ios/Biin/{WorkspaceModule,NativeWorkspace}.swift mobile/ios/tests/EnrollmentChecks.swift -o /tmp/biin-enrollment-checks
 /tmp/biin-enrollment-checks
 ```
+
+## 线索分享扩展
+
+主应用和 BiinShare 共享 App Group `group.com.biin.workspace.leads`。正式签名前，在同一个开发团队给两个 App ID 启用同一群组，刷新描述文件并核对扩展 `com.biin.workspace.share` 与实际主应用标识相符。若自定义标识，同步核对两份 entitlements 和 SharedLeadPacket.group。参见 [Apple 的 App Groups 配置](https://developer.apple.com/documentation/xcode/configuring-app-groups)。
+
+无签名模拟器构建只能检查编译和嵌入。请另在同一台已签名设备通过「照片」「文件」和能调出系统分享的来源各分享一次。检查取消不上传，确认后回主应用、选择正确工作室、导入、新建或追加，再到时间线查看原件。无授权、超时、超限和切换工作室时，不能静默导入或发送给模型。应用不读取微信内部聊天库。

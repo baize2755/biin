@@ -1,7 +1,7 @@
 // Run after Android native host tests with synthetic data, from the repository root.
 import {chromium} from 'playwright'
 import fs from 'node:fs'
-const shots = [['projects','项目','右下角新建'],['project','项目详情','核对后记业务'],['help','小星星','查数和操作提示']]
+const shots = [['projects','项目','右下角新建'],['project','项目详情','核对后记业务'],['insight-welcome','小星星','查数和操作提示']]
 ;(async()=>{
  const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE||'/usr/bin/chromium'})
  const page = await browser.newPage({viewport:{width:1420,height:910},deviceScaleFactor:1.5})
