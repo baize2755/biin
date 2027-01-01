@@ -291,6 +291,69 @@ final class BiinUITests: XCTestCase {
     }
 
     @MainActor
+    func testConversationAndShortNetwork() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "--guide-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let send = app.buttons["insight-send"]
+        let input = app.descendants(matching: .any).matching(identifier: "insight-query").firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 14))
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        let question = app.buttons["这个项目整体情况怎么样？"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.isHittable)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        capture("04-Ask")
+        let home = send.frame.midY
+        XCTAssertGreaterThan(home, app.frame.height * 0.55)
+        question.tap()
+        let narrative = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "三个节点")).firstMatch
+        XCTAssertTrue(narrative.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["insight-toggle-facts"].exists)
+        XCTAssertEqual(home, send.frame.midY, accuracy: 4)
+        capture("05-Paragraph")
+        input.tap()
+        input.typeText("Payment")
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY + 4)
+        }
+        XCTAssertTrue(send.isHittable)
+        capture("06-Keyboard")
+        send.tap()
+        let toggle = app.buttons["insight-toggle-facts"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已回复")).firstMatch.waitForExistence(timeout: 6))
+        if app.keyboards.firstMatch.exists {
+            let log = app.scrollViews["insight-feed"]
+            if log.exists { log.swipeDown() }
+        }
+        if !toggle.isHittable { app.swipeUp() }
+        capture("07-Highlights")
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已签销售合同")).firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(send.isHittable)
+        app.terminate()
+        app.launchArguments = ["--native-sample", "--empty-network", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 12))
+        app.tabBars.buttons["我的"].tap()
+        app.buttons["workspace-shortcut-opc-network"].tap()
+        let empty = app.staticTexts["还没有协作单"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 8))
+        XCTAssertLessThan(empty.frame.midY, app.frame.height * 0.46)
+        capture("08-ShortNetwork")
+        XCTAssertTrue(app.buttons["找合作伙伴"].isHittable)
+        app.buttons["找合作伙伴"].tap()
+        XCTAssertTrue(app.staticTexts["山海创意"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testProjectActionsAndOptInGuidance() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-sample", "--projects-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -311,6 +374,9 @@ final class BiinUITests: XCTestCase {
         XCTAssertTrue(app.buttons["native-project-contracts"].exists)
         XCTAssertTrue(app.buttons["native-project-more"].exists)
         guide.tap()
+        XCTAssertTrue(app.buttons["insight-guide"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["native-guide-generate"].exists)
+        app.buttons["insight-guide"].tap()
         let generate = app.buttons["native-guide-generate"]
         XCTAssertTrue(generate.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "本周的交付节点")).firstMatch.exists)

@@ -23,7 +23,7 @@ struct WorkspaceGuide: View {
         .accessibilityIdentifier("native-guide-\(topic.rawValue)")
         .sheet(isPresented: $presented) {
             GuideSheet(topic: topic, client: offline == nil ? client : nil, projectID: projectID, info: offline ?? topic.guidance)
-                .presentationDetents([.medium, .large])
+                .presentationDetents(offline == nil && client?.available == true ? [.large] : [.medium, .large])
                 .presentationDragIndicator(.visible)
                 .opacity(phase == .active ? 1 : 0)
                 .accessibilityHidden(phase != .active)
@@ -49,51 +49,66 @@ private struct GuideSheet: View {
     @State private var advice = ""
     @State private var failed = false
 
+    private var instructions: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                paragraph("注意事项", icon: "lightbulb", text: info.attention)
+                paragraph("操作指引", icon: "list.bullet", text: info.steps)
+                if !advice.isEmpty {
+                    paragraph("AI 建议", icon: "sparkles", text: advice)
+                }
+                if failed {
+                    Text("暂时无法生成建议，可继续查看上面的本机提示。")
+                        .foregroundStyle(.secondary)
+                }
+                if canAsk {
+                    VStack(spacing: 10) {
+                        Button { asking = true } label: {
+                            HStack {
+                                if asking { ProgressView() }
+                                Text(asking ? "整理中…" : "请 AI 补充建议")
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 28)
+                        }
+                        .modifier(PrimarySaveStyle())
+                        .accessibilityIdentifier("native-guide-generate")
+                        .disabled(asking)
+                        Text("只发送页面类型，不发送表单内容或项目资料。生成建议可能消耗 AI 额度。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 620, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle(info.title + "提示")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { done }
+    }
+
+    private var done: some ToolbarContent {
+        ToolbarItem(placement: .confirmationAction) {
+            Button("完成") { dismiss() }.accessibilityIdentifier("native-guide-close")
+        }
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    if let client, client.available {
-                        InsightConversation(topic: topic, projectID: projectID, client: client)
-                            .id(client.session)
-                        Divider()
-                    }
-                    paragraph("注意事项", icon: "lightbulb", text: info.attention)
-                    paragraph("操作指引", icon: "list.bullet", text: info.steps)
-                    if !advice.isEmpty {
-                        paragraph("AI 建议", icon: "sparkles", text: advice)
-                    }
-                    if failed {
-                        Text("暂时无法生成建议，可继续查看上面的本机提示。")
-                            .foregroundStyle(.secondary)
-                    }
-                    if canAsk {
-                        VStack(spacing: 10) {
-                            Button { asking = true } label: {
-                                HStack {
-                                    if asking { ProgressView() }
-                                    Text(asking ? "整理中…" : "请 AI 补充建议")
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 28)
-                            }
-                            .modifier(PrimarySaveStyle())
-                            .accessibilityIdentifier("native-guide-generate")
-                            .disabled(asking)
-                            Text("只发送页面类型，不发送表单内容或项目资料。生成建议可能消耗 AI 额度。")
-                                .font(.footnote).foregroundStyle(.secondary)
+            if let client, client.available {
+                InsightConversation(topic: topic, projectID: projectID, client: client)
+                    .id(client.session)
+                    .navigationTitle("经营问答")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            NavigationLink("指引") { instructions }
+                                .accessibilityIdentifier("insight-guide")
                         }
+                        done
                     }
-                }
-                .padding(20)
-                .frame(maxWidth: 620, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            }
-            .navigationTitle(info.title + "提示")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }.accessibilityIdentifier("native-guide-close")
-                }
+            } else {
+                instructions
             }
         }
         #if DEBUG && targetEnvironment(simulator)
@@ -140,7 +155,6 @@ private struct InsightConversation: View {
     let topic: GuideTopic
     let projectID: String
     let client: NativeClient
-    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var withContext = true
@@ -153,58 +167,122 @@ private struct InsightConversation: View {
     @State private var projectSource: String?
     @State private var editing = false
     @State private var policy: InsightResult?
-    @State private var pulse = false
+    @FocusState private var writing: Bool
+    @State private var sentDraft = ""
     @State private var work: Task<Void, Never>?
     @State private var shown = Set<String>()
     private var busy: Bool { !pending.isEmpty || loading }
     private var history: InsightHistory? { client.snapshots?.insights }
     private var starters: [String] {
-        projectID.isEmpty ? ["明天我有活吗？", "本周要跟进哪些线索？", "本月回款如何？"] :
-            ["这单还有多少没收？", "这个项目进度如何？"]
+        projectID.isEmpty || !withContext ? ["明天我有活吗？", "本周要跟进哪些线索？", "上个月的税务情况怎么样？"] :
+            ["这个项目整体情况怎么样？", "这单还有多少没收？", "回款还差多少，需要开票吗？帮我评估一下"]
     }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Circle().fill(RadialGradient(colors: [.white, .cyan.opacity(0.66), .indigo, .purple],
-                                            center: .topLeading, startRadius: 1, endRadius: 44))
-                    .frame(width: 34, height: 34)
-                    .scaleEffect(pulse && !reduce ? 1.08 : 0.96)
-                    .shadow(color: Color.indigo.opacity(0.22), radius: 7)
-                    .accessibilityHidden(true)
-                Text("经营问答").font(.headline)
-                Spacer()
-                Button { clear() } label: { Label("清空对话", systemImage: "trash") }
-                    .disabled(busy || turns.isEmpty)
-                Button { loadSettings() } label: { Label("问答设置", systemImage: "slider.horizontal.3") }
-                    .disabled(busy)
-            }.labelStyle(.iconOnly).buttonStyle(.borderless).controlSize(.large)
+
+    private var welcome: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: "sparkles")
+                .font(.title).foregroundStyle(LinearGradient(colors: [.cyan, .indigo, .purple],
+                                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                .accessibilityHidden(true)
+            Text("想先了解什么？").font(.title2.bold())
+            Text("按你的权限核对已保存的记录，对话临时保留。")
+                .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 8)
+            ForEach(starters, id: \.self) { item in
+                Button { ask(item) } label: {
+                    HStack(spacing: 12) {
+                        Text(item).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right").font(.footnote.bold()).accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                }.buttonStyle(.plain).foregroundStyle(Color.accentColor).disabled(busy)
+            }
+        }
+        .padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var composer: some View {
+        VStack(spacing: 4) {
+            if !issue.isEmpty || text.utf16.count > 600 {
+                Text(text.utf16.count > 600 ? "请将问题缩短到 600 字以内。" : issue)
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !projectID.isEmpty || !turns.isEmpty {
-                Toggle(projectID.isEmpty ? "沿用上次提问范围" : "关联当前项目", isOn: $withContext)
-                    .font(.subheadline).disabled(busy)
+                HStack(spacing: 12) {
+                    Toggle(projectID.isEmpty ? "沿用上次提问范围" : "关联当前项目", isOn: $withContext)
+                        .tint(Color.accentColor).font(.subheadline).disabled(busy)
+                    if !turns.isEmpty {
+                        Button { clear() } label: {
+                            Label("清空对话", systemImage: "trash").labelStyle(.iconOnly)
+                                .frame(minWidth: 44, minHeight: 44)
+                        }.disabled(busy).accessibilityIdentifier("insight-clear")
+                    }
+                }.frame(minHeight: 44)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(projectID.isEmpty ? "明天我有活吗？" : "这单还有多少没收？", text: $text, axis: .vertical)
-                    .textFieldStyle(.roundedBorder).lineLimit(1...4)
-                    .privacySensitive().autocorrectionDisabled().disabled(busy)
+                TextField("问问工作台", text: $text, axis: .vertical)
+                    .textFieldStyle(.plain).lineLimit(1...4).tint(Color.accentColor)
+                    .padding(.leading, 12).padding(.vertical, 12)
+                    .privacySensitive().autocorrectionDisabled().focused($writing)
                     .accessibilityIdentifier("insight-query")
-                Button(pending.isEmpty ? "发送" : "停止") {
+                Button {
                     if pending.isEmpty { ask(text) } else { stop() }
+                } label: {
+                    Image(systemName: pending.isEmpty ? "arrow.up" : "stop.fill")
+                        .font(.body.weight(.semibold)).foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(LinearGradient(colors: [.blue, .indigo], startPoint: .topLeading,
+                                                   endPoint: .bottomTrailing), in: Circle())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
+                .opacity(!pending.isEmpty || !clean(text).isEmpty ? 1 : 0.42)
                 .disabled(loading || (pending.isEmpty && (clean(text).isEmpty || text.utf16.count > 600)))
+                .accessibilityLabel(pending.isEmpty ? "发送" : "停止")
                 .accessibilityIdentifier("insight-send")
             }
-            Text(text.utf16.count > 600 ? "请将问题缩短到 600 字以内。" :
-                  !issue.isEmpty ? issue : busy ? "正在核对…" : "按当前权限查数，对话临时保留。可在设置中开启智能分析。")
-                .font(.footnote).foregroundStyle(.secondary)
-            if turns.isEmpty && !busy { suggestions(starters) }
-            if let latest = turns.last {
-                answer(latest, current: true)
-                if turns.count > 1 {
-                    DisclosureGroup("更早的对话 · \(turns.count - 1)") {
-                        ForEach(Array(turns.dropLast().reversed())) { turn in answer(turn, current: false) }
+            .padding(6)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 28))
+            .overlay(RoundedRectangle(cornerRadius: 28).stroke(Color.indigo.opacity(0.14)))
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .frame(maxWidth: 700).frame(maxWidth: .infinity)
+        .background(.regularMaterial)
+    }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if turns.isEmpty && !busy { welcome }
+                    ForEach(turns) { turn in
+                        answer(turn, current: turn.id == turns.last?.id).id(turn.id)
+                    }
+                    if loading || (!pending.isEmpty && turns.last?.id != pending) {
+                        ProgressView(loading ? "正在核对设置与会话…" : "正在核对工作台…")
+                            .frame(maxWidth: .infinity, alignment: .leading).id("working")
                     }
                 }
+                .padding(18).frame(maxWidth: 700, alignment: .leading).frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .accessibilityIdentifier("insight-feed")
+            .onChange(of: turns.last?.id) { _, id in
+                if let id { reader.scrollTo(id, anchor: .top) }
+            }
+            .onChange(of: pending) { _, id in
+                if !id.isEmpty { reader.scrollTo("working", anchor: .bottom) }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .background(MobileCanvas())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { writing = false; loadSettings() } label: {
+                    Label("问答设置", systemImage: "slider.horizontal.3")
+                }.disabled(busy).accessibilityIdentifier("insight-settings")
             }
         }
         .privacySensitive()
@@ -226,9 +304,6 @@ private struct InsightConversation: View {
             }
         }
         .task {
-            if !reduce {
-                withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { pulse = true }
-            }
             let values = history?.retrieve() ?? []
             guard !values.isEmpty else { return }
             loading = true
@@ -264,7 +339,10 @@ private struct InsightConversation: View {
         let masked = turn.hidden && !shown.contains(turn.id)
         let hide: (String) -> String = { OverviewPrivacy.text($0, hidden: masked) }
         return VStack(alignment: .leading, spacing: 11) {
-            Text(hide(turn.query)).font(.subheadline.weight(.medium)).foregroundStyle(Color.accentColor)
+            Text(hide(turn.query)).font(.body)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 20))
+                .padding(.leading, 30).frame(maxWidth: .infinity, alignment: .trailing)
             HStack {
                 Text(hide([result.scope, result.period].compactMap { $0 }.joined(separator: " · ")))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -289,9 +367,12 @@ private struct InsightConversation: View {
                 Text(masked ? "显示金额后查看建议" : turn.analysis).textSelection(.enabled)
             }
             if !turn.warning.isEmpty { Text(turn.warning).font(.footnote).foregroundStyle(.secondary) }
+            if let used = result.used, !used.isEmpty {
+                Text(used).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("insight-provenance")
+            }
             DisclosureGroup("核对来源") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(result.used ?? "")
                     if let stamp = result.asOf, let at = parse(stamp) { Text("核对于 \(at.formatted())") }
                     if let shared = result.shared, !masked { Text(shared.joined(separator: "\n")) }
                     ForEach(result.sources ?? [], id: \.label) { item in
@@ -309,14 +390,15 @@ private struct InsightConversation: View {
                 if !masked { suggestions(result.prompts ?? []) }
             }
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.indigo.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     @ViewBuilder
     private func facts(_ turn: InsightTurn, masked: Bool) -> some View {
         let r = turn.result
         let cards = r.cards ?? []
         let useCards = !cards.isEmpty && !turn.plain
+        Text(OverviewPrivacy.text(r.summary ?? "", hidden: masked))
+            .lineSpacing(4).textSelection(.enabled)
         if useCards {
             ForEach(cards.indices, id: \.self) { i in
                 let cell = cards[i]
@@ -338,7 +420,7 @@ private struct InsightConversation: View {
                             in: RoundedRectangle(cornerRadius: 16))
                 .accessibilityElement(children: .combine)
             }
-        } else { Text(OverviewPrivacy.text(r.summary ?? "", hidden: masked)).font(.headline) }
+        }
         let rows = r.lines ?? []
         let count = !useCards ? rows.count : ["pitch", "money"].contains(r.topic ?? "") ? 0 : min(rows.count, 3)
         ForEach(0..<count, id: \.self) { i in
@@ -434,7 +516,9 @@ private struct InsightConversation: View {
 
     private func ask(_ raw: String, analyze: Bool = false, project: String? = nil) {
         let query = clean(raw)
-        guard !busy, !query.isEmpty, client.available else { return }
+        guard !busy, !query.isEmpty, query.utf16.count <= 600, client.available else { return }
+        sentDraft = clean(text) == query ? text : ""
+        if !sentDraft.isEmpty { text = "" }
         let id = UUID().uuidString
         pending = id
         issue = ""
@@ -451,15 +535,18 @@ private struct InsightConversation: View {
                 guard let result = reply.insight, pending == id else { return }
                 turns.append(InsightTurn(id: id, query: query, result: result, amountPreference: reply.amountPreference, analysis: result.analysis ?? ""))
                 turns = Array(turns.suffix(10))
-                if clean(text) == query { text = "" }
-                withContext = true
+                sentDraft = ""
                 history?.keep(turns)
                 guard result.running == true else { return }
                 var offset = result.analysis?.utf16.count ?? 0
                 while !Task.isCancelled && pending == id {
                     let packet = try await get(["action": "read", "id": id, "offset": offset])
-                    guard let r = packet.insight, let index = turns.firstIndex(where: { $0.id == id }),
-                          pending == id, let end = r.offset, end == offset + (r.chunk?.utf16.count ?? 0) else { return }
+                    guard pending == id, let index = turns.firstIndex(where: { $0.id == id }) else { return }
+                    guard let r = packet.insight, let end = r.offset, end <= 16000,
+                          end == offset + (r.chunk?.utf16.count ?? 0) else {
+                        throw WorkspaceLoadError(message: "分析片段不连续，请重新核对。")
+                    }
+                    if let used = r.used { turns[index].result.used = used }
                     turns[index].analysis += r.chunk ?? ""
                     turns[index].warning = r.warning ?? ""
                     history?.keep(turns)
@@ -467,8 +554,20 @@ private struct InsightConversation: View {
                     offset = end
                 }
             } catch {
-                if pending == id && !Task.isCancelled { issue = error.localizedDescription }
+                if pending == id && !Task.isCancelled {
+                    if text.isEmpty { text = sentDraft }
+                    sentDraft = ""
+                    issue = error.localizedDescription
+                    interrupted(id)
+                }
             }
+        }
+    }
+
+    private func interrupted(_ id: String) {
+        if let index = turns.firstIndex(where: { $0.id == id }) {
+            turns[index].result.used = "工作台核对 · 分析未完成"
+            history?.keep(turns)
         }
     }
 
@@ -477,6 +576,9 @@ private struct InsightConversation: View {
         pending = ""
         work?.cancel()
         guard !id.isEmpty else { return }
+        if text.isEmpty { text = sentDraft }
+        sentDraft = ""
+        interrupted(id)
         issue = "已停止。"
         Task { _ = try? await client.request("insight", ["action": "stop", "id": id]) }
     }
@@ -520,7 +622,7 @@ private struct InsightSettings: View {
                         if policy.changed == true { Text("服务来源已变更，请重新核对。") }
                         if policy.ready != true { Text("请先在公司与设置中连接豆包。") }
                     } footer: {
-                        Text("查数在工作台完成。开启后，分析请求会向豆包发送已选模块的统计摘要，不发送原问题、姓名或单据。")
+                        Text("查数在工作台完成。开启后，询问整体情况、评估或建议会向方舟发送获准模块的统计摘要，不发送原问题、姓名或单据。跨回款与开票需要同时允许收支和税务。")
                     }
                     Section("服务与额度") {
                         Text(policy.source ?? "")
