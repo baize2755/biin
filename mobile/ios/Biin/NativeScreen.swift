@@ -29,6 +29,12 @@ struct NativeScreen: View {
     @State private var showingContracts = false
     @State private var leadStage = ""
     @State private var leadRoute: LeadRoute?
+    private struct ContactRoute: Hashable {
+        let id: String
+        let session: Int
+        let report: Bool
+    }
+    @State private var contactRoute: ContactRoute?
     @State private var loadedSession: Int?
     @State private var failure: String?
     @State private var busy = false
@@ -208,9 +214,30 @@ struct NativeScreen: View {
         .onChange(of: client.session) { _, _ in
             editingTaxCalendar = false
             calendarEditing = nil
+            contactRoute = nil
             if !editorOpen { displayed = nil }
         }
-        .onChange(of: client.available) { _, active in if !active { editingTaxCalendar = false } }
+        .onChange(of: client.available) { _, active in
+            if !active { editingTaxCalendar = false; contactRoute = nil }
+        }
+        .navigationDestination(item: $contactRoute) { route in
+            if let reply, route.session == client.session,
+               let item = reply.items.first(where: { $0.id == route.id }) {
+                if route.report {
+                    if !stale && reply.canReport == true && !item.id.isEmpty {
+                        CompanyDossier(client: client, contactID: item.id)
+                    } else {
+                        ContentUnavailableView("请刷新往来列表并核对权限", systemImage: "doc.text.magnifyingglass")
+                    }
+                } else {
+                    NativeDetail(section: .contacts, item: item, client: client,
+                                 month: month, revision: reply.revision, canWrite: !stale && reply.canWrite,
+                                 canReport: !stale && reply.canReport == true) { needsRefresh.toggle() }
+                }
+            } else {
+                ContentUnavailableView("请返回往来列表重新选择", systemImage: "person.2")
+            }
+        }
         .navigationDestination(item: $leadRoute) { route in
             route.screen(client: client) { needsRefresh.toggle() }
         }
@@ -332,6 +359,45 @@ struct NativeScreen: View {
         .accessibilityIdentifier("native-\(target.id)")
     }
 
+    // Two NavigationLinks in a List row can both resolve to the trailing action.
+    // Give each target its own hit area and use a single destination outside the list.
+    private func contactRow(_ item: WorkspaceItem, canReport: Bool) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                contactRoute = ContactRoute(id: item.id, session: client.session, report: false)
+            } label: {
+                HStack(spacing: 8) {
+                    if let id = item.previewId {
+                        AttachmentCover(client: client, id: id, cachedOnly: stale)
+                    }
+                    WorkspaceRow(item: item)
+                    Image(systemName: "chevron.forward").font(.caption.bold())
+                        .foregroundStyle(.tertiary).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("native-contact-open")
+            .accessibilityHint("查看往来详情")
+
+            if canReport && !item.id.isEmpty {
+                Button {
+                    contactRoute = ContactRoute(id: item.id, session: client.session, report: true)
+                } label: {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("native-contact-report-shortcut")
+                .accessibilityLabel("查看信息报告")
+                .accessibilityHint("打开核对页面，在线查询需另行确认")
+                .disabled(stale)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
     private func matchingRows(_ rows: [WorkspaceItem]) -> [WorkspaceItem] {
         let selected = WorkspaceDates.day(day)
         return rows.filter { item in
@@ -435,6 +501,8 @@ struct NativeScreen: View {
                             .lead(item.id, timeline: action == "timeline")
                     }
                     .disabled(stale)
+                } else if section == .contacts {
+                    contactRow(item, canReport: reply.canReport == true)
                 } else {
                 HStack(spacing: 8) {
                 NavigationLink {
@@ -469,15 +537,6 @@ struct NativeScreen: View {
                             }
                             .buttonStyle(.borderless)
                             .accessibilityLabel("核对负责人和档期")
-                            .disabled(stale)
-                        }
-                        if section == .contacts && reply.canReport == true && !item.id.isEmpty {
-                            NavigationLink { CompanyDossier(client: client, contactID: item.id) } label: {
-                                Image(systemName: "doc.text.magnifyingglass").frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("查看信息报告")
-                            .accessibilityHint("打开核对页面，在线查询需另行确认")
                             .disabled(stale)
                         }
                 }
