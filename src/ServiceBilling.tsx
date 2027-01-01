@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Wallet,ChevronRight,RefreshCw,ReceiptText,ArrowUpRight,ArrowDownLeft,Eye,EyeOff,Check} from 'lucide-react';
-import {isNative,Receipt,webScene,webChannels,payTitle,canResume,canVerify,originalPayment,usePaymentExpired,paymentUnavailable,type CheckoutOrder} from './Enrollment';
+import {isNative,Receipt,webScene,webChannels,payTitle,canResume,canVerify,confirmCancellation,originalPayment,usePaymentExpired,paymentUnavailable,type CheckoutOrder} from './Enrollment';
 
 const serviceNames={doubao:'豆包助手',search:'工商基础查询',fuzzy:'企业模糊搜索',verify:'企业信息核验',identity:'客户身份识别',risk:'合作风险排查'};
 export type ServiceRates=Record<keyof typeof serviceNames,number|null>;
@@ -112,18 +112,27 @@ function ServiceAccount(){
    setBill({...bill,pending:order});toggle(false);agree(false);key.current='';
   }catch(e){await read().catch(()=>{});throw e}
  });
- const verify=()=>run(async()=>{
-  if(!pending||!canVerify(pending))return;
-  const result=await request('verify',{expectedCode:bill?.code,...originalPayment(pending)}).catch(async(e:unknown)=>{await read().catch(()=>{});throw e});
-  if(result?.paid!==true&&result?.closed!==true){say('暂未核实收款，稍后请再查询。已付款请勿重复支付。');return}
-  key.current='';setBill(undefined);choose('orders');
-  const next=await read();
-  if(result.paid){say('支付已核验，服务点已到账。');return}
-  const reopen=next&&!next.pending&&!next.purchaseBlock&&next.enabled&&!next.free&&next.paidAccess!==false&&
-   next.plans.length>0&&next.channels.some(c=>['alipay','wechat'].includes(c));
-  if(reopen)toggle(true);
-  say('原订单已关闭。'+(reopen?'请核对最新金额，重新确认后再付款。':'')+'如有扣款，请先联系运营方。');
- });
+ const checkOrder=(action:'verify'|'cancel')=>{
+  const cancel=action==='cancel';
+  if(!bill||!pending||!canVerify(pending)||lock.current||cancel&&!confirmCancellation(pending,'服务点充值'))return;
+  return run(async()=>{
+   if(cancel)setBill({...bill,pending:{...pending,payload:undefined}});
+   const result=await request(action,{expectedCode:bill.code,...originalPayment(pending),...(cancel?{confirmed:true}:{})})
+    .catch(async(e:unknown)=>{await read().catch(()=>{});throw e});
+   if(result?.paid!==true&&result?.closed!==true){
+    if(cancel)await read();
+    say(cancel?'渠道尚未确认关闭，订单仍待核验。请稍后查询，勿重复支付。':'暂未核实收款，稍后请再查询。已付款请勿重复支付。');return;
+   }
+   key.current='';setBill(undefined);choose('orders');
+   const next=await read();
+   if(result.paid){say(cancel?'已核实付款，订单未取消，服务点已到账。':'支付已核验，服务点已到账。');return}
+   if(cancel){say('订单已取消，记录保留在「我的订单」。');return}
+   const reopen=next&&!next.pending&&!next.purchaseBlock&&next.enabled&&!next.free&&next.paidAccess!==false&&
+    next.plans.length>0&&next.channels.some(c=>['alipay','wechat'].includes(c));
+   if(reopen)toggle(true);
+   say('原订单已关闭。'+(reopen?'请核对最新金额，重新确认后再付款。':'')+'如有扣款，请先联系运营方。');
+  });
+ };
  const confirm=()=>run(async()=>{
   load(await request('accept',{expectedCode:bill?.code,confirmed:true,revision:bill?.revision}));
   say('已确认当前单价，仅收费服务按成功调用扣点。');
@@ -164,7 +173,8 @@ function ServiceAccount(){
     {canVerify(pending)?
      <>{expired?<p>先核对原订单。付款成功后服务点会自动到账，确认未付并关单后可重新充值。</p>:
       <Receipt order={pending} resume={buy}/>}<div className="sb-actions">
-      <button onClick={verify} className="sb-main">{expired?'核对并重新发起':'查询付款结果'}</button>
+      <button onClick={()=>checkOrder('verify')} className="sb-main">{expired?'核对并重新发起':'查询付款结果'}</button>
+      <button type="button" onClick={()=>checkOrder('cancel')} className="sb-cancel">取消订单</button>
      </div><p>已扣款请勿重复支付。</p></>:
      <p>请在原购买设备的柏应应用内核对这笔订单。已扣款请勿重复支付。</p>}
    </div>:charge&&canBuy?<div className="sb-pay">

@@ -285,6 +285,10 @@ public class WorkspaceUITest {
         screen.click("我的");
         assertTrue(screen.texts().contains("快速办理"));
         screen.capture("profile");
+        var menu=screen.first(android.widget.ScrollView.class);
+        menu.scrollTo(0,menu.getChildAt(0).getHeight());
+        idle();
+        screen.capture("profile-bottom");
         assertTrue(screen.hasAction("关于柏应"));
         screen.click("隐私政策");
         assertEquals(ProductInfoActivity.class.getName(),
@@ -419,6 +423,69 @@ public class WorkspaceUITest {
         assertFalse(screen.hasAction("继续原订单"));
     }
 
+    @Test public void billingCancelConfirmsOriginalWebOrderAndWaitsForClose() throws Exception {
+        JSONObject state = web.fixture.getJSONObject("billing");
+        JSONObject wallet = state.getJSONObject("billing");
+        wallet.put("pending", pendingPayment("web", false).put("wechatH5", true));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        screen.click("取消订单");
+        Screen.clickInDialog(dialog(), "保留订单");
+        assertTrue(web.writes.isEmpty());
+        screen.click("取消订单");
+        state.put("closed", true);
+        wallet.remove("pending");
+        Screen.clickInDialog(dialog(), "确认取消");
+        assertEquals(1, web.writes.size());
+        JSONObject sent = web.writes.get(0);
+        assertEquals("cancel", sent.getString("action"));
+        assertEquals("web", sent.getString("originalPlatform"));
+        assertEquals("android", sent.getString("platform"));
+        assertEquals("wechat", sent.getString("channel"));
+        assertEquals(wallet.getString("code"), sent.getString("expectedCode"));
+        assertEquals("b".repeat(32), sent.getString("orderId"));
+        assertTrue(sent.getBoolean("confirmed") && sent.getBoolean("wechatH5"));
+        assertEquals("status", web.payload.optString("action"));
+        assertFalse(screen.hasAction("取消订单"));
+        assertFalse(NetworkPayment.canCancel(pendingPayment("ios", false).put("channel", "apple")));
+    }
+
+    @Test public void billingCancelWebAlipayWithoutStartingSdk() throws Exception {
+        var wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("pending",pendingPayment("web",false).put("channel","alipay"));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertFalse(screen.hasAction("继续原订单"));
+        screen.click("取消订单");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(dialog(),"确认取消");
+        assertEquals(1,web.writes.size());
+        var sent=web.writes.get(0);
+        assertEquals("cancel",sent.getString("action"));
+        assertEquals("web",sent.getString("originalPlatform"));
+        assertEquals("alipay",sent.getString("channel"));
+        assertFalse(sent.optBoolean("wechatH5"));
+    }
+
+    @Test public void enrollmentCancelPreservesSuccessfulPayment() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
+        JSONObject state = web.fixture.getJSONObject("enroll");
+        state.getJSONObject("enrollment").put("mode", "paid").put("application", new JSONObject()
+                .put("status", "ordered").put("order", pendingPayment("android", true).put("channel", "alipay")));
+        screen.click("我的");
+        screen.click("协作网络");
+        screen.click("取消订单");
+        assertTrue(web.writes.isEmpty());
+        state.put("paid", true);
+        Screen.clickInDialog(dialog(), "确认取消");
+        JSONObject sent = web.writes.get(0);
+        assertEquals("cancel", sent.getString("action"));
+        assertEquals("alipay", sent.getString("channel"));
+        assertEquals("android", sent.getString("originalPlatform"));
+        assertTrue(sent.getBoolean("confirmed"));
+        assertEquals("activate", web.payload.optString("action"));
+    }
+
     @Test public void expiredWebEnrollmentNeverLaunchesSdk() throws Exception {
         web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
         web.fixture.getJSONObject("enroll").getJSONObject("enrollment").put("mode", "paid")
@@ -461,10 +528,47 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
-    @Test public void collaborationStartsWithTheNextDecision() {
+    @Test public void fullWorkspaceFromMoreReusesTheSession() {
+        screen.click("我的");
+        screen.click("打开完整工作台");
+        assertEquals(1,web.moduleOpens);
+        screen.click("返回");
+        assertTrue(screen.hasAction("打开完整工作台"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void nativeNetworkOrderPinsVersionAndWaitsForConfirmation() throws Exception {
+        JSONObject inbox=web.fixture.getJSONObject("network");
+        String id=inbox.getJSONArray("items").getJSONObject(0).getString("id");
+        JSONObject job=new JSONObject().put("id",id).put("from","100002").put("to","100001")
+                .put("status","invited").put("version",7).put("title","潮汐 · 航拍").put("amountCents",500000);
+        web.fixture.put("networkAction",new JSONObject().put("ok",true).put("raw",new JSONObject()
+                .put("connected",true).put("revision","mock").put("me",new JSONObject().put("code","100001"))
+                .put("orders",new org.json.JSONArray().put(job))));
+        screen.click("我的");
+        screen.click("协作网络");
+        screen.click("查看邀请，决定是否接单");
+        Screen.clickInDialog(dialog(),"进入协作单");
+        screen.capture("network-job");
+        screen.click("接受委托");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(dialog(),"确认接受委托");
+        assertEquals(1,web.writes.size());
+        JSONObject packet=web.writes.get(0);
+        assertEquals("100001",packet.getString("expectedCode"));
+        assertEquals("mock",packet.getString("expectedRevision"));
+        assertEquals("accept",packet.getJSONObject("body").getString("action"));
+        assertEquals(7,packet.getJSONObject("body").getInt("version"));
+        assertEquals(id,packet.getJSONObject("body").getString("id"));
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void collaborationStartsWithTheNextDecision() throws Exception {
+        web.fixture.getJSONObject("network").put("canPitch",true);
         screen.click("我的");
         screen.click("协作网络");
         checkScreen("network", "潮汐 · 航拍");
+        assertTrue(screen.hasAction("协作线索 · 前期投入与共担"));
         assertTrue(screen.texts().contains("待我处理  1"));
         screen.click("查看邀请，决定是否接单");
         dialog().dismiss();
@@ -488,8 +592,12 @@ public class WorkspaceUITest {
         screen.click("重新加载");
         assertTrue(screen.texts().contains("原连接已失效"));
         assertFalse(screen.texts().contains("核对邀请"));
+        web.fixture.put("networkAction",new JSONObject().put("ok",true).put("raw",new JSONObject()
+                .put("previous",new JSONObject().put("code","100001").put("revision","mock"))));
         screen.click("管理连接");
-        assertEquals(1, web.moduleOpens);
+        assertEquals(0, web.moduleOpens);
+        assertTrue(screen.hasAction("恢复原号"));
+        assertTrue(screen.hasAction("改用新号"));
         assertTrue(web.writes.isEmpty());
     }
 
@@ -605,7 +713,10 @@ public class WorkspaceUITest {
         assertFalse(Screen.inDialog(dialog(), "综合调查报告"));
         screen.capture("contact-report", false, dialog());
         Screen.clickInDialog(dialog(), "综合调查报告");
-        assertEquals("contactReport", web.action);
+        assertEquals("companyDossier", web.action);
+        Screen.clickInDialog(dialog(), "查询综合调查报告");
+        Screen.clickInDialog(dialog(), "取消");
+        assertEquals("companyDossier", web.action);
         assertEquals("mock-c1", web.payload.getString("id"));
         assertEquals(1, web.payload.length());
         assertTrue(web.writes.isEmpty());
@@ -676,14 +787,11 @@ public class WorkspaceUITest {
         assertFalse(screen.texts().contains("银行手续费"));
     }
 
-    private void checkProjectAction(String operation) {
+    private void checkEntryAction() {
         assertEquals("projectAction", web.action);
-        assertEquals(operation, web.payload.optString("operation"));
-        if ("create".equals(operation)) assertEquals(1, web.payload.length());
-        else {
-            assertEquals("mock-p1", web.payload.optString("id"));
-            assertEquals(2, web.payload.length());
-        }
+        assertEquals("entry", web.payload.optString("operation"));
+        assertEquals("mock-p1", web.payload.optString("id"));
+        assertEquals(2, web.payload.length());
         assertEquals(0, web.moduleOpens);
         assertFalse(screen.hasAction("页面帮助"));
         assertFalse(screen.hasAction("新建项目"));
@@ -693,28 +801,82 @@ public class WorkspaceUITest {
 
     @Test public void projectActionsOpenExactlyOnceAndProtectDraft() {
         screen.click("项目");
-        screen.click("新建项目");
-        checkProjectAction("create");
+        screen.click(PROJECT);
+        screen.click("合同");
+        assertEquals("projectContracts",web.action);
+        assertEquals("mock-p1",web.payload.optString("id"));
+        screen.capture("project-contracts");
+        screen.click("春季品牌片拍摄合同");
+        assertTrue(Screen.inDialog(dialog(),"HT-026"));
+        Screen.clickInDialog(dialog(),"关闭");
+        screen.click("返回");
+        screen.click("记业务");
+        checkEntryAction();
         web.draft = true;
         screen.click("返回");
-        checkProjectAction("create");
+        checkEntryAction();
         web.draft = false;
         screen.click("返回");
-        assertEquals("projects", web.action);
-        screen.click(PROJECT);
-        for (String[] step : new String[][]{{"合同", "contracts"}, {"记业务", "entry"}, {"全周期管理", "lifecycle"}}) {
-            screen.click(step[0]);
-            checkProjectAction(step[1]);
-            screen.click("返回");
-            assertEquals("project", web.action);
-        }
-        screen.click("更多项目操作");
-        Screen.clickInDialog(dialog(), "编辑");
-        checkProjectAction("edit");
+        assertEquals("project",web.action);
         screen.click("返回");
-        screen.click("返回");
-        assertEquals("projects", web.action);
+        assertEquals("projects",web.action);
         assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void projectNativeCreateAndEditProtectRevision() {
+        screen.click("项目");
+        screen.click("新建项目");
+        assertEquals("projectForm",web.action);
+        var form = dialog();
+        submit(form);
+        assertTrue(web.writes.isEmpty());
+        title(form).setText("包装与视觉设计");
+        Screen.clickInDialog(form,"取消");
+        Screen.clickInDialog(dialog(),"继续填写");
+        assertEquals("包装与视觉设计",title(form).getText().toString());
+        submit(form);
+        assertEquals(List.of("saveProject"),web.mutations);
+        assertEquals("包装与视觉设计",web.writes.get(0).optString("name"));
+        assertEquals("",web.writes.get(0).optString("id"));
+        assertEquals(41,web.writes.get(0).optLong("revision"));
+        assertFalse(web.writes.get(0).optString("requestId").isEmpty());
+        assertEquals("projects",web.action);
+        screen.click(PROJECT);
+        screen.click("更多项目操作");
+        Screen.clickInDialog(dialog(),"编辑");
+        form = dialog();
+        assertEquals(PROJECT,title(form).getText().toString());
+        screen.capture("project-edit",false,form);
+        title(form).setText("春季主视觉设计");
+        submit(form);
+        assertEquals(List.of("saveProject","saveProject"),web.mutations);
+        var update = web.writes.get(1);
+        assertEquals("mock-p1",update.optString("id"));
+        assertEquals("mock-c1",update.optString("contactId"));
+        assertEquals("98000",update.optString("contract"));
+        assertEquals("62000",update.optString("budget"));
+        assertEquals("6",update.optString("rate"));
+        assertFalse(update.has("code") || update.has("status"));
+        assertEquals("project",web.action);
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void projectConflictNeverReplaysAgainstNewerData() throws Exception {
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("更多项目操作");
+        Screen.clickInDialog(dialog(),"编辑");
+        var form = dialog();
+        title(form).setText("春季品牌视觉");
+        web.failNext(409,"账套已更新");
+        submit(form);
+        submit(form);
+        Screen.clickInDialog(dialog(),"保留草稿");
+        assertEquals("春季品牌视觉",title(form).getText().toString());
+        submit(form);
+        Screen.clickInDialog(dialog(),"关闭并刷新");
+        assertEquals(1,web.writes.size());
+        assertEquals("project",web.action);
     }
 
     @Test public void projectPermissionFallback() throws Exception {
@@ -727,14 +889,76 @@ public class WorkspaceUITest {
         for (String action : List.of("新建项目", "记业务", "更多项目操作", "合同", "全周期管理")) {
             assertFalse(action, screen.hasAction(action));
         }
-        assertTrue(screen.hasAction("打开项目管理"));
+        assertFalse(screen.hasAction("打开项目管理"));
         detail.put("canLifecycle", true);
         screen.click("刷新");
         web.failNext(403, "权限已变更");
         screen.click("全周期管理");
-        assertEquals("projectAction", web.action);
+        assertEquals("lifecycle", web.action);
+        assertTrue(screen.hasAction("当前账号无权查看"));
+        screen.click("返回");
         assertTrue(screen.hasAction("项目详情"));
         assertEquals(0, web.moduleOpens);
+    }
+
+    @Test public void nativeLifecycleTaskCreateUndatedThenEdit() throws Exception {
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("全周期管理");
+        screen.click("新建任务");
+        var form = dialog();
+        submit(form);
+        assertTrue(web.writes.isEmpty());
+        title(form).setText("包装色彩校样");
+        screen.capture("project-task",false,form);
+        submit(form);
+        assertEquals(List.of("saveTask"),web.mutations);
+        var create = web.writes.get(0);
+        assertEquals("包装色彩校样",create.getString("title"));
+        assertEquals("",create.getString("id"));
+        assertEquals("",create.getString("start"));
+        assertEquals("custom",create.getString("phase"));
+        assertEquals("mock-p1",create.getString("projectId"));
+        assertEquals(41,create.getLong("revision"));
+        screen.click("外景勘察与机位确认");
+        Screen.clickInDialog(dialog(),"编辑任务");
+        form = dialog();
+        title(form).setText("确认外景");
+        submit(form);
+        assertEquals(List.of("saveTask","saveTask"),web.mutations);
+        var edit = web.writes.get(1);
+        assertEquals("t1",edit.getString("id"));
+        assertEquals("滨江公园",edit.getString("location"));
+        assertEquals("preproduction",edit.getString("phase"));
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void nativeLifecycleSchedulingAndCompletion() throws Exception {
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("全周期管理");
+        checkScreen("lifecycle","制片任务已完成 1 / 3");
+        screen.click("待完成");
+        assertFalse(screen.texts().contains("分镜脚本确认"));
+        screen.click("外景勘察与机位确认");
+        Screen.clickInDialog(dialog(),"调整排期");
+        var form = dialog();
+        Screen.clickInDialog(form,"暂占档期");
+        submit(form);
+        assertEquals("lifecycle",web.action);
+        assertTrue(web.writes.get(0).getBoolean("tentative"));
+        screen.click("外景勘察与机位确认");
+        Screen.clickInDialog(dialog(),"登记完成");
+        Screen.clickInDialog(dialog(),"确认完成");
+        assertEquals(List.of("scheduleEvent","taskCompletion"),web.mutations);
+        assertEquals("mock-p1",web.writes.get(1).getString("projectId"));
+        assertEquals("t1",web.writes.get(1).getString("id"));
+        assertTrue(web.writes.get(1).getBoolean("done"));
+        assertEquals(41, web.writes.get(1).getInt("revision"));
+        assertEquals("lifecycle",web.action);
+        assertEquals(0,web.moduleOpens);
+        screen.click("返回");
+        assertEquals("project",web.action);
     }
 
     @Test public void projectGuideAndLocalFallback() throws Exception {
@@ -859,25 +1083,229 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    private JSONObject nativeLead(boolean write) throws Exception {
+        var page = web.fixture.getJSONObject("leads").put("studioActions", true).put("canPitch", true);
+        var card = page.getJSONArray("items").getJSONObject(0).put("ref", "waiting").put("status", "待反馈");
+        JSONObject lead = new JSONObject().put("id",card.getString("id")).put("title","新品视频拍摄")
+                .put("status","open").put("phase","waiting").put("owner","林然").put("company","云岚文化")
+                .put("expectedCents",800000).put("timeline",new org.json.JSONArray().put(new JSONObject()
+                        .put("title","提交提案").put("stamp","2026-12-02").put("note","等待客户反馈")));
+        web.fixture.put("leadDetail",new JSONObject().put("ok",true).put("canPitch",true).put("canWrite",write)
+                .put("canMaintain",write).put("revision",41).put("lead",lead));
+        web.fixture.put("leadChange",new JSONObject().put("ok",true));
+        return lead;
+    }
+
     @Test public void studioLeadStageOpensTimelineAndReviewKeepsProject() throws Exception {
-        var page = web.fixture.getJSONObject("leads").put("studioActions", true);
-        page.getJSONArray("items").getJSONObject(0).put("ref", "waiting").put("status", "待反馈");
+        JSONObject lead = nativeLead(false);
         web.fixture.getJSONObject("project").put("canReview", true).put("canPitch", true);
         screen.click("线索池");
         screen.click("待反馈，查看推进时间线");
-        assertEquals("studioAction", web.action);
-        assertEquals("timeline", web.payload.getString("operation"));
+        assertEquals("leadDetail", web.action);
+        assertEquals(lead.getString("id"), web.payload.getString("id"));
+        assertTrue(screen.texts().contains("提交提案"));
+        assertFalse(screen.hasAction("更新进展"));
+        screen.capture("lead-timeline");
         screen.click("返回");
         screen.click("新品视频拍摄");
-        assertEquals("lead", web.payload.getString("operation"));
+        assertEquals("leadDetail", web.action);
+        assertTrue(screen.texts().contains("云岚文化"));
+        assertFalse(screen.hasAction("转为商机"));
         screen.click("返回");
         screen.click("项目");
         screen.click(PROJECT);
         screen.click("更多项目操作");
+        reviewFixture();
         Screen.clickInDialog(dialog(), "审查对方合同");
-        assertEquals("review", web.payload.getString("operation"));
-        assertEquals("mock-p1", web.payload.getString("id"));
+        assertEquals("contractReview",web.action);
+        assertEquals("status", web.payload.getString("action"));
+        assertEquals("mock-p1", web.payload.getString("projectId"));
+        assertEquals(0,web.moduleOpens);
         assertTrue(web.writes.isEmpty());
+    }
+
+    private void reviewFixture() throws Exception {
+        JSONObject status=new JSONObject().put("ready",true).put("source","合成服务").put("charge","成功一次 5 点")
+                .put("proof","test-proof").put("total",1)
+                .put("projects",new org.json.JSONArray().put(new JSONObject().put("id","mock-p1").put("name",PROJECT)))
+                .put("recent",new org.json.JSONArray().put(new JSONObject().put("id","contract-1").put("name","示例模板")));
+        web.fixture.put("contractReview",new JSONObject().put("ok",true).put("raw",status));
+    }
+
+    @Test public void nativeReviewOpensHistoryWithoutStartingAi() throws Exception {
+        reviewFixture();
+        web.fixture.getJSONObject("contracts").put("canReview",true);
+        screen.click("我的");
+        screen.click("合同");
+        screen.click("审查对方合同");
+        assertEquals("",web.payload.optString("projectId"));
+        assertTrue(screen.texts().contains("合成服务 · 成功一次 5 点"));
+        screen.capture("review-select");
+        screen.click("选择来稿");
+        host.onActivityResult(75, android.app.Activity.RESULT_CANCELED,null);
+        idle();
+        assertTrue(web.writes.isEmpty());
+        JSONObject detail=new JSONObject().put("id","contract-1").put("pending",true).put("digest","old")
+                .put("name","示例模板").put("slots",new org.json.JSONArray().put(new JSONObject().put("enabled",true).put("label","交付日期")))
+                .put("review",new JSONObject().put("risks",new org.json.JSONArray().put(new JSONObject().put("title","核对交付范围").put("level","high"))));
+        web.fixture.getJSONObject("contractReview").put("raw",detail);
+        screen.click("查看审查结果");
+        assertEquals("detail",web.payload.getString("action"));
+        assertTrue(screen.texts().contains("核对交付范围"));
+        assertTrue(web.writes.isEmpty());
+        screen.capture("review-detail");
+        screen.click("已对照原件核对条款、待填项与签章位置。");
+        screen.click("确认模板可用");
+        assertEquals(1,web.writes.size());
+        assertEquals("confirm",web.writes.get(0).getString("action"));
+        assertEquals("old",web.writes.get(0).getString("digest"));
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void nativeReviewDisabledServiceOffersHistoryOnly() throws Exception {
+        reviewFixture();
+        web.fixture.getJSONObject("contractReview").getJSONObject("raw").put("ready",false);
+        web.fixture.getJSONObject("contracts").put("canReview",true);
+        screen.click("我的");
+        screen.click("合同");
+        screen.click("审查对方合同");
+        assertFalse(screen.hasAction("选择来稿"));
+        assertFalse(screen.hasAction("来稿方 · 客户"));
+        assertTrue(screen.hasAction("查看审查结果"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void nativeReviewRejectsOversizeAndStreamsAtLimit() throws Exception {
+        reviewFixture();
+        byte[] bytes = new byte[NativeReview.MAX+1];
+        java.io.InputStream stream=new java.io.ByteArrayInputStream(bytes);
+        org.junit.Assert.assertThrows(java.io.IOException.class,() -> NativeReview.encode(stream,"合同.docx"));
+        System.arraycopy("%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII),0,bytes,0,5);
+        org.junit.Assert.assertThrows(java.io.IOException.class,() -> NativeReview.encode(new java.io.ByteArrayInputStream(bytes),"合同.pdf"));
+        String encoded=NativeReview.encode(new java.io.ByteArrayInputStream(bytes,0,NativeReview.MAX),"合同.pdf");
+        assertEquals(16777216,encoded.length());
+        var api=new NativeBridge(web,WorkspaceOrigin.parse("studio.example.org"),() -> true);
+        api.review(NativeNetwork.map("action","start","confirmed",true),encoded,result -> assertTrue(result.optBoolean("ok")));
+        idle();
+        assertEquals(128,web.contractParts);
+        assertEquals(16777216,web.contractBytes);
+        assertTrue(web.payload.getBoolean("chunked"));
+        assertEquals(web.contractBytes,web.payload.getInt("contentLength"));
+        assertFalse(web.payload.has("content"));
+        assertEquals(1,web.writes.size());
+    }
+
+    @Test public void nativeLeadStageRecordsTouchAndRefreshesHistory() throws Exception {
+        var lead=nativeLead(true);
+        var cards=web.fixture.getJSONObject("leads").getJSONArray("items");
+        cards.getJSONObject(0).put("detail","确认演示稿与交付时间");
+        cards.put(new JSONObject().put("kind","lead").put("id","l2").put("title","品牌主视觉")
+                .put("detail","整理设计方向").put("ref","proposal").put("status","准备方案"));
+        cards.put(new JSONObject().put("kind","lead").put("id","l3").put("title","冬季新品提案")
+                .put("ref","lost").put("status","未中选"));
+        screen.click("线索池");
+        assertTrue(screen.hasAction("记录线索"));
+        assertTrue(screen.hasAction("未中选，查看推进时间线"));
+        screen.capture("leads-native");
+        screen.click("待反馈，查看推进时间线");
+        screen.click("更新进展");
+        var dialog=dialog();
+        title(dialog).setText("已提供演示稿");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(dialog,"确认记录跟进");
+        assertEquals(1,web.writes.size());
+        var change=web.writes.get(0);
+        assertEquals(lead.getString("id"),change.getString("id"));
+        assertEquals("touch_lead",change.getString("kind"));
+        assertEquals("已提供演示稿",change.getString("note"));
+        assertEquals("waiting",change.getString("phase"));
+        assertEquals(41,change.getInt("revision"));
+        assertEquals("leadDetail",web.action);
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void nativeLeadConversionRequiresConfirmationAndRevision() throws Exception {
+        JSONObject lead = nativeLead(true);
+        screen.click("线索池");
+        screen.click("新品视频拍摄");
+        screen.capture("lead-detail");
+        screen.click("转为商机");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(dialog(),"确认转为商机");
+        assertEquals(1,web.writes.size());
+        JSONObject cmd = web.writes.get(0);
+        assertEquals("convert_lead",cmd.getString("kind"));
+        assertEquals(lead.getString("id"),cmd.getString("id"));
+        assertEquals(41,cmd.getInt("revision"));
+        assertEquals("云岚文化",cmd.getString("company"));
+    }
+
+    @Test public void nativePitchBoardAndSharedTimelineNeverOpenWeb() throws Exception {
+        nativeLead(true);
+        JSONObject item=new JSONObject().put("id","pitch-a").put("title","品牌主视觉").put("stage","waiting")
+                .put("partner",true).put("spent",1000000).put("version",4).put("owner","100001")
+                .put("mine",new JSONObject().put("share",600000).put("service",200000))
+                .put("display",new JSONObject().put("events",new org.json.JSONArray().put(new JSONObject().put("title","已验收提案"))));
+        JSONObject pitch=new JSONObject().put("code","100001").put("items",new org.json.JSONArray().put(item)).put("item",item);
+        web.fixture.put("pitches",new JSONObject().put("ok",true).put("pitch",pitch));
+        screen.click("线索池");
+        screen.click("协作线索与共担");
+        assertEquals("list",web.payload.optString("kind"));
+        screen.capture("shared-leads");
+        screen.click("待反馈，查看推进时间线");
+        assertEquals("detail",web.payload.optString("kind"));
+        assertEquals("network",web.payload.optString("audience"));
+        assertTrue(screen.texts().contains("已验收提案"));
+        screen.click("投入概况");
+        assertTrue(screen.texts().contains("¥ 6,000.00"));
+        assertTrue(screen.texts().contains("我方服务应收"));
+        screen.capture("shared-pitch");
+        assertEquals(0,web.moduleOpens);
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void nativePitchAgreementShowsSharesAndRequiresConsent() throws Exception {
+        JSONObject lead = nativeLead(true);
+        var fields = new org.json.JSONArray()
+                .put(new JSONObject().put("key","title").put("kind","text").put("label","名称").put("value","品牌提案"))
+                .put(new JSONObject().put("key","budgetCents").put("kind","amount").put("label","现金上限").put("value","10000"))
+                .put(new JSONObject().put("key","people").put("kind","long").put("value","100002 10\n100003 30"))
+                .put(new JSONObject().put("key","loss").put("kind","choice").put("label","未中选时").put("value","shared")
+                        .put("options",new org.json.JSONArray().put(new JSONObject().put("value","shared").put("label","仍共担"))))
+                .put(new JSONObject().put("key","confirmed").put("kind","check").put("label","按约定共担"));
+        var form = new JSONObject().put("label","发起共担").put("kind","create").put("fields",fields);
+        var pitch = new JSONObject().put("lead",lead).put("code","100001").put("forms",new org.json.JSONArray().put(form));
+        web.fixture.put("pitches",new JSONObject().put("ok",true).put("pitch",pitch));
+        web.fixture.put("pitchMembers",new JSONObject().put("ok",true).put("pitchMembers",new org.json.JSONArray()));
+        screen.click("线索池");
+        assertFalse(screen.hasAction("在工作台管理线索池"));
+        screen.click("新品视频拍摄");
+        screen.click("前期投入与协作");
+        screen.click("协作网络");
+        screen.click("发起共担");
+        var modal = dialog();
+        assertTrue(Screen.inDialog(modal,"中选时承担上限\n我方  60%  ¥ 6,000.00\n100002  10%  ¥ 1,000.00\n100003  30%  ¥ 3,000.00\n未中选或取消仍按比例共担已确认投入。"));
+        Screen.clickInDialog(modal,"确认 · 发起共担");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(modal,"按约定共担");
+        title(modal).setText("品牌提案更新");
+        Screen.clickInDialog(modal,"确认 · 发起共担");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(modal,"按约定共担");
+        Screen.clickInDialog(modal,"确认 · 发起共担");
+        assertEquals(1,web.writes.size());
+        var request=web.writes.get(0);
+        assertEquals("network",request.getString("audience"));
+        assertEquals("100001",request.getString("expectedCode"));
+        assertEquals(lead.getString("id"),request.getString("leadId"));
+        assertEquals("100002 10\n100003 30",request.getJSONObject("values").getString("people"));
+        assertEquals("true",request.getJSONObject("values").getString("confirmed"));
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void nativePitchLimitsUseExactCents() {
+        org.junit.Assert.assertArrayEquals(new long[]{600000,100000,300000},NativeLeadForm.limits(1000000,new int[]{6000,1000,3000}));
+        org.junit.Assert.assertArrayEquals(new long[]{1,0},NativeLeadForm.limits(1,new int[]{5000,5000}));
     }
 
     @Test public void leadGuideDoesNotSendOrReplaceDraft() throws Exception {
@@ -910,7 +1338,7 @@ public class WorkspaceUITest {
             screen.click(PROJECT);
             screen.capture("project-large");
             screen.click("记业务");
-            checkProjectAction("entry");
+            checkEntryAction();
         } finally {
             org.robolectric.RuntimeEnvironment.setFontScale(initial);
         }
@@ -995,6 +1423,98 @@ public class WorkspaceUITest {
         idle();
         assertTrue(screen.texts().contains("更新后的问候"));
         assertFalse(screen.texts().contains("上次数据 · 正在更新"));
+    }
+
+    @Test public void calendarViewsCategoriesAndRealDaySelection() throws Exception {
+        var today = WorkspaceDates.today();
+        var other = today.withDayOfMonth(today.getDayOfMonth() == 15 ? 16 : 15);
+        var events = web.fixture.getJSONObject("calendar").getJSONArray("items");
+        events.put(new JSONObject().put("date", other.minusDays(1).toString()).put("end", other.plusDays(1).toString())
+                .put("title", "跨日置景").put("kind", "task").put("busy", true));
+        screen.click("日历");
+        assertTrue(screen.hasAction(other.getYear() + "年" + WorkspaceDates.day(other) + "，1项日程"));
+        screen.click(String.valueOf(other.getDayOfMonth()));
+        assertTrue(screen.texts().contains("跨日置景"));
+        screen.click("周视图");
+        screen.click("今天");
+        screen.capture("calendar-week");
+        screen.click("下一周");
+        assertFalse(screen.texts().contains("客户提案沟通"));
+        screen.click("上一周");
+        assertTrue(screen.texts().contains("客户提案沟通"));
+        screen.click("列表视图");
+        assertTrue(screen.texts().containsAll(List.of("本月日程", "客户提案沟通", "跨日置景")));
+        screen.capture("calendar-list");
+        screen.click("筛选日程类别，当前全部类别");
+        var list = dialog().getListView();
+        list.performItemClick(list.getChildAt(3), 3, 3);
+        idle();
+        assertFalse(screen.texts().contains("跨日置景"));
+        assertTrue(screen.texts().contains("客户提案沟通"));
+        screen.click("月视图");
+        screen.click("下个月");
+        screen.click("清除筛选");
+        assertTrue(screen.hasAction("筛选日程类别，当前全部类别"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void calendarConflictAndPersonalEdit() throws Exception {
+        var items = web.fixture.getJSONObject("calendar").getJSONArray("items");
+        items.getJSONObject(1).put("fromTime","10:00");
+        screen.click("日历");
+        assertTrue(screen.texts().contains("同期有多项工作，请核对档期"));
+        screen.click("客户提案沟通");
+        Screen.clickInDialog(dialog(),"编辑日程");
+        var editor = dialog();
+        assertEquals("客户提案沟通", title(editor).getText().toString());
+        title(editor).setText("客户返稿沟通");
+        Screen.clickInDialog(editor,"已完成");
+        submit(editor);
+        assertEquals(List.of("changeEvent"), web.mutations);
+        JSONObject change = web.writes.get(0);
+        assertEquals("客户返稿沟通",change.getString("title"));
+        assertEquals("10:00",change.getString("fromTime"));
+        assertEquals(items.getJSONObject(1).getString("ref"),change.getString("id"));
+        assertEquals(11,change.getInt("revision"));
+        assertTrue(change.getBoolean("done"));
+        assertEquals("calendar",web.action);
+    }
+
+    @Test public void calendarRemovalNeedsConfirmation() throws Exception {
+        screen.click("日历");
+        screen.click("客户提案沟通");
+        Screen.clickInDialog(dialog(),"编辑日程");
+        var editor = dialog();
+        Screen.clickInDialog(editor,"移除日程");
+        Screen.clickInDialog(dialog(),"保留日程");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(editor,"移除日程");
+        Screen.clickInDialog(dialog(),"确认移除");
+        assertEquals(List.of("changeEvent"),web.mutations);
+        assertTrue(web.writes.get(0).getBoolean("confirmed"));
+        assertTrue(web.writes.get(0).getBoolean("remove"));
+        assertEquals("calendar",web.action);
+    }
+
+    @Test public void calendarNativeScheduleKeepsTaskRevision() throws Exception {
+        JSONObject calendar = web.fixture.getJSONObject("calendar");
+        calendar.put("studioActions",true).put("taskRevision",45)
+                .put("participants",new org.json.JSONArray().put(new JSONObject().put("id","member1").put("name","林制片")));
+        screen.click("日历");
+        screen.click("排期");
+        AlertDialog form = dialog();
+        Screen.clickInDialog(form,"暂占档期");
+        Screen.clickInDialog(form,"负责人 · 未指派");
+        var list = dialog().getListView();
+        list.performItemClick(list.getChildAt(1),1,1);
+        idle();
+        screen.capture("calendar-schedule",false,form);
+        submit(form);
+        assertEquals(List.of("scheduleEvent"), web.mutations);
+        assertEquals(45,web.writes.get(0).getInt("revision"));
+        assertTrue(web.writes.get(0).getBoolean("tentative"));
+        assertEquals("member1",web.writes.get(0).getString("assigneeId"));
+        assertEquals("calendar",web.action);
     }
 
     @Test public void calendarMonthNavigation() {
@@ -1104,7 +1624,9 @@ public class WorkspaceUITest {
         web.fixture.put("calendar", web.fixture.getJSONObject("readOnlyCalendar"));
         screen.click("日历");
         assertTrue(screen.texts().contains("客户提案沟通"));
-        assertFalse(screen.texts().contains("添加个人日程"));
+        assertFalse(screen.hasAction("添加个人日程"));
+        screen.click("客户提案沟通");
+        assertFalse(Screen.inDialog(dialog(), "编辑日程"));
         assertTrue(web.writes.isEmpty());
     }
 
@@ -1282,7 +1804,9 @@ public class WorkspaceUITest {
     }
 
     @Test public void pendingFormPreventsLeaving() {
-        screen.click("进入完整工作台");
+        assertFalse(screen.hasAction("进入完整工作台"));
+        screen.click("我的");
+        screen.click("打开完整工作台");
         web.draft = true;
         screen.click("日历");
         assertEquals("overview", web.action);

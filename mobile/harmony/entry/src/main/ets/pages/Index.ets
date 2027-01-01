@@ -2248,6 +2248,13 @@ struct Index {
           onChoose: () => { router.pushUrl({ url: 'pages/NetworkEnrollment', params: { support: true } }); } })
       }.width('100%').borderRadius(20).clip(true)
       this.productLinks()
+      Button('打开完整工作台', { type: ButtonType.Normal })
+        .constraintSize({ minHeight: 48 }).width('100%').fontSize(14).fontWeight(FontWeight.Normal)
+        .fontColor($r('app.color.text_secondary')).backgroundColor(Color.Transparent)
+        .enabled(!this.busy && !this.locked && !app.offline).onClick(() => { this.openWorkbench(); })
+      if (app.offline) {
+        Text('联网后可使用完整工作台').fontSize(12).fontColor($r('app.color.text_secondary'))
+      }
     }
   }
   @Builder

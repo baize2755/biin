@@ -11,7 +11,7 @@ import { chooseIdentity } from '../services/NetworkIdentity';
 import { buyMembership, pendingPurchase, finishMembership } from '../services/HuaweiEnrollment';
 import { DataRecord, LedgerError, text } from '../core/LedgerCore';
 import { objectRecord, amountText } from '../core/Collaboration';
-import { ENROLL_API, identityLabel, enrollBody, checkOrder, validPlans, allowedPlan, activationReady,
+import { canCancelDirect, cancelDirect, ENROLL_API, identityLabel, enrollBody, checkOrder, validPlans, allowedPlan, activationReady,
   feedbackAddress, feishuAddress } from '../core/NetworkEnrollment';
 
 interface EnrollmentRoute { support?: boolean; }
@@ -214,6 +214,21 @@ struct NetworkEnrollment {
       try { await finishMembership(this.host(), proof); }
       catch (_) { if (this.active()) this.feedback = '已接入协作网络，华为订单确认待同步。无需再次付款。'; }
     }
+  }
+
+  private cancelPending(): void {
+    this.run('核对订单…', async (): Promise<void> => {
+      const order = this.pending();
+      if (!canCancelDirect(order) || app.offline || !this.active()) return;
+      if (!await this.confirm('取消未付入网订单？', amountText(order['amountCents']) + ' · ' + text(order, 'id') +
+        '。保留审核结果，已付款将继续开通。', '确认取消')) return;
+      const result = await app.client.workspacePost(ENROLL_API, cancelDirect(order));
+      if (!this.active()) return;
+      if (result['paid'] === true) { await this.activate(); return; }
+      this.acceptCatalog(await this.request('catalog'));
+      this.feedback = result['closed'] === true ? '订单已取消，可重新选择服务。' : '尚未确认关闭，请稍后刷新，勿重复付款。';
+      this.toTop();
+    });
   }
 
   private payOrRestore(restore: boolean): void {
@@ -423,6 +438,11 @@ struct NetworkEnrollment {
         .backgroundColor($r('app.color.contract_action')).onClick(() => { this.activateGranted(); })
     } else if (this.stage() === 'ordered' && this.pending()['channel'] !== 'huawei') {
       this.smallNote('已有待确认订单。请核对原订单，付款后刷新即可，无需重复购买。')
+      if (canCancelDirect(this.pending())) {
+        LedgerInfoRow({ label: '订单金额', value: amountText(this.pending()['amountCents']) })
+        Button('取消订单').width('100%').constraintSize({ minHeight: 48 }).fontColor($r('app.color.text_secondary'))
+          .backgroundColor(Color.Transparent).enabled(!this.busy && !app.offline).onClick(() => { this.cancelPending(); })
+      }
     } else if (this.catalog['mode'] === 'invite' && this.stage() !== 'ordered') {
       LedgerHeading({ title: '当前仅限邀请加入', subtitle: '返回协作网络，使用运营方签发的完整邀请链接即可加入。' })
       Button('返回协作网络').width('100%').height(48).onClick(() => { router.back(); })

@@ -38,6 +38,23 @@ final class NativeBridge {
     }
 
     void send(String action, Map<String, Object> arguments, Consumer<JSONObject> receive) {
+        send(action, arguments, null, receive);
+    }
+
+    // Split the base64 payload before evaluateJavascript. The final request carries
+    // only metadata and length, and consumes exactly this live document's parts.
+    void review(Map<String, Object> arguments, String content, Consumer<JSONObject> receive) {
+        if (content == null || content.isEmpty() || content.length() > 16777216) {
+            receive.accept(null);
+            return;
+        }
+        Map<String,Object> fields = new java.util.HashMap<>(arguments);
+        fields.put("chunked", true);
+        fields.put("contentLength", content.length());
+        send("contractReview", fields, content, receive);
+    }
+
+    private void send(String action, Map<String,Object> arguments, String content, Consumer<JSONObject> receive) {
         cancel();
         if (!trusted.getAsBoolean()) {
             receive.accept(null);
@@ -48,11 +65,32 @@ final class NativeBridge {
             if (!id.equals(pending)) return;
             cancel();
             receive.accept(null);
-        }, "enroll".equals(action) || "billing".equals(action) ? 65000 : 35000);
+        }, "companyDossier".equals(action) ? 115000 : "enroll".equals(action) || "billing".equals(action) ? 65000 : 35000);
         String payload = JSONObject.quote(new JSONObject(arguments).toString())
                 .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
         String script = guard + "window.BiinMobile.request(" + JSONObject.quote(id) + ","
                 + JSONObject.quote(action) + ",JSON.parse(" + payload + "))";
+        if (content != null) part(id, content, 0, script, receive);
+        else request(id, script, receive);
+    }
+
+    private void part(String id, String content, int offset, String script, Consumer<JSONObject> receive) {
+        if (!current(id)) return;
+        if (offset == content.length()) {
+            request(id, script, receive);
+            return;
+        }
+        int end = Math.min(offset + 131072, content.length());
+        String part = guard + "window.BiinMobile.contractPart(" + JSONObject.quote(id) + "," + offset + ","
+                + JSONObject.quote(content.substring(offset, end)) + ")";
+        web.evaluateJavascript(part, result -> {
+            if (!current(id)) return;
+            if ("1".equals(result)) timer.post(() -> part(id, content, end, script, receive));
+            else { cancel(); receive.accept(null); }
+        });
+    }
+
+    private void request(String id, String script, Consumer<JSONObject> receive) {
         web.evaluateJavascript(script, result -> {
             if (!current(id)) return;
             if ("1".equals(result)) poll(id, receive);

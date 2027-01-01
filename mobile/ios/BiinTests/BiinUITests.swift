@@ -165,7 +165,7 @@ final class BiinUITests: XCTestCase {
     }
 
     @MainActor
-    func testNetworkRequiresInvitationAndContactReportOnlyPreparesDraft() {
+    func testNetworkRequiresInvitationAndContactDetailOpensHistory() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-sample", "--unjoined", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
@@ -188,7 +188,44 @@ final class BiinUITests: XCTestCase {
         let report = app.buttons["native-contact-report"]
         XCTAssertTrue(report.waitForExistence(timeout: 5))
         report.tap()
-        XCTAssertTrue(app.alerts.firstMatch.staticTexts["report-draft"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["暂无已存报告"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["查询综合调查报告"].isEnabled)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+    }
+
+    @MainActor
+    func testContactReportShortcutOpensHistoryAndRespectsPermissions() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let profile = app.tabBars.buttons["我的"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        app.buttons["workspace-shortcut-contacts"].tap()
+        let detail = app.buttons["native-contact-open"]
+        let shortcut = app.buttons["native-contact-report-shortcut"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(shortcut.isHittable)
+        XCTAssertLessThanOrEqual(detail.frame.maxX, shortcut.frame.minX)
+        shortcut.tap()
+        XCTAssertTrue(app.staticTexts["暂无已存报告"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["查询综合调查报告"].isEnabled)
+        XCTAssertFalse(app.buttons["native-contact-report"].exists)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments.append("--sales-only")
+        app.launch()
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        app.buttons["workspace-shortcut-contacts"].tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertFalse(shortcut.exists)
+        detail.tap()
+        XCTAssertTrue(app.staticTexts["云岚文化"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["native-contact-report"].exists)
         XCTAssertFalse(app.webViews.firstMatch.exists)
     }
 
@@ -200,8 +237,9 @@ final class BiinUITests: XCTestCase {
         let add = app.buttons["native-project-create"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        XCTAssertTrue(app.alerts.firstMatch.staticTexts["create"].waitForExistence(timeout: 5))
-        app.alerts.firstMatch.buttons["返回"].tap()
+        XCTAssertTrue(app.textFields["项目名称"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        app.buttons["取消"].tap()
 
         let project = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "春日短片")).firstMatch
         XCTAssertTrue(project.waitForExistence(timeout: 5))

@@ -518,6 +518,23 @@ test('shared mobile workbench on Chromium with the real isolated OPC HTTPS servi
       assert.equal(snapshot.canJoin, false);
       assert.equal(snapshot.connected, true);
       assert.equal(snapshot.myName, brand);
+      const detail=await native(page,'networkAction',{route:'state'});
+      assert.equal(detail.raw.me.code,state.me.code);
+      assert.ok(Array.isArray(detail.raw.projects));
+      const picker = '**/api/opc/project-options';
+      await page.route(picker, route => route.fulfill({status:404, json:{}}), {times:1});
+      const oldStudio = (await native(page,'networkAction',{route:'state'})).raw;
+      assert.deepEqual(oldStudio.projects.map(x=>x.id).sort(),detail.raw.projects.map(x=>x.id).sort());
+      assert.ok(oldStudio.projects.every(x=>Object.keys(x).every(key=>['id','name','status'].includes(key))));
+      await page.route(picker, route => route.fulfill({status:403, json:{}}), {times:1});
+      await native(page,'networkAction',{route:'state'},403);
+      const networkInput={route:'partnerships',body:{action:'list'},expectedCode:state.me.code};
+      await native(page,'networkAction',{...networkInput,expectedCode:'unknown'},409);
+      await native(page,'networkAction',{...networkInput,expectedRevision:'stale'},409);
+      await native(page,'networkAction',{...networkInput,route:'invite'},409);
+      await native(page,'networkAction',{...networkInput,route:'../accounts',confirmed:true},400);
+      assert.ok((await native(page,'networkAction',networkInput)).raw);
+      assert.ok(Array.isArray((await native(page,'pitchMembers')).pitchMembers));
       await native(page, 'joinNetwork', {...trial, confirmed:true}, 409);
       for (const name of ['find', 'profile', 'settings', 'jobs']) await open(page, 'network-' + name);
       assert.deepEqual(errors, []);
@@ -927,6 +944,25 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal((await native(page, 'drive')).items.length, 0);
     await native(page, 'entries', { month: '2026-13' }, 400);
     assert.deepEqual(reads, []);
+    const dossier = await native(page,'companyDossier',{id:contact.id});
+    assert.equal(dossier.raw.name,contact.name);
+    assert.deepEqual(dossier.raw.history,[]);
+    await native(page,'companyDossier',{kind:'query',id:contact.id},409);
+    assert.deepEqual(reads.splice(0).sort(),['/ledger/api/opc/company','/ledger/api/opc/providers']);
+    const contracts=await native(page,'contractReview',{action:'status'});
+    assert.equal(contracts.raw.ready,false);
+    await native(page,'contractReview',{action:'start',confirmed:false},409);
+    assert.deepEqual(reads.splice(0),['/ledger/api/mobile/contract-review']);
+    assert.deepEqual(await page.evaluate(()=>{
+      const b=window.BiinMobile, id=crypto.randomUUID(), other=crypto.randomUUID(), part='A'.repeat(131072);
+      const result=[b.contractPart(id,1,'AAA='),b.contractPart(id,0,part+'A'),b.contractPart(id,0,part),
+        b.contractPart(other,0,part),b.contractPart(id,0,part)];
+      for(let i=1;i<128;i++) if(!b.contractPart(id,i*part.length,part)) throw Error('part rejected');
+      result.push(b.contractPart(id,16777216,'AAAA'));
+      b.cancel(id);
+      result.push(b.request(id,'contractReview',{action:'start',chunked:true,contentLength:16777216,confirmed:true}));
+      return result;
+    }),[0,0,1,0,0,0,0]);
   });
 
   await t.test('lead retries stay unique and the mounted workbench refreshes after a native save', async () => {
@@ -941,6 +977,27 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal(refreshed.items[0].note, lead.notes);
     await native(page, 'createLead', { ...lead, revision: refreshed.revision }, 409);
     assert.equal((await api('crm')).leads.length, 1);
+    const id=refreshed.items[0].id;
+    const state=await native(page,'leadDetail',{id});
+    assert.ok(state.canWrite && state.canPitch && state.categories.length);
+    assert.equal(state.lead.timeline[0].note,lead.title);
+    const touch={id,kind:'touch_lead',revision:state.revision,note:'收到投标邀请',phase:'proposal',next:'确认范围',followUpDate:lead.followUpDate};
+    await native(page,'leadChange',{...touch,kind:'save_client'},400);
+    await native(page,'leadChange',touch);
+    await native(page,'leadChange',touch,409);
+    const latest=await native(page,'leadDetail',{id});
+    assert.equal(latest.lead.phase,'proposal');
+    assert.ok(latest.lead.timeline.some(item=>item.note.includes(touch.note)));
+    const query={audience:'local',leadId:id};
+    const start=await native(page,'pitches',{...query,kind:'list'});
+    assert.equal(start.pitch.forms[0].kind,'create');
+    const created=await native(page,'pitches',{...query,kind:'create',expectedCode:'local',requestId:randomUUID(),
+      values:{title:'广告设计提案',budgetCents:'10000',confirmed:'true'},invitees:[],loss:'shared'});
+    assert.equal(created.pitch.item.title,'广告设计提案');
+    const offer=await native(page,'pitches',{...query,kind:'task',expectedCode:'local',requestId:randomUUID(),
+      id:created.pitch.item.id,version:created.pitch.item.version,type:'vendor',
+      values:{label:'方案',fee:'8000',vendor:'外部策划',scope:'交付完整提案'}});
+    assert.equal(offer.pitch.item.display.tasks[0].title.includes('方案'),true);
   });
 
   await t.test('native lead saves refresh an already mounted overview and its daily brief', async () => {
@@ -972,6 +1029,65 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     const confirmed = await native(page, 'calendar');
     assert.ok(confirmed.items.some(row => row.title === overlap.title));
     await native(page, 'createEvent', { ...event, revision: confirmed.revision, fromTime: '11:30', toTime: '12:30' });
+    const calendar = await native(page, 'calendar');
+    const own = calendar.items.find(item => item.title === event.title && item.fromTime === '11:30');
+    assert.ok(own.editable && own.busy && own.reserve && own.ref);
+    const edit = {...event, id: own.ref, revision: calendar.revision, title: '会后拍摄', done: false,
+      fromTime: '11:30', toTime: '12:00'};
+    await native(page, 'changeEvent', {...edit, id:''}, 400);
+    await native(page, 'changeEvent', {...edit, fromTime:'11:20'}, 412);
+    await native(page, 'changeEvent', edit); // the event does not conflict with itself
+    await native(page, 'changeEvent', edit, 409);
+    const changed = await native(page, 'calendar');
+    assert.equal(changed.items.find(row => row.ref === own.ref).title, edit.title);
+    await native(page, 'changeEvent', {...edit, done:true, revision:changed.revision});
+    const finished = await native(page, 'calendar');
+    const completed = finished.items.find(row => row.ref === own.ref);
+    assert.ok(completed.done && !completed.busy && completed.reserve);
+    const deletion = {id:own.ref, revision:finished.revision, remove:true};
+    await native(page, 'changeEvent', deletion, 400);
+    await native(page, 'changeEvent', {...deletion, confirmed:true});
+    assert.ok(!(await native(page, 'calendar')).items.some(row => row.ref === own.ref));
+    const beforeTask = await native(page, 'calendar');
+    assert.ok(beforeTask.studioActions && beforeTask.participants.length);
+    await api('calendar/task',{revision:beforeTask.taskRevision, projectId:project.id, title:'确认场地',
+      phase:'preproduction', start:'2026-12-14', end:'2026-12-14'});
+    const taskState = await native(page, 'calendar');
+    const task = taskState.items.find(row => row.kind === 'task' && row.title === '确认场地');
+    const change = {id:task.id, revision:taskState.taskRevision, start:'2026-12-15', end:'2026-12-16',
+      tentative:true, assigneeId:taskState.participants[0].id};
+    await native(page, 'scheduleEvent', {...change, assigneeId:'invalid-member'}, 409);
+    await native(page, 'scheduleEvent', {...change, end:'2026-12-17'}, 412);
+    await native(page, 'scheduleEvent', change);
+    await native(page, 'scheduleEvent', change, 409);
+    const scheduled = (await native(page,'calendar')).items.find(row => row.id === task.id);
+    assert.equal(scheduled.date, change.start);
+    assert.equal(scheduled.end, change.end);
+    assert.equal(scheduled.assigneeId, change.assigneeId);
+    assert.equal(scheduled.tentative, true);
+    const life = await native(page,'lifecycle',{id:project.id});
+    const node = life.items.find(item=>item.id===task.id);
+    assert.ok(life.canWrite && node.editable && node.tentative && node.ref);
+    const completion = {id:node.ref, projectId:project.id, revision:life.taskRevision, done:true,
+      actualDate:change.end, requestId:crypto.randomUUID(), confirmed:true};
+    await native(page,'taskCompletion',{...completion, confirmed:false},400);
+    await native(page,'taskCompletion',completion);
+    await native(page,'taskCompletion',completion,409);
+    const completedLife = await native(page,'lifecycle',{id:project.id});
+    assert.ok(completedLife.items.some(item=>item.ref===node.ref && item.done && !item.editable));
+    await native(page,'taskCompletion',{...completion, revision:completedLife.taskRevision,
+      done:false, actualDate:'', requestId:crypto.randomUUID()});
+    const editing = await native(page,'lifecycle',{id:project.id});
+    const taskEdit = {projectId:project.id, revision:editing.taskRevision, id:node.ref, phase:'shoot', title:'确认主拍场地',
+      location:'一号厅', requestId:randomUUID(), start:change.start, end:change.end};
+    await native(page,'saveTask',{...taskEdit,start:'2026-02-30'},400);
+    await native(page,'saveTask',{...taskEdit,id:'missing'},409);
+    await native(page,'saveTask',taskEdit);
+    await native(page,'saveTask',taskEdit,409);
+    const taskUpdated = (await native(page,'lifecycle',{id:project.id})).items.find(item=>item.ref===node.ref);
+    assert.equal(taskUpdated.title,taskEdit.title);
+    assert.equal(taskUpdated.location,taskEdit.location);
+    assert.ok(taskUpdated.tentative && taskUpdated.assigneeId===change.assigneeId);
     const tax = await api('mobile/tax-reminders');
     assert.ok(!(await native(page, 'tax', { month: tax.month })).metrics.some(m => m.label === '待确认进项税额'));
     await api('mobile/tax-reminders', { action: 'configure', revision: tax.revision, profile: {
@@ -1012,8 +1128,54 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.ok(!(await native(page, 'overview', { month })).items.some(row => row.kind === 'tax'));
     await native(page, 'taxCalendar', { ...select, revision: disabled.revision });
     assert.ok((await native(page, 'calendar')).items.some(row => row.kind === 'tax'));
-    assert.ok(reads.every(route => ['/ledger/api/calendar/personal', '/ledger/api/crm',
+    assert.ok(reads.includes('/ledger/api/opc/pitches'));
+    assert.ok(reads.every(route => ['/ledger/api/calendar/personal', '/ledger/api/calendar/task',
+      '/ledger/api/opc/pitches', '/ledger/api/projects/command', '/ledger/api/crm',
       '/ledger/api/mobile/tax-reminders'].includes(route)));
+  });
+
+  await t.test('native project forms keep hidden fields, allocate codes once and scope contract lists', async () => {
+    const first = await native(page, 'projectForm', {id:''});
+    assert.ok(first.projectForm.contacts.some(c => c.id === contact.id && c.name === contact.name));
+    assert.equal(first.projectForm.code, '');
+    const draft = {id:'', revision:first.revision, requestId:randomUUID(), name:'合成产品手册设计',
+      contactId:contact.id, contract:'6300.08', budget:'1500.50', rate:'6', status:'已归档', code:'P9999'};
+    for (const change of [{name:'  '},{contactId:'missing'},{contract:'63.999'},{budget:'-1'},{rate:'101'}])
+      await native(page, 'saveProject', {...draft,...change}, 400);
+    const saved = await native(page, 'saveProject', draft);
+    await native(page, 'saveProject', draft, 409);
+    const actual = (await api('data')).records.filter(r => r.name === draft.name);
+    assert.equal(actual.length, 1);
+    assert.equal(actual[0].id, saved.projectId);
+    assert.match(actual[0].code,/^P[0-9]+$/);
+    assert.notEqual(actual[0].code, draft.code);
+    assert.equal(actual[0].status, '制作中');
+    assert.equal(Number(actual[0].contract), 6300.08);
+    const empty = await native(page,'lifecycle',{id:saved.projectId});
+    assert.ok(empty.canWrite);
+    const addTask = {id:'',projectId:saved.projectId,title:'排版与校对',location:'',start:'2026-12-15',end:'',
+      requestId:randomUUID(),revision:empty.taskRevision,phase:'custom'};
+    await native(page,'saveTask',addTask,412);
+    await native(page,'saveTask',{...addTask,start:''});
+    const after = await native(page,'lifecycle',{id:saved.projectId});
+    assert.ok(after.items.some(r => r.title===addTask.title && r.date===''));
+    const linked = await native(page, 'projectContracts', {id:project.id});
+    assert.deepEqual(linked.items.map(r => r.id),[contract.id]);
+    assert.deepEqual((await native(page, 'projectContracts', {id:saved.projectId})).items, []);
+    await native(page, 'projectContracts', {id:''}, 400);
+    await native(page, 'projectContracts', {id:contact.id}, 404);
+    const hidden = {...actual[0], note:'仅在工作台显示'};
+    await api('data', {revision:after.taskRevision, ops:[{action:'save', record:hidden}]});
+    const edit = await native(page, 'projectForm', {id:saved.projectId});
+    assert.equal(edit.projectForm.note, undefined);
+    assert.equal(edit.projectForm.contract, draft.contract);
+    const changes = {...draft,id:saved.projectId,revision:edit.revision,requestId:randomUUID(),
+      name:'合成手册排版',note:'未允许修改备注'};
+    await native(page, 'saveProject', {...changes,contract:''}, 400);
+    await native(page, 'saveProject', changes);
+    await native(page, 'saveProject', {...changes,name:'过期修改'}, 409);
+    const changed = (await api('data')).records.find(r => r.id === saved.projectId);
+    assert.deepEqual(changed, {...hidden,name:changes.name});
   });
 
   await t.test('restricted sales, unknown actions, canceled jobs, sign-out and pending forms fail safely', async () => {
@@ -1027,6 +1189,11 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal(readOnly.cacheScope,'');
     assert.equal((await native(viewer.page,'cacheIdentity')).cacheScope,'');
     await native(viewer.page, 'createEvent', { revision: readOnly.revision, title: '无权排期' }, 403);
+    assert.ok(readOnly.items.every(row => !row.editable));
+    assert.equal(readOnly.participants, undefined);
+    await native(viewer.page, 'scheduleEvent', {revision:1}, 403);
+    await native(viewer.page, 'saveTask', {revision:1}, 403);
+    await native(viewer.page, 'changeEvent', {revision:readOnly.revision, remove:true, confirmed:true}, 403);
     await viewer.context.close();
     const sales = credentials('native-sales');
     const invitation = await api('accounts', { action: 'invite', username: sales.username,
@@ -1039,10 +1206,18 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal(restricted.agenda,undefined);
     assert.equal(restricted.recentEntries,undefined);
     await native(other.page, 'network', {}, 403);
+    await native(other.page,'networkAction',{route:'state'},403);
+    await native(other.page,'pitches',{kind:'list',audience:'local'},403);
+    await native(other.page,'pitchMembers',{},403);
     await native(other.page, 'joinNetwork', {confirmed:true}, 403);
     await native(other.page, 'contactReport', {id:contact.id}, 403);
+    await native(other.page, 'companyDossier', {id:contact.id}, 403);
+    await native(other.page,'contractReview',{action:'status'},403);
     assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
     await native(other.page,'brief',{},403);
+    await native(other.page,'projectForm',{id:project.id},403);
+    await native(other.page,'saveProject',{id:project.id,revision:0},403);
+    await native(other.page,'projectContracts',{id:project.id},403);
     await native(other.page,'projectAction',{operation:'contracts',id:project.id},403);
     assert.equal((await native(other.page, 'leads')).items.length, 0);
     for (const action of ['entries', 'tax', 'contracts', 'reimbursements', 'drive', 'calendar']) {
@@ -1139,4 +1314,55 @@ test('native project actions keep the right project and drafts without posting',
   await native(reader.page,'guide',{topic:'project',generate:true},403);
   assert.deepEqual(reader.errors,[]);
   await reader.context.close();
+});
+
+test('native pitch across three studios keeps private leads local and separates service fees from shared loss', {timeout:70000}, async t => {
+  async function participant(name, network) {
+    const studio = await startStudio(t, network);
+    const user = credentials('owner-mobile');
+    const cookie = await setupOwner(studio, user, name);
+    const api = (path, body) => studio.json('/ledger/api/' + path, { body, cookie });
+    const {me} = await api('opc/join', { name, invitation:studio.invite() });
+    const {page,context} = await signedIn(studio,{width:375,height:812},user);
+    t.after(() => context.close());
+    const pitch = async args => (await native(page,'pitches',{audience:'network', ...args})).pitch;
+    return {studio,api,page,pitch,code:me.code};
+  }
+  const a = await participant('合成主创');
+  const b = await participant('合成伙伴甲', a.studio);
+  const c = await participant('合成伙伴乙', a.studio);
+  const list = await native(a.page,'leads');
+  await native(a.page,'createLead',{title:'内部客户专用代称',company:'测试客户',notes:'私有报价资料',
+    requestId:randomUUID(),followUpDate:'2027-01-02',revision:list.revision});
+  const leadId = (await native(a.page,'leads')).items[0].id;
+  const command = {kind:'create',leadId,expectedCode:a.code,requestId:randomUUID(),
+    values:{title:'主视觉公开提案',people:b.code+' 10\n'+c.code+' 30',budgetCents:'10000',confirmed:'true',loss:'shared'}};
+  let {item} = await a.pitch(command);
+  assert.equal((await a.pitch(command)).item.id,item.id);
+  const invited = await b.pitch({kind:'detail',id:item.id});
+  assert.doesNotMatch(JSON.stringify(invited),/内部客户专用代称|私有报价资料/);
+  assert.equal(invited.item.source,'');
+  assert.deepEqual(invited.item.rounds[0].caps,[600000,100000,300000]);
+  const step = async (user,kind,values={},extra={}) => {
+    const options = {kind,expectedCode:user.code,requestId:randomUUID(),id:item.id,version:item.version,values,...extra};
+    item = (await user.pitch(options)).item;
+  };
+  await step(b,'approveTerms',{confirmed:'true'});
+  await step(c,'approveTerms',{confirmed:'true'});
+  await step(a,'task',{label:'策划提案',scope:'交付方案',vendor:'外部策划',fee:'8000'},{type:'vendor'});
+  const first = item.tasks[0].id;
+  await step(a,'task',{label:'演示短片',scope:'交付试片',vendor:c.code,fee:'2000'},{type:'member'});
+  const second = item.tasks[1].id;
+  await step(c,'accept',{},{task:second});
+  await step(a,'deliver',{note:'已收到方案'},{task:first});
+  await step(a,'approve',{note:'已验收'},{task:first});
+  await step(c,'deliver',{note:'演示短片初版'},{task:second});
+  await step(a,'approve',{note:'验收通过'},{task:second});
+  await step(a,'stage',{stage:'lost',note:'客户已确认未中选'});
+  assert.equal(item.stage,'lost');
+  assert.deepEqual(item.people.map(x=>x.share),[600000,100000,300000]);
+  const member = (await c.pitch({kind:'detail',id:item.id})).item;
+  assert.equal(member.mine.service,200000);
+  assert.equal(member.mine.due,300000);
+  for (const studio of [a,b,c]) assert.ok(!(await studio.api('data')).records.some(row=>row.kind==='entry'));
 });

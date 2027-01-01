@@ -33,6 +33,8 @@
 .op-net .en-card .en-pay{font-size:15px;font-weight:600;justify-content:center;background:linear-gradient(115deg,#334dad,#5954c8);color:white;border:0;border-radius:16px;min-height:48px;text-decoration:none}
 .op-net .en-card button:disabled{opacity:.55;cursor:default}
 .op-net .en-card .en-plain,.op-net .en-card .en-error button{justify-content:center;border:0;background:none;color:#3f50aa;font-size:14px}
+.op-net .en-card .en-cancel{min-height:44px;color:#51637c;border-radius:14px;background:#f4f6fc}
+.op-net .en-card .en-cancel:hover{background:#e7eaff}
 .op-net .en-wrap .en-error{color:#963232;margin-top:12px;font-size:14px}
 .op-net .en-contact{margin-top:18px;padding-top:16px;border-top:1px solid #e9ebf2;font-size:13px;color:#536681;gap:14px;flex-wrap:wrap}
 .op-net .en-contact a{color:#394ba5;text-decoration:none;overflow-wrap:anywhere}

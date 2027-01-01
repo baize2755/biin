@@ -356,10 +356,16 @@ export function createControl({hub,upgrade,get,all,run,commit,audit,invitation,d
     if(post&&p==='/admin/admission'){
       if(s.role!=='owner')forbidden();
       const body=await json(req,65536);
-      return reply(200,commit(()=>{
+      const requireOwner=()=>{
         const latest=session(req);
-        if(!latest||latest.role!=='owner')forbidden();
-        return hub.enrollment.admin(body,latest.username);
+        if(!latest||latest.role!=='owner'||latest.key!==s.key)forbidden();
+      };
+      requireOwner();
+      // Gateway calls never span a database transaction.
+      if(body.action==='cancelOrder')return reply(200,await hub.enrollment.cancelOrder(body,s.username,requireOwner));
+      return reply(200,commit(()=>{
+        requireOwner();
+        return hub.enrollment.admin(body,s.username);
       }));
     }
     if(post&&p==='/admin/providers'){

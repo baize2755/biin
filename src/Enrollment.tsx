@@ -62,7 +62,10 @@ export function canResume(order:CheckoutOrder){
  return order.platform==='web'&&!isNative()&&(order.channel==='alipay'||order.channel==='wechat'&&(order.wechatH5?!!webScene().wechatH5:!phone()));
 }
 export function canVerify(order:CheckoutOrder){
- return !isNative()&&(order.platform==='web'&&['wechat','alipay'].includes(order.channel)||order.platform==='android'&&order.channel==='wechat');
+ return !isNative()&&['web','android'].includes(order.platform)&&['wechat','alipay'].includes(order.channel);
+}
+export function confirmCancellation(order:CheckoutOrder,subject:string){
+ return window.confirm(`取消这笔${subject}订单？\n${channelName(order.channel)} · ${money(order.amountCents)}\n订单号 ${order.id}\n\n仅关闭渠道确认未付的订单，保留记录。已付款会按原订单处理，不会退款。`);
 }
 export function originalPayment(order:CheckoutOrder){
  // Query the original scene even on a different device. No launch data or proof from that device is required.
@@ -135,12 +138,20 @@ export function Enrollment({children,workspace,invited,activate}:{children:React
    setOrder(result.order);await refresh();
   }catch(e){await refresh().catch(()=>{});throw e}
  });
- const verify=()=>run(async()=>{
-  if(!order||!canVerify(order))return;
-  const r=await ask('verify',{...originalPayment(order),proof:{}}).catch(async e=>{await refresh().catch(()=>{});throw e});
-  if(r.paid===true)await activate();
-  else{await refresh();note(r.closed?'原订单已关闭，请核对最新方案后重新下单。如有扣款，请先联系客服。':'还未确认收款。请稍后再查询，无需重复支付。')}
- });
+ const checkOrder=(action:'verify'|'cancel')=>{
+  const cancel=action==='cancel';
+  if(!order||!canVerify(order)||locked.current||cancel&&!confirmCancellation(order,'协作入网'))return;
+  return run(async()=>{
+   // Remove the live payment link while the hub checks for a concurrent payment.
+   if(cancel)setOrder({...order,payload:undefined});
+   const r=await ask(action,{...originalPayment(order),proof:{},...(cancel?{confirmed:true}:{})})
+    .catch(async e=>{await refresh().catch(()=>{});throw e});
+   if(r.paid===true){await activate();return}
+   await refresh();
+   if(cancel)note(r.closed===true?'订单已取消，入网审核结果保留。':'渠道尚未确认关闭，订单仍待核验。请稍后查询，勿重复支付。');
+   else note(r.closed?'原订单已关闭，请核对最新方案后重新下单。如有扣款，请先联系客服。':'还未确认收款。请稍后再查询，无需重复支付。');
+  });
+ };
  function step(){
   if(stage==='paid'||stage==='joined'||stage==='approved'&&offer?.mode==='free')return <>
    <ShieldCheck size={30}/><h3>{stage==='paid'?'已确认付款':'可以加入协作网络了'}</h3>
@@ -151,7 +162,8 @@ export function Enrollment({children,workspace,invited,activate}:{children:React
    {!canVerify(order)?<p>请在原设备查看付款记录，返回应用完成开通。</p>:<>
     {expired?<p>先核对原订单。付款成功后继续开通，确认未付并关单后可重选方案。</p>:
      <Receipt order={order} resume={()=>buy(order.channel)}/>}
-    <button className="en-pay" onClick={verify}>{expired?'核对并重新发起':'查询付款结果并开通'}</button></>}
+    <button className="en-pay" onClick={()=>checkOrder('verify')}>{expired?'核对并重新发起':'查询付款结果并开通'}</button>
+    <button type="button" className="en-plain en-cancel" onClick={()=>checkOrder('cancel')}>取消订单</button></>}
    <small>已扣款请勿重复支付。遇到问题请提供订单号，勿发送证件。</small></>;
   if(stage==='review')return <><small>01　提交完成</small><h3>正在审核「{app?.name}」</h3><p>你可以离开这里继续工作。审核通过后，回到协作网络{paid?'选择方案':'领取柏应号'}。</p>
    <button className="en-pay" onClick={retry}><RefreshCw size={16}/>查看进度</button>

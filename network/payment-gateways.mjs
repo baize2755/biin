@@ -171,17 +171,31 @@ function aliCreate(order, config, keys) {
   return app ? {orderInfo:form} : {url:aliEndpoint + '?' + form};
 }
 
-async function aliCheck(order, config, keys) {
+async function aliTrade(order,config,keys,operation) {
   const {body} = await request(aliEndpoint, {method:'POST',headers:{'content-type':'application/x-www-form-urlencoded;charset=utf-8'},
-    body:aliForm(config, keys, 'alipay.trade.query', {out_trade_no:order.id})});
+    body:aliForm(config, keys, 'alipay.trade.'+operation, {out_trade_no:order.id})});
   // Verify the exact object bytes in the RSA2 response, then parse that same object.
   // Re-serializing parsed JSON would change escapes, whitespace and possibly key order.
-  const envelope = /^\s*\{\s*"alipay_trade_query_response"\s*:\s*(\{[\s\S]*\})\s*,\s*"sign"\s*:\s*("[A-Za-z0-9+/=\\]+")\s*\}\s*$/.exec(body);
-  requireMatch(envelope && rsaVerify(keys.publicKey, envelope[1], JSON.parse(envelope[2])));
-  const tx = JSON.parse(envelope[1]);
-  if (tx.code === '40004' && tx.sub_code === 'ACQ.TRADE_NOT_EXIST') return pending();
+  const envelope = /^\s*\{\s*"alipay_trade_(query|close)_response"\s*:\s*(\{[\s\S]*\})\s*,\s*"sign"\s*:\s*("[A-Za-z0-9+/=\\]+")\s*\}\s*$/.exec(body);
+  requireMatch(envelope && envelope[1] === operation && rsaVerify(keys.publicKey, envelope[2], JSON.parse(envelope[3])));
+  return JSON.parse(envelope[2]);
+}
+
+async function aliCheck(order, config, keys, canClose, cancelRequested, afterClose=false) {
+  const tx = await aliTrade(order,config,keys,'query');
+  // A signed checkout URL can still be used if the buyer has never opened it.
+  if (tx.code === '40004' && tx.sub_code === 'ACQ.TRADE_NOT_EXIST')
+    return !afterClose && Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now()
+      ? {paid:false,closed:true} : pending();
   requireMatch(tx.code === '10000' && tx.out_trade_no === order.id);
-  if (tx.trade_status === 'WAIT_BUYER_PAY') return pending();
+  if (tx.trade_status === 'WAIT_BUYER_PAY') {
+    if (afterClose || !cancelRequested || !canClose()) return pending();
+    requireMatch((tx.seller_id === undefined || tx.seller_id===config.sellerId) &&
+      (tx.app_id === undefined || tx.app_id===config.appId) && aliCents(tx.total_amount)===order.amountCents);
+    const attempted = await aliTrade(order,config,keys,'close');
+    requireMatch(attempted.code==='40004' || (attempted.code==='10000' && attempted.out_trade_no===order.id));
+    return aliCheck(order,config,keys,canClose,true,true);
+  }
   if (tx.trade_status === 'TRADE_CLOSED') return {paid:false,closed:true};
   // Domestic page payments are scoped to app_id by Alipay and the query does not always echo seller_id.
   // Require the merchant/order binding sent with the original signed request on both payment methods.
@@ -289,7 +303,7 @@ async function wxCreate(order, config, keys) {
     nonceStr,timeStamp,sign:rsaSign(keys.privateKey,[config.appId,timeStamp,nonceStr,prepay.prepay_id,''].join('\n'))};
 }
 
-async function wxCheck(order, config, keys, canClose) {
+async function wxCheck(order, config, keys, canClose, cancelRequested) {
   const type = order.platform === 'android' ? 'APP' : order.wechatH5 ? 'MWEB' : 'NATIVE';
   const expired = Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now();
   const path = '/v3/pay/transactions/out-trade-no/' + order.id;
@@ -299,13 +313,13 @@ async function wxCheck(order, config, keys, canClose) {
     // absence, never infer it from a timeout, a bare 404 or a missing header.
     if (status === 404) {
       requireMatch(!afterClose && tx.code === 'ORDER_NOT_EXIST');
-      return expired ? {paid:false,closed:true} : pending();
+      return expired || (cancelRequested && canClose()) ? {paid:false,closed:true} : pending();
     }
     requireMatch(status===200 && tx?.out_trade_no === order.id && tx.appid === config.appId && tx.mchid === config.mchId);
     if (tx.trade_type !== undefined) requireMatch(tx.trade_type === type);
     if (tx.amount != null) requireMatch(tx.amount.currency==='CNY' && tx.amount.total===order.amountCents);
     if (tx.trade_state === 'NOTPAY') {
-      if (afterClose || !expired || !canClose() || Date.now()-order.createdAt < 300000) return pending();
+      if (afterClose || (!cancelRequested && (!expired || Date.now()-order.createdAt < 300000)) || !canClose()) return pending();
       // A payer may win this race. Even a 204 is not the final state.
       try {
         const closed = await wxCall(config,keys,path+'/close',{mchid:config.mchId});
@@ -447,10 +461,10 @@ export async function createPayment(order, config) {
   });
 }
 
-export async function verifyPayment(order, config, proof = {}, canClose = () => false) {
+export async function verifyPayment(order, config, proof = {}, canClose = () => false, cancelRequested = false) {
   return safely(order, config, async keys => {
     const check = {apple:appleCheck,huawei:huaweiCheck,wechat:wxCheck,alipay:aliCheck}[order.channel];
-    const transactionId = await check(order,config,keys,order.channel==='wechat' ? canClose : proof);
+    const transactionId = await check(order,config,keys,['wechat','alipay'].includes(order.channel) ? canClose : proof, cancelRequested===true);
     if (transactionId?.paid === false) return transactionId;
     requireMatch(typeof transactionId === 'string' && transactionId.length > 0);
     return {paid:true,transactionId,amountCents:order.amountCents};
