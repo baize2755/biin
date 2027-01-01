@@ -174,7 +174,8 @@ struct NativeTestWorkspace: View {
             page = rows([item("云岚文化")])
             page.canReport = writable
         case "companyDossier":
-            guard writable, payload["id"] as? String == "sample" else { throw WorkspaceLoadError(message: "无权限") }
+            guard writable, payload["id"] as? String == "sample", payload["kind"] as? String == "open",
+                  payload["confirmed"] == nil else { throw WorkspaceLoadError(message: "样例只允许查看历史") }
             page.raw = .object(["name":.string("云岚文化"), "history":.list([]), "allow":.flag(false)])
         case "projectForm":
             page.projectForm = .object(["name":.string(""), "contacts":.list([]), "rate":.string("6")])
