@@ -537,6 +537,16 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void networkWithNoInvitationsKeepsTopAnchor() throws Exception {
+        web.fixture.getJSONObject("network").put("items",new org.json.JSONArray());
+        screen.click("我的");
+        screen.click("协作网络");
+        screen.capture("network-empty");
+        ScrollView scroll=screen.first(ScrollView.class);
+        assertTrue(scroll.getChildAt(0).getTop()<=scroll.getPaddingTop()+1);
+        assertEquals(0,scroll.getScrollY());
+    }
+
     @Test public void nativeNetworkOrderPinsVersionAndWaitsForConfirmation() throws Exception {
         JSONObject inbox=web.fixture.getJSONObject("network");
         String id=inbox.getJSONArray("items").getJSONObject(0).getString("id");
@@ -971,12 +981,16 @@ public class WorkspaceUITest {
         assertEquals("project", web.payload.getString("topic"));
         assertFalse(web.payload.getBoolean("generate"));
         assertEquals(0, web.generated);
+        assertFalse(Screen.inDialog(guide, "注意事项"));
+        assertTrue(Screen.inDialog(guide,"关联当前项目"));
+        Screen.clickInDialog(guide,"指引");
         assertTrue(Screen.inDialog(guide, "注意事项"));
         assertTrue(Screen.inDialog(guide, "生成 AI 建议"));
         screen.capture("help", false, guide);
         Screen.clickInDialog(guide, "关闭");
         web.failNext(503, "离线");
         screen.click("页面帮助");
+        Screen.clickInDialog(dialog(),"指引");
         assertTrue(Screen.inDialog(dialog(), "当前显示本机提示。"));
         assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
         Screen.clickInDialog(dialog(), "关闭");
@@ -985,6 +999,7 @@ public class WorkspaceUITest {
         web.guideAvailable = false;
         screen.click("页面帮助");
         assertEquals("profile", web.payload.getString("topic"));
+        Screen.clickInDialog(dialog(),"指引");
         assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
         Screen.clickInDialog(dialog(), "关闭");
         screen.click("日历");
@@ -1005,6 +1020,7 @@ public class WorkspaceUITest {
         Screen.clickInDialog(form, "页面帮助");
         assertEquals("eventForm", web.payload.getString("topic"));
         assertFalse(web.payload.getBoolean("generate"));
+        Screen.clickInDialog(dialog(),"指引");
         web.failNext(503, "暂时无法生成");
         Screen.clickInDialog(dialog(), "生成 AI 建议");
         assertEquals(2, web.payload.length());
@@ -1037,7 +1053,11 @@ public class WorkspaceUITest {
         Screen.clickInDialog(form,"页面帮助");idle();
         var again=dialog();
         assertFalse(Screen.inDialog(again,"演示制作费用 2000 元"));
-        Screen.clickInDialog(again, "仅显示这条金额");
+        var concealed=Screen.visible(again.getWindow().getDecorView()).stream()
+                .filter(v->v instanceof android.widget.TextView txt && "仅显示这条金额".contentEquals(txt.getText())).toList();
+        assertEquals(2,concealed.size());
+        assertTrue(concealed.get(1).performClick());idle();
+        assertFalse(Screen.inDialog(again,"演示制作费用 2000 元"));
         assertTrue(Screen.inDialog(again,"提案费用 8000 元"));
         Screen.clickInDialog(again,"隐藏这条金额");
         assertFalse(Screen.inDialog(again,"提案费用 8000 元"));
@@ -1052,6 +1072,15 @@ public class WorkspaceUITest {
         Screen.clickInDialog(form, "页面帮助");
         var chat = dialog();
         assertEquals("guide", web.action);
+        screen.capture("insight-welcome",false,chat);
+        android.view.View root=chat.getWindow().getDecorView();
+        ScrollView feed=root.findViewWithTag("insight-feed");
+        android.view.View composer=root.findViewWithTag("insight-composer");
+        assertTrue(feed.getParent()==composer.getParent());
+        assertTrue(composer.getTop()>=feed.getBottom()&&feed.getHeight()>0);
+        assertTrue("empty conversation composer must reach the safe lower edge",
+                composer.getBottom()>=root.getHeight()*0.86);
+        assertTrue(root.findViewWithTag("insight-query")==title(chat));
         title(chat).setText("明天有哪些安排");
         web.holdNext = "insight";
         Screen.clickInDialog(chat, "发送");
@@ -1059,10 +1088,16 @@ public class WorkspaceUITest {
         assertEquals("ask", web.payload.getString("action"));
         assertEquals("明天有哪些安排", web.payload.getString("text"));
         assertFalse(web.payload.toString().contains("未保存提案"));
+        title(chat).setText("后天呢？");
         web.holdNext = null;
         idle();
         idle();
         assertTrue(Screen.inDialog(chat, "1月2日 · 周六"));
+        assertEquals("后天呢？",title(chat).getText().toString());
+        assertTrue(composer.getTop()>=feed.getBottom());
+        assertTrue("messages cannot move the composer away from the lower edge",
+                composer.getBottom()>=root.getHeight()*0.86);
+        assertTrue(Screen.inDialog(chat,"工作台核对 · 火山方舟 已回复（经柏应中台）"));
         screen.capture("insight-cards", false, chat);
         var lastRequest = web.payload;
         Screen.clickInDialog(chat, "查看原文");
@@ -1318,6 +1353,7 @@ public class WorkspaceUITest {
         assertEquals(2, web.payload.length());
         assertFalse(web.payload.getBoolean("generate"));
         assertEquals(0, web.generated);
+        Screen.clickInDialog(dialog(),"指引");
         Screen.clickInDialog(dialog(), "生成 AI 建议");
         assertTrue(web.payload.getBoolean("generate"));
         assertEquals(2, web.payload.length());

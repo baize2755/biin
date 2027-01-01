@@ -964,7 +964,7 @@ struct JointFinance {
                   this.choicesView()
                 }
               }.width('100%').padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 24 }).enabled(!this.busy)
-            }.width('100%').layoutWeight(1)
+            }.width('100%').layoutWeight(1).align(Alignment.Top)
             if (this.busy || this.message) {
               Text(this.busy || this.message).fontSize(14).lineHeight(21).width('100%').margin({ bottom: 12 })
                 .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))

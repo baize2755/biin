@@ -9,6 +9,8 @@ import { ChatTurn, QUESTIONS, MODULE_KEYS, MODULE_TITLES, stringsOf } from '../c
 @Component
 export struct InsightConversation {
   @Prop topic: string = '';
+  @Prop pageTitle: string = '';
+  @BuilderParam pageHelp: () => void;
   @Prop projectId: string = '';
   @Prop leadId: string = '';
   @Prop pitchId: string = '';
@@ -31,7 +33,11 @@ export struct InsightConversation {
   @State private access: boolean = false;
   @State private financial: boolean = false;
   @State private modules: string[] = [];
-  @State private older: boolean = false;
+  @State private help: boolean = false;
+  @State private pendingQuery: string = '';
+  private feed: Scroller = new Scroller();
+  private positionTimer: number = -1;
+  private trackBottom: boolean = true;
   @State private glow: boolean = false;
   private ticket: number = 0;
   private scope: string = '';
@@ -52,6 +58,25 @@ export struct InsightConversation {
     this.policy = {};
     this.question = '';
     clearTimeout(this.expires);
+    clearTimeout(this.positionTimer);
+  }
+
+  // Keep the start of a long answer visible. Follow the stream only if the
+  // reader is still at the end. Index zero is the introductory section.
+  private locate(stream: boolean = false): void {
+    if (stream && (!this.trackBottom || this.positionTimer >= 0)) return;
+    clearTimeout(this.positionTimer);
+    this.positionTimer = setTimeout((): void => {
+      this.positionTimer = -1;
+      if (this.editing || this.help || !this.scope || this.scope !== app.scope) return;
+      try {
+        if (stream) {
+          if (this.trackBottom) this.feed.scrollEdge(Edge.Bottom);
+        } else {
+          this.feed.scrollToIndex(this.history.length + (this.pendingQuery ? 1 : 0), false, ScrollAlign.START);
+        }
+      } catch (_) {}
+    }, 55);
   }
 
   private valid(ticket: number): boolean {
@@ -71,7 +96,7 @@ export struct InsightConversation {
       app.lock();
       return;
     }
-    this.warning = error.status === 404 ? '工作台暂未提供经营问答，可继续查看下方指引。' :
+    this.warning = error.status === 404 ? '工作台暂未提供经营问答，可打开本页指引。' :
       error.message || '连接中断，请重新核对。';
   }
 
@@ -110,6 +135,7 @@ export struct InsightConversation {
         if (ok['valid'] === true) {
           this.history = turns;
           this.expire();
+          this.locate();
         } else {
           app.insights.reset();
         }
@@ -154,6 +180,10 @@ export struct InsightConversation {
     const client = app.client;
     const request = util.generateRandomUUID(true);
     this.running = request;
+    this.pendingQuery = query;
+    this.trackBottom = true;
+    if (this.question.trim() === query) this.question = '';
+    this.locate();
     this.warning = '';
     const body: DataRecord = { action: 'ask', id: request, context: this.sessionContext(selected), text: query };
     if (analyze) {
@@ -167,12 +197,10 @@ export struct InsightConversation {
       if (!this.valid(ticket) || text(fact, 'id') !== request) {
         return;
       }
-      if (query === this.question.trim()) {
-        this.question = '';
-      }
-      this.focusedScope = true;
+      this.pendingQuery = '';
       const turn = new ChatTurn(request, query, fact);
       this.history = [turn].concat(this.history.slice(0, 9));
+      this.locate();
       app.insights.keep(this.scope, this.history);
       this.expire();
       let running = fact['running'] === true;
@@ -184,27 +212,41 @@ export struct InsightConversation {
         }
         turn.appendReply(part);
         this.history = this.history.slice();
+        this.locate(true);
         running = part['done'] !== true;
       }
     } catch (e) {
       if (this.valid(ticket)) {
+        this.markInterrupted();
         this.report(e as LedgerError, ticket);
         client.workspacePost(QUESTIONS, { action: 'stop', id: request }).catch((): void => {});
       }
     } finally {
       if (this.valid(ticket)) {
         this.running = '';
+        if (this.pendingQuery && !this.question) this.question = this.pendingQuery;
+        this.pendingQuery = '';
       }
+    }
+  }
+
+  private markInterrupted(): void {
+    if (this.history.length && this.history[0].id === this.running) {
+      this.history[0].used = '工作台核对 · 分析未完成';
+      this.history = this.history.slice();
     }
   }
 
   private stopChat(): void {
     this.ticket++;
+    this.markInterrupted();
     if (this.running && app.scope && this.scope === app.scope) {
       app.client.workspacePost(QUESTIONS, { action: 'stop', id: this.running }).catch((): void => {});
       this.warning = '已停止。';
     }
     this.running = '';
+    if (this.pendingQuery && !this.question) this.question = this.pendingQuery;
+    this.pendingQuery = '';
     this.waiting = false;
   }
 
@@ -215,7 +257,8 @@ export struct InsightConversation {
     this.history = [];
     this.question = '';
     this.warning = '';
-    this.older = false;
+    this.revealed = [];
+    this.focusedScope = true;
     app.insights.reset();
     try {
       await app.client.workspacePost(QUESTIONS, { action: 'forget' });
@@ -319,12 +362,12 @@ export struct InsightConversation {
       return ['我方承担多少？', '已垫付多少？'];
     }
     if (this.focusedScope && this.projectId) {
-      return ['这个项目进度怎么样？', '这单还剩多少应收？'];
+      return ['这个项目整体情况怎么样？', '这单还剩多少应收？', '回款还差多少，需要开票吗？帮我评估一下'];
     }
     if (this.topic === 'tax') {
       return ['本月税务还有什么？', '哪些凭证要补？'];
     }
-    return ['明天我有活吗？', '本周需要跟进哪些线索？', '本月回款多少？'];
+    return ['明天我有活吗？', '本周需要跟进哪些线索？', '本月回款多少？', '上个月的税怎么样？'];
   }
 
   @Builder
@@ -356,7 +399,7 @@ export struct InsightConversation {
         }
         this.policyToggle('开启智能分析', this.access, this.policy['ready'] === true || this.access,
           (on: boolean): void => { this.access = on; })
-        Text('查数在工作台内完成。分析时只发送所选模块的统计摘要，原问题、客户名和单据留在工作台。')
+        Text('询问整体情况、评估或建议时，只向方舟发送获准的统计摘要。回款和开票一起分析需同时允许收支和税务。原问题、客户名和单据留在工作台。')
           .width('100%').fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary'))
         if (this.access) {
           this.policyToggle('允许财税及投入摘要', this.financial, true, (on: boolean): void => {
@@ -414,17 +457,15 @@ export struct InsightConversation {
           this.revealed = [turn.id].concat(this.revealed.slice(0, 9));
         })
       } else {
-        Text(turn.query).fontSize(16).lineHeight(24).fontColor($r('app.color.accent'))
-          .fontWeight(FontWeight.Medium).width('100%')
+        this.bubble(turn.query)
         Text([text(turn.result, 'scope'), text(turn.result, 'period')].filter((s: string): boolean => !!s).join(' · '))
           .fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+        Text(text(turn.result, 'summary')).fontSize(16).lineHeight(25).width('100%')
+          .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
         if (turn.showCards()) {
           ForEach(recordArray(turn.result, 'cards'), (row: DataRecord, index: number) => {
             this.metricCard(row, index === 0)
           }, (row: DataRecord): string => text(row, 'label') + text(row, 'value'))
-        } else {
-          Text(text(turn.result, 'summary')).fontSize(17).lineHeight(26).width('100%')
-            .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
         }
         ForEach(turn.details(), (line: string) => {
           Text(line).fontSize(15).lineHeight(23).width('100%').fontColor($r('app.color.text_primary'))
@@ -448,14 +489,27 @@ export struct InsightConversation {
         }
         if (turn.analysis) {
           Column({ space: 6 }) {
-            Text('豆包建议 · 供参考').width('100%').fontSize(14).fontColor($r('app.color.home_star'))
+            Text(turn.warning ? '方舟片段 · 分析未完成' : '方舟解读 · 供参考').width('100%').fontSize(14).fontColor($r('app.color.home_star'))
             Text(turn.analysis).width('100%').fontSize(15).lineHeight(24).fontColor($r('app.color.text_primary'))
-          }.width('100%').padding(16).backgroundColor($r('app.color.surface')).borderRadius(16)
+          }.width('100%').alignItems(HorizontalAlign.Start)
         }
         if (turn.warning) {
           Text(turn.warning).fontSize(14).width('100%').fontColor($r('app.color.warning_text'))
         }
-        if (latest) {
+        if (turn.used) {
+          Text(turn.used).fontSize(13).lineHeight(20).width('100%').fontColor($r('app.color.text_secondary'))
+        }
+        if (turn.result['shared']) {
+          this.smallAction(turn.expanded ? '收起分析依据' : '查看分析依据', (): void => {
+            turn.expanded = !turn.expanded;
+            this.history = this.history.slice();
+          })
+          if (turn.expanded) {
+            Text(stringsOf(turn.result, 'shared').join('\n')).fontSize(13).lineHeight(20).width('100%')
+              .fontColor($r('app.color.text_secondary'))
+          }
+        }
+        if (latest && !this.running) {
           ForEach(recordArray(turn.result, 'choices'), (choice: DataRecord) => {
             this.smallAction(text(choice, 'label'), (): void => {
               this.ask(text(choice, 'text'), false, text(choice, 'projectId'));
@@ -468,12 +522,7 @@ export struct InsightConversation {
               Text('来源 · ' + text(source, 'label')).width('100%').fontSize(13).fontColor($r('app.color.text_secondary'))
             }
           }, (source: DataRecord): string => text(source, 'label'))
-          Text(text(turn.result, 'used')).fontSize(13).lineHeight(20).width('100%')
-            .fontColor($r('app.color.text_secondary'))
-          if (turn.result['shared']) {
-            Text(stringsOf(turn.result, 'shared').join('，')).fontSize(13).lineHeight(20).width('100%')
-              .fontColor($r('app.color.text_secondary'))
-          } else if (turn.result['canAnalyze'] === true) {
+          if (!turn.result['shared'] && turn.result['canAnalyze'] === true) {
             this.smallAction('进一步分析', (): void => { this.ask(turn.query, true); })
           }
         }
@@ -481,84 +530,190 @@ export struct InsightConversation {
     }.alignItems(HorizontalAlign.Start).width('100%')
   }
 
-  build() {
+  @Builder
+  bubble(value: string) {
+    Row() {
+      Text(value).fontSize(16).lineHeight(24).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary')).constraintSize({ maxWidth: '90%' })
+        .padding({ top: 12, bottom: 12, left: 16, right: 16 })
+        .backgroundColor($r('app.color.accent_container')).borderRadius(18)
+    }.width('100%').justifyContent(FlexAlign.End)
+  }
+
+  @Builder
+  welcome() {
     Column({ space: 12 }) {
-      Row({ space: 8 }) {
-        Circle().width(30).height(30)
-          .linearGradient({ angle: 145, colors: [['#A2E8FF', 0], ['#6E92F2', 0.45], ['#9D72E8', 1]] })
-          .scale({ x: this.glow ? 1 : 0.92, y: this.glow ? 1 : 0.92 })
+      Stack() {
+        SymbolGlyph($r('sys.symbol.star_fill')).fontSize(26).fontColor([$r('app.color.home_star')])
+          .scale({ x: this.glow ? 1 : 0.94, y: this.glow ? 1 : 0.94 })
           .animation({ duration: this.reduced ? 0 : 1900, iterations: this.reduced ? 1 : -1, playMode: PlayMode.Alternate })
-          .accessibilityLevel('no')
-        Text(this.editing ? '问答设置' : '经营问答').fontWeight(FontWeight.Medium).fontSize(18)
-          .fontColor($r('app.color.text_primary')).layoutWeight(1)
-        if (!this.editing && this.history.length) {
+      }.width(52).height(52).borderRadius(26).accessibilityLevel('no')
+        .linearGradient({ angle: 140, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.home_lilac'), 0.6],
+          [$r('app.color.home_mist'), 1]] })
+      Text('想先了解什么？').fontSize(23).fontWeight(FontWeight.Bold).fontColor($r('app.color.text_primary'))
+      Text(app.offline ? '当前离线，可打开右上角的指引。联网后再核对工作台。' : '按你的权限核对已保存的记录，对话临时保留。')
+        .fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).margin({ bottom: 6 })
+      ForEach(this.defaults(), (q: string) => {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 10 }) {
+            Text(q).textAlign(TextAlign.Start).fontSize(16).lineHeight(23)
+              .fontColor($r('app.color.text_primary')).layoutWeight(1)
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([$r('app.color.accent')])
+          }.width('100%')
+        }.width('100%').constraintSize({ minHeight: 54 }).borderRadius(16)
+          .padding({ left: 16, right: 14, top: 12, bottom: 12 })
+          .backgroundColor($r('app.color.surface')).enabled(!this.waiting)
+          .onClick((): void => { this.ask(q); })
+      }, (q: string): string => q)
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: 16, bottom: 8 })
+  }
+
+  @Builder
+  topBar() {
+    Row({ space: 6 }) {
+      SymbolGlyph($r('sys.symbol.star_fill')).fontSize(20).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
+      Column({ space: 2 }) {
+        Text(this.editing ? '问答设置' : this.help ? '本页指引' : '经营问答').fontWeight(FontWeight.Bold)
+          .minFontSize(15).maxFontSize(20).maxLines(1).fontColor($r('app.color.text_primary'))
+        if (this.pageTitle && !this.editing) {
+          Text(this.pageTitle).fontSize(12).fontColor($r('app.color.text_secondary'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      if (this.editing || this.help) {
+        this.smallAction('返回问答', (): void => {
+          this.editing = false;
+          this.help = false;
+          this.locate();
+        })
+      } else {
+        this.smallAction('指引', (): void => { this.help = true; })
+        this.smallAction('设置', (): void => { this.settings(false); })
+      }
+      Button('关闭', { buttonStyle: ButtonStyleMode.TEXTUAL })
+        .constraintSize({ minHeight: 44, minWidth: 44 }).padding({ left: 4, right: 4 })
+        .fontColor($r('app.color.accent')).fontSize(15).onClick((): void => { this.closePanel(); })
+    }.width('100%').padding({ top: 4, bottom: 10, left: 20, right: 12 })
+  }
+
+  @Builder
+  contextOptions() {
+    if (this.leadId || this.pitchId || this.projectId || this.history.length) {
+      Row({ space: 8 }) {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 6 }) {
+            Text(this.pitchId || this.leadId ? '关联当前线索' : this.projectId ? '关联当前项目' : '沿用上次提问范围')
+              .fontSize(13).fontColor($r('app.color.text_secondary'))
+            Text(this.focusedScope ? '已开' : '已关').fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor(this.focusedScope ? $r('app.color.accent') : $r('app.color.text_secondary'))
+          }
+        }.height(44).padding({ left: 4, right: 8 }).backgroundColor(Color.Transparent)
+          .enabled(!this.running && !this.waiting).onClick((): void => { this.focusedScope = !this.focusedScope; })
+        Blank()
+        if (this.history.length > 0) {
           this.smallAction('清空', (): void => { this.clearChat(); })
         }
-        this.smallAction(this.editing ? '返回' : '设置', (): void => {
-          if (this.editing) {
-            this.editing = false;
-          } else {
-            this.settings(false);
-          }
-        })
       }.width('100%')
+    }
+  }
+
+  @Builder
+  composer() {
+    Column({ space: 4 }) {
       if (this.warning || this.waiting || this.running) {
         Text(this.warning || (this.running ? '正在核对记录和建议…' : '正在核对本次会话…'))
-          .fontSize(14).lineHeight(22).width('100%').fontColor($r('app.color.text_secondary'))
+          .fontSize(13).lineHeight(20).width('100%').maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontColor(this.warning ? $r('app.color.warning_text') : $r('app.color.text_secondary'))
       }
-      if (this.editing) {
-        this.policyPanel()
-      } else {
-        if (this.leadId || this.pitchId || this.projectId || this.history.length) {
-          this.policyToggle(this.pitchId || this.leadId ? '关联当前线索' :
-            this.projectId ? '关联当前项目' : '沿用上次提问范围', this.focusedScope, !this.running,
-          (value: boolean): void => { this.focusedScope = value; })
-        }
-        Row({ space: 8 }) {
-          TextInput({ text: this.question, placeholder: '问问工作台' }).maxLength(600).height(50)
-            .fontColor($r('app.color.text_primary')).fontSize(16).backgroundColor($r('app.color.surface'))
-            .layoutWeight(1).enabled(!this.running && !this.waiting).enterKeyType(EnterKeyType.Send)
-            .onChange((v: string): void => { this.question = v; }).onSubmit(() => { this.ask(this.question); })
-          Button(this.running ? '停止' : '发送').constraintSize({ minHeight: 46, minWidth: 68 })
+      this.contextOptions()
+      Row({ space: 8 }) {
+        TextArea({ text: this.question, placeholder: '问问工作台' }).maxLength(600).maxLines(4)
+          .constraintSize({ minHeight: 44, maxHeight: 110 }).padding({ left: 10, right: 4, top: 10, bottom: 10 })
+          .fontColor($r('app.color.text_primary')).placeholderColor($r('app.color.text_secondary'))
+          .fontSize(16).backgroundColor(Color.Transparent).layoutWeight(1).enterKeyType(EnterKeyType.Send)
+          .onChange((v: string): void => { this.question = v; }).onSubmit(() => { this.ask(this.question); })
+          .accessibilityText('向工作台提问')
+        if (this.running) {
+          Button('停止').constraintSize({ minHeight: 44 }).fontSize(14).padding({ left: 14, right: 14 })
             .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
-            .enabled(!this.waiting && (!!this.running || !!this.question.trim()))
-            .onClick(() => {
-              if (this.running) {
-                this.stopChat();
-              } else {
-                this.ask(this.question);
-              }
-            })
-        }.width('100%')
-        if (!this.history.length) {
-          Text('查数在工作台完成。问答临时保留，可在设置中选择是否启用智能分析。')
-            .fontSize(13).width('100%').lineHeight(20).fontColor($r('app.color.text_secondary'))
+            .onClick((): void => { this.stopChat(); })
+        } else {
+          Button({ type: ButtonType.Circle }) {
+            SymbolGlyph($r('sys.symbol.arrow_up')).fontSize(22).fontColor([$r('app.color.contract_on_action')])
+          }.width(44).height(44).padding(0).accessibilityText('发送')
+            .enabled(!this.waiting && !!this.question.trim()).backgroundColor($r('app.color.contract_action'))
+            .onClick((): void => { this.ask(this.question); })
         }
-        ForEach(this.history.slice(0, 1), (turn: ChatTurn) => {
-          this.response(turn, true)
-        }, (turn: ChatTurn): string => turn.id + ':' + turn.plain + ':' + this.concealed(turn) + ':' + turn.analysis.length + ':' + turn.warning)
-        if (!this.running && (!this.history.length || !this.concealed(this.history[0]))) {
-          Scroll() {
-            Row({ space: 10 }) {
-              ForEach(this.defaults(), (q: string) => {
-                Button(q).fontSize(14).constraintSize({ minHeight: 44 }).enabled(!this.waiting)
-                  .backgroundColor($r('app.color.accent_container')).fontColor($r('app.color.accent'))
-                  .onClick(() => { this.ask(q); })
-              }, (q: string): string => q)
-            }
-          }.scrollable(ScrollDirection.Horizontal).width('100%').scrollBar(BarState.Off)
-        }
-        if (this.history.length > 1) {
-          this.smallAction(this.older ? '收起更早对话' : '更早的对话 · ' + (this.history.length - 1),
-            (): void => { this.older = !this.older; })
-          if (this.older) {
-            ForEach(this.history.slice(1), (turn: ChatTurn) => {
-              Divider()
-              this.response(turn, false)
-            }, (turn: ChatTurn): string => turn.id + ':' + turn.plain + ':' + this.concealed(turn))
-          }
+      }.width('100%').alignItems(VerticalAlign.Bottom).padding({ left: 4, right: 6, top: 6, bottom: 6 })
+        .backgroundColor($r('app.color.surface')).borderRadius(26)
+        .border({ width: 1, color: $r('app.color.contract_line') })
+    }.width('100%').padding({ top: 6, bottom: 16, left: 16, right: 16 }).backgroundColor($r('app.color.canvas'))
+  }
+
+  @Builder
+  suggestions() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.defaults(), (q: string) => {
+          Button(q).fontSize(14).constraintSize({ minHeight: 44 })
+            .backgroundColor($r('app.color.accent_container')).fontColor($r('app.color.accent'))
+            .onClick(() => { this.ask(q); })
+        }, (q: string): string => q)
+      }
+    }.scrollable(ScrollDirection.Horizontal).align(Alignment.Start).width('100%').scrollBar(BarState.Off)
+  }
+
+  @Builder
+  conversation() {
+    List({ scroller: this.feed, space: 14 }) {
+      ListItem() {
+        if (!this.history.length && !this.pendingQuery && !this.waiting) {
+          this.welcome()
+        } else {
+          Row().height(1).width('100%')
         }
       }
-    }.width('100%').alignItems(HorizontalAlign.Start)
+      ForEach(this.history.slice().reverse(), (turn: ChatTurn) => {
+        ListItem() {
+          Column({ space: 12 }) {
+            this.response(turn, turn.id === this.history[0]?.id)
+            if (turn.id === this.history[0]?.id && !this.running && !this.concealed(turn)) {
+              this.suggestions()
+            }
+          }.width('100%').padding({ bottom: 10 })
+        }
+      }, (turn: ChatTurn): string => turn.id + ':' + turn.plain + ':' + this.concealed(turn) + ':' +
+        turn.analysis.length + ':' + turn.expanded + ':' + turn.used + ':' + turn.warning + ':' + (turn.id === this.history[0]?.id) + ':' + !!this.running)
+      if (this.pendingQuery) {
+        ListItem() {
+          this.bubble(this.masking ? '正在查询…' : this.pendingQuery)
+        }
+      }
+    }.width('100%').layoutWeight(1).padding({ left: 20, right: 20 })
+      .scrollBar(BarState.Auto).onReachEnd((): void => { this.trackBottom = true; })
+      .onScrollStart((): void => { this.trackBottom = false; })
+  }
+
+  build() {
+    Column() {
+      this.topBar()
+      if (this.editing || this.help) {
+        Scroll() {
+          Column({ space: 12 }) {
+            if (this.editing) {
+              this.policyPanel()
+            } else {
+              this.pageHelp()
+            }
+            if (this.warning || this.waiting) {
+              Text(this.warning || '正在读取设置…').fontSize(14).width('100%').fontColor($r('app.color.text_secondary'))
+            }
+          }.width('100%').padding({ left: 20, right: 20, bottom: 24 })
+        }.width('100%').layoutWeight(1).align(Alignment.Top)
+      } else {
+        this.conversation()
+        this.composer()
+      }
+    }.width('100%').constraintSize({ maxWidth: 720 }).height('100%').backgroundColor($r('app.color.canvas'))
   }
 }

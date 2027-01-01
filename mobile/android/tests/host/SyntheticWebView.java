@@ -127,10 +127,12 @@ final class SyntheticWebView extends WebView {
             if (op.equals("ask")) {
                 value.put("id", payload.getString("id")).put("topic", "calendar")
                         .put("summary", "已核对两项安排").put("running", true)
+                        .put("scope","工作室").put("period","1月2日").put("used","工作台核对 · 正在请求火山方舟")
                         .put("cards", new JSONArray().put(new JSONObject().put("label","查询日期").put("value","1月2日 · 周六")))
                         .put("sources", new JSONArray().put(new JSONObject().put("page", "calendar").put("label", "排期")));
             } else if (op.equals("read")) {
-                value.put("chunk", "本周先确认提案日").put("done", true).put("offset", 8);
+                value.put("chunk", "本周先确认提案日").put("done", true).put("offset", 8)
+                        .put("used","工作台核对 · 火山方舟 已回复（经柏应中台）");
             } else if (op.equals("settings")) {
                 value.put("canManage", false);
             }

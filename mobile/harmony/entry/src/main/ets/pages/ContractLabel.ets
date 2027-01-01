@@ -287,7 +287,7 @@ struct ContractLabel {
                 this.previewCard()
                 if (this.previewText) { this.printerCard() }
               }.width('100%').constraintSize({maxWidth:600}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 20})
-            }.width('100%').layoutWeight(1)
+            }.width('100%').layoutWeight(1).align(Alignment.Top)
             if (this.bitmap && this.connected) {
               Row() {
                 Button('打印 ' + this.copies + ' 张').width('100%').height(50).fontSize(16).fontWeight(FontWeight.Medium)

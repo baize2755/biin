@@ -47,6 +47,8 @@ export class ChatTurn {
   result: DataRecord = {};
   analysis: string = '';
   warning: string = '';
+  used: string = '';
+  expanded: boolean = false;
   plain: boolean = false;
   at: number = Date.now();
 
@@ -55,6 +57,8 @@ export class ChatTurn {
     this.query = query;
     this.result = result;
     this.analysis = text(result, 'analysis');
+    this.used = text(result, 'used');
+    this.warning = text(result, 'warning');
   }
 
   appendReply(part: DataRecord): void {
@@ -64,6 +68,7 @@ export class ChatTurn {
     }
     this.analysis += delta;
     this.warning = text(part, 'warning');
+    this.used = text(part, 'used') || this.used;
   }
 
   sensitive(): boolean {

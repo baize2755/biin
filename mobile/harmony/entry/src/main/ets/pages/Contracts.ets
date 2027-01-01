@@ -1212,7 +1212,7 @@ struct Contracts {
               else if (name === 'company') { this.companyEditor() }
             }.width('100%').constraintSize({maxWidth:760}).padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 8, bottom: 24 })
               .alignItems(HorizontalAlign.Start).enabled(!this.busy)
-          }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+          }.width('100%').layoutWeight(1).scrollBar(BarState.Auto).align(Alignment.Top)
           Column() {this.actionBar(name)}.width('100%').constraintSize({maxWidth:760}).padding({left:16,right:16,bottom:this.safeBottom})
         }.width('100%').height('100%')
       }
@@ -1256,7 +1256,7 @@ struct Contracts {
           },(row:DataRecord)=>text(row,'id'))
           if (!this.selectionRows().length) {Text('没有匹配结果，请先在账本中登记。').fontSize(14).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%').padding(20)}
         }.width('100%')
-      }.width('100%').layoutWeight(1)
+      }.width('100%').layoutWeight(1).align(Alignment.Top)
     }.width('100%').height('100%').padding({left:24,right:24,bottom:24}).backgroundColor($r('app.color.canvas'))
   }
   @Builder
@@ -1276,7 +1276,7 @@ struct Contracts {
         Button('完成字段调整').height(48).width('100%').fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.saveMapping();}).margin({bottom:12})
         Button('移除此字段').height(44).width('100%').fontSize(14).fontColor($r('app.color.contract_danger')).backgroundColor(Color.Transparent).onClick(()=>{this.removeMapping();})
       }.width('100%').padding({left:24,right:24,bottom:28})
-    }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+    }.width('100%').height('100%').backgroundColor($r('app.color.canvas')).align(Alignment.Top)
   }
   @Builder
   clauseSheet() {
@@ -1306,9 +1306,9 @@ struct Contracts {
             Text(this.list('contract').length + ' 份合同 · ' + this.pendingCount() + ' 个待跟进节点').fontSize(13).fontColor($r('app.color.text_secondary')).width('100%').padding({left:24,right:24,top:2,bottom:14})
             if (this.message) { Column() { this.notice() }.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20}) }
             Tabs({index:this.rootTab,barPosition:BarPosition.Start}) {
-              TabContent() {Scroll(this.listScrollers[0]){Column(){this.contractList()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:18,bottom:24})}.width('100%').height('100%')}.tabBar(this.tabStyle('合同'))
-              TabContent() {Scroll(this.listScrollers[1]){Column(){this.templateList()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:18,bottom:24})}.width('100%').height('100%')}.tabBar(this.tabStyle('模板'))
-              TabContent() {Scroll(this.listScrollers[2]){Column(){this.taskList()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:18,bottom:24})}.width('100%').height('100%')}.tabBar(this.tabStyle('待办'))
+              TabContent() {Scroll(this.listScrollers[0]){Column(){this.contractList()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:18,bottom:24})}.width('100%').height('100%').align(Alignment.Top)}.tabBar(this.tabStyle('合同'))
+              TabContent() {Scroll(this.listScrollers[1]){Column(){this.templateList()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:18,bottom:24})}.width('100%').height('100%').align(Alignment.Top)}.tabBar(this.tabStyle('模板'))
+              TabContent() {Scroll(this.listScrollers[2]){Column(){this.taskList()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:18,bottom:24})}.width('100%').height('100%').align(Alignment.Top)}.tabBar(this.tabStyle('待办'))
             }.layoutWeight(1).width('100%').barMode(BarMode.Fixed).barHeight('auto').onChange((index:number)=>{this.changeSection(index);})
             if (this.rootTab !== 2) {
               Row() {Button(this.busy ? '正在处理…' : this.rootTab === 1 ? '上传合同模板' : '新建合同').height(50).width('100%').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy).onClick(()=>{if(this.rootTab === 1)this.uploadTemplate();else this.editContract();})}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:10,bottom:16})

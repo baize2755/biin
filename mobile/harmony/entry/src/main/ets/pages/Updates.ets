@@ -233,7 +233,7 @@ struct Updates {
                 }.width('100%').alignItems(HorizontalAlign.Start).padding(18).borderRadius(18).backgroundColor($r('app.color.surface'))
               }
             }.width('100%').padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: this.safeBottom + 24 })
-          }.layoutWeight(1).width('100%')
+          }.layoutWeight(1).width('100%').align(Alignment.Top)
         }.width('100%').height('100%')
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)

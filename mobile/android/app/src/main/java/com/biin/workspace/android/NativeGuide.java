@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.drawable.InsetDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -85,8 +86,7 @@ final class NativeGuide {
         TextView heading = host.text(tips[0] + " · 操作提示", 19, host.text, true);
         heading.setPaddingRelative(host.dp(10), 0, 0, 0);
         title.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        host.addBlock(content, title, 12, -2);
-        if (chat != null) chat.mount(content, topic, projectId == null ? "" : projectId, projectId != null);
+        if (chat == null) host.addBlock(content, title, 12, -2);
         host.addBlock(content, host.text("注意事项", 14, host.accent, true), 20, -2);
         host.addBlock(content, host.text(tips[1], 16, host.text, false), 6, -2);
         host.addBlock(content, host.text("操作与填写", 14, host.accent, true), 18, -2);
@@ -101,19 +101,52 @@ final class NativeGuide {
         host.addBlock(content, ask, 12, -2);
         Button done = host.button("关闭", false);
         done.setBackground(host.buttonBackground(Color.TRANSPARENT));
-        host.addBlock(content, done, 6, -2);
         ScrollView scroll = new ScrollView(host);
-        scroll.addView(content);
-        AlertDialog popup = new AlertDialog.Builder(host).setView(scroll).create();
+        scroll.addView(content, new ScrollView.LayoutParams(-1,-2));
+        LinearLayout shell = host.column();
+        if (chat == null) {
+            host.addBlock(content, done, 6, -2);
+            shell.addView(scroll);
+        } else {
+            chat.mount(shell, topic, projectId == null ? "" : projectId, projectId != null, tips[0], scroll, done);
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(host);
+        if (chat == null) builder.setView(shell);
+        AlertDialog popup = builder.create();
         active = popup;
         popup.setOnDismissListener(ignored -> {
             if (active == popup) close();
         });
         done.setOnClickListener(v -> popup.dismiss());
+        if (chat != null) {
+            popup.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            popup.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+        }
         popup.show();
-        var background = host.glass();
-        background.setAlpha(255);
-        popup.getWindow().setBackgroundDrawable(new InsetDrawable(background, host.dp(16)));
+        if (chat == null) {
+            var background = host.glass();
+            background.setAlpha(255);
+            popup.getWindow().setBackgroundDrawable(new InsetDrawable(background, host.dp(16)));
+        } else {
+            // The viewport can shrink with the keyboard. The composer is a sibling of the feed.
+            var window = popup.getWindow();
+            // AlertDialog's custom panel measures children with wrap_content even
+            // in a full-height window. Mount directly so the feed gets the remainder.
+            window.setContentView(shell,new android.view.ViewGroup.LayoutParams(-1,-1));
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(host.canvas));
+            window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            window.setLayout(Math.min(host.dp(752), host.getResources().getDisplayMetrics().widthPixels), -1);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+                shell.setOnApplyWindowInsetsListener((v, insets) -> {
+                    android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                    v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                    return android.view.WindowInsets.CONSUMED;
+                });
+                shell.requestApplyInsets();
+            }
+        }
         if (channel == null || topic.equals("billing")) {
             status.setVisibility(View.GONE);
             return;

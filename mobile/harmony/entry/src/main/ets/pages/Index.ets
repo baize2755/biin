@@ -2151,7 +2151,7 @@ struct Index {
   }
   @Builder
   flowFilterSheet() {
-    Scroll(){Column(){Row() { LedgerHeading({title:'筛选流水',subtitle:'选好条件后显示结果'}).layoutWeight(1); PageGuide({ topic: 'entries' }) }.width('100%');Text('业务分类').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8});Select(this.entryGroups()).value(this.pendingFlowGroup).width('100%').height(52).font({size:16}).onSelect((index:number)=>{this.pendingFlowGroup=this.entryGroups()[index].value as string;}).margin({bottom:24});FormDate({label:'业务月份',value:this.pendingFlowMonth,monthOnly:true,optional:true,onPick:()=>{this.selectDate('filterMonth');},onClear:()=>{this.pendingFlowMonth='';}});Row({space:12}){Button('重置').height(48).width(90).fontColor($r('app.color.accent')).backgroundColor($r('app.color.input_surface')).onClick(()=>{this.resetFlowFilters();});Button('显示结果').height(48).layoutWeight(1).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.applyFlowFilters();})}.width('100%')}.width('100%').padding({left:24,right:24,bottom:32}).backgroundColor($r('app.color.canvas'))}.width('100%').height('100%')
+    Scroll(){Column(){Row() { LedgerHeading({title:'筛选流水',subtitle:'选好条件后显示结果'}).layoutWeight(1); PageGuide({ topic: 'entries' }) }.width('100%');Text('业务分类').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:8});Select(this.entryGroups()).value(this.pendingFlowGroup).width('100%').height(52).font({size:16}).onSelect((index:number)=>{this.pendingFlowGroup=this.entryGroups()[index].value as string;}).margin({bottom:24});FormDate({label:'业务月份',value:this.pendingFlowMonth,monthOnly:true,optional:true,onPick:()=>{this.selectDate('filterMonth');},onClear:()=>{this.pendingFlowMonth='';}});Row({space:12}){Button('重置').height(48).width(90).fontColor($r('app.color.accent')).backgroundColor($r('app.color.input_surface')).onClick(()=>{this.resetFlowFilters();});Button('显示结果').height(48).layoutWeight(1).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).onClick(()=>{this.applyFlowFilters();})}.width('100%')}.width('100%').padding({left:24,right:24,bottom:32}).backgroundColor($r('app.color.canvas'))}.width('100%').height('100%').align(Alignment.Top)
   }
   @Builder
   entriesView() {
@@ -2700,7 +2700,7 @@ struct Index {
                 .fontColor($r('app.color.text_primary')).onClick(() => { this.scenarioGroup = group; this.scenarioQuery = ''; })
             }, (group: string) => group)
           }.width('100%')
-        }.width(104).height('100%').scrollBar(BarState.Off)
+        }.width(104).height('100%').scrollBar(BarState.Off).align(Alignment.Top)
         Scroll() {
           Column({ space: 10 }) {
             if ((this.scenarioGroup === '制片报销' || !this.scenarioGroup) && (!this.scenarioQuery || '项目报销单 员工垫付 制片报销'.includes(this.scenarioQuery.trim()))) {
@@ -2717,7 +2717,7 @@ struct Index {
             }, (item: EntryType) => item.key)
             if (!this.sceneChoices().length) { Text('没有匹配的业务，试试其他关键词').fontSize(13) }
           }.width('100%').padding({ bottom: 20 })
-        }.layoutWeight(1).height('100%')
+        }.layoutWeight(1).height('100%').align(Alignment.Top)
       }.layoutWeight(1).width('100%')
     }.padding(20).width('100%').height('100%').backgroundColor($r('app.color.canvas'))
   }
@@ -2740,7 +2740,7 @@ struct Index {
           FormField({ label: '开户银行', value: this.quickBank, placeholder: '选填', onValueChange: (value: string) => { this.quickBank = value; } })
           FormField({ label: '银行账号', value: this.quickAccount, placeholder: '按文本完整保存', onValueChange: (value: string) => { this.quickAccount = value; } })
         }.width('100%')
-      }.layoutWeight(1).width('100%')
+      }.layoutWeight(1).width('100%').align(Alignment.Top)
       Row({ space: 12 }) {
         Button('返回记账').layoutWeight(1).enabled(!this.quickBusy).onClick(() => { this.quickVisible = false; })
         Button(this.quickBusy ? '保存中…' : '确认保存并选用').layoutWeight(1).enabled(!this.quickBusy).onClick(() => { this.saveQuickContact(); })
@@ -2847,7 +2847,7 @@ struct Index {
   recordEditor() {
     HdsNavigation() {
       Column() {
-        Scroll(this.editorScroller){Column(){this.status();Row({space:6}){ForEach(this.steps(),(label:string,index:number)=>{Button(){Column({space:8}){Text(String(index+1)).fontSize(13).fontColor(index <= this.editorStep ? $r('app.color.accent') : $r('app.color.text_secondary')).width(26).height(26).textAlign(TextAlign.Center).borderRadius(13).backgroundColor(index <= this.editorStep ? $r('app.color.accent_container') : $r('app.color.input_surface'));Text(label).fontSize(13).lineHeight(22).fontColor(index === this.editorStep ? $r('app.color.text_primary') : $r('app.color.text_secondary'))}.width('100%')}.type(ButtonType.Normal).layoutWeight(1).constraintSize({minHeight:72}).padding({top:4,bottom:4}).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(index);})},(label:string)=>label)}.width('100%').margin({bottom:20});if(this.editorProblem){Text(this.editorProblem).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(14).backgroundColor($r('app.color.contract_danger_surface')).borderRadius(14).margin({bottom:16})}if(this.editorKind === 'entry'){if(this.editorStep === 0){this.entryBase()}else if(this.editorStep === 1){LedgerHeading({title:'关联业务资料',subtitle:'明确往来方和项目，后续对账更清楚'});Column(){this.selectContact()}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}else{this.entryDocuments()}}else if(this.editorKind === 'project'){this.projectEditor()}else{this.contactEditor()}this.deleteSection();Text('核对后保存；离线内容会保留为本机草稿。').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').margin({top:24,bottom:12})}.width('100%').padding({left:20,right:20,top:TITLE_BAR_HEIGHT + 12,bottom:24}).alignItems(HorizontalAlign.Start).enabled(!this.busy)}.layoutWeight(1).width('100%').scrollBar(BarState.Auto);Row({space:10}){if(!this.editingJSON && this.editorStep > 0){Button('上一步').height(48).width(88).fontSize(14).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(this.editorStep-1);})}Button(this.busy ? '正在保存…' : this.editingJSON ? '保存修改' : this.editorStep < 2 ? '下一步' : '确认保存').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{if(this.editingJSON || this.editorStep === 2)this.saveEditor();else this.changeEditorStep(this.editorStep+1);})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).margin({top:8,bottom:16})
+        Scroll(this.editorScroller){Column(){this.status();Row({space:6}){ForEach(this.steps(),(label:string,index:number)=>{Button(){Column({space:8}){Text(String(index+1)).fontSize(13).fontColor(index <= this.editorStep ? $r('app.color.accent') : $r('app.color.text_secondary')).width(26).height(26).textAlign(TextAlign.Center).borderRadius(13).backgroundColor(index <= this.editorStep ? $r('app.color.accent_container') : $r('app.color.input_surface'));Text(label).fontSize(13).lineHeight(22).fontColor(index === this.editorStep ? $r('app.color.text_primary') : $r('app.color.text_secondary'))}.width('100%')}.type(ButtonType.Normal).layoutWeight(1).constraintSize({minHeight:72}).padding({top:4,bottom:4}).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(index);})},(label:string)=>label)}.width('100%').margin({bottom:20});if(this.editorProblem){Text(this.editorProblem).fontSize(14).lineHeight(23).fontColor($r('app.color.contract_danger')).width('100%').padding(14).backgroundColor($r('app.color.contract_danger_surface')).borderRadius(14).margin({bottom:16})}if(this.editorKind === 'entry'){if(this.editorStep === 0){this.entryBase()}else if(this.editorStep === 1){LedgerHeading({title:'关联业务资料',subtitle:'明确往来方和项目，后续对账更清楚'});Column(){this.selectContact()}.width('100%').padding(20).backgroundColor($r('app.color.surface')).borderRadius(20)}else{this.entryDocuments()}}else if(this.editorKind === 'project'){this.projectEditor()}else{this.contactEditor()}this.deleteSection();Text('核对后保存；离线内容会保留为本机草稿。').fontSize(12).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%').margin({top:24,bottom:12})}.width('100%').padding({left:20,right:20,top:TITLE_BAR_HEIGHT + 12,bottom:24}).alignItems(HorizontalAlign.Start).enabled(!this.busy)}.layoutWeight(1).width('100%').scrollBar(BarState.Auto).align(Alignment.Top);Row({space:10}){if(!this.editingJSON && this.editorStep > 0){Button('上一步').height(48).width(88).fontSize(14).fontColor($r('sys.color.font_primary')).backgroundColor(Color.Transparent).onClick(()=>{this.changeEditorStep(this.editorStep-1);})}Button(this.busy ? '正在保存…' : this.editingJSON ? '保存修改' : this.editorStep < 2 ? '下一步' : '确认保存').height(48).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy && !this.recognizing && !this.contactRecognizing).onClick(()=>{if(this.editingJSON || this.editorStep === 2)this.saveEditor();else this.changeEditorStep(this.editorStep+1);})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.navigationMaterial()).margin({top:8,bottom:16})
       }.width('100%').height('100%')
     }.width('100%').height('100%').mode(NavigationMode.Stack).hideBackButton(true)
       .titleMode(HdsNavigationTitleMode.MINI).titleBar(harmonyTitleBar((): void => this.editorHeader()))
@@ -3012,7 +3012,7 @@ struct Index {
         }, (row: DataRecord) => text(row, 'id') + ':' + text(row, 'status'))
         if (!this.taskRows.length) { LedgerEmpty({ title: '当前没有任务' }) }
       }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 28 })
-    }.width('100%')
+    }.width('100%').align(Alignment.Top)
   }
   private workspaceTitle(): string {
     if (this.tab === 1) {

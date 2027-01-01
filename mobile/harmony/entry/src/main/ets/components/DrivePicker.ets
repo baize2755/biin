@@ -179,7 +179,7 @@ export struct DrivePicker {
                 }
               }
             }.width('100%')
-          }.layoutWeight(1).width('100%')
+          }.layoutWeight(1).width('100%').align(Alignment.Top)
           Button('选用文件（' + this.selected.length + '）').height(50).width('100%')
             .backgroundColor($r('app.color.contract_action')).fontColor($r('app.color.contract_on_action'))
             .enabled(!this.progress && this.selected.length > 0).onClick((): void => { this.confirm(); })

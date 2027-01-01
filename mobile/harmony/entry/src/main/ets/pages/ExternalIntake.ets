@@ -505,7 +505,7 @@ struct ExternalIntake {
                     .backgroundColor($r('app.color.surface')).borderRadius(14)
                 }
               }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 20, right: 20, top: this.topInset + TITLE_BAR_HEIGHT + 16, bottom: 20 })
-            }.width('100%').layoutWeight(1)
+            }.width('100%').layoutWeight(1).align(Alignment.Top)
             Column({space:8}) {
               if (this.message) {
                 Text(this.message).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
