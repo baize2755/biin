@@ -189,6 +189,15 @@ export async function recognizeLead({drive,ids=[],text='',allowAI=false,fetchImp
 }
 export async function handleLeadIntake({req,res,path,drive,multipart,send,actor,analyzed,visibleCRM}){
  if(path==='/api/leads/status'&&req.method==='GET')return send(res,{aiReady:Boolean(config()),intakeVersion:2});
+ if(path==='/api/leads/read-text'&&req.method==='POST'){
+  const form=await multipart(req,4096),id=form.get('id');
+  if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)||form.getAll('id').length!==1)fail('请重新选择内部材料。');
+  const item=drive.readPrivate(id);
+  if(item.bytes.length>8*MB||!/\.(?:docx?|xlsx|pptx|txt|md|csv)$/i.test(item.name))fail('请选择不超过 8 MB 的内部文档。');
+  const parsed=await material(item,false);
+  if(!parsed.text?.trim())fail('未读到正文，请在工作云盘核对原件。',422);
+  return send(res,{text:parsed.text.slice(0,MAX_TEXT),truncated:parsed.text.length>MAX_TEXT});
+ }
  if(path!=='/api/leads/recognize'||req.method!=='POST')fail('没有此操作。',404);
  const form=await multipart(req,128*1024);
  if(form.getAll('allowAI').length>1)fail('请重新确认识别授权。');

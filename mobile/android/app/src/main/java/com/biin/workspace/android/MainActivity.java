@@ -60,6 +60,8 @@ public final class MainActivity extends Activity {
     private static final int PICK_FILE = 26;
     private static final int PICK_CONTRACT = 75;
     private NativeReview contractPicker;
+    private static final int PICK_LEAD = 86;
+    private NativeLeadIntake leadPicker;
     private long contractDocument;
     private static final String[] TAB_IDS = {"overview", "projects", "calendar", "entries", "more"};
     private static final String[] TAB_TITLES = {"总览", "项目", "日历", "流水", "我的"};
@@ -961,6 +963,20 @@ public final class MainActivity extends Activity {
         if (request == NearbyCity.REQUEST && screens != null) screens.locationResult();
     }
 
+    boolean pickLead(NativeLeadIntake owner, Intent intent) {
+        if (!trustedDocument() || leadPicker != null || contractPicker != null || fileCallback != null) return false;
+        leadPicker = owner;
+        try { startActivityForResult(intent,PICK_LEAD); return true; }
+        catch (RuntimeException unavailable) { leadPicker = null; return false; }
+    }
+
+    void dismissLeadPicker(NativeLeadIntake owner) { if (leadPicker == owner) leadPicker = null; }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (screens != null && LeadMedia.pending() != null) screens.receiveLeadShare();
+    }
+
     boolean pickContract(NativeReview review) {
         if (!trustedDocument() || contractPicker != null) return false;
         contractPicker = review;
@@ -981,6 +997,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent intent) {
         super.onActivityResult(request, result, intent);
+        if (request == PICK_LEAD) {
+            NativeLeadIntake owner = leadPicker;
+            leadPicker = null;
+            if (owner != null) owner.picked(result == RESULT_OK && trustedDocument(),intent);
+            return;
+        }
         if (request == PICK_CONTRACT) {
             NativeReview review = contractPicker;
             contractPicker = null;

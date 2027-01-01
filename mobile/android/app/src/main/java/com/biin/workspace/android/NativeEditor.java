@@ -172,17 +172,6 @@ final class NativeEditor {
             projectNumber("budget","制作预算（元）");
             projectNumber("rate","合同税率（%）");
             submit = id.isEmpty() ? "新建项目" : "保存修改";
-        } else if (route.equals("leads")) {
-            command = "createLead";
-            content.addView(screens.helpHeading("记录线索", "leadForm"));
-            values.put("requestId", UUID.randomUUID().toString());
-            input("title", "线索内容（必填）", 160, false);
-            input("company", "客户名称", 160, false);
-            input("person", "联系人", 140, false);
-            input("contact", "联系方式", 140, false);
-            date("followUpDate", "下次跟进", "");
-            input("notes", "需求备注", 2000, true);
-            submit = "保存线索";
         } else {
             original = reminder;
             command = original == null ? "createEvent" : "changeEvent";
@@ -350,7 +339,6 @@ final class NativeEditor {
                     || original.optBoolean("done") != (boolean) values.get("done");
         }
         for (EditText field : inputs.values()) if (field.length() != 0) return true;
-        if (command.equals("createLead")) return !"".equals(values.get("followUpDate"));
         return command.equals("createEvent") && (timed.isChecked() || !Boolean.TRUE.equals(values.get("busy"))
                 || !day.toString().equals(values.get("start")) || !day.toString().equals(values.get("end")));
     }
@@ -530,7 +518,7 @@ final class NativeEditor {
 
     private void refreshDraft() {
         beginRequest("正在核对最新记录…");
-        bridge.send(command.equals("createLead") ? "leads" : "calendar", new HashMap<>(), result -> {
+        bridge.send("calendar", new HashMap<>(), result -> {
             if (result != null && result.optInt("status") == 401) {
                 host.signInAgain();
                 return;

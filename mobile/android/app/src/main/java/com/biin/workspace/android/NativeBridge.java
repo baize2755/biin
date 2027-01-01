@@ -44,14 +44,22 @@ final class NativeBridge {
     // Split the base64 payload before evaluateJavascript. The final request carries
     // only metadata and length, and consumes exactly this live document's parts.
     void review(Map<String, Object> arguments, String content, Consumer<JSONObject> receive) {
-        if (content == null || content.isEmpty() || content.length() > 16777216) {
+        upload("contractReview", arguments, content, receive);
+    }
+
+    void uploadLead(Map<String,Object> arguments, String content, Consumer<JSONObject> receive) {
+        upload("leadIntake", arguments, content, receive);
+    }
+
+    private void upload(String action, Map<String, Object> arguments, String content, Consumer<JSONObject> receive) {
+        if (content == null || content.isEmpty() || content.length() > ("leadIntake".equals(action) ? 11184812 : 16777216)) {
             receive.accept(null);
             return;
         }
         Map<String,Object> fields = new java.util.HashMap<>(arguments);
         fields.put("chunked", true);
         fields.put("contentLength", content.length());
-        send("contractReview", fields, content, receive);
+        send(action, fields, content, receive);
     }
 
     private void send(String action, Map<String,Object> arguments, String content, Consumer<JSONObject> receive) {
@@ -65,7 +73,7 @@ final class NativeBridge {
             if (!id.equals(pending)) return;
             cancel();
             receive.accept(null);
-        }, "companyDossier".equals(action) ? 115000 : "enroll".equals(action) || "billing".equals(action) ? 65000 : 35000);
+        }, ("companyDossier".equals(action) || "leadIntake".equals(action)) ? 115000 : "enroll".equals(action) || "billing".equals(action) ? 65000 : 35000);
         String payload = JSONObject.quote(new JSONObject(arguments).toString())
                 .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
         String script = guard + "window.BiinMobile.request(" + JSONObject.quote(id) + ","

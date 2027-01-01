@@ -1530,6 +1530,98 @@ public class WorkspaceUITest {
         return Screen.first(form.getWindow().getDecorView(), EditText.class);
     }
 
+    private AlertDialog materialDialog() throws Exception {
+        web.fixture.put("leadChange",new JSONObject().put("ok",true));
+        screen.click("记线索");
+        var dialog=dialog();
+        idle();
+        assertTrue(Screen.inDialog(dialog,"从客户材料开始"));
+        Screen.clickInDialog(dialog,"输入聊天记录");
+        title(dialog).setText("联系人：顾老师\n确认三月十六日复联");
+        return dialog;
+    }
+
+    @Test public void recognizeThenAppendToTheReviewedLeadWithNoAutomaticWrite() throws Exception {
+        var dialog=materialDialog();
+        screen.capture("lead-material-input",false,dialog);
+        Screen.clickInDialog(dialog,"提取可读文字");idle();
+        assertEquals("leadIntake",web.action);
+        assertFalse(web.payload.getBoolean("allowAI"));
+        assertTrue(web.payload.getBoolean("confirmed"));
+        assertTrue(web.writes.isEmpty());
+        assertTrue(Screen.inDialog(dialog,"可能已有记录"));
+        screen.capture("lead-material-match",false,dialog);
+        Screen.clickInDialog(dialog,"追加跟进");
+        Screen.clickInDialog(dialog,"填入空白项");
+        Screen.clickInDialog(dialog,"采用推进阶段");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(dialog,"确认追加跟进");
+        assertEquals(List.of("leadChange"),web.mutations);
+        JSONObject write=web.writes.get(0);
+        assertEquals("lead-sample",write.getString("id"));
+        assertEquals("touch_lead",write.getString("kind"));
+        assertEquals("顾老师",write.getString("person"));
+        assertEquals("sample_studio",write.getString("contact"));
+        assertEquals("提交春季提案",write.getString("note"));
+        assertEquals("submitted",write.getString("phase"));
+        assertEquals("2027-03-16",write.getString("followUpDate"));
+        assertFalse(write.has("expectedCents"));
+        assertFalse(write.has("text"));
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void returningToNewRestoresManualInputAndCancellingDropsLateRecognition() throws Exception {
+        var form=materialDialog();
+        web.holdNext="leadIntake";
+        Screen.clickInDialog(form,"提取可读文字");
+        Screen.clickInDialog(form,"停止处理");
+        web.holdNext=null;
+        idle();
+        assertFalse(Screen.inDialog(form,"填入空白项"));
+        Screen.clickInDialog(form,"提取可读文字");idle();
+        Screen.clickInDialog(form,"填入空白项");
+        Screen.clickInDialog(form,"追加跟进");
+        Screen.clickInDialog(form,"返回新建线索");
+        submit(form);
+        assertEquals(List.of("createLead"),web.mutations);
+        assertEquals("春季品牌提案",web.writes.get(0).getString("title"));
+        assertEquals(2400000,web.writes.get(0).getInt("expectedCents"));
+        assertEquals("微信",web.writes.get(0).getString("source"));
+    }
+
+    @Test public void sharedChatRemainsLocalUntilImportAndExplicitRead() throws Exception {
+        var intent=new android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_TEXT,"微信聊天");
+        var input=LeadMedia.read(host,intent,true);
+        LeadMedia.stage(input);
+        try{
+            screen.click("记线索");
+            var form=dialog();
+            idle();
+            assertTrue(Screen.inDialog(form,"导入本次材料"));
+            assertEquals("status",web.payload.getString("action"));
+            Screen.clickInDialog(form,"导入本次材料");
+            assertTrue(LeadMedia.pending()==null);
+            assertTrue(Screen.inDialog(form,"微信聊天"));
+            assertEquals("status",web.payload.getString("action"));
+            Screen.clickInDialog(form,"提取可读文字");idle();
+            assertEquals("微信聊天",web.payload.getString("text"));
+            assertTrue(web.writes.isEmpty());
+        }finally{LeadMedia.discard(input);}
+    }
+
+    @Test public void sharedIntakeRejectsPathsUrlsOversizedAndDuplicateFiles() throws Exception {
+        for(String address:new String[]{"file:///tmp/brief.txt","https://example.invalid/brief","content://"+host.getPackageName()+".lead-camera/photo.jpg"}){
+            var intent=new android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_STREAM,android.net.Uri.parse(address));
+            org.junit.Assert.assertThrows(java.io.IOException.class,()->LeadMedia.read(host,intent,true));
+        }
+        var selection=new LeadMedia.Selection();
+        selection.add(new LeadMedia.Part("a.png",new byte[]{1,2}));
+        selection.add(new LeadMedia.Part("b.png",new byte[]{1,2}));
+        assertEquals(1,selection.parts.size());
+        org.junit.Assert.assertThrows(java.io.IOException.class,()->selection.append("a".repeat(16001)));
+        org.junit.Assert.assertThrows(java.io.IOException.class,()->LeadMedia.bounded(new java.io.ByteArrayInputStream(new byte[8388609])));
+    }
+
     @Test public void submitLeadAndRefresh() {
         screen.click("线索池");
         screen.click("记录线索");
