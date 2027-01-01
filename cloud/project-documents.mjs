@@ -95,6 +95,7 @@ export async function prepareProjectDocument(bytes,name,mime,{type='',scheduleYe
   const tables = [...document.matchAll(/<w:tbl\b[^>]*>([\s\S]*?)<\/w:tbl>/g)];
   const expense = type === 'quote' || type === 'cost';
   const paragraphs = wordParagraphs(parts).filter(paragraph => paragraph.text.trim()).filter(paragraph => {
+   if(type==='lead')return paragraph.part==='word/document.xml';
    // Quotations use the table rows below for those cells. Keep headings and notes outside the tables.
    if (!expense || paragraph.part !== 'word/document.xml') return true;
    return !tables.some(table => paragraph.runs.every(run => run.offset >= table.index &&
@@ -111,9 +112,22 @@ export async function prepareProjectDocument(bytes,name,mime,{type='',scheduleYe
     return '表' + (tableIndex + 1) + ' 行' + (rowIndex + 1) + ': ' + cells.join(' | ');
    })
   );
+  // For customer briefs, read pictures actually referenced in the body.
+  // Never send unused Word media, templates, headers or linked external URLs.
+  const bodyMedia = type==='lead' ? new Set() : null;
+  if(bodyMedia) {
+   const references=new Set([...document.matchAll(/<(?:a:blip|v:imagedata)\b[^>]*\br:(?:embed|id)=["']([^"']+)["']/g)].map(m=>m[1]));
+   const rels=parts.get('word/_rels/document.xml.rels')?.toString()||'';
+   for(const [rel] of rels.matchAll(/<Relationship\b[^>]*>/g)){
+    const id=rel.match(/\bId=["']([^"']+)["']/)?.[1];
+    const file=rel.match(/\bTarget=["'](?:\/word\/)?(media\/[^\/\\:"'?#]+)["']/)?.[1];
+    if(file&&references.has(id)&&!/\bTargetMode=["']External["']/i.test(rel))bodyMedia.add('word/'+file);
+   }
+  }
   const images = [];
   let size = 0;
   for (const [name, data] of parts) {
+   if(bodyMedia&&!bodyMedia.has(name))continue;
    if (!name.startsWith('word/media/')) continue;
    const mime = /\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg'
     : /\.webp$/i.test(name) ? 'image/webp' : '';
@@ -124,7 +138,7 @@ export async function prepareProjectDocument(bytes,name,mime,{type='',scheduleYe
    }
    images.push({mime, bytes:data});
   }
-  const result = paragraphs.concat(grid).join('\n');
+  const result = (type==='lead'?paragraphs:paragraphs.concat(grid)).join('\n');
   if (result.length > 85000) throw Error('Word资料超过8.5万字，请拆分');
   if (!result.trim() && !images.length) throw Error('Word没有可读取的文字或图片，请导出PDF后识别');
   if (type==='signature') {

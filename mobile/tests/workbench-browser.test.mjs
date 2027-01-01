@@ -1197,6 +1197,8 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     await native(page,'leadIntake',{...upload,name:'未知.exe'},400);
     const file=(await native(page,'leadIntake',{...upload,chunked:true})).intake.file;
     assert.equal(file.name,upload.name);
+    assert.equal((await native(page,'leadIntake',{action:'documentText',id:file.id})).text,text);
+    await native(page,'leadIntake',{action:'documentText',id:'bad-id'},400);
     assert.equal((await native(page,'leadIntake',{action:'preview',id:file.id,size:file.size,offset:0})).base64,upload.content);
     const request={action:'recognize',materialIds:[file.id],text:'',allowAI:false};
     await native(page,'leadIntake',request,409);
@@ -1257,6 +1259,7 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.equal((await native(other.page,'leads')).canIntake,false);
     await native(other.page,'leadIntake',{action:'status'},403);
     await native(other.page,'leadIntake',{action:'preview',id:randomUUID(),size:123,offset:0},403);
+    await native(other.page,'leadIntake',{action:'documentText',id:randomUUID()},403);
     await native(other.page,'leadIntake',{action:'recognize',confirmed:true,allowAI:false,text:'无权限',materialIds:[]},403);
     assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
     await native(other.page,'brief',{},403);

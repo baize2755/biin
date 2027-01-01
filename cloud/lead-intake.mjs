@@ -1,6 +1,7 @@
 // Lead intake drafts. Reads only explicitly selected, private files. No CRM write occurs here.
 import {askWorkspaceAI,workspaceAIStatus} from './workspace-ai.mjs';
-import {followSuggestion,leadMatches} from './lead-guidance.mjs';
+import {legacyWordText} from './lead-word.mjs';
+import {followSuggestion,leadMatches,hasDateInText} from './lead-guidance.mjs';
 import {tagAnalysis} from './analysis-tags.mjs';
 import { categories, categoryById, suggestCategory } from '../lib/categories.mjs';
 import { unzipBytes } from '../desktop/docx.mjs';
@@ -26,7 +27,7 @@ function slideText(buf) {
  return slides.map(k=>[...files.get(k).toString().matchAll(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g)]
    .map(m=>m[1].replaceAll('&amp;','&').replaceAll('&lt;','<').replaceAll('&gt;','>')).join(' ')).join('\n');
 }
-export async function material(file,allowAI){
+export async function material(file,allowAI,{lead=false}={}){
  const {name,mime,bytes}=file, ext=name.toLowerCase().split('.').pop();
  if(!formats.includes(ext))fail('请使用聊天截图、文字、PDF、Word、Excel 或 PPTX。',415);
  if(['txt','md','csv'].includes(ext))return {text:decodeText(bytes)};
@@ -36,11 +37,17 @@ export async function material(file,allowAI){
   if(mime!=='image/'+kind)fail('图片格式不匹配，请核对原件。');
   return {images:[{mime,bytes}],text:''};
  }
- const parsed=await prepareProjectDocument(bytes,name,mime,{type:'terms'});
+ let parsed;
+ try{
+  parsed=await prepareProjectDocument(bytes,name,mime,{type:lead&&ext==='docx'?'lead':'terms'});
+ }catch(error){
+  if(ext!=='doc'||error?.code!=='ENOENT')throw error;
+  parsed={text:legacyWordText(bytes)};
+ }
  const parts=parsed.parts||[parsed];
  const body=parts.map(p=>p.text||'').join('\n')
   .replace(/^word\/[^:\n]+:\s*/gm,'').replace(/^PDF 第\d+页\s*/gm,'');
- const images=ext==='pdf'?parts.flatMap(p=>p.images||[]):[];
+ const images=ext==='pdf'||lead&&ext==='docx'?parts.flatMap(p=>p.images||[]):[];
  return {text:body,images:allowAI?images:[],ignored:!allowAI&&images.length>0};
 }
 function getBudget(text,warnings){
@@ -70,15 +77,18 @@ export function localLead(text){
   .map(m=>m[1].split(/\s+(?=[\u4e00-\u9fa5]{1,8}\s*[:=])/)[0]),label);
  const company=labelled('客户名称|客户公司|客户|甲方|委托方|公司名称|公司|品牌方','客户')||labelled('品牌','品牌');
  const person=labelled('客户联系人|联系人|对接人|负责人|称呼|联系姓名|姓名','联系人',40)
-  ||one([...plain.matchAll(/(?:^|[\n。;，, ])(?:请联系|请找|对接人是|联系人是|由)\s*([\u4e00-\u9fa5]{1,4}(?:老师|经理|先生|女士|总监|总))(?=[，,。\s\d]|负责|对接|$)/g)].map(m=>m[1]),'联系人');
+  .split(/\s+(?=(?:\+?86[ -]?)?1[3-9]\d|[\w.+-]+@)/)[0]
+  ||(!warnings.some(s=>s.startsWith('联系人'))&&one([...plain.matchAll(/(?:^|[\n。;，, ])(?:请联系|请找|对接人是|联系人是|由)\s*([\u4e00-\u9fa5]{1,4}(?:老师|经理|先生|女士|总监|总))(?=[，,。\s\d]|负责|对接|$)/g)].map(m=>m[1]),'联系人'))
+  ||(!warnings.some(s=>s.startsWith('联系人'))&&one([...plain.matchAll(/^(?:\s*(?:\[?\d{1,2}:\d\d\]?\s*)?)?([\u4e00-\u9fa5]{1,3}(?:老师|经理|先生|女士|总监|总))(?:\s+\d{1,2}:\d\d(?:\s*$)?)?\s*[:：]/gm)].map(m=>m[1]),'联系人'))||'';
  const contact=one([...plain.matchAll(/(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/ig)].map(m=>m[0]),'联系方式')
   || (!warnings.some(w=>w.startsWith('联系方式'))?labelled('微信号|电话|手机号|邮箱|联系方式|联系电话|微信|企微|WeChat|wechat|WX|wx','联系方式',80)
       ||one([...plain.matchAll(/(?:^|[\s、，。;])(?:微信号?|企微|WeChat|wx)(?:是|为|\s)\s*([a-z][\w-]{5,19})(?![\w-])/ig)].map(m=>m[1]),'微信号'):'');
  const source=labelled('渠道来源|线索来源|来源','来源',50);
  const lines=plain.split(/[\n；;]+/).map(s=>s.trim()).filter(Boolean);
- const brief=lines.find(l=>/需求|目标|交付|拍摄|制作|宣传片|TVC|短片|影片|晚会|发布会|视频|整合营销/i.test(l))||'';
+ const brief=lines.find(l=>/需求|目标|交付|拍摄|制作|宣传片|TVC|短片|影片|晚会|发布会|视频|整合营销|设计|视觉|画册|包装|文案|海报|展陈|插画/i.test(l))||'';
+ const body=brief.replace(/^(?:\[?\d{1,2}:\d\d\]?\s*)?[\u4e00-\u9fa5]{1,3}(?:老师|经理|先生|女士|总监|总)(?:\s+\d{1,2}:\d\d)?\s*:\s*/,'');
  const title=labelled('项目名称|项目名|项目|主题|需求简述','项目名称')
-  ||labelled('客户需求|需求|制作需求|需求描述','需求')||brief||(!company&&!person&&!contact?lines[0]:'');
+  ||labelled('客户需求|需求|制作需求|需求描述','需求')||body||(!company&&!person&&!contact?lines[0]:'');
  const id=suggestCategory([title,plain].filter(Boolean).join('\n'));
  const draft={company:cut(company,160),person:cut(person,140),contact:cut(contact,140),title:cut(title,160),notes:cut(plain,2000),
   expectedCents:getBudget(plain,warnings),source:sources.includes(source)?source:'',categoryId:id||''};
@@ -107,8 +117,10 @@ function advice(draft,obj={}){
  ['收齐产品参考、品牌规范和可商用素材，确定主体一致性要求。','选最难的一镜先做测试，比较生成式、实拍合成或可控三维的工时。','样片确认后按镜报价，列出渲染、改稿、尺寸和工程文件范围。']:
  /整合营销|媒介|种草|达人|传播/.test(txt)?
  ['对齐目标人群、传播节点和考核指标。','拆分策略创意、内容制作与渠道投放预算，核实第三方资源。','按渠道编排发布节奏，约定内容审核和效果复盘。']:
+ /平面|海报|设计|视觉|插画|包装|排版|画册|展陈|文案|标志|印刷/.test(txt)?
+ ['收齐品牌规范、文案与可使用的字体和图片，确认尺寸和交付清单。','先确认设计方向和首稿，再安排延展、校样与修改。','核对源文件、印刷或上线规格，约定使用范围和验收人。']:
  ['梳理脚本和镜头，确认拍摄地点、出镜与素材授权。','按创意、制片、摄影和后期拆分任务，先询档再发委托。','倒推拍摄与初剪时间，明确客户反馈轮次和终版验收。'];
- return {nextSteps:lines(obj.nextSteps,[draft.expectedCents?'向客户确认预算是否含税、含第三方采购及版权费用。':'先向客户确认预算范围和审批人。','确认成片规格、投放渠道、首发日期和最终验收人。','整理一个同类案例和分项预算，再约一次需求沟通。']),
+ return {nextSteps:lines(obj.nextSteps,[draft.expectedCents?'向客户确认预算是否含税、含第三方采购及版权费用。':'先向客户确认预算范围和审批人。','确认交付规格、使用渠道、上线日期和最终验收人。','整理一个同类案例和分项预算，再约一次需求沟通。']),
  execution:lines(obj.execution,tasks),reply:cut(obj.reply,450)||'您好，需求收到啦。方便再确认一下交付规格、使用渠道和最晚交付时间吗？我们会结合'+(draft.expectedCents?'现有预算':'预算范围')+'梳理制作方案和分项报价。',assisted:group};
 }
 async function ark({text,images,fetchImpl}){
@@ -145,24 +157,24 @@ export async function recognizeLead({drive,ids=[],text='',allowAI=false,fetchImp
   total+=item.bytes.length;
   if(total>24*MB||item.bytes.length>8*MB)fail('材料单个不超过 8 MB，合计不超过 24 MB。',413);
   try{
-   const data=await material(item,allowAI===true);
+   const data=await material(item,allowAI===true,{lead:true});
    const readable=data.text?.trim()||'';
    const room=Math.max(0,MAX_TEXT-textLength-(textLength?2:0));
    const used=readable.slice(0,room);
    if(readable){
-    docs.push(readable.slice(0,MAX_TEXT));recognized++;
+    docs.push(readable.slice(0,MAX_TEXT));
     textLength+=readable.length+(textLength?2:0);
    }
    if(data.text?.length>MAX_TEXT)warnings.push(item.name+' 超过字数限制，已截取开头部分。');
-   if(data.ignored)warnings.push(item.name+' 可能含扫描页，本地仅提取可读文字。');
+   if(data.ignored)warnings.push(item.name+' 含有图片或扫描页，本地只提取可读文字。');
    if(data.images?.length){
     if(allowAI===true){
      if(images.length+data.images.length>8||[...images,...data.images].reduce((n,x)=>n+x.bytes.length,0)>16*MB)fail('单次最多识别 8 张图片，图片合计不超过 16 MB。请拆分后再试。',413);
-     images.push(...data.images);recognized++;
+     images.push(...data.images);
     }else warnings.push(item.name+' 为图片，授权豆包后才能识别，也可粘贴聊天文字。');
    } else if(!data.text?.trim())warnings.push(item.name+' 无可读文字，请粘贴内容或改用截图。');
    const image=allowAI===true&&!!data.images?.length;
-   if(used||image)usedFiles.push({id,image,hasText:!!used,categoryId:used?suggestCategory(used):''});
+   if(used||image){recognized++;usedFiles.push({id,image,hasText:!!used,categoryId:used?suggestCategory(used):''})}
   }catch(e){
    if(e.status===413)throw e;
    warnings.push(item.name+' 未读取。'+(/\.pdf$/i.test(item.name)?'请核对 PDF 页数、加密情况及文件是否完整，或改上传截图。':'请使用无宏、无密码的常用文档或粘贴文字。'));
@@ -179,6 +191,22 @@ export async function recognizeLead({drive,ids=[],text='',allowAI=false,fetchImp
     const budgetWarnings=[],cost=getBudget(text.normalize('NFKC'),budgetWarnings);
     if(cost!==draft.expectedCents){warnings.push('金额未能与原文核对，请手动确认。');draft.expectedCents=null}
    }
+   if(text&&!images.length){
+    // A suggested contact can alter the match list. Do not match a number,
+    // address or name that the selected text never contained.
+    const compact=s=>s.normalize('NFKC').toLowerCase().replace(/[\s()\-+]/g,'');
+    const raw=compact(text);
+    for(const [field,label] of [['person','联系人'],['contact','联系方式']]){
+      if(draft[field]&&!raw.includes(compact(draft[field]))){
+        draft[field]='';
+        warnings.push(label+'未能与原文核对，请手动确认。');
+      }
+    }
+    if(follow.followUpDate&&!hasDateInText(text,follow.followUpDate)){
+      follow.followUpDate='';
+      warnings.push('未在原文中核实下次联系日期，已留空。');
+    }
+   }
    tagUsed('豆包',draft);
    return {draft,warnings,source:'豆包',recognized,guide,follow};
   }catch{warnings.push('豆包识别未完成，请检查接入点、网络和额度。当前仅保留可读文字的本地提取结果。')}
@@ -194,7 +222,7 @@ export async function handleLeadIntake({req,res,path,drive,multipart,send,actor,
   if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)||form.getAll('id').length!==1)fail('请重新选择内部材料。');
   const item=drive.readPrivate(id);
   if(item.bytes.length>8*MB||!/\.(?:docx?|xlsx|pptx|txt|md|csv)$/i.test(item.name))fail('请选择不超过 8 MB 的内部文档。');
-  const parsed=await material(item,false);
+  const parsed=await material(item,false,{lead:true});
   if(!parsed.text?.trim())fail('未读到正文，请在工作云盘核对原件。',422);
   return send(res,{text:parsed.text.slice(0,MAX_TEXT),truncated:parsed.text.length>MAX_TEXT});
  }

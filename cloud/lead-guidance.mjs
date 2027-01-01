@@ -38,16 +38,25 @@ export function leadMatches(draft,view) {
  return rows.sort((a,b)=>b.weight-a.weight).slice(0,5).map(({weight,...row})=>row);
 }
 const phases=['brief','proposal','submitted','waiting','paused'];
+const normalizeDate=value=>{
+ const m=value.match(/^(20\d\d)[-年./](\d{1,2})[-月./](\d{1,2})(?:日|号)?(?!\d)/);
+ const iso=m&&m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+ const d=iso&&new Date(iso+'T00:00:00Z');
+ return d&&Number.isFinite(+d)&&d.toISOString().slice(0,10)===iso?iso:'';
+};
+export function hasDateInText(text,day){
+ return [...text.normalize('NFKC').matchAll(/(?<!\d)20\d\d[-年./]\d{1,2}[-月./]\d{1,2}(?!\d)/g)].some(m=>normalizeDate(m[0])===day);
+}
 export function followSuggestion(draft, model, original='') {
  const raw=plain(original,48000);
  const note=plain(model?.note,2200)||plain(draft.notes||draft.title,2200);
  const labeled=(label,len)=>plain(raw.match(new RegExp('(?:^|[\\n。；;])\\s*(?:'+label+')\\s*[:：]\\s*([^\\n。；;]+)'))?.[1],len);
  const next=plain(model?.next,120)||labeled('下一步|后续安排|待办|下次沟通',120);
- const candidate=plain(model?.followUpDate,20)||labeled('下次联系日期|下次联系|下次跟进日期|下次跟进|跟进日期|回访时间',40);
- const m=candidate.match(/^(20\d\d)[-年./](\d{1,2})[-月./](\d{1,2})(?:日|号)?(?:$|\s)/);
- const iso=m&&m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
- const d=iso&&new Date(iso+'T00:00:00Z');
- const followUpDate=d&&Number.isFinite(+d)&&d.toISOString().slice(0,10)===iso?iso:'';
+ const labeledDate=labeled('下次联系日期|下次联系|下次跟进日期|下次跟进|跟进日期|回访时间',40);
+ const dates=[...new Set([...raw.matchAll(/(?<!\d)(20\d\d[-年./]\d{1,2}[-月./]\d{1,2})(?:日|号)?\s*(?:我们|请|你|再|一起|来|跟我|跟您|跟你|再来|再跟我|再跟您){0,3}(?:联系|沟通|跟进|回访|碰一下|对一下|开会)/g)].map(m=>normalizeDate(m[1])).filter(Boolean))];
+ const modelDate=plain(model?.followUpDate,20);
+ const followUpDate=/^20\d\d-\d\d-\d\d$/.test(modelDate)?normalizeDate(modelDate):
+   labeledDate?normalizeDate(labeledDate):dates.length===1?dates[0]:'';
  const stage=labeled('当前阶段|阶段|进度',25);
  const phase=phases.includes(model?.phase)?model.phase:
    ({'准备方案':'proposal','已提交':'submitted','待反馈':'waiting','等待反馈':'waiting','暂停':'paused','需求沟通':'brief'})[stage]||'';
