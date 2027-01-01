@@ -69,6 +69,65 @@ final class BiinUITests: XCTestCase {
     }
 
     @MainActor
+    func testLeadMaterialMatchAndFollowUp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        func show(_ element: XCUIElement) {
+            for _ in 0..<5 {
+                if element.waitForExistence(timeout: 1), element.isHittable { return }
+                app.swipeUp()
+            }
+            XCTAssertTrue(element.isHittable, "元素未能滚动至可操作位置")
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let create = app.buttons["native-quick-lead"]
+        XCTAssertTrue(create.waitForExistence(timeout: 12))
+        show(create)
+        create.tap()
+        let input = app.buttons["lead-material-type"]
+        XCTAssertTrue(input.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        capture("01-LeadCapture")
+        input.tap()
+        let text = app.descendants(matching: .any).matching(identifier: "lead-material-text").firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 4))
+        text.tap()
+        text.typeText("Brief 24000")
+        let read = app.buttons["lead-material-recognize"]
+        show(read)
+        read.tap()
+        let match = app.buttons["lead-append-match"]
+        show(match)
+        capture("02-Match")
+        match.tap()
+        XCTAssertTrue(app.navigationBars["追加跟进"].waitForExistence(timeout: 6))
+        let fill = app.buttons["lead-fill-empty"]
+        show(fill)
+        fill.tap()
+        let save = app.buttons["lead-save-confirm"]
+        show(save)
+        capture("03-FollowUp")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        let confirm = app.alerts.buttons["确认"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let saved = app.buttons["native-view-saved-lead"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        show(saved)
+        saved.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "已跟进春季品牌提案"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+    }
+
+    @MainActor
     func testNativeTabsOpenAProjectAndCreateALead() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

@@ -37,6 +37,11 @@
 		B10000000000000000000127 /* ProductInformation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000227 /* ProductInformation.swift */; };
 		B10000000000000000000119 /* TodayHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000219 /* TodayHeader.swift */; };
 		B10000000000000000000118 /* OverviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000218 /* OverviewScreen.swift */; };
+		B10000000000000000000151 /* SharedLeadPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000251; };
+		B10000000000000000000152 /* LeadIntake.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000252; };
+		B10000000000000000000153 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000253; };
+		B10000000000000000000154 /* BiinShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000254; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B10000000000000000000155 /* SharedLeadPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000251; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -47,7 +52,12 @@
 			remoteGlobalIDString = B10000000000000000000601;
 			remoteInfo = Biin;
 		};
+		B10000000000000000000351 /* Share target proxy */ = {isa = PBXContainerItemProxy; containerPortal = B10000000000000000000501; proxyType = 1; remoteGlobalIDString = B10000000000000000000651; remoteInfo = BiinShare; };
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B10000000000000000000751 /* Embed App Extensions */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (B10000000000000000000154, ); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		B10000000000000000000201 /* BiinApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiinApp.swift; sourceTree = "<group>"; };
@@ -85,11 +95,19 @@
 		B10000000000000000000227 /* ProductInformation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProductInformation.swift; sourceTree = "<group>"; };
 		B10000000000000000000219 /* TodayHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayHeader.swift; sourceTree = "<group>"; };
 		B10000000000000000000218 /* OverviewScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverviewScreen.swift; sourceTree = "<group>"; };
+		B10000000000000000000251 /* SharedLeadPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedLeadPacket.swift; sourceTree = "<group>"; };
+		B10000000000000000000252 /* LeadIntake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeadIntake.swift; sourceTree = "<group>"; };
+		B10000000000000000000253 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		B10000000000000000000254 /* BiinShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BiinShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000255 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000000000000000000256 /* BiinShare.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BiinShare.entitlements; sourceTree = "<group>"; };
+		B10000000000000000000257 /* Biin.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Biin.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		B10000000000000000000702 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		B10000000000000000000705 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		B10000000000000000000753 /* Share frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -97,6 +115,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000000000000000000402 /* Biin */,
+				B10000000000000000000451 /* BiinShare */,
 				B10000000000000000000403 /* BiinTests */,
 				B10000000000000000000404 /* Products */,
 				B10000000000000000000212 /* Biin.xcconfig */,
@@ -107,6 +126,9 @@
 		B10000000000000000000402 /* Biin */ = {
 			isa = PBXGroup;
 			children = (
+				B10000000000000000000251 /* SharedLeadPacket.swift */,
+				B10000000000000000000252 /* LeadIntake.swift */,
+				B10000000000000000000257 /* Biin.entitlements */,
 				B10000000000000000000201 /* BiinApp.swift */,
 				B10000000000000000000202 /* WorkspaceAddress.swift */,
 				B10000000000000000000203 /* WorkspaceProbe.swift */,
@@ -149,19 +171,20 @@
 		};
 		B10000000000000000000404 /* Products */ = {
 			isa = PBXGroup;
-			children = (B10000000000000000000210 /* Biin.app */, B10000000000000000000211 /* BiinUITests.xctest */);
+			children = (B10000000000000000000254 /* BiinShare.appex */, B10000000000000000000210 /* Biin.app */, B10000000000000000000211 /* BiinUITests.xctest */);
 			name = Products;
 			sourceTree = "<group>";
 		};
+		B10000000000000000000451 /* BiinShare */ = {isa = PBXGroup; children = (B10000000000000000000253, B10000000000000000000255, B10000000000000000000256, ); path = BiinShare; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
 		B10000000000000000000601 /* Biin */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B10000000000000000000802 /* Target configuration list */;
-			buildPhases = (B10000000000000000000701 /* Sources */, B10000000000000000000702 /* Frameworks */, B10000000000000000000703 /* Resources */);
+			buildPhases = (B10000000000000000000701 /* Sources */, B10000000000000000000702 /* Frameworks */, B10000000000000000000703 /* Resources */, B10000000000000000000751 /* Embed App Extensions */);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (B10000000000000000000352, );
 			name = Biin;
 			productName = Biin;
 			productReference = B10000000000000000000210 /* Biin.app */;
@@ -178,6 +201,7 @@
 			productReference = B10000000000000000000211 /* BiinUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		B10000000000000000000651 /* BiinShare */ = {isa = PBXNativeTarget; buildConfigurationList = B10000000000000000000851; buildPhases = (B10000000000000000000752, B10000000000000000000753, ); buildRules = (); dependencies = (); name = BiinShare; productName = BiinShare; productReference = B10000000000000000000254; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -188,7 +212,8 @@
 				LastSwiftUpdateCheck = 2600;
 				LastUpgradeCheck = 2600;
 				TargetAttributes = {
-					B10000000000000000000601 = {CreatedOnToolsVersion = 26.0; };
+					B10000000000000000000601 = {CreatedOnToolsVersion = 26.0; SystemCapabilities = {com.apple.ApplicationGroups.iOS = {enabled = 1; }; }; };
+					B10000000000000000000651 = {CreatedOnToolsVersion = 26.0; SystemCapabilities = {com.apple.ApplicationGroups.iOS = {enabled = 1; }; }; };
 					B10000000000000000000602 = {CreatedOnToolsVersion = 26.0; TestTargetID = B10000000000000000000601; };
 				};
 			};
@@ -201,7 +226,7 @@
 			productRefGroup = B10000000000000000000404 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (B10000000000000000000601 /* Biin */, B10000000000000000000602 /* BiinUITests */);
+			targets = (B10000000000000000000601 /* Biin */, B10000000000000000000651 /* BiinShare */, B10000000000000000000602 /* BiinUITests */);
 		};
 /* End PBXProject section */
 
@@ -218,7 +243,7 @@
 		B10000000000000000000701 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (B10000000000000000000101 /* BiinApp.swift in Sources */, B10000000000000000000102 /* WorkspaceAddress.swift in Sources */, B10000000000000000000103 /* WorkspaceProbe.swift in Sources */, B10000000000000000000104 /* WorkspaceBrowser.swift in Sources */, B10000000000000000000105 /* WorkspaceModule.swift in Sources */, B10000000000000000000114 /* NativeWorkspace.swift in Sources */, B10000000000000000000123 /* ProtectedViewStore.swift in Sources */, B10000000000000000000115 /* NativeScreen.swift in Sources */, B10000000000000000000116 /* NativeEditor.swift in Sources */, B10000000000000000000187 /* ProjectDocuments.swift in Sources */, B10000000000000000000118 /* OverviewScreen.swift in Sources */, B10000000000000000000119 /* TodayHeader.swift in Sources */, B10000000000000000000120 /* WorkspaceGuide.swift in Sources */, B10000000000000000000127 /* ProductInformation.swift in Sources */, B10000000000000000000121 /* ProjectControls.swift in Sources */, B10000000000000000000122 /* CollaborationScreen.swift in Sources */, B10000000000000000000124 /* EnrollmentView.swift in Sources */, B10000000000000000000125 /* ServiceBillingView.swift in Sources */, B10000000000000000000134 /* CalendarDesk.swift in Sources */, B10000000000000000000133 /* NetworkBooks.swift in Sources */, B10000000000000000000132 /* NetworkEditor.swift in Sources */, B10000000000000000000131 /* NetworkDesk.swift in Sources */, B10000000000000000000130 /* PitchEditor.swift in Sources */, B10000000000000000000129 /* PitchDesk.swift in Sources */, B10000000000000000000128 /* LeadDesk.swift in Sources */, B10000000000000000000117 /* NativeTestWorkspace.swift in Sources */);
+			files = (B10000000000000000000151, B10000000000000000000152, B10000000000000000000101 /* BiinApp.swift in Sources */, B10000000000000000000102 /* WorkspaceAddress.swift in Sources */, B10000000000000000000103 /* WorkspaceProbe.swift in Sources */, B10000000000000000000104 /* WorkspaceBrowser.swift in Sources */, B10000000000000000000105 /* WorkspaceModule.swift in Sources */, B10000000000000000000114 /* NativeWorkspace.swift in Sources */, B10000000000000000000123 /* ProtectedViewStore.swift in Sources */, B10000000000000000000115 /* NativeScreen.swift in Sources */, B10000000000000000000116 /* NativeEditor.swift in Sources */, B10000000000000000000187 /* ProjectDocuments.swift in Sources */, B10000000000000000000118 /* OverviewScreen.swift in Sources */, B10000000000000000000119 /* TodayHeader.swift in Sources */, B10000000000000000000120 /* WorkspaceGuide.swift in Sources */, B10000000000000000000127 /* ProductInformation.swift in Sources */, B10000000000000000000121 /* ProjectControls.swift in Sources */, B10000000000000000000122 /* CollaborationScreen.swift in Sources */, B10000000000000000000124 /* EnrollmentView.swift in Sources */, B10000000000000000000125 /* ServiceBillingView.swift in Sources */, B10000000000000000000134 /* CalendarDesk.swift in Sources */, B10000000000000000000133 /* NetworkBooks.swift in Sources */, B10000000000000000000132 /* NetworkEditor.swift in Sources */, B10000000000000000000131 /* NetworkDesk.swift in Sources */, B10000000000000000000130 /* PitchEditor.swift in Sources */, B10000000000000000000129 /* PitchDesk.swift in Sources */, B10000000000000000000128 /* LeadDesk.swift in Sources */, B10000000000000000000117 /* NativeTestWorkspace.swift in Sources */);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B10000000000000000000704 /* Sources */ = {
@@ -227,6 +252,7 @@
 			files = (B10000000000000000000109 /* BiinUITests.swift in Sources */);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B10000000000000000000752 /* Share sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B10000000000000000000153, B10000000000000000000155, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -235,6 +261,7 @@
 			target = B10000000000000000000601 /* Biin */;
 			targetProxy = B10000000000000000000301 /* App target proxy */;
 		};
+		B10000000000000000000352 /* Share target dependency */ = {isa = PBXTargetDependency; target = B10000000000000000000651; targetProxy = B10000000000000000000351; };
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -284,6 +311,8 @@
 			buildSettings = {};
 			name = Release;
 		};
+		B10000000000000000000951 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = B10000000000000000000212; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; ASSETCATALOG_COMPILER_APPICON_NAME = ""; CODE_SIGN_ENTITLEMENTS = BiinShare/BiinShare.entitlements; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = BiinShare/Info.plist; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = com.biin.workspace.share; SKIP_INSTALL = YES; }; name = Debug; };
+		B10000000000000000000952 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = B10000000000000000000212; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; ASSETCATALOG_COMPILER_APPICON_NAME = ""; CODE_SIGN_ENTITLEMENTS = BiinShare/BiinShare.entitlements; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = BiinShare/Info.plist; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../../Frameworks"; PRODUCT_BUNDLE_IDENTIFIER = com.biin.workspace.share; SKIP_INSTALL = YES; }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -305,6 +334,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		B10000000000000000000851 /* Share target configuration list */ = {isa = XCConfigurationList; buildConfigurations = (B10000000000000000000951, B10000000000000000000952, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = B10000000000000000000501 /* Project object */;

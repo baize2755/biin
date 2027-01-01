@@ -156,10 +156,12 @@ private struct LeadDesk: View {
         }
         .sheet(item: $editor) { action in
             if let page = result, let lead = page.lead, session == client.session {
-                LeadEditor(client: client, page: page, lead: lead, action: action) {
-                    editor = nil
-                    reload = UUID()
-                    changed()
+                NavigationStack {
+                    LeadEditor(client: client, page: page, lead: lead, action: action) {
+                        editor = nil
+                        reload = UUID()
+                        changed()
+                    }
                 }
             }
         }
@@ -226,7 +228,7 @@ private struct LeadDesk: View {
         }.textSelection(.enabled)
         if let materials = lead.materials, !materials.isEmpty {
             Section("内部材料") {
-                ForEach(materials) { material in Label(material.name, systemImage: "doc") }
+                ForEach(materials) { material in LeadFileLink(client: client, file: material) }
             }
         }
         if let last = lead.history?.first {
@@ -252,12 +254,49 @@ private struct LeadDesk: View {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let date = formatter.date(from: stamp) ?? ISO8601DateFormatter().date(from: stamp)
-        let details = [entry.note, entry.next, entry.followUpDate].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
-        return LeadEvent(title: title, text: details, stamp: date.map { WorkspaceDates.day($0) + "  " + WorkspaceDates.time($0) } ?? stamp)
+        let contact = [entry.company, entry.person, entry.contact].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let details = [entry.note, contact, entry.next, entry.followUpDate].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+        return VStack(alignment: .leading) {
+            LeadEvent(title: title, text: details, stamp: date.map { WorkspaceDates.day($0) + "  " + WorkspaceDates.time($0) } ?? stamp)
+            ForEach(entry.materials ?? []) { file in LeadFileLink(client: client, file: file) }
+        }
+    }
+}
+
+@MainActor
+struct NewLeadScreen: View {
+    let client: NativeClient
+    let saved: () -> Void
+    @State private var page: WorkspaceReply?
+    @State private var failure = ""
+    @State private var reload = UUID()
+
+    private let blank = SalesLead(id: "", title: "", status: "open", owner: nil, company: nil, person: nil,
+        contact: nil, source: nil, categoryId: nil, notes: nil, followUpDate: nil, phase: nil, next: nil,
+        createdAt: nil, expectedCents: nil, history: nil, changes: nil, timeline: nil, materials: nil)
+
+    var body: some View {
+        Group {
+            if let page {
+                LeadEditor(client: client, page: page, lead: blank, action: .creation, saved: saved)
+            } else if !failure.isEmpty {
+                VStack { Text(failure); Button("重试") { reload = UUID() } }
+            } else { ProgressView("正在核对工作室…") }
+        }
+        .task(id: reload) {
+            failure = ""
+            do {
+                let result = try await client.request("leads", [:])
+                try Task.checkCancellation()
+                guard result.ok, result.canWrite else { failure = "请先核对线索录入权限。"; return }
+                page = result
+            } catch { if !Task.isCancelled { failure = error.localizedDescription } }
+        }
     }
 }
 
 private enum LeadEdit: String, Identifiable {
+    case creation = "createLead"
     case touch = "touch_lead", edit = "save_lead", convert = "convert_lead", archive = "archive_lead"
     var id: String { rawValue }
 }
@@ -272,7 +311,23 @@ private struct LeadEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = [String: String]()
     @State private var original = [String: String]()
+    @StateObject private var intake = LeadIntake()
+    @State private var chosen: LeadRecognition.Match?
+    @State private var beforeMatch: [String: String] = [:]
+    @State private var revision: Int?
     @State private var saveID = UUID().uuidString
+    private var supportsMaterials: Bool {
+        page.canIntake == true && (action == .creation || action == .edit || action == .touch)
+    }
+    private var following: Bool { action == .touch || chosen != nil }
+    private var dirty: Bool { draft != original || intake.dirty || chosen != nil }
+    private var empty: Bool {
+        let key = following ? "note" : "title"
+        return action != .archive && (draft[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var blocked: Bool {
+        conflict || !client.available || saving || intake.running || empty || intake.unstored
+    }
     @State private var saving = false
     @State private var discard = false
     @State private var confirm = false
@@ -284,6 +339,7 @@ private struct LeadEditor: View {
     private var isNew: Bool { draft["clientId", default: ""].isEmpty }
     private var name: String {
         switch action {
+        case .creation: chosen == nil ? "新增线索" : "追加跟进"
         case .archive: lead.status == "archived" ? "恢复线索" : "归档线索"
         case .touch: "记录跟进"
         case .edit: "保存线索"
@@ -299,44 +355,80 @@ private struct LeadEditor: View {
         })
     }
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
+            if let chosen {
+                Section("将追加到") {
+                    Text(chosen.title).font(.headline)
+                    Text(chosen.company).font(.subheadline).foregroundStyle(.secondary)
+                    Button("返回新建线索") {
+                        draft = beforeMatch
+                        self.chosen = nil
+                    }.disabled(intake.running)
+                }
+            } else if action != .creation {
                 Section { Text(lead.title).font(.headline) }
-                if action == .archive {
-                    Text(lead.status == "archived" ? "恢复后回到跟进列表。" : "归档会保留客户和跟进记录，之后可以恢复。")
-                } else {
-                    if action == .touch { touch } else { fields }
-                    if action != .touch || draft["phase"] != "lost" {
-                        Section { LeadDay(title: "下次跟进", value: binding("followUpDate")) }
+            }
+            if action == .archive {
+                Text(lead.status == "archived" ? "恢复后回到跟进列表。" : "归档会保留客户和跟进记录，之后可以恢复。")
+            } else {
+                if supportsMaterials {
+                    LeadMaterialPanel(intake: intake, client: client, follow: following)
+                    if intake.running {
+                        Button("停止处理") { intake.stop() }
+                    }
+                    if let result = intake.review {
+                        LeadSuggestionPanel(result: result, follow: following, canMatch: action == .creation && chosen == nil,
+                                            categories: page.categories ?? [], draft: $draft, choose: select)
                     }
                 }
-                Section {
-                    if !issue.isEmpty { Text(issue).foregroundStyle(.secondary) }
+                if following { touch } else { fields }
+                if !following || draft["phase"] != "lost" {
+                    Section { LeadDay(title: "下次跟进", value: binding("followUpDate")) }
+                }
+            }
+            Section {
+                if intake.unstored { Text("还有文件未上传。请先识别、仅上传，或移出文件。").font(.footnote) }
+                if !issue.isEmpty { Text(issue).foregroundStyle(.secondary) }
+                if conflict && action == .creation && chosen == nil {
+                    Button("保留填写内容并刷新") { Task { await refresh() } }
+                }
+                if action != .creation || chosen != nil {
                     Button { confirm = true } label: {
                         Text(saving ? "正在提交…" : name).frame(maxWidth: .infinity, minHeight: 28)
-                    }.modifier(PrimarySaveStyle()).disabled(conflict || !client.available)
+                    }.modifier(PrimarySaveStyle()).disabled(blocked).accessibilityIdentifier("lead-save-confirm")
                 }
             }
-            .privacySensitive().disabled(saving).scrollDismissesKeyboard(.interactively)
-            .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { if draft == original { dismiss() } else { discard = true } }.disabled(saving)
-                }
-                ToolbarItem(placement: .primaryAction) { WorkspaceGuide(topic: .leadForm, client: client) }
-            }
-            .confirmationDialog("放弃未保存的修改？", isPresented: $discard, titleVisibility: .visible) {
-                Button("放弃修改", role: .destructive) { dismiss() }
-                Button("继续填写", role: .cancel) {}
-            }
-            .alert("确认" + name + "？", isPresented: $confirm) {
-                Button("返回核对", role: .cancel) {}
-                Button("确认") { Task { await submit() } }
-            } message: { Text(draft["title"] ?? lead.title) }
         }
-        .interactiveDismissDisabled(saving || draft != original)
+        .privacySensitive().disabled(saving).scrollDismissesKeyboard(.interactively)
+        .scrollContentBackground(.hidden).background(MobileCanvas())
+        .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("取消") { if dirty || intake.running { discard = true } else { dismiss() } }.disabled(saving)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                WorkspaceGuide(topic: .leadForm, client: client)
+                if action == .creation && chosen == nil {
+                    Button("保存") { Task { await submit() } }.disabled(blocked)
+                        .fontWeight(.semibold).accessibilityIdentifier("native-save")
+                }
+            }
+        }
+        .confirmationDialog("放弃未保存的修改？", isPresented: $discard, titleVisibility: .visible) {
+            Button("放弃修改", role: .destructive) { intake.stop(); dismiss() }
+            Button("继续填写", role: .cancel) {}
+        }
+        .alert("确认" + name + "？", isPresented: $confirm) {
+            Button("返回核对", role: .cancel) {}
+            Button("确认") { Task { await submit() } }
+        } message: { Text(chosen?.title ?? draft["title"] ?? lead.title) }
+        .interactiveDismissDisabled(saving || dirty || intake.running)
+        .onDisappear { if intake.running { intake.stop() } }
         .onAppear {
             guard original.isEmpty else { return }
+            intake.start(existing: action == .edit ? lead.materials ?? [] : [])
             let matched = clients.first { $0.name == lead.company }
             let amount = lead.expectedCents.map { String(format: "%lld.%02d", Int64($0 / 100), $0 % 100) }
             draft = ["title": lead.title, "company": lead.company ?? "", "categoryId": lead.categoryId ?? "",
@@ -344,11 +436,46 @@ private struct LeadEditor: View {
                      "notes": lead.notes ?? "", "amount": amount ?? "", "followUpDate": lead.followUpDate ?? "",
                      "phase": lead.phase ?? "brief", "next": lead.next ?? "", "note": "", "stage": "brief",
                      "clientId": matched?.id ?? "", "personId": "", "createPerson": "false"]
+            if action == .creation { draft["source"] = "" }
+            if action == .touch {
+                draft["company"] = ""
+                draft["person"] = ""
+                draft["contact"] = ""
+            }
             original = draft
         }
     }
 
-    private var touch: some View {
+    private func select(_ match: LeadRecognition.Match) {
+        guard action == .creation, match.type == "lead",
+              let recognition = intake.review, let rev = recognition.revision else { return }
+        beforeMatch = draft
+        chosen = match
+        revision = rev
+        draft["note"] = recognition.follow?.note ?? draft["notes"]
+        draft["phase"] = match.phase ?? "brief"
+        draft["next"] = match.next ?? ""
+        draft["followUpDate"] = match.followUpDate ?? ""
+        for key in ["company", "person", "contact"] where (draft[key] ?? "").isEmpty {
+            let d = recognition.draft
+            draft[key] = (key == "company" ? d?.company : key == "contact" ? d?.contact : d?.person) ?? ""
+        }
+    }
+
+    private func refresh() async {
+        saving = true
+        defer { saving = false }
+        do {
+            let latest = try await client.request("leads", [:])
+            guard latest.ok, latest.canWrite else { issue = "无权保存，请核对工作室。"; return }
+            revision = latest.revision
+            conflict = false
+            intake.resetReview()
+            issue = latest.items.contains(where: { $0.title == draft["title"] }) ? "已有同名线索，请先核对。" : "已刷新，请核对后保存。"
+        } catch { issue = "请稍后刷新。" }
+    }
+
+    @ViewBuilder private var touch: some View {
         Section("本次沟通") {
             Picker("推进阶段", selection: binding("phase")) {
                 ForEach(Array(LeadPhase.allCases.prefix(7)), id: \.rawValue) { phase in
@@ -359,11 +486,19 @@ private struct LeadEditor: View {
             TextField("下一步", text: binding("next"), axis: .vertical)
             if draft["phase"] == "lost" { Text("未中选后清除本条线索的跟进日期。").font(.footnote) }
         }
+        Section {
+            TextField("客户或品牌", text: binding("company"))
+            TextField("本次联系人", text: binding("person"))
+            TextField("本次联系方式", text: binding("contact"))
+        } footer: {
+            Text("本次联系人随跟进保存。仅补全可确认的空白资料，不替换原联系人。")
+        }
     }
 
     @ViewBuilder private var fields: some View {
         Section(action == .convert ? "商机资料" : "需求与联系") {
             TextField(action == .convert ? "商机名称" : "需求简述", text: binding("title"), axis: .vertical)
+                .accessibilityIdentifier("native-editor-title")
             if let categories = page.categories, !categories.isEmpty {
                 Picker("业务类型", selection: binding("categoryId")) {
                     Text("暂不指定").tag("")
@@ -375,6 +510,7 @@ private struct LeadEditor: View {
                 TextField("联系人", text: binding("person"))
                 TextField("联系方式", text: binding("contact"))
                 Picker("来源", selection: binding("source")) {
+                    if action == .creation { Text("未指定").tag("") }
                     ForEach(["客户复购", "朋友转介绍", "代理公司", "微信", "小红书", "抖音", "活动现场", "主动开发", "官网", "其他"], id: \.self) { Text($0) }
                 }
                 TextField("预估金额（元）", text: binding("amount")).keyboardType(.decimalPad)
@@ -411,16 +547,20 @@ private struct LeadEditor: View {
     }
 
     private func submit() async {
-        guard !saving, page.canWrite, client.available, !conflict else { return }
-        var body: [String: Any] = ["kind": action.rawValue, "revision": page.revision, "id": lead.id]
+        guard !blocked, page.canWrite else { return }
+        let command: LeadEdit = chosen == nil ? action : .touch
+        var body: [String: Any] = ["kind": command.rawValue, "revision": revision ?? page.revision,
+                                   "id": chosen?.id ?? lead.id]
+        if intake.approved { body["materialIds"] = intake.ids }
         func value(_ key: String) -> String { (draft[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        switch action {
+        switch command {
         case .archive: body["archived"] = lead.status != "archived"
         case .touch:
             guard !value("note").isEmpty else { issue = "请填写本次沟通记录。"; return }
-            for key in ["phase", "note", "next", "followUpDate"] { body[key] = value(key) }
+            body["requestId"] = saveID
+            for key in ["phase", "note", "next", "followUpDate", "company", "person", "contact"] { body[key] = value(key) }
             if value("phase") == "lost" { body["followUpDate"] = "" }
-        case .convert, .edit:
+        case .convert, .edit, .creation:
             guard !value("title").isEmpty else { issue = "请填写名称。"; return }
             for key in ["title", "categoryId", "followUpDate"] { body[key] = value(key) }
             if action == .convert {
@@ -444,7 +584,7 @@ private struct LeadEditor: View {
         saving = true
         defer { saving = false }
         do {
-            let result = try await client.request("leadChange", body)
+            let result = try await client.request(command == .creation ? "createLead" : "leadChange", body)
             try Task.checkCancellation()
             guard result.ok else {
                 conflict = result.status == 409 || result.status == 403

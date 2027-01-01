@@ -92,6 +92,9 @@ struct NativeScreen: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if !stale, !editorOpen, let reply, reply.canWrite, client.available, section == .overview || section == .leads {
+                SharedLeadNotice { leadSaved = false; editorOpen = true }
+            }
             if stale && reply != nil {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -243,11 +246,17 @@ struct NativeScreen: View {
         }
         .navigationDestination(isPresented: $editorOpen) {
             if let reply {
-                NativeEditor(section: section == .overview ? .leads : section,
-                             client: client, revision: reply.revision, day: day) { savedDay in
-                    if section == .overview { leadSaved = true }
-                    if let savedDay { day = savedDay }
-                    needsRefresh.toggle()
+                if section == .leads || section == .overview {
+                    NewLeadScreen(client: client) {
+                        editorOpen = false
+                        if section == .overview { leadSaved = true }
+                        needsRefresh.toggle()
+                    }
+                } else {
+                    NativeEditor(section: section, client: client, revision: reply.revision, day: day) { savedDay in
+                        if let savedDay { day = savedDay }
+                        needsRefresh.toggle()
+                    }
                 }
             }
         }

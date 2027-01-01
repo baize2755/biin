@@ -225,7 +225,17 @@ struct NativeTestWorkspace: View {
             page.canAsk = writable
             page.ai = writable && generate
             page.summary = generate ? "可以先核对本周的交付节点，再和负责人确认时间。" : guide.guidance.steps
-        case "leads": page = rows(lead.isEmpty ? [] : [item(lead)])
+        case "leads":
+            page = rows(lead.isEmpty ? [] : [item(lead)])
+            page.canIntake = writable
+        case "leadIntake":
+            let status = #"{"intakeVersion":2,"aiReady":false}"#
+            let recognized = #"{"intakeVersion":2,"revision":1,"source":"本地","draft":{"company":"澄野设计","title":"春季品牌提案","person":"顾老师","contact":"sample_studio","expectedCents":2400000},"follow":{"note":"提交春季提案","next":"确认样张","phase":"submitted","followUpDate":"2027-03-16"},"matches":[{"id":"lead-sample","type":"lead","title":"春季品牌提案","company":"澄野设计","phase":"proposal","reason":"客户名称相同 · 需求相似"}]}"#
+            let json = payload["action"] as? String == "status" ? status : recognized
+            page.intake = try JSONDecoder().decode(LeadRecognition.self, from: Data(json.utf8))
+        case "leadChange":
+            if payload["kind"] as? String == "touch_lead", payload["id"] as? String == "lead-sample",
+               payload["note"] as? String == "提交春季提案" { lead = "已跟进春季品牌提案" }
         case "createLead": lead = payload["title"] as? String ?? ""
         case "tax": page = rows([item("增值税核对", done: marked)])
         case "markTax": marked = payload["done"] as? Bool ?? false
