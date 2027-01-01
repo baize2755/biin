@@ -275,7 +275,7 @@ struct InsightResult: Decodable, Sendable {
 
 struct InsightTurn: Identifiable, Sendable {
     let id, query: String
-    let result: InsightResult
+    var result: InsightResult
     let amountPreference: String?
     var hidden: Bool { amountPreference.map { UserDefaults.standard.bool(forKey: $0) } ?? true }
     var plain = false

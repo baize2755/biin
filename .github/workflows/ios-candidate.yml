@@ -91,6 +91,7 @@ jobs:
           flags=()
           if [[ "${{ matrix.family }}" == iPad ]]; then
             flags+=("-only-testing:BiinUITests/BiinUITests/testLeadMaterialMatchAndFollowUp")
+            flags+=("-only-testing:BiinUITests/BiinUITests/testConversationAndShortNetwork")
           fi
           xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin \
             -destination "platform=iOS Simulator,id=$device" \

@@ -84,7 +84,7 @@ struct LeadDay: View {
     var body: some View {
         Toggle(title, isOn: Binding(get: { !value.isEmpty }, set: { enabled in
             value = enabled ? WorkspaceDates.day(Date()) : ""
-        }))
+        })).tint(Color.accentColor)
         if !value.isEmpty {
             DatePicker(title, selection: selection, in: WorkspaceDates.interval, displayedComponents: .date)
                 .environment(\.calendar, WorkspaceDates.calendar)
@@ -489,23 +489,36 @@ private struct LeadEditor: View {
                     Text(phase.title).tag(phase.rawValue)
                 }
             }
-            TextField("沟通记录（必填）", text: binding("note"), axis: .vertical).lineLimit(3...10)
-            TextField("下一步", text: binding("next"), axis: .vertical)
+            entryLabel("沟通记录（必填）", "note", lines: 3...10)
+            entryLabel("下一步", "next", lines: 1...5)
             if draft["phase"] == "lost" { Text("未中选后清除本条线索的跟进日期。").font(.footnote) }
         }
         Section {
-            TextField("客户或品牌", text: binding("company"))
-            TextField("本次联系人", text: binding("person"))
-            TextField("本次联系方式", text: binding("contact"))
+            entryLabel("客户或品牌", "company")
+            entryLabel("本次联系人", "person")
+            entryLabel("本次联系方式", "contact")
         } footer: {
             Text("本次联系人随跟进保存。仅补全可确认的空白资料，不替换原联系人。")
         }
     }
 
+    private func entryLabel(_ title: String, _ key: String, lines: ClosedRange<Int> = 1...1) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            TextField("请输入", text: binding(key), axis: lines.upperBound > 1 ? .vertical : .horizontal)
+                .lineLimit(lines)
+                .accessibilityLabel(title)
+        }
+        .padding(.vertical, 3)
+    }
+
     @ViewBuilder private var fields: some View {
         Section(action == .convert ? "商机资料" : "需求与联系") {
-            TextField(action == .convert ? "商机名称" : "需求简述", text: binding("title"), axis: .vertical)
-                .accessibilityIdentifier("native-editor-title")
+            VStack(alignment: .leading, spacing: 5) {
+                Text(action == .convert ? "商机名称" : "需求简述").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                TextField(action == .convert ? "商机名称" : "需求简述", text: binding("title"), axis: .vertical)
+                    .accessibilityIdentifier("native-editor-title")
+            }
             if let categories = page.categories, !categories.isEmpty {
                 Picker("业务类型", selection: binding("categoryId")) {
                     Text("暂不指定").tag("")
@@ -513,15 +526,15 @@ private struct LeadEditor: View {
                 }
             }
             if action == .convert { conversion } else {
-                TextField("客户或品牌", text: binding("company"))
-                TextField("联系人", text: binding("person"))
-                TextField("联系方式", text: binding("contact"))
+                entryLabel("客户或品牌", "company")
+                entryLabel("联系人", "person")
+                entryLabel("联系方式", "contact")
                 Picker("来源", selection: binding("source")) {
                     if action == .creation { Text("未指定").tag("") }
                     ForEach(["客户复购", "朋友转介绍", "代理公司", "微信", "小红书", "抖音", "活动现场", "主动开发", "官网", "其他"], id: \.self) { Text($0) }
                 }
-                TextField("预估金额（元）", text: binding("amount")).keyboardType(.decimalPad)
-                TextField("需求与备注", text: binding("notes"), axis: .vertical)
+                entryLabel("预估金额（元）", "amount").keyboardType(.decimalPad)
+                entryLabel("需求与备注", "notes", lines: 1...8)
             }
         }
     }
