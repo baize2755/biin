@@ -27,9 +27,13 @@ const asksPitch=q=>/分担|共担|垫付|承担|投入|补款|试片费|服务�
 const retrospective=q=>/复盘|中标率|中选率|落选|未中选/.test(q)&&/前期投入|落选投入|未中选投入|投入.*回报|复盘.*投入|回款|实际回报|赢单投入/.test(q);
 const leadCosts=q=>/线索|比稿|方案|提案|打样|投标/.test(q)&&/各投|分别投|各花|各自|各有多少/.test(q);
 const askLead=q=>/线索|商机|跟进|回访|比稿|提案|中标|中选|打样|竞标|投标|交方案|交几份方案|交哪几份方案|待反馈|赢单/.test(q);
+// A month can be a follow-up to any topic. Explicit tax questions outrank
+// dates and the previous topic, while qualifiers such as 含税回款 stay financial.
+const asksTax=q=>/税务|申报|催票|催哪些票|缺票|催收发票|补票|进项|待开票|未开票|税负|增值税|纳税|税金|凭证|发票|月结|交税|报税|催收.*票/.test(q)
+  ||/税/.test(q.replace(/(?:含税|不含税|税[前后]|价税合计)/g,''));
 function scopeOf(q,prior,context){
   const {page,pitch,leadId}=context;
-  if(/税务|申报|催票|催哪些票|缺票|催收发票|补票|进项|待开票|未开票|税负|增值税|纳税|税金|凭证|发票|月结|交税|报税|催收.*票/.test(q))return 'tax';
+  if(asksTax(q))return 'tax';
   if(retrospective(q)||leadCosts(q))return 'pitch';
   if(asksRate(q)||/复盘/.test(q)&&askLead(q))return 'leads';
   if(/前期成本|比稿成本|提案成本|投标成本|方案费|提案费|样片费|试片成本|垫了多少/.test(q))return 'pitch';
@@ -223,9 +227,10 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  }
  if(['tax','money'].includes(topic)&&(!has(actor,'finance.read')||scopedStaff(actor)))restricted();
  if(topic==='tax'){
+    result.scope='工作室 · 税务与月结';
     const records=store.snapshot().records;
     const focus=/待开票|未开票/.test(q)?'unbilled':/进项/.test(q)?'vat':/催票|催哪些票|催收.*票|缺票|补票|凭证/.test(q)?'evidence':
-        /申报|税务|提醒/.test(q)?'schedule':result.context.focus;
+        /申报|税|提醒/.test(q)?'schedule':result.context.focus;
     result.context.focus=focus;
     if(focus==='unbilled')return signedContractGaps({records,result,actor,projectId:context.projectId,today});
     const {profile,events,evidence}=taxDashboard(records,{today,month});
@@ -235,7 +240,7 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     const active=events.filter(e=>e.dueDate>=from&&e.dueDate<=to);
     const pending=active.filter(e=>!e.done),overdue=events.filter(e=>!e.done&&e.days<0&&e.dueDate<=to);
     result.summary=period+' 期限内有 '+pending.length+' 项待核对，已登记 '+(active.length-pending.length)+' 项。';
-    result.cards=[countCard('期限内待核对',pending.length,period),countCard('已过参考日',overdue.length,'含以前期间',true),
+    result.cards=[countCard('期限内待核对',pending.length,period+' · 已登记 '+(active.length-pending.length)+' 项'),countCard('已过参考日',overdue.length,'含以前期间',true),
         card('count','凭证待补',evidence.missingCount+' 笔',evidence.year+' 年截至 '+evidence.asOf)];
     if(pending.length)result.cards.push(dateCard('优先核对',pending[0].dueDate,pending[0].title+' · '+pending[0].source,pending[0].days<0));
     result.lines=items(pending,e=>e.dueDate+' · '+e.title+' · '+(e.days<0?'已过期，':'')+e.source,5);

@@ -291,3 +291,30 @@ test('投标试算 · 最多可再承诺的金额与合伙人承担分列，不�
  assert.match(noLocal.prompts[0],/协作网络/);
  assert.equal(store.revision(),before);
 });
+
+test('移动连续对话 · 排期之后问「我上个月的税怎么样」优先切到税务，同时校验财务权限',async t=>{
+ const {ask,store,put}=await fixture(t);
+ const prior=(await ask('今天有活吗？')).context;
+ assert.equal(prior.topic,'calendar');
+ const unknown=await ask('我上个月的税怎么样？',{prior});
+ assert.equal(unknown.topic,'tax');
+ assert.ok(!unknown.sources.some(s=>s.page==='calendar'));
+ const settings=store.snapshot().records.find(r=>r.kind==='settings');
+ put({...settings,kind:'settings',id:settings?.id||'settings',startDate:'2025-01-01',
+  taxReminders:{vatType:'general',vatCycle:'month',citCycle:'quarter',leadDays:7,pit:true,ad:false,stamp:false,dates:{},done:{}}});
+ const january='2027-01-01';
+ for(const q of ['我上个月的税怎么样？','上个月税怎么样','那上个月的个税呢','上月的税','12月的所得税还有吗？']){
+  const result=await ask(q,{prior,today:january,calendar:()=>assert.fail('should not look up schedules')});
+  assert.equal(result.topic,'tax',q);
+  if(!q.startsWith('12月'))assert.equal(result.period,'2026-12');
+  assert.ok(result.cards.some(x=>x.label==='期限内待核对'));
+  assert.equal(result.sources[0].page,'tax');
+  assert.doesNotMatch(JSON.stringify(result),/本人暂占|本人已确认|工作室其他安排/);
+ }
+ const last=await ask('我上个月的税怎么样？',{prior,today:january});
+ const next=await ask('那本月呢？',{prior:last.context,today:january});
+ assert.equal(next.topic,'tax');assert.equal(next.period,'2027-01');
+ assert.equal((await ask('明天有活吗？',{prior:next.context})).topic,'calendar');
+ assert.equal((await ask('本月含税回款是多少？',{prior})).topic,'money');
+ await assert.rejects(ask('我上个月的税怎么样？',{prior,actor:{...owner,permissions:['project.read']}}),{status:403});
+});
