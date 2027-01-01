@@ -1,7 +1,7 @@
 {
   "name": "filmledger-offline",
   "productName": "独立广告工作台",
-  "version": "3.8.1",
+  "version": "3.8.3",
   "private": true,
   "type": "module",
   "main": "desktop/main.mjs",

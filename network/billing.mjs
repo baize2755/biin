@@ -88,7 +88,7 @@ const orderSelect=`SELECT o.id,o.created,o.channel,o.txn,o.metadata,o.status,
 const pageIndex=x=>number(x??0,'页码',0,10000000);
 const pageSize=20;
 
-export function createBilling({db,run,get,all,commit,audit,config,read,seal,gateway,policies,available,checkout,exposed}){
+export function createBilling({db,run,get,all,commit,audit,config,read,seal,policies,available,checkout,exposed,startPayment,checkPayment,assertRetirable}){
   db.exec(schema);
   // No old supplier or wallet flag implies consent to charge for Doubao.
   const settings=()=>{
@@ -188,18 +188,20 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     if(!amount||store&&(!p[store]||p[store+'Cents']<amount))return null;
     return {id:p.id,title:p.title,points:p.points,amountCents:store?p[store+'Cents']:amount,productId:store?p[store]:''};
   }
-  function offer(code,platform){
-    const cfg=settings(),s=summary(code,cfg),enabled=available();
+  function offer(code,platform,wechatH5){
+    const cfg=settings(),s=summary(code,cfg),enabled=available(wechatH5?'h5':platform);
     const channels=s.paidAccess?policies[platform].filter(k=>enabled.includes(k)):[];
     const plans=channels.length?cfg.plans.map(p=>planFor(p,platform,cfg)).filter(Boolean):[];
-    return {...s,channels:plans.length?channels:[],plans};
+    const purchaseBlock=!s.enabled?'billing_off':s.free?'free':!s.paidAccess?'no_access':
+      platform!=='web'&&cfg.fees[platform]==null?'fee_unset':!channels.length?'no_channel':!plans.length?'no_plan':'';
+    return {...s,channels:plans.length?channels:[],plans,...(purchaseBlock?{purchaseBlock}:{}),...(wechatH5?{wechatH5:true}:{})};
   }
   function status(code,body){
     cleanup();
     const page=pageIndex(body.page),row=pending(code);
     const ledger=all('SELECT id,created,description,delta,coalesce(order_id,\'\') orderId FROM by_movement WHERE code=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?',code,pageSize+1,page*pageSize);
     const list=history(body,code);
-    return {...offer(code,body.platform),...list,ledger:ledger.slice(0,pageSize),hasMore:list.hasMore||ledger.length>pageSize,
+    return {...offer(code,body.platform,body.wechatH5),...list,ledger:ledger.slice(0,pageSize),hasMore:list.hasMore||ledger.length>pageSize,
       ...(row?{pending:exposed(row)}:{})};
   }
   function accept(code,body){
@@ -228,30 +230,34 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     paymentAttempts.set(code,attempts+1);
   }
   async function order(code,body,stillMember){
-    const {platform,channel,planId,revision,requestId}=body;
+    const {platform,channel,planId,revision,requestId,wechatH5}=body;
     if(body.confirmed!==true||typeof requestId!=='string'||!/^[a-zA-Z0-9_-]{16,64}$/.test(requestId))fail('请确认充值并使用有效请求编号。');
     const row=commit(()=>{
       const existing=get('SELECT id FROM by_credit WHERE code=? AND request=?',code,requestId)||
         get('SELECT id FROM by_credit_retry WHERE code=? AND request=?',code,requestId);
       const current=pending(code);
+      if(body.resumeOrderId!==undefined&&(!current||current.id!==body.resumeOrderId))
+        conflict('原订单状态已更新，请刷新并重新确认套餐。');
       if(existing&&existing.id!==current?.id)conflict('该请求已处理，请查看订单。');
       if(current){
         const prior=JSON.parse(current.metadata);
         if(prior.channel!==channel||prior.platform!==platform||prior.planId!==planId||prior.revision!==revision)
           conflict('请先从原渠道核对未完成订单，请勿重复支付。');
+        if(channel==='wechat'&&(!!prior.wechatH5!==!!wechatH5||!available(wechatH5?'h5':platform).includes(channel)))conflict('请从原微信收款场景核对未完成订单。');
         if(!stores.includes(channel)&&prior.expiresAt<=Date.now())conflict('支付窗口已到期，请先核对付款结果。');
         // A reopened page can supply a fresh idempotency key. Bind it to the
         // outstanding order as well, so a delayed retry can't start a new purchase.
         if(!existing)run('INSERT INTO by_credit_retry VALUES(?,?,?)',code,requestId,current.id);
         return current;
       }
-      const s=offer(code,platform),p=s.plans.find(item=>item.id===planId);
+      const s=offer(code,platform,wechatH5),p=s.plans.find(item=>item.id===planId);
       if(!p||!s.channels.includes(channel)||revision!==s.revision)conflict('请核对工作室服务授权、套餐价格及可用渠道。');
       accept(code,body);
       const credentials=get('SELECT sealed FROM by_channel WHERE channel=? AND enabled=1',channel).sealed;
       const id=newId(),createdAt=Date.now();
       const o={id,kind:'credits',platform,channel,planId,revision,title:p.title,amountCents:p.amountCents,points:p.points,
         productId:p.productId,createdAt,expiresAt:createdAt+1800000};
+      if(channel==='wechat'&&wechatH5)o.wechatH5=true;
       run("INSERT INTO by_checkout VALUES(?,?,?,?,?,NULL,'ordered',?)",id,member(code).pub,channel,JSON.stringify(o),credentials,createdAt);
       run('INSERT INTO by_credit VALUES(?,?,?)',id,code,requestId);
       audit(code,'billing.order',{id,channel,points:p.points,amountCents:p.amountCents,revision});
@@ -261,12 +267,13 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     processing.add(row.id);
     try{
       const o=JSON.parse(row.metadata);
-      const payload=await gateway.createPayment(o,read(row.credentials));
+      const payload=await startPayment(o,row.credentials);
       stillMember();
       const {appAccountToken,developerPayload}=payload;
-      if(!run("UPDATE by_checkout SET metadata=? WHERE id=? AND status='ordered'",JSON.stringify({...o,appAccountToken,developerPayload}),o.id).changes)
-        conflict('订单状态已更新，请刷新。');
-      return {order:{...exposed(checkout(o.id)),payload}};
+      if(!o.wechatH5)run("UPDATE by_checkout SET metadata=? WHERE id=? AND status='ordered'",JSON.stringify({...o,appAccountToken,developerPayload}),o.id);
+      const current=checkout(o.id);
+      if(current?.status!=='ordered')conflict('订单状态已更新，请刷新。');
+      return {order:{...exposed(current),payload}};
     }finally{processing.delete(row.id)}
   }
   async function verify(code,body,stillMember,expected){
@@ -284,7 +291,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
     }
     if(row.status==='paid')return paid(row);
     if(row.status!=='ordered')return {paid:false,closed:true};
-    const result=await gateway.verifyPayment(o,read(row.credentials),proof);
+    const result=await checkPayment(o,row.credentials,proof);
     return commit(()=>{
       stillMember();
       const current=checkout(id);
@@ -292,7 +299,11 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
       if(current.status!=='ordered')conflict('订单状态已变更。');
       if(result.paid!==true){
         const closed=result.closed===true&&!stores.includes(o.channel);
-        if(closed)run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",id);
+        if(closed){
+          if(o.channel==='wechat')assertRetirable(id);
+          run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",id);
+          audit(code,'billing.closed',{id,channel:o.channel});
+        }
         return {paid:false,closed};
       }
       const txn=str(result.transactionId,'交易流水',256);
@@ -309,6 +320,7 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,gate
   async function serve(code,body,stillMember){
     const {action,platform}=obj(body);
     if(typeof platform!=='string'||!Object.hasOwn(policies,platform))fail('请使用支持的客户端。');
+    if(body.wechatH5!==undefined&&(typeof body.wechatH5!=='boolean'||body.wechatH5&&platform!=='web'))fail('请核对微信收款场景。');
     stillMember();
     if(action!=='status'&&body.expectedCode!==code)conflict('请重新核对工作室身份。');
     if(action==='order'||action==='verify')limitPayment(code);

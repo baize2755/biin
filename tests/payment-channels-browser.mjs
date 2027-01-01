@@ -18,7 +18,7 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  }}));
  const origin='https://ops.example.invalid',hub='https://'+('example-'.repeat(6))+'hub.example.invalid';
  const channels=['wechat','alipay','apple','huawei'],now=Date.now(),orderId='a'.repeat(32);
- const status={mode:'invite',support:{email:'test@example.invalid'},plans:[],pending:[],
+ const status={mode:'invite',wechatHealth:{billing:true,androidPriced:false,issues:[{scene:'web',code:'WX-SIGN',action:'prepay',at:now}]},support:{email:'test@example.invalid'},plans:[],pending:[],
   channels:[{channel:'wechat',enabled:false},{channel:'alipay',enabled:true}],
   notifications:channels.map((channel,i)=>({channel,notifyUrl:hub+'/payments/'+channel+'/notify',
    needsUpdate:i===0,lastAt:i?now:0,lastStatus:['','paid','test','refund'][i],pendingReviews:i===3?2:0})),
@@ -54,6 +54,8 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  await page.locator('.bb-search').waitFor();
  await selectChannels();
  await page.getByText('需补录凭据').waitFor();
+ await page.getByText(/安卓充值未定价/).waitFor();
+ await page.getByText(/微信支付异常 · WX-SIGN/).waitFor();
  assert.equal(await page.locator('.ad-gate').count(),4);
  for(const width of [320,390,768,920,1440])await checkSize(width,960);
  for(const n of status.notifications){
@@ -80,6 +82,13 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  assert.deepEqual(calls.at(-1),{action:'resolveNotification',id:'a'.repeat(64),confirmed:true});
 
  await open('wechat');
+ assert.equal(await field('wechatScenes').count(),3);
+ const scenes=dialog.locator('input[name=wechatScenes]');
+ assert.equal(await scenes.nth(2).isDisabled(),true);
+ assert.equal(await scenes.nth(2).isChecked(),false);
+ await scenes.nth(0).uncheck();await scenes.nth(1).uncheck();
+ await save.click();assert.equal(calls.at(-1).action,'resolveNotification');
+ await scenes.nth(0).check();
  for(const [width,height] of [[320,640],[390,844],[844,390],[1440,960]])await checkSize(width,height);
  assert.equal(await field('notifyUrl').count(),0);
  assert.equal(await field('apiV3Key').getAttribute('type'),'password');
@@ -104,6 +113,10 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  const saved=calls.at(-1);
  assert.equal(saved.channel,'wechat');
  assert.equal(saved.enabled,false);
+ assert.deepEqual(saved.wechatScenes,['web']);
+ status.wechatH5Ready=true;
+ status.notifications[0].needsUpdate=false;
+ status.channels[0].wechatScenes=['web'];
  assert.equal(saved.credentials.apiV3Key,key);
  assert.equal(saved.credentials.privateKey,pem);
  assert.equal('notifyUrl' in saved.credentials,false);
@@ -112,6 +125,12 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  await save.click();
  await dialog.waitFor({state:'hidden'});
  assert.deepEqual(calls.at(-1),{action:'channel',channel:'alipay',enabled:false});
+ await open('wechat');
+ assert.equal(await scenes.nth(0).isChecked(),true);
+ assert.equal(await scenes.nth(1).isChecked(),false);
+ await scenes.nth(2).check();
+ await save.click();await dialog.waitFor({state:'hidden'});
+ assert.deepEqual(calls.at(-1),{action:'channel',channel:'wechat',enabled:false,wechatScenes:['web','h5']});
  await open('apple');
  await field('appAppleId').fill('invalid');
  assert.equal(await field('appAppleId').evaluate(el=>el.validity.patternMismatch),true);

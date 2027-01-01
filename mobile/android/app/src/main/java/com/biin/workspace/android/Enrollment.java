@@ -68,6 +68,10 @@ final class Enrollment {
             if (closed) return;
             if (response == null || !response.optBoolean("ok")) {
                 String error = response == null ? "连接中断，请刷新核对。已付款请勿重复支付。" : response.optString("error");
+                if ("order".equals(input.get("action")) || "verify".equals(input.get("action"))) {
+                    stage.removeAllViews();
+                    button(stage, "刷新并查看原订单", true, reload);
+                }
                 note.setText(error);
                 if (form != null && form.isShowing()) host.notice(error);
                 return;
@@ -134,20 +138,13 @@ final class Enrollment {
             button(stage, "完成开通", true, this::activate);
         } else if (status.equals("ordered")) {
             JSONObject order = application.optJSONObject("order");
-            add(stage, hint("有一笔待确认订单。已付款请勿重复支付。"), 8);
-            if (order != null && "android".equals(order.optString("platform"))) {
-                String channel = order.optString("channel");
-                TextView reference = hint("订单号  " + order.optString("id"));
-                reference.setTextIsSelectable(true);
-                add(stage, reference, 8);
-                add(stage, host.text(channelName(channel) + "   " + money(order.optLong("amountCents")), 16, host.text, true), 10);
-                button(stage, "核对付款结果", true, () -> verify(order));
-                if (NetworkPayment.configured(channel)) {
-                    button(stage, "继续原订单  " + money(order.optLong("amountCents")), false,
-                            () -> confirm(data, order, channel));
-                }
-                verify(order);
-            } else add(stage, hint("请在下单时使用的平台核对付款结果。"), 8);
+            if (order != null && ("android".equals(order.optString("platform")) || NetworkPayment.webWechat(order))) {
+                pending(data, order);
+                if (!order.optBoolean("expired") && !NetworkPayment.webWechat(order)) verify(order);
+            } else {
+                add(stage, hint("请在下单时使用的平台核对付款结果。"), 8);
+                button(stage, "刷新进度", false, reload);
+            }
         } else if (status.equals("review")) {
             add(stage, hint("身份资料审核中。审核通过后回到这里继续。"), 8);
             button(stage, "刷新进度", true, reload);
@@ -176,7 +173,13 @@ final class Enrollment {
                                 () -> confirm(data, plan, channel));
                     }
                 }
-                if (!available) add(stage, hint("当前安装包没有可用的支付渠道，请联系运营方。"), 12);
+                if (!available) {
+                    JSONArray channels = data.optJSONArray("channels");
+                    String reason = data.optString("purchaseBlock");
+                    if (reason.isEmpty() && (plans == null || plans.length() == 0)) reason = "no_plan";
+                    add(stage, hint(NetworkPayment.unavailable(reason, channels != null && channels.length() > 0)), 12);
+                    button(stage, "刷新开通方案", false, reload);
+                }
                 if (!approved && available) applyButtons(data);
             } else if (mode.equals("free")) {
                 add(stage, host.text("免费加入", 18, host.accent, true), 8);
@@ -295,6 +298,21 @@ final class Enrollment {
         });
     }
 
+    private void pending(JSONObject catalog, JSONObject order) {
+        boolean web = NetworkPayment.webWechat(order);
+        String channel = order.optString("channel");
+        TextView notice = hint(web ? "请在原网页付款，也可在这里核对结果。" : "有一笔待确认订单。已付款请勿重复支付。");
+        add(stage, notice, 8);
+        TextView reference = hint("订单号  " + order.optString("id"));
+        reference.setTextIsSelectable(true);
+        add(stage, reference, 8);
+        add(stage, host.text(channelName(channel) + "   " + money(order.optLong("amountCents")), 16, host.text, true), 10);
+        Button verify = button(stage, "核对付款结果", true, () -> verify(order));
+        Button resume = !web && NetworkPayment.configured(channel)
+                ? button(stage, "继续原订单  " + money(order.optLong("amountCents")), false, () -> confirm(catalog, order, channel)) : null;
+        NetworkPayment.watchWindow(order, notice, verify, resume, "核对后重选方案");
+    }
+
     private void confirm(JSONObject catalog, JSONObject plan, String channel) {
         String planId = plan.optString("planId", plan.optString("id"));
         long amount = plan.optLong("amountCents");
@@ -305,6 +323,7 @@ final class Enrollment {
                 .setNegativeButton("取消", null).setPositiveButton("继续付款", (dialog, which) -> {
                     Map<String, Object> input = request("order");
                     input.put("planId", planId);
+                    if (resume) input.put("resumeOrderId", plan.optString("id"));
                     input.put("channel", channel);
                     input.put("revision", catalog.optLong("revision"));
                     send(input, reply -> {
@@ -316,7 +335,7 @@ final class Enrollment {
                             note.setText("订单已变化，请刷新核对。"); return;
                         }
                         stage.removeAllViews();
-                        button(stage, "核对付款结果", true, () -> verify(order));
+                        pending(catalog, order);
                         NetworkPayment.launch(host, order, () -> verify(order));
                     });
                 }).create());
@@ -324,7 +343,7 @@ final class Enrollment {
 
     private void verify(JSONObject order) {
         Map<String, Object> values = request("verify");
-        values.put("orderId", order.optString("id"));
+        NetworkPayment.verification(values, order);
         send(values, reply -> {
             if (reply.optBoolean("paid")) activate();
             else if (reply.optBoolean("closed")) reload.run();
@@ -382,9 +401,10 @@ final class Enrollment {
     private String value(EditText field) { return field.getText().toString().trim(); }
     private TextView hint(String value) { return host.text(value, 14, host.muted, false); }
     private void add(LinearLayout panel, View child, int space) { host.addBlock(panel, child, space, -2); }
-    private void button(LinearLayout panel, String title, boolean primary, Runnable click) {
+    private Button button(LinearLayout panel, String title, boolean primary, Runnable click) {
         Button button = host.button(title, primary);
         button.setOnClickListener(v -> { if (!busy && !closed) click.run(); });
         add(panel, button, 12);
+        return button;
     }
 }

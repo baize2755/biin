@@ -41,7 +41,7 @@ function wechat(config, publicKey, headers, raw) {
   check(tx.mchid === config.mchId);
   if (paid) {
     check(tx.appid === config.appId && tx.trade_state === 'SUCCESS'
-      && ['APP','NATIVE'].includes(tx.trade_type) && tx.amount.currency === 'CNY');
+      && ['APP','NATIVE','MWEB'].includes(tx.trade_type) && tx.amount.currency === 'CNY');
     return notification('paid',id,tx.out_trade_no,tx.transaction_id,tx.amount.total);
   }
   // Domestic refund notifications do not always include appid or currency.

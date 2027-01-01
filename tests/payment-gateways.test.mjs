@@ -143,6 +143,7 @@ test('WeChat Pay API v3 signs both prepay and APP, checks response headers and t
     assertRequest('/v3/pay/transactions/'+(app?'app':'native'),'POST');
     const create = JSON.parse(calls.at(-1).options.body);
     assert.equal(create.out_trade_no,order.id);
+    assert.equal(create.scene_info,undefined);
     assert.deepEqual(create.amount,{currency:'CNY',total:19900});
     if (app) {
       const bytes = [wx.appId,payload.timeStamp,payload.nonceStr,response.prepay_id,''].join('\n');
@@ -159,7 +160,7 @@ test('WeChat Pay API v3 signs both prepay and APP, checks response headers and t
     response = tx;
     assert.deepEqual(await verifyPayment(current,wx),accepted(tx.transaction_id));
     assertRequest('/v3/pay/transactions/out-trade-no/'+order.id+'?mchid='+wx.mchId,'GET');
-    for (const bad of [{amount:{total:19900,currency:'USD'}},{amount:{total:19899,currency:'CNY'}},{trade_type:'OTHER'},
+    for (const bad of [{amount:{total:19900,currency:'USD'}},{amount:{total:19899,currency:'CNY'}},{trade_type:'OTHER'},{trade_type:'MWEB'},
       {transaction_id:null},{appid:null},{mchid:'11111'},{out_trade_no:'foreign'}, {trade_state:'REFUND'}]) {
       response = {...tx,...bad};
       await assert.rejects(verifyPayment(current,wx,{paid:true,...tx}),mismatch);
@@ -170,15 +171,95 @@ test('WeChat Pay API v3 signs both prepay and APP, checks response headers and t
     assert.deepEqual(await verifyPayment(current,wx),{paid:false,closed:true});
     response = tx;
     stale = true;
-    await assert.rejects(verifyPayment(current,wx),mismatch);
+    await assert.rejects(verifyPayment(current,wx),{status:424,message:/WX-KEY/});
     stale = false;
     badKey = true;
-    await assert.rejects(verifyPayment(current,wx),mismatch);
+    await assert.rejects(verifyPayment(current,wx),{status:424,message:/WX-KEY/});
     badKey = false;
     unsigned = true;
-    await assert.rejects(verifyPayment(current,wx),mismatch);
+    await assert.rejects(verifyPayment(current,wx),{status:424,message:/WX-KEY/});
     unsigned = false;
   }
+});
+
+test('H5 prepay uses the cashier device, signs the Wap scene and only returns the original WeChat link',async t=>{
+  const current = {...order,platform:'web',channel:'wechat',wechatH5:true};
+  const base = 'https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb';
+  const link = base+'?prepay_id=wx123&ct=1788231340&sign=x%2Byz+/==&package=123';
+  let h5_url = link;
+  const calls = t.mock.method(globalThis,'fetch',(url,{method,body,headers})=>{
+    assert.equal(url,'https://api.mch.weixin.qq.com/v3/pay/transactions/h5');
+    assert.equal(method,'POST');
+    const fields = Object.fromEntries([...headers.Authorization.matchAll(/(\w+)="([^"]+)"/g)].map(([,k,v])=>[k,v]));
+    const bytes = [method,new URL(url).pathname,fields.timestamp,fields.nonce_str,body,''].join('\n');
+    assert(verify('sha256',Buffer.from(bytes),admin.publicKey,Buffer.from(fields.signature,'base64')));
+    return wxReply({h5_url});
+  });
+  for (const payerClientIp of [undefined,'','host','127.0.0.1','192.168.1.4','10.0.0.1','::','::1','::ffff:127.0.0.1',
+    'fe80::1','2001:db8::ff%eth0','203.0.113.4,127.0.0.1',['203.0.113.4']])
+    await assert.rejects(createPayment({...current,payerClientIp},wx),invalid);
+  const payerClientIp = '203.0.113.4';
+  for (const change of [{platform:'android'},{channel:'alipay'},{wechatH5:'true'}])
+    await assert.rejects(createPayment({...current,payerClientIp,...change},wx),invalid);
+  assert.equal(calls.mock.callCount(),0);
+  for (const ip of [payerClientIp,'2001:db8::7']) {
+    assert.deepEqual(await createPayment({...current,payerClientIp:ip},wx),{h5Url:link});
+    const req = JSON.parse(calls.mock.calls.at(-1).arguments[1].body);
+    assert.deepEqual(req.scene_info,{payer_client_ip:ip,h5_info:{type:'Wap'}});
+    assert.equal(req.out_trade_no,current.id);
+    assert.equal(req.notify_url,wx.notifyUrl);
+    assert.deepEqual(req.amount,{currency:'CNY',total:current.amountCents});
+    assert.equal(Date.parse(req.time_expire),Math.floor(current.expiresAt/1000)*1000);
+  }
+  for (h5_url of [undefined,base,link.replace('https','http'),link.replace('.com/','.com.example.invalid/'),
+    link.replace('.com/','.com@invalid.example/'),link.replace('checkmweb','checkout'),link+'#foo',link+'\n',
+    link+'&redirect_url=https%3A%2F%2Fexample.invalid',link+'&redirect%5furl=example'])
+    await assert.rejects(createPayment({...current,payerClientIp},wx),mismatch);
+});
+
+function wxReply(data,status=200,valid=true) {
+  const body = status===204?'':JSON.stringify(data), time = String(Math.floor(Date.now()/1000));
+  return new Response(status===204?null:body,{status,headers:{'Wechatpay-Serial':wx.publicKeyId,
+    'Wechatpay-Timestamp':time,'Wechatpay-Nonce':'wx-h5-test',
+    'Wechatpay-Signature':valid?rsa([time,'wx-h5-test',body,''].join('\n')):''}});
+}
+
+test('H5 lookup binds MWEB and only retires expired absent orders after a signed lookup',async t=>{
+  const current = {...order,platform:'web',channel:'wechat',wechatH5:true};
+  const expired = {...current,createdAt:Date.now()-1801000,expiresAt:Date.now()-1000};
+  const tx = {out_trade_no:order.id,appid:wx.appId,mchid:wx.mchId,trade_state:'SUCCESS',trade_type:'MWEB',
+    transaction_id:'432123456780000',amount:{currency:'CNY',total:19900}};
+  let response = tx, status = 200, valid = true;
+  t.mock.method(globalThis,'fetch',(url,{method})=>{
+    assert.equal(method,'GET');
+    assert.equal(url,'https://api.mch.weixin.qq.com/v3/pay/transactions/out-trade-no/'+order.id+'?mchid='+wx.mchId);
+    return wxReply(response,status,valid);
+  });
+  assert.deepEqual(await verifyPayment(current,wx),accepted(tx.transaction_id));
+  assert.deepEqual(await verifyPayment(expired,wx),accepted(tx.transaction_id));
+  for (const bad of [{trade_type:'APP'},{trade_type:'NATIVE'},{trade_type:undefined},{out_trade_no:'foreign'},
+    {amount:{total:19901,currency:'CNY'}},{trade_state:'CLOSED',trade_type:'APP'}]) {
+    response = {...tx,...bad};
+    await assert.rejects(verifyPayment(current,wx,{...tx,paid:true}),mismatch);
+  }
+  response = {...tx,trade_state:'CLOSED'};
+  assert.deepEqual(await verifyPayment(expired,wx),{paid:false,closed:true});
+  for (const trade_state of ['NOTPAY','USERPAYING']) {
+    response = {...tx,trade_state,trade_type:undefined};
+    assert.deepEqual(await verifyPayment(expired,wx),{paid:false});
+  }
+  response = {code:'ORDER_NOT_EXIST'};
+  await assert.rejects(verifyPayment(expired,wx),mismatch);
+  status = 404;
+  assert.deepEqual(await verifyPayment(current,wx),{paid:false});
+  assert.deepEqual(await verifyPayment(expired,wx),{paid:false,closed:true});
+  assert.deepEqual(await verifyPayment({...expired,wechatH5:false},wx),{paid:false,closed:true});
+  assert.deepEqual(await verifyPayment({...expired,wechatH5:false,platform:'android'},wx),{paid:false,closed:true});
+  valid = false;
+  await assert.rejects(verifyPayment(expired,wx),{status:424,message:/WX-KEY/});
+  valid = true;
+  response = {code:'OTHER'};
+  await assert.rejects(verifyPayment(expired,wx),{status:424});
 });
 
 test('payment errors never reveal platform bodies or credentials and reject oversized responses',async t=>{
@@ -307,3 +388,56 @@ for (const apple of [true,false]) {
     await assert.rejects(verifyPayment(current,{...config,rootCert:wrong.rootCert},proof),mismatch);
   });
 }
+
+test('过期微信先查后关再查，支付竞态、未签名、未确认和支付中均不能触发重新下单',async t=>{
+ const current={...order,channel:'wechat',createdAt:Date.now()-1801000,expiresAt:Date.now()-1000};
+ const paths=[],tx={appid:wx.appId,mchid:wx.mchId,trade_type:'APP',out_trade_no:order.id,trade_state:'NOTPAY',amount:{currency:'CNY',total:19900}};
+ let queue=[];
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  paths.push(options.method);
+  if(options.method==='POST'){
+   assert.equal(url,'https://api.mch.weixin.qq.com/v3/pay/transactions/out-trade-no/'+order.id+'/close');
+   assert.deepEqual(JSON.parse(options.body),{mchid:wx.mchId});
+  }
+  return wxReply(...queue.shift());
+ });
+ const invoke=async responses=>{
+  queue=responses;paths.length=0;
+  return verifyPayment(current,wx,{},()=>true);
+ };
+ const ok=[null,204],closed=[{...tx,trade_state:'CLOSED'}];
+ assert.deepEqual(await invoke([[tx],ok,closed]),{paid:false,closed:true});
+ assert.deepEqual(paths,['GET','POST','GET']);
+ const success=[{...tx,trade_state:'SUCCESS',transaction_id:'800001'}];
+ for(const ack of [ok,[{code:'ORDERPAID'},400]]){
+  assert.deepEqual(await invoke([[tx],ack,success]),accepted('800001'));
+  assert.deepEqual(paths,['GET','POST','GET']);
+ }
+ assert.deepEqual(await invoke([[{...tx,trade_state:'USERPAYING'}]]),{paid:false});
+ assert.deepEqual(paths,['GET']);
+ assert.deepEqual(await invoke([[tx],ok,[tx]]),{paid:false});
+ await assert.rejects(invoke([[tx],[null,204,false],closed]),{status:424,message:/WX-KEY/});
+ assert.deepEqual(paths,['GET','POST']);
+ await assert.rejects(invoke([[tx],ok,[{code:'ORDER_NOT_EXIST'},404]]),mismatch);
+ await assert.rejects(invoke([[{...tx,trade_type:'NATIVE'}],ok,closed]),mismatch);
+ assert.deepEqual(paths,['GET']);
+ queue=[[tx]];paths.length=0;
+ assert.deepEqual(await verifyPayment(current,wx,{canClose:true}),{paid:false});
+ assert.deepEqual(paths,['GET']);
+});
+
+test('微信拒单返回可操作的固定提示且没有第三方原文、订单号或密钥',async t=>{
+ const current={...order,channel:'wechat'};
+ let response;
+ t.mock.method(globalThis,'fetch',()=>response());
+ for(const [code,status,hint] of [['SIGN_ERROR',401,'SIGN'],['NO_AUTH',403,'AUTH'],['APPID_MCHID_NOT_MATCH',400,'BIND'],
+   ['INVALID_REQUEST',400,'PARAM'],['ORDERPAID',400,'ORDER'],['SYSTEM_ERROR',500,'NET'],['unknown',400,'NET']]){
+  response=()=>new Response(JSON.stringify({code,message:'private response '+order.id}),{status});
+  for(const invoke of [createPayment,verifyPayment])await assert.rejects(invoke(current,wx),e=>
+   e.status===424&&e.message.endsWith('[WX-'+hint+']')&&!e.message.includes('private')&&!e.message.includes(order.id));
+ }
+ response=()=>{throw Error('private response')};
+ await assert.rejects(createPayment(current,wx),{status:424,message:/WX-NET/});
+ response=()=>new Response(JSON.stringify({code:'ORDER_NOT_EXIST'}),{status:404});
+ await assert.rejects(verifyPayment({...current,expiresAt:Date.now()-1000},wx),{status:424,message:/WX-KEY/});
+});

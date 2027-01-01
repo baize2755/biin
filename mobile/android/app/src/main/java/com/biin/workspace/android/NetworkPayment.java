@@ -1,12 +1,16 @@
 package com.biin.workspace.android;
 
 import android.net.Uri;
+import android.view.View;
+import android.widget.Button;
+import android.widget.TextView;
 import com.alipay.sdk.app.PayTask;
 import com.tencent.mm.opensdk.modelpay.PayReq;
 import com.tencent.mm.opensdk.openapi.WXAPIFactory;
 import org.json.JSONObject;
 import java.util.Arrays;
 import java.math.BigDecimal;
+import java.util.Map;
 
 final class NetworkPayment {
     private NetworkPayment() {}
@@ -17,6 +21,54 @@ final class NetworkPayment {
             case "alipay" -> !BuildConfig.ALIPAY_APP_ID.isEmpty();
             default -> false;
         };
+    }
+
+    static String unavailable(String reason, boolean hasChannel) {
+        return switch (reason) {
+            case "billing_off" -> "运营方尚未启用按量计费，暂不开放充值。";
+            case "free" -> "工作室已获免费授权，无需充值。";
+            case "no_access" -> "工作室暂无已授权的收费项目，无需充值。";
+            case "fee_unset" -> "安卓定价尚未启用，请联系运营方核对安卓佣金设置。";
+            case "no_channel" -> "安卓支付尚未开通，请联系运营方核对微信 APP 支付渠道。";
+            case "no_plan" -> "暂无可用方案，请联系运营方核对安卓定价。";
+            default -> hasChannel ? "当前安装包不支持已开通的支付方式，请核对柏应版本。"
+                    : "安卓支付暂不可用，请联系运营方核对渠道和定价。";
+        };
+    }
+
+    static boolean webWechat(JSONObject order) {
+        return "web".equals(order.optString("platform")) && "wechat".equals(order.optString("channel"));
+    }
+
+    static void verification(Map<String, Object> input, JSONObject order) {
+        input.put("orderId", order.optString("id"));
+        if (webWechat(order)) {
+            input.put("orderPlatform", "web");
+            input.put("channel", "wechat");
+            if (order.optBoolean("wechatH5")) input.put("wechatH5", true);
+        }
+    }
+
+    // A visible payment window may time out while the user is deciding. Retire
+    // only the local launch control. The hub is solely responsible for settlement.
+    static void watchWindow(JSONObject order, TextView hint, Button verify, Button resume, String retry) {
+        Runnable expire = () -> {
+            if (resume != null) resume.setVisibility(View.GONE);
+            hint.setText("支付已超时。先核对原订单，确认未付且订单关闭后可重新选择。");
+            verify.setText(retry);
+        };
+        long remaining = order.optLong("expiresInMs", -1);
+        if (order.optBoolean("expired") || remaining == 0) expire.run();
+        else if (remaining > 0 && remaining <= 1800000L) {
+            hint.postDelayed(expire, remaining);
+            hint.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) {}
+                @Override public void onViewDetachedFromWindow(View view) {
+                    view.removeCallbacks(expire);
+                    view.removeOnAttachStateChangeListener(this);
+                }
+            });
+        }
     }
 
     // A self-hosted workspace must not redirect the user to another app or merchant.
@@ -50,6 +102,10 @@ final class NetworkPayment {
     }
 
     static void launch(MainActivity host, JSONObject details, Runnable recheck) {
+        if (details.optBoolean("expired") || details.optLong("expiresInMs", -1) == 0) {
+            host.notice("支付已超时，请先核对原订单。");
+            return;
+        }
         String channel = details.optString("channel");
         JSONObject payload = details.optJSONObject("payload");
         if (!matches(channel, payload, BuildConfig.WECHAT_APP_ID, BuildConfig.WECHAT_MERCHANT_ID, BuildConfig.ALIPAY_APP_ID)
@@ -76,8 +132,16 @@ final class NetworkPayment {
         request.sign = payload.optString("sign");
         try {
             var api = WXAPIFactory.createWXAPI(host, request.appId, true);
-            if (api.isWXAppInstalled() && api.registerApp(request.appId) && request.checkArgs() && api.sendReq(request)) return;
+            if (!api.isWXAppInstalled()) {
+                host.notice("未检测到可用的微信，请安装或更新微信后继续原订单。");
+                return;
+            }
+            if (!request.checkArgs() || !api.registerApp(request.appId)) {
+                host.notice("微信未接受支付请求，请联系运营方核对应用与签名。");
+                return;
+            }
+            if (api.sendReq(request)) return;
         } catch (RuntimeException ignored) { /* Never infer a payment result from SDK exceptions. */ }
-        host.notice("未能打开微信，请检查微信安装和登录状态。");
+        host.notice("未能打开微信，请检查微信登录状态，再核对原订单。");
     }
 }

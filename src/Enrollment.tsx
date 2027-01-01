@@ -5,10 +5,10 @@ import QRCode from 'qrcode-generator';
 import links from './network-links.webp';
 type Contact={email:string;feishu:string};
 type Plan={id:string;months:number;title:string;amountCents:number;priceCents:number};
-type Order={id:string;channel:string;amountCents:number;planId:string;platform:string;payload?:{url?:string;codeUrl?:string}};
-type Offer={mode:'paid'|'free'|'invite';revision:number;plans:Plan[];channels:string[];ocr:boolean;support:Contact;application?:{name:string;status:string;reason?:string;order?:Order}};
+export type CheckoutOrder={id:string;channel:string;amountCents:number;planId:string;platform:string;wechatH5?:boolean;expiresAt?:number;expiresInMs?:number;expired?:boolean;payload?:{url?:string;codeUrl?:string;cashierUrl?:string}};
+type Offer={wechatH5?:boolean;purchaseBlock?:string;mode:'paid'|'free'|'invite';revision:number;plans:Plan[];channels:string[];ocr:boolean;support:Contact;application?:{name:string;status:string;reason?:string;order?:CheckoutOrder}};
 const fallback={email:'liutong@foomym.com',feishu:''};
-const ask=(action:string,fields:Record<string,unknown>={})=>window.filmledger.opc('/enroll',{action,platform:'web',...fields}) as Promise<any>;
+const ask=(action:string,fields:Record<string,unknown>={})=>window.filmledger.opc('/enroll',{action,platform:'web',...webScene(),...fields}) as Promise<any>;
 const money=(n:number)=>'¥'+(n/100).toFixed(2).replace(/\.00$/,'');
 const channelName=(c:string)=>({wechat:'微信支付',alipay:'支付宝',huawei:'华为应用内支付',apple:'Apple 内购'}[c]||'原支付渠道');
 function Contacts({support=fallback}:{support?:Contact}){
@@ -40,24 +40,76 @@ export function isNative(){
  const ua=navigator.userAgent;
  return 'BiinMobile' in window||/BIINMobile\/|BIIN-Harmony|ArkWeb|; wv\)/i.test(ua)||(/iPhone|iPad|iPod/.test(ua)&&/AppleWebKit/.test(ua)&&!/Safari\//.test(ua));
 }
-export function Receipt({order}:{order:Order}){
- const code=order.payload?.codeUrl,url=order.payload?.url;
- if(code&&/^weixin:\/\/wxpay\/bizpayurl\?[A-Za-z0-9_.~%=&+-]{1,512}$/.test(code)){
-  const qr=QRCode(0,'M');qr.addData(code);qr.make();
-  return <div className="en-qr"><img src={qr.createDataURL(5,20)} alt="使用微信扫描付款二维码"/><small>打开微信扫一扫，核对商户和金额</small></div>
+// Never let a desktop QR fallback masquerade as a phone checkout on an older hub.
+function phone(){
+ return /iPhone|iPod|Android.+Mobile/i.test(navigator.userAgent)&&!/Electron/i.test(navigator.userAgent);
+}
+export function webScene(){
+ return phone()&&!isNative()&&!/MicroMessenger|Weibo|QQ\//i.test(navigator.userAgent)?{wechatH5:true}:{};
+}
+export function webChannels(v:{wechatH5?:boolean;channels:string[]}){
+ return v.channels.filter(c=>c!=='wechat'||(!isNative()&&(!phone()||!!webScene().wechatH5&&v.wechatH5===true)));
+}
+export function payTitle(c:string){
+ return c==='wechat'?(phone()?'微信支付':'微信扫码支付'):channelName(c);
+}
+export function paymentUnavailable(block?:string){
+ if(block==='fee_unset')return '此端暂未定价，请联系运营方核对。';
+ if(block==='no_plan')return '请联系运营方核对可用套餐。';
+ return phone()?'此浏览器暂未开放付款。可在电脑工作台查看可用渠道。':'请联系运营方核对支付渠道。';
+}
+export function canResume(order:CheckoutOrder){
+ return order.platform==='web'&&!isNative()&&(order.channel==='alipay'||order.channel==='wechat'&&(order.wechatH5?!!webScene().wechatH5:!phone()));
+}
+export function canVerify(order:CheckoutOrder){
+ return !isNative()&&(order.platform==='web'&&['wechat','alipay'].includes(order.channel)||order.platform==='android'&&order.channel==='wechat');
+}
+export function originalPayment(order:CheckoutOrder){
+ // Query the original scene even on a different device. No launch data or proof from that device is required.
+ return {orderId:order.id,platform:order.platform,wechatH5:order.wechatH5};
+}
+export function usePaymentExpired(order?:CheckoutOrder){
+ // Prefer the server duration so an incorrect device clock cannot block a valid payment.
+ // UI expiry hides the old link. Only the hub can clear an order.
+ const [elapsedId,mark]=useState('');
+ useEffect(()=>{
+  if(!order||!canVerify(order)||order.expired)return;
+  const remaining=order.expiresInMs??(order.expiresAt?order.expiresAt-Date.now():undefined);
+  if(remaining===undefined)return;
+  const timer=window.setTimeout(()=>mark(order.id),Math.max(0,remaining));
+  return()=>window.clearTimeout(timer);
+ },[order]);
+ return !!order&&canVerify(order)&&(order.expired===true||order.id===elapsedId||
+  (order.expiresInMs!=null?order.expiresInMs<=0:!!order.expiresAt&&order.expiresAt<=Date.now()));
+}
+export function Receipt({order,resume}:{order:CheckoutOrder;resume:()=>void}){
+ if(order.platform==='android')return <p>请在安卓应用继续支付，也可在这里核对付款结果。</p>;
+ if(!canResume(order))return <p>{order.wechatH5?'请在原手机的系统浏览器继续支付。':'请在电脑工作台继续微信扫码支付。'}已扣款可直接查询结果。</p>;
+ if(order.channel==='wechat'&&order.wechatH5){
+  const link=order.payload?.cashierUrl;
+  return link&&/^https:\/\/biin\.work\/payments\/wechat\/checkout\/#[-_A-Za-z0-9]{43}$/.test(link)?
+   <div className="en-handoff"><a className="en-pay" target="_blank" rel="noreferrer noopener" href={link}>前往柏应收银台 <ArrowRight size={16}/></a>
+    <p>请在新页面核对金额，付款后回到这里查询结果。</p><button className="op-btn" onClick={resume}>入口过期，刷新原订单</button></div>:
+   <button className="op-btn" onClick={resume}>继续原订单</button>;
  }
- if(url?.startsWith('https://openapi.alipay.com/gateway.do?'))return <a className="en-pay" href={url} target="_blank" rel="noreferrer noopener">前往支付宝收银台 <ArrowRight size={16}/></a>
- return null;
+ const code=order.payload?.codeUrl,url=order.payload?.url;
+ if(order.channel==='wechat'&&code&&/^weixin:\/\/wxpay\/bizpayurl\?[A-Za-z0-9_.~%=&+-]{1,512}$/.test(code)){
+  const qr=QRCode(0,'M');qr.addData(code);qr.make();
+  return <div className="en-qr"><img src={qr.createDataURL(5,20)} alt="使用微信扫描付款二维码"/><small>请用手机微信「扫一扫」，核对收款方和金额</small></div>
+ }
+ if(order.channel==='alipay'&&url?.startsWith('https://openapi.alipay.com/gateway.do?'))return <a className="en-pay" href={url} target="_blank" rel="noreferrer noopener">前往支付宝收银台 <ArrowRight size={16}/></a>
+ return <button className="op-btn" onClick={resume}>继续原订单</button>;
 }
 export function Enrollment({children,workspace,invited,activate}:{children:ReactNode;workspace:string;invited:boolean;activate:()=>Promise<void>}){
  const [offer,setOffer]=useState<Offer>(),[error,setError]=useState(''),[busy,wait]=useState(false),[legacy,setLegacy]=useState(invited);
  const [name,setName]=useState(workspace.slice(0,50)),[city,setCity]=useState(''),[legal,setLegal]=useState(''),[kind,setKind]=useState('personal'),[image,setImage]=useState(''),[consent,allow]=useState(false);
- const [plan,select]=useState(''),[order,setOrder]=useState<Order>(),[status,note]=useState('');
+ const [plan,select]=useState(''),[order,setOrder]=useState<CheckoutOrder>(),[status,note]=useState('');
  const locked=useRef(false);
  function accept(v:Offer){
   if(!v||!Array.isArray(v.plans)||!Array.isArray(v.channels))throw Error('请联系运营方核对中台版本。');
-  setOffer(v);select(p=>v.plans.some(a=>a.id===p)?p:v.plans[0]?.id||'');
-  setOrder(prev=>prev&&v.application?.order?.id===prev.id?prev:v.application?.order);
+  setOffer({...v,channels:webChannels(v)});select(p=>v.plans.some(a=>a.id===p)?p:v.plans[0]?.id||'');
+  const current=v.application?.order;
+  setOrder(prev=>prev&&current?.id===prev.id?{...current,payload:prev.payload}:current);
  }
  const refresh=async()=>accept(await ask('catalog'));
  useEffect(()=>{let live=true;ask('catalog').then(data=>{if(live)accept(data)}).catch(()=>{if(live)setError('暂时无法获取开通方案。已有邀请可直接使用。')});return()=>{live=false}},[]);
@@ -67,22 +119,27 @@ export function Enrollment({children,workspace,invited,activate}:{children:React
   finally{locked.current=false;wait(false)}
  }
  const app=offer?.application,stage=app?.status,paid=offer?.mode==='paid';
+ const expired=usePaymentExpired(order);
  const chosen=offer?.plans.find(p=>p.id===plan);
  const retry=()=>void run(refresh);
  function clear(){setImage('');setLegal('');allow(false)}
  const submit=()=>run(async()=>{accept(await ask('apply',{name,city,legalName:legal,identityType:kind,consent,image}));clear()});
  const buy=(channel:string)=>run(async()=>{
-  if(order&&order.platform!=='web')return;
+  if(order&&(expired||!canResume(order)))return;
+  if(channel==='wechat'&&!offer?.channels.includes(channel))throw Error('此付款方式暂未开放，请先查询原订单。');
   try{
-   const result=await ask('order',{planId:order?.planId||plan,revision:offer?.revision,channel});
-   if(result.order?.amountCents!==(order?.amountCents??chosen?.amountCents)||result.order?.channel!==channel)throw Error('结算金额发生变化，请刷新。');
+   const planId=order?.planId||plan;
+   const result=await ask('order',{planId,revision:offer?.revision,channel,resumeOrderId:order?.id});
+   if(!result.order?.id||result.order.platform!=='web'||result.order.planId!==planId||order&&result.order.id!==order.id||
+    result.order.amountCents!==(order?.amountCents??chosen?.amountCents)||result.order.channel!==channel)throw Error('订单信息发生变化，请刷新后核对。');
    setOrder(result.order);await refresh();
   }catch(e){await refresh().catch(()=>{});throw e}
  });
  const verify=()=>run(async()=>{
-  const r=await ask('verify',{orderId:order?.id,proof:{}});
+  if(!order||!canVerify(order))return;
+  const r=await ask('verify',{...originalPayment(order),proof:{}}).catch(async e=>{await refresh().catch(()=>{});throw e});
   if(r.paid===true)await activate();
-  else{await refresh();note(r.closed?'订单已关闭。如有扣款，请先联系客服。':'还未确认收款。请稍后再查询，无需重复支付。')}
+  else{await refresh();note(r.closed?'原订单已关闭，请核对最新方案后重新下单。如有扣款，请先联系客服。':'还未确认收款。请稍后再查询，无需重复支付。')}
  });
  function step(){
   if(stage==='paid'||stage==='joined'||stage==='approved'&&offer?.mode==='free')return <>
@@ -90,10 +147,11 @@ export function Enrollment({children,workspace,invited,activate}:{children:React
    <p>中台将为「{app?.name}」分配柏应号并自动连接。</p><button className="en-pay" onClick={()=>run(activate)}>开通并完善名片 <ArrowRight size={16}/></button></>;
   if((order||paid)&&isNative())return <><ShieldCheck size={28}/><h3>在柏应内开通</h3><p>返回应用的「协作网络」核对方案和购买记录。已付款请勿重复支付。</p></>;
   if(order)return <>
-   <small>{channelName(order.channel)} · 待确认</small><h3>{money(order.amountCents)}</h3><small>订单号 {order.id}</small>
-   {order.platform!=='web'?<p>请在原设备查看付款记录，返回应用完成开通。</p>:<>
-    <Receipt order={order}/>{!order.payload?.url&&!order.payload?.codeUrl&&<button className="op-btn" onClick={()=>buy(order.channel)}>继续原订单</button>}
-    <button className="en-pay" onClick={verify}>查询付款结果并开通</button></>}
+   <small className={expired?'en-expired':undefined}>{channelName(order.channel)} · {expired?'支付窗口已到期':'待确认'}</small><h3>{money(order.amountCents)}</h3><small>订单号 {order.id}</small>
+   {!canVerify(order)?<p>请在原设备查看付款记录，返回应用完成开通。</p>:<>
+    {expired?<p>先核对原订单。付款成功后继续开通，确认未付并关单后可重选方案。</p>:
+     <Receipt order={order} resume={()=>buy(order.channel)}/>}
+    <button className="en-pay" onClick={verify}>{expired?'核对并重新发起':'查询付款结果并开通'}</button></>}
    <small>已扣款请勿重复支付。遇到问题请提供订单号，勿发送证件。</small></>;
   if(stage==='review')return <><small>01　提交完成</small><h3>正在审核「{app?.name}」</h3><p>你可以离开这里继续工作。审核通过后，回到协作网络{paid?'选择方案':'领取柏应号'}。</p>
    <button className="en-pay" onClick={retry}><RefreshCw size={16}/>查看进度</button>
@@ -101,7 +159,8 @@ export function Enrollment({children,workspace,invited,activate}:{children:React
   if(stage==='approved'&&paid)return <><small>02　身份审核通过</small><h3>选择协作周期</h3>
    {offer?.plans.map(p=><button className="en-price" key={p.id} aria-pressed={plan===p.id} onClick={()=>select(p.id)}><span>{p.title} · {p.months} 个月</span><strong>{p.amountCents!==p.priceCents&&<del>{money(p.priceCents)}</del>} {money(p.amountCents)}</strong></button>)}
    <small>开通之日起计算，到期不自动续费。已有委托可继续处理。</small>
-   {offer?.channels.length&&chosen?offer.channels.map(c=><button className="en-pay" key={c} onClick={()=>buy(c)}>{channelName(c)}　{money(chosen.amountCents)}</button>):<p>此端暂未开放付款，请联系运营方。</p>}</>;
+   {offer?.channels.length&&chosen&&!offer.purchaseBlock?offer.channels.map(c=><button className="en-pay" key={c} onClick={()=>buy(c)}>{payTitle(c)}　{money(chosen.amountCents)}</button>):
+    <><p>{paymentUnavailable(offer?.purchaseBlock)}</p><button className="en-plain" onClick={retry}><RefreshCw size={16}/>刷新方案</button></>}</>;
   if(offer?.mode==='invite'||legacy&&!stage||!offer&&error)return <>{children}</>;
   if(!offer)return <><p>正在获取开通方式…</p><button className="en-plain" onClick={()=>setLegacy(true)}>我有邀请链接</button></>;
   return <><small>01　确认入网身份</small><h3>{paid?'申请加入':'免费申请加入'}</h3>

@@ -47,7 +47,7 @@ final class NativeGuide {
     // Available instantly, including on a disconnected device or with an older workspace.
     private static String[] hints(String topic) {
         return switch (topic) {
-            case "billing" -> new String[]{"服务点与订单", "获授权的豆包默认免费。仅付费项目按成功调用扣点，一个任务可能调用多次。", "先核对柏应号、余额和单价，再按需购买。已付款请核对订单。可在已支付的订单下申请开票。"};
+            case "billing" -> new String[]{"服务点与订单", "主账号核对余额与单价后，点「购买服务点」选择套餐。工作室免费或渠道未开通时，余额下方会说明原因。", "有待付订单时先核对结果。支付超时后，原订单确认未付并关闭才能重新选购。已付款请勿重复支付。"};
             case "network" -> new String[]{"协作网络", "先看待我处理，核对伙伴、交付内容与日期。", "只向可信任的工作室共享资料。核对实际银行回单后再登记收付。"};
             case "connect" -> new String[]{"连接工作空间", "请先确认工作室的地址。不要在地址栏填写账号、密码或验证码。", "填写工作室提供的 HTTPS 域名。若带端口号，请一并保留。连接成功后，在登录页使用原账号登录。"};
             case "overview" -> new String[]{"总览", "实收和实付反映当月实际收付，确认收入用的是另一种口径。", "核对月份后查看金额。点经营情况旁的小眼睛可隐藏首页金额。"};

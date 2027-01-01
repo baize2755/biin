@@ -142,6 +142,14 @@ async function initialize() {
    return;
   }
  }
+ if (!active && !candidates.length && location.origin === 'https://biin.work' && !q('#biin-trial')) {
+  const link = document.createElement('a');
+  link.id = 'biin-trial';
+  link.href = '/ledger/experience/';
+  link.textContent = '免费体验协作网络 · 查看入网方案 ↗';
+  link.rel = 'noreferrer';
+  firstUse.before(link);
+ }
  checking.hidden = true;
  go.disabled = false;
 }

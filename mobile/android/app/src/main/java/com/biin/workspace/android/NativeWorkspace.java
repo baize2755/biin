@@ -419,7 +419,9 @@ final class NativeWorkspace {
         String message = response == null ? "" : response.optString("error");
         add(panel, heading(status == 403 ? "当前账号无权查看" : "暂时无法读取" + page.title()), 14);
         if (!message.isEmpty()) add(panel, host.text(message, 15, host.muted, false), 8);
-        if (status != 403) add(panel, action("重新加载", true, this::load), 20);
+        if (status == 409 && page.route.equals("billing") && response.optBoolean("needsNetwork")) {
+            add(panel, action("前往协作网络", true, () -> open("opc-network")), 20);
+        } else if (status != 403) add(panel, action("重新加载", true, this::load), 20);
         if (page.route.equals("overview")) shortcuts(panel);
         if (status != 403 && page.route.equals("network")) {
             add(panel, host.text("中台已解除接入？请在「管理连接」选择「恢复原号」，使用运营方提供的恢复邀请。", 14, host.muted, false), 18);

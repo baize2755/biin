@@ -206,6 +206,10 @@ button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
  .sb .sb-total{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:left;gap:8px}
  .sb .sb-hero{padding:12px 16px 18px}
  .sb .sb-hero .sb-actions{justify-content:flex-end;flex:1 1 auto}
+ .sb .sb-compact{position:relative}
+ .sb .sb-compact .sb-actions{position:absolute;right:14px;top:12px}
+ .sb .sb-compact .sb-wallet>div{padding-right:52px}
+ .sb .sb-pay .sb-actions .sb-main{width:100%}
  .sb .sb-plans{grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr))}
  .sb .sb-pay,.sb .sb-invoice{padding:14px}
  .sb .sb-tabs{justify-content:space-between}
