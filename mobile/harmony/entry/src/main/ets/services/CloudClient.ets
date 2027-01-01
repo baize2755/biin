@@ -1,7 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DataRecord, Gateway, LedgerError, LedgerPage } from '../core/LedgerCore';
-import { LeadCommandPacket, LeadConversion, LeadDraft, LeadOverview, LeadResult, readLeadOverview, readLeadResult } from '../core/Leads';
+import { LeadCommandPacket, LeadTouchDetails, LeadConversion, LeadDraft, LeadOverview, LeadResult, readLeadOverview, readLeadResult } from '../core/Leads';
 import { isOpcSessionCookie, opcCookieExpiry, readOpcIdentity } from '../core/OpcSession';
 import { normalizeWorkspaceOrigin, workspaceCookie, WorkspaceError } from '../model/Workspace';
 import { Session } from './NativeStore';
@@ -228,8 +228,10 @@ export class CloudClient implements Gateway {
     });
   }
   async touchLead(revision: number, id: string, note: string, followUpDate: string,
-    phase?: string, next?: string): Promise<LeadResult> {
-    return this.leadCommand({ action: 'touch_lead', revision, id, note, followUpDate, phase, next });
+    phase?: string, next?: string, details?: LeadTouchDetails): Promise<LeadResult> {
+    return this.leadCommand({ action: 'touch_lead', revision, id, note, followUpDate, phase, next,
+      requestId: details?.requestId, company: details?.company, person: details?.person, contact: details?.contact,
+      materialIds: details?.materialIds });
   }
   async archiveLead(revision: number, id: string, archived: boolean): Promise<LeadResult> {
     return this.leadCommand({ action: 'archive_lead', revision, id, archived });

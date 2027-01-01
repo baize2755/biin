@@ -55,6 +55,7 @@ struct Index {
   @StorageLink('appVisible') @Watch('onVisibilityChanged') visible: boolean = true;
   @StorageLink('dataEpoch') @Watch('reloadView') epoch: number = 0;
   @StorageLink('taxCalendarEpoch') @Watch('taxCalendarChanged') private taxCalendarEpoch: number = 0;
+  @StorageLink('leadShareHint') leadShareHint: string = '';
   @StorageLink('quickEntryPending') @Watch('consumeQuickAction') quickPending: boolean = false;
   @StorageLink('reducedMotion') reducedMotion: boolean = false;
   @StorageLink('safeTop') safeTop: number = 0;
@@ -1978,6 +1979,13 @@ struct Index {
 
   @Builder
   overview() {
+    if (this.leadShareHint) {
+      Column() {
+        LedgerMenuRow({ title: this.leadShareHint, subtitle: this.canCreateLead() ? '核对并导入线索 · 仅在本机暂存' : '请切换到可登记线索的工作室',
+          leadingIcon: $r('sys.symbol.doc_text'),
+          onChoose: () => { if (this.canCreateLead() && !this.busy) this.openCommerce('leads', true); } })
+      }.width('100%').borderRadius(18).clip(true).margin({ bottom: 12 })
+    }
     TodayAssistant({ active: this.tab === 0, masked: this.maskHome(), refreshKey: this.taxEpoch })
     if (this.canReadFinance()) {
       this.homeFinancePanel()

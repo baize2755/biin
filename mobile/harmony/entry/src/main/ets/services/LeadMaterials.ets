@@ -1,3 +1,4 @@
+import { camera, cameraPicker } from '@kit.CameraKit';
 import { common } from '@kit.AbilityKit';
 import { fileIo, fileUri, picker } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
@@ -7,6 +8,7 @@ import { CloudClient } from './CloudClient';
 
 export interface LeadSelection {
   uri: string;
+  bytes?: ArrayBuffer;
   name: string;
   size: number;
 }
@@ -32,6 +34,27 @@ export async function selectLeadMaterials(context: common.UIAbilityContext, capa
       fileSuffixFilters: ['客户材料|.jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xlsx,.pptx,.txt,.md,.csv']
     });
   }
+  return inspectLeadUris(uris);
+}
+
+export async function captureLead(context: common.UIAbilityContext, current: () => boolean): Promise<LeadSelection[]> {
+  const path = context.cacheDir + '/lead-shot-' + Date.now() + '.jpg';
+  const output = fileIo.openSync(path, fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
+  fileIo.closeSync(output);
+  try {
+    const saveUri = fileUri.getUriFromPath(path);
+    const profile: cameraPicker.PickerProfile = { cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK, saveUri };
+    const shot = await cameraPicker.pick(context, [cameraPicker.PickerMediaType.PHOTO], profile);
+    if (shot.resultCode !== 0 || !current()) return [];
+    const entry = (await inspectLeadUris([saveUri]))[0];
+    const bytes = await readPrivateMaterial(entry, current);
+    return bytes && current() ? [{ uri: '', bytes, size: entry.size, name: '现场拍摄-' + Date.now() + '.jpg' }] : [];
+  } finally {
+    try { fileIo.unlinkSync(path); } catch (_) {}
+  }
+}
+
+export async function inspectLeadUris(uris: string[]): Promise<LeadSelection[]> {
   const result: LeadSelection[] = [];
   for (const uri of uris) {
     const file = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
@@ -51,6 +74,11 @@ export async function selectLeadMaterials(context: common.UIAbilityContext, capa
 
 export async function readPrivateMaterial(selection: LeadSelection, current: () => boolean): Promise<ArrayBuffer | undefined> {
   if (!current()) return undefined;
+  if (!leadMaterialFits(selection.name, selection.size)) throw new LedgerError('不支持这种材料或大小。', 400);
+  if (selection.bytes) {
+    if (selection.bytes.byteLength !== selection.size) throw new LedgerError('请重新选择材料。', 409);
+    return selection.bytes;
+  }
   const buffer: ArrayBuffer = new ArrayBuffer(selection.size);
   const bytes = new Uint8Array(buffer);
   const file = await fileIo.open(selection.uri, fileIo.OpenMode.READ_ONLY);

@@ -79,7 +79,8 @@ test('鸿蒙线索上传保留自己分配的 ArrayBuffer', () => {
   const boundary = `export {};
     type DataRecord = Record<string, Object>;
     interface LeadMaterial { id: string; name: string; mime: string; size: number }
-    interface LeadSelection { uri: string; name: string; size: number }
+    interface LeadSelection { uri: string; name: string; size: number; bytes?: ArrayBuffer }
+    declare function leadMaterialFits(name: string, size: number): boolean;
     interface UploadedMaterial extends LeadMaterial { private: boolean; trash?: boolean }
     declare class LedgerError extends Error { constructor(message: string, status?: number); }
     declare class CloudClient { workspaceUploadBytes(path: string, bytes: ArrayBuffer): Promise<DataRecord>; }
