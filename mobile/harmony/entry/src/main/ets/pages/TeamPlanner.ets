@@ -858,7 +858,7 @@ struct TeamPlanner {
                   if (this.mode === 'personal') { this.personalView() }
                 }
               }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: 28 })
-            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto).align(Alignment.Top)
           }
         }.width('100%').height('100%').padding({ bottom: this.safeBottom })
       }.width('100%').height('100%').mode(NavigationMode.Stack)

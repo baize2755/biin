@@ -37,6 +37,14 @@ final class NativeLeadForm {
     private final NativeBridge api;
     private final NativeWorkspace screens;
     private final String title;
+    private NativeLeadIntake intake;
+    private final Map<String,Consumer<String>> fill = new LinkedHashMap<>();
+    private final Map<String,String> initialLead = new LinkedHashMap<>();
+    private int formStart;
+    private long refreshedRevision = -1;
+    private boolean refreshNeeded;
+    private JSONObject creation;
+    private boolean leadWrite;
     private final Map<String,String> required = new LinkedHashMap<>();
     private final Map<String,CheckBox> confirmations = new LinkedHashMap<>();
     private final List<JSONObject> members = new ArrayList<>();
@@ -71,14 +79,20 @@ final class NativeLeadForm {
             return true;
         });
         popup.setOnDismissListener(d -> {
+            if (intake != null) intake.close();
             if (secondary != null) secondary.dismiss();
             close.accept(saved);
         });
         popup.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
         popup.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         popup.show();
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            popup.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, this::leave);
+        }
         popup.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> send());
         popup.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> leave());
+        if (intake != null) intake.start();
         if (fetchMembers) api.send("pitchMembers",new LinkedHashMap<>(),reply -> {
             if (popup.isShowing() && reply != null && reply.optBoolean("ok")) members.addAll(rows(reply,"pitchMembers"));
         });
@@ -86,7 +100,7 @@ final class NativeLeadForm {
     void dismiss() { if (popup != null) popup.dismiss(); }
     private void leave() {
         if (busy) return;
-        if (!dirty) { dismiss(); return; }
+        if (!dirty && (intake == null || !intake.working())) { dismiss(); return; }
         secondary = new AlertDialog.Builder(host).setTitle("放弃本次填写的内容？")
                 .setNegativeButton("继续填写",null).setPositiveButton("放弃",(d,i) -> dismiss()).show();
     }
@@ -94,13 +108,20 @@ final class NativeLeadForm {
     private void add(LinearLayout box, View v) { host.addBlock(box,v,10,-2); }
     private void changed() {
         dirty = true;
-        requestId = UUID.randomUUID().toString();
+        if (!leadWrite) requestId = UUID.randomUUID().toString();
         for (CheckBox check : confirmations.values()) check.setChecked(false);
         if (preview != null) preview.setText(plan(false));
     }
     private void update(String key,String value) {
         values.put(key,value);
         changed();
+    }
+    void materialChange() { changed(); }
+    void refreshInbox() { if (intake != null) intake.refreshInbox(); }
+    boolean open() { return popup != null && popup.isShowing(); }
+    void setValue(String key, String value, boolean blankOnly) {
+        if (value.isEmpty() || !fill.containsKey(key) || (blankOnly && !values.getOrDefault(key,"").trim().isEmpty())) return;
+        fill.get(key).accept(value);
     }
     private void invalid(String message) { throw new IllegalArgumentException(message); }
     private void warn(String message) {
@@ -112,9 +133,33 @@ final class NativeLeadForm {
     void configure(String command, Supplier<Map<String,Object>> packet, Consumer<JSONObject> success) {
         this.command = command; this.packet = packet; this.success = success;
     }
+    private void verifyNewDraft() {
+        busy = true;
+        enable(fields,false);
+        popup.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        api.send("leads",new LinkedHashMap<>(),result -> {
+            if(!open())return;
+            busy = false;
+            enable(fields,true);
+            Button save = popup.getButton(AlertDialog.BUTTON_POSITIVE);
+            save.setEnabled(true);
+            if(result==null || !result.optBoolean("ok") || !result.optBoolean("canWrite") ||
+                result.optLong("revision",-1)<0 || result.optJSONArray("items")==null ||
+                intake!=null && !result.optBoolean("canIntake")){
+                warn("未能核对，请检查网络和线索权限。");return;
+            }
+            refreshedRevision = result.optLong("revision");
+            refreshNeeded = false;
+            save.setText("保存线索");
+            boolean duplicate = rows(result,"items").stream().anyMatch(row -> row.optString("title").equals(values.get("title")));
+            warn(duplicate ? "已存在同名线索，请先核对是否已经保存。" : "已刷新。请核对原稿后再保存。");
+        });
+    }
     private void send() {
         if (busy) return;
+        if (refreshNeeded && "createLead".equals(command)) { verifyNewDraft(); return; }
         Map<String,Object> args;
+        if (intake != null && !intake.maySave()) return;
         try {
             for (Map.Entry<String,String> f : required.entrySet()) if (values.get(f.getKey()).trim().isEmpty())
                 invalid("请填写" + f.getValue());
@@ -136,6 +181,11 @@ final class NativeLeadForm {
                 enable(fields,true);
                 popup.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
                 popup.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                if ("createLead".equals(command) && (result == null || result.optInt("status")==409
+                        || result.optInt("status")==408 || result.optInt("status")>=500)) {
+                    refreshNeeded = true;
+                    popup.getButton(AlertDialog.BUTTON_POSITIVE).setText("刷新核对");
+                }
                 warn(result == null ? "未收到提交结果，请先刷新核对，勿重复提交。" :
                         result.optString("error","暂未保存，请核对后重试。"));
             }
@@ -177,7 +227,9 @@ final class NativeLeadForm {
     EditText field(String key,String label,String kind,String value,int limit,boolean needed) {
         values.put(key,value);
         if (needed) required.put(key,label);
-        return input(fields,label,kind,value,limit,v -> update(key,v));
+        EditText result = input(fields,label,kind,value,limit,v -> update(key,v));
+        fill.put(key, result::setText);
+        return result;
     }
     CheckBox check(String key,String label,boolean needed,boolean on) {
         CheckBox check = new CheckBox(host);
@@ -207,6 +259,9 @@ final class NativeLeadForm {
                 if (after != null) after.accept(keys[i]);
             });
         });
+        fill.put(key, next -> {
+            if (options.containsKey(next)) { update(key,next); render.run(); if(after!=null)after.accept(next); }
+        });
         render.run(); add(fields,b);
         return b;
     }
@@ -220,6 +275,7 @@ final class NativeLeadForm {
         Button b = host.button("",false);
         Runnable render = () -> b.setText(label + " · " + (values.get(key).isEmpty() ? "未安排" : values.get(key)));
         render.run();
+        fill.put(key, next -> { update(key,next); render.run(); });
         b.setOnClickListener(v -> {
             LocalDate initial;
             try { initial = LocalDate.parse(values.get(key)); }
@@ -247,7 +303,42 @@ final class NativeLeadForm {
         },null);
     }
     void lead(JSONObject data,JSONObject lead,String kind) {
-        boolean convert = kind.equals("convert_lead"), edit = kind.equals("save_lead"), archive = kind.equals("archive_lead");
+        leadWrite = true;
+        if (kind.equals("createLead")) { creation = data; submit = "保存线索"; }
+        if (data.optBoolean("canIntake") && (kind.equals("save_lead") || kind.equals("createLead") || kind.equals("touch_lead"))) {
+            intake = new NativeLeadIntake(this,api,kind,data,lead);
+            add(fields, intake.panel);
+        }
+        formStart = fields.getChildCount();
+        leadFields(data,lead,kind);
+    }
+    void switchTarget(JSONObject target, long revision, String suggestedNote) {
+        if (creation == null || !open() || busy) return;
+        boolean follow = target != null;
+        Map<String,String> previous = new LinkedHashMap<>(values);
+        if (follow) {
+            initialLead.clear();
+            initialLead.putAll(previous);
+        }
+        refreshNeeded = false;
+        fields.removeViews(formStart,fields.getChildCount()-formStart);
+        values.clear(); required.clear(); fill.clear();
+        if (follow) {
+            hint("追加到 · "+target.optString("title"));
+            leadFields(new JSONObject(java.util.Collections.singletonMap("revision", revision)),target,"touch_lead");
+            setValue("note",suggestedNote,false);
+            for (String key : new String[]{"company","person","contact"}) setValue(key,previous.getOrDefault(key,""),false);
+        } else {
+            leadFields(creation,new JSONObject(),"createLead");
+            initialLead.forEach((key,v) -> setValue(key,v,false));
+        }
+        error.setVisibility(View.GONE);
+        add(fields,error);
+        popup.getButton(AlertDialog.BUTTON_POSITIVE).setText(follow ? "确认追加跟进" : "保存线索");
+        changed();
+    }
+    private void leadFields(JSONObject data,JSONObject lead,String kind) {
+        boolean create = kind.equals("createLead"), convert = kind.equals("convert_lead"), edit = create || kind.equals("save_lead"), archive = kind.equals("archive_lead");
         if (archive) hint(lead.optString("title") + ("archived".equals(lead.optString("status"))
                 ? " · 恢复后回到待跟进列表。" : " · 保留客户和跟进记录，之后可以恢复。"));
         if (convert || edit) {
@@ -262,7 +353,10 @@ final class NativeLeadForm {
             field("person","联系人","text",lead.optString("person"),140,false);
             field("contact","联系方式","text",lead.optString("contact"),140,false);
             String[] sources = {"客户复购","朋友转介绍","代理公司","微信","小红书","抖音","活动现场","主动开发","官网","其他"};
-            choice("source","来源",lead.optString("source","其他"),options(sources,sources),null);
+            Map<String,String> channels = new LinkedHashMap<>();
+            if (create) channels.put("","未指定");
+            channels.putAll(options(sources,sources));
+            choice("source","来源",lead.optString("source",create ? "" : "其他"),channels,null);
             field("expected","预估金额（元）","amount",lead.isNull("expectedCents") ? "" :
                     BigDecimal.valueOf(lead.optLong("expectedCents"),2).toPlainString(),14,false);
             field("notes","需求备注","long",lead.optString("notes"),2000,false);
@@ -273,9 +367,13 @@ final class NativeLeadForm {
             field("note","这次沟通","long","",2200,true);
             field("next","下一步","text",lead.optString("next"),120,false);
             hint("选择未中选后，工作台会清除下次跟进日期。");
+            field("company","本次客户或品牌","text","",160,false);
+            field("person","本次联系人","text","",140,false);
+            field("contact","本次联系方式","text","",140,false);
+            hint("仅补全可确认的空白资料，不替换原联系人。");
         }
         if (!archive) date("followUpDate","下次跟进",lead.optString("followUpDate"));
-        configure("leadChange",() -> {
+        configure(create ? "createLead" : "leadChange",() -> {
             Map<String,Object> out = new LinkedHashMap<>(values);
             out.put("kind",kind); out.put("revision",data.optLong("revision")); out.put("id",lead.optString("id"));
             if (edit) {
@@ -285,6 +383,9 @@ final class NativeLeadForm {
                 out.put("expectedCents",raw.isEmpty()?JSONObject.NULL:new BigDecimal(raw).movePointRight(2).longValueExact());
                 out.put("requestId",requestId);
             }
+            if (create && refreshedRevision >= 0) out.put("revision",refreshedRevision);
+            if (kind.equals("touch_lead")) out.put("requestId",requestId);
+            if (intake != null) intake.addAttachments(out);
             if (archive) out.put("archived",!"archived".equals(lead.optString("status")));
             if (convert) {
                 if (!values.get("clientId").isEmpty()) out.put("company","");

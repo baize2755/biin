@@ -455,11 +455,32 @@ test('Harmony CloudClient exercises project, attachments, contracts, reimburseme
     assert.equal((await readOpc()).revision, firstRead.revision);
 
     const note = '已确认主片 30 秒，等待竖版参数';
-    const followed = await api.touchLead(firstRead.revision, saved.id, note, '2027-01-19');
+    assert.equal((await api.workspaceGet('/ledger/api/leads/status')).intakeVersion, 2);
+    assert.ok(before.categories.some(row => row.id === 'tvc'));
+    const followFile = await api.workspaceUploadBytes('/ledger/api/drive/upload?private=1&name=follow.txt',
+      Uint8Array.from(Buffer.from('客户：示例松茂饮品\n联系人：金老师\n阶段：已提交\n下一步：确认样片\n下次联系：2027年1月19日')).buffer);
+    const followForm = [{ name: 'id', value: followFile.id }];
+    assert.match((await api.workspaceForm('/ledger/api/leads/read-text', followForm)).text, /金老师/);
+    const suggestion = await api.workspaceForm('/ledger/api/leads/recognize', followForm);
+    assert.equal(suggestion.matches[0].id,saved.id);
+    assert.equal(suggestion.follow.followUpDate,'2027-01-19');
+    assert.equal(suggestion.follow.phase,'submitted');
+    assert.equal(suggestion.follow.next,'确认样片');
+    const details = { requestId:randomUUID(), company:draft.company, person:'金老师',
+      contact:'follow@example.test', materialIds:[followFile.id] };
+    const followed = await api.touchLead(firstRead.revision, saved.id, note, suggestion.follow.followUpDate,
+      suggestion.follow.phase,suggestion.follow.next,details);
+    await assert.rejects(api.touchLead(followed.revision, saved.id, note, '2027-01-19','submitted','确认样片',details),
+      { status:409 });
     await assert.rejects(api.touchLead(firstRead.revision, saved.id, '旧页面重复沟通', '2027-01-20'), { status: 409 });
     const liveLead = (await api.leads()).leads.find(row => row.id === saved.id);
     assert.equal(liveLead.followUpDate, '2027-01-19');
     assert.deepEqual(liveLead.history.map(row => row.note), [note]);
+    assert.equal(liveLead.person,draft.person);
+    assert.equal(liveLead.history[0].person,'金老师');
+    assert.equal(liveLead.history[0].contact,details.contact);
+    assert.equal(liveLead.timeline.find(row => row.note === note).materials[0].id,followFile.id);
+    assert.deepEqual(liveLead.materials.map(row => row.id),materialIds);
 
     const conversion = {
       id: saved.id, title: draft.title, categoryId: draft.categoryId, clientId: '', company: draft.company,

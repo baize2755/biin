@@ -1038,7 +1038,7 @@ struct EnterpriseChecks {
                 }
               }.padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, bottom: 20 }).width('100%')
                 .constraintSize({ maxWidth: 760 }).enabled(!this.busy)
-            }.layoutWeight(1).width('100%')
+            }.layoutWeight(1).width('100%').align(Alignment.Top)
             if (this.busy || this.feedback) {
               Text(this.busy ? this.working || '正在处理…' : this.feedback).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 10 })
                 .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))

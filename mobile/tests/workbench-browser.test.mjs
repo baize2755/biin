@@ -857,6 +857,13 @@ async function native(page, action, args = {}, expected = 200) {
   const response = await page.evaluate(async ({ action, args }) => {
     const id = crypto.randomUUID();
     const bridge = window.BiinMobile;
+    if(action==='leadIntake'&&args.chunked===true&&args.content){
+      const data=args.content;
+      for(let i=0;i<data.length;i+=65536)assertPart(bridge.contractPart(id,i,data.slice(i,i+65536)));
+      function assertPart(v){if(v!==1)throw Error('upload chunk rejected')}
+      args.contentLength=data.length;
+      delete args.content;
+    }
     if (bridge.request(id, action, args) !== 1) throw Error('native request did not start');
     for (let i = 0; i < 400; i++) {
       const result = bridge.take(id);
@@ -1178,6 +1185,42 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     assert.deepEqual(changed, {...hidden,name:changes.name});
   });
 
+  await t.test('private lead materials travel through the session and only confirmed follow-ups append a timeline entry',async()=>{
+    const active=await native(page,'leads');
+    assert.ok(active.canIntake&&active.categories.length);
+    const lead=active.items.find(x=>x.title==='电话询价「访谈」');
+    const status=await native(page,'leadIntake',{action:'status'});
+    assert.equal(status.intake.intakeVersion,2);
+    const text='客户：示例客户\n联系人：小顾\n微信号：sample_studio\n项目：电话询价「访谈」\n阶段：已提交\n下一步：确认样张\n下次联系：2027-02-21';
+    const upload={action:'upload',confirmed:true,name:'样张.txt',content:Buffer.from(text).toString('base64')};
+    await native(page,'leadIntake',{...upload,confirmed:false},409);
+    await native(page,'leadIntake',{...upload,name:'未知.exe'},400);
+    const file=(await native(page,'leadIntake',{...upload,chunked:true})).intake.file;
+    assert.equal(file.name,upload.name);
+    assert.equal((await native(page,'leadIntake',{action:'documentText',id:file.id})).text,text);
+    await native(page,'leadIntake',{action:'documentText',id:'bad-id'},400);
+    assert.equal((await native(page,'leadIntake',{action:'preview',id:file.id,size:file.size,offset:0})).base64,upload.content);
+    const request={action:'recognize',materialIds:[file.id],text:'',allowAI:false};
+    await native(page,'leadIntake',request,409);
+    const {intake}=await native(page,'leadIntake',{...request,confirmed:true});
+    assert.equal(intake.draft.contact,'sample_studio');
+    assert.equal(intake.matches[0].id,lead.id);
+    assert.equal(intake.follow.followUpDate,'2027-02-21');
+    assert.equal(intake.revision,active.revision);
+    const touch={...intake.follow,kind:'touch_lead',id:lead.id,materialIds:request.materialIds,
+      person:intake.draft.person,contact:intake.draft.contact,requestId:randomUUID(),revision:active.revision};
+    await native(page,'leadChange',touch);
+    const state=await native(page,'leadDetail',{id:lead.id});
+    assert.equal(state.lead.contact,'sample_studio');
+    assert.equal(state.lead.history[0].materials[0].id,file.id);
+    assert.equal(state.lead.materials.length,0);
+    assert.ok(state.lead.timeline.some(row=>row.materials?.[0].name===upload.name));
+    await native(page,'leadChange',{...touch,revision:state.revision},409);
+    const lost=await native(page,'leadIntake',{action:'recognize',confirmed:true,allowAI:false,materialIds:[],text:'客户：无关客户\n下次联系：2027-02-30'});
+    assert.equal(lost.intake.follow.followUpDate,'');
+    assert.equal(lost.intake.matches.length,0);
+  });
+
   await t.test('restricted sales, unknown actions, canceled jobs, sign-out and pending forms fail safely', async () => {
     const reader = credentials('calendar-reader');
     const invite = await api('accounts', { action: 'invite', username: reader.username,
@@ -1213,6 +1256,11 @@ test('native mobile screens use the current HTTPS workspace and revision-checked
     await native(other.page, 'contactReport', {id:contact.id}, 403);
     await native(other.page, 'companyDossier', {id:contact.id}, 403);
     await native(other.page,'contractReview',{action:'status'},403);
+    assert.equal((await native(other.page,'leads')).canIntake,false);
+    await native(other.page,'leadIntake',{action:'status'},403);
+    await native(other.page,'leadIntake',{action:'preview',id:randomUUID(),size:123,offset:0},403);
+    await native(other.page,'leadIntake',{action:'documentText',id:randomUUID()},403);
+    await native(other.page,'leadIntake',{action:'recognize',confirmed:true,allowAI:false,text:'无权限',materialIds:[]},403);
     assert.notEqual(restricted.accountKey,(await native(page,'overview',{month})).accountKey);
     await native(other.page,'brief',{},403);
     await native(other.page,'projectForm',{id:project.id},403);

@@ -243,7 +243,12 @@ async function workspaceAPI(req,res,p,u,actor){
    if(!has(actor,'sales.read')||!has(actor,'sales.write'))throw fail('没有线索录入权限。',403);
    const {handleLeadIntake}=await import('./lead-intake.mjs');
    if(p==='/api/leads/status'&&req.method==='GET')await discoverServices(actor);
-   return await handleLeadIntake({req,res,path:p,actor,drive,analyzed,multipart,send});
+   return await handleLeadIntake({req,res,path:p,actor,drive,analyzed,multipart,send,visibleCRM:async()=>{
+    // AI calls can outlive a login or a role change. Resolve access again before local matching.
+    const current=await requestActor(req);
+    if(!current||current.id!==actor.id||!studioAdmin(current)||!has(current,'sales.read')||!has(current,'sales.write'))throw fail('请重新登录并核对线索权限。',403);
+    return crm.read(current);
+   }});
   }
   if(p.startsWith('/api/calendar/')||p.startsWith('/share/c/')){
    if(api&&(!has(actor,'project.read')||(req.method==='POST'&&!has(actor,'project.write'))))throw fail('没有排期权限。',403);

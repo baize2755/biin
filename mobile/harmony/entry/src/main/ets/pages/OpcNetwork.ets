@@ -1128,6 +1128,40 @@ struct OpcNetwork {
     }
   }
 
+  private showDashboardBar(): boolean {
+    return this.screen === 'dashboard' && this.network?.connected === true && !this.needsRecovery();
+  }
+
+  @Builder
+  dashboardBar() {
+    Column({ space: 6 }) {
+      if (this.network) {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.link')).fontSize(17).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
+          Text(text(this.network.me, 'name') || '已连接').fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text('柏应号 ' + this.myCode()).fontSize(13).fontColor($r('app.color.text_secondary'))
+        }.width('100%').margin({ bottom: 4 })
+      }
+      Row() {
+        ForEach(NAVIGATION, (item: string) => {
+          Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
+            Column({ space: 9 }) {
+              Text(item).width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('13vp').maxFontSize(16)
+                .fontWeight(this.tab === item ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(this.tab === item ? $r('app.color.accent') : $r('app.color.text_secondary'))
+              Row().width(24).height(3).borderRadius(2)
+                .backgroundColor(this.tab === item ? $r('app.color.accent') : Color.Transparent)
+            }.width('100%')
+          }.layoutWeight(1).constraintSize({ minHeight: 48 }).padding({ top: 10, bottom: 5, left: 0, right: 0 })
+            .backgroundColor(Color.Transparent).accessibilityText(item).accessibilitySelected(this.tab === item)
+            .enabled(!this.busy).onClick(() => { this.selectTab(item); })
+        }, (item: string) => item)
+      }.width('100%')
+    }.width('100%').constraintSize({ maxWidth: 760 })
+      .padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 8, left: 20, right: 20, bottom: 6 })
+  }
+
   @Builder
   dashboard() {
     if (!this.network && this.busy) {
@@ -1154,29 +1188,6 @@ struct OpcNetwork {
     } else if (!this.network.connected) {
       this.disconnected()
     } else {
-      if (this.tab !== '我的主页') {
-        Row({ space: 10 }) {
-          SymbolGlyph($r('sys.symbol.link')).fontSize(17).fontColor([$r('app.color.home_receipt')]).accessibilityLevel('no')
-          Text(text(this.network.me, 'name') || '已连接').fontSize(14).fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary')).layoutWeight(1).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text('柏应号 ' + this.myCode()).fontSize(13).fontColor($r('app.color.text_secondary'))
-        }.width('100%').margin({ bottom: 4 })
-      }
-      Row() {
-        ForEach(NAVIGATION, (item: string) => {
-          Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
-            Column({ space: 9 }) {
-              Text(item).width('100%').textAlign(TextAlign.Center).maxLines(1).minFontSize('13vp').maxFontSize(16)
-                .fontWeight(this.tab === item ? FontWeight.Bold : FontWeight.Normal)
-                .fontColor(this.tab === item ? $r('app.color.accent') : $r('app.color.text_secondary'))
-              Row().width(24).height(3).borderRadius(2)
-                .backgroundColor(this.tab === item ? $r('app.color.accent') : Color.Transparent)
-            }.width('100%')
-          }.layoutWeight(1).constraintSize({ minHeight: 48 }).padding({ top: 10, bottom: 5, left: 0, right: 0 })
-            .backgroundColor(Color.Transparent).accessibilityText(item).accessibilitySelected(this.tab === item)
-            .enabled(!this.busy).onClick(() => { this.selectTab(item); })
-        }, (item: string) => item)
-      }.width('100%')
       if (this.tab === '协作单') { this.orders() }
       if (this.tab === '找伙伴') { this.partners() }
       if (this.tab === '我的主页') { this.myProfile() }
@@ -1233,7 +1244,7 @@ struct OpcNetwork {
     Button({ type: ButtonType.Normal, buttonStyle: ButtonStyleMode.TEXTUAL }) {
       Column({ space: 8 }) {
         SymbolGlyph(icon).fontSize(22).fontColor([$r('app.color.accent')]).accessibilityLevel('no')
-        Text(label).fontSize(14).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center)
+        Text(label).minFontSize(11).maxFontSize(14).maxLines(1).fontWeight(FontWeight.Medium).textAlign(TextAlign.Center)
           .fontColor($r('app.color.text_primary')).width('100%')
       }.width('100%')
     }.layoutWeight(1).constraintSize({ minHeight: 64 }).padding({ top: 10, bottom: 10, left: 2, right: 2 })
@@ -1305,7 +1316,6 @@ struct OpcNetwork {
       }.width('100%')
     }
     this.focusOrder()
-    this.tools()
     if (this.network?.orders.length) {
       Divider().color($r('app.color.contract_line'))
       Row({ space: 8 }) {
@@ -1837,6 +1847,9 @@ struct OpcNetwork {
           } else if (this.screen === 'files') {
             this.chooseFilesView()
           } else {
+            if (this.showDashboardBar()) {
+              this.dashboardBar()
+            }
             Scroll(this.body) {
               Column({ space: 12 }) {
                 if (this.error) {
@@ -1859,8 +1872,20 @@ struct OpcNetwork {
                 if (this.screen === 'action') { this.orderAction() }
                 if (this.screen === 'profile') { this.editProfile() }
                 if (this.screen === 'service' || this.screen === 'portfolio') { this.editProfileRow() }
-              }.width('100%').alignItems(HorizontalAlign.Start).padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 12, left: 20, right: 20, bottom: this.safeBottom + 28 })
-            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto)
+              }.width('100%').constraintSize({ maxWidth: 760 }).alignItems(HorizontalAlign.Start)
+                .padding({ top: this.showDashboardBar() ? 10 : this.safeTop + TITLE_BAR_HEIGHT + 12,
+                  left: 20, right: 20,
+                  bottom: this.showDashboardBar() && this.tab === '协作单' ? 16 : this.safeBottom + 28 })
+            }.width('100%').layoutWeight(1).scrollBar(BarState.Auto).align(Alignment.Top)
+            if (this.showDashboardBar() && this.tab === '协作单') {
+              Column() {
+                Column() {
+                  this.tools()
+                }.width('100%').padding({ left: 6, right: 6, top: 4, bottom: 4 }).borderRadius(24)
+                  .backgroundColor($r('app.color.surface'))
+              }.width('100%').constraintSize({ maxWidth: 760 })
+                .padding({ top: 6, left: 16, right: 16, bottom: this.safeBottom + 10 })
+            }
           }
         }.width('100%').height('100%')
       }.width('100%').height('100%').mode(NavigationMode.Stack)

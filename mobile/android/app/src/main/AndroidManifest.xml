@@ -16,6 +16,25 @@
         <activity android:name=".wxapi.WXPayEntryActivity" android:exported="true"
             android:launchMode="singleTop" android:excludeFromRecents="true"
             android:taskAffinity="com.biin.workspace.android" />
+        <provider android:name=".LeadCameraProvider" android:authorities="${applicationId}.lead-camera"
+            android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name=".LeadShareActivity" android:exported="true"
+            android:label="@string/app_name" android:excludeFromRecents="true" android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+            </intent-filter>
+        </activity>
         <activity android:name=".MainActivity" android:exported="true"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|screenSize|keyboardHidden"

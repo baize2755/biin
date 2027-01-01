@@ -6,12 +6,14 @@ const enc=new TextEncoder(),dec=new TextDecoder();
 const raw64=t=>Uint8Array.from(atob(t),x=>x.charCodeAt(0));
 const sha=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),c=>c.toString(16).padStart(2,'0')).join('');
 const hash=(p,b)=>sha(p.endsWith('.png')?b:enc.encode(dec.decode(b).replace(/\r\n/g,'\n')));
+const oldCode=__SOURCE_CODE__,oldName='__SOURCE_NAME__';
+const main='entry/src/main/ets/entryability/EntryAbility.ets';
 const app='AppScope/app.json5',mod='entry/src/main/module.json5';
 async function manifest(){
  const stream=new Blob([raw64('__GZ__')]).stream().pipeThrough(new DecompressionStream('gzip'));
  const values=await new Response(stream).json();
  for(const v of values){
-  verify(/^(?:entry\/src\/main\/|AppScope\/|(?:entry\/)?oh-package\.json5)/.test(v.path)&&!v.path.split('/').some(n=>!n||n==='..'||n==='.')&&!/EntryAbility\.ets|build-profile|\.p12|\.cer/.test(v.path),'升级包路径无效。');
+  verify(/^(?:entry\/src\/main\/|AppScope\/|(?:entry\/)?oh-package\.json5)/.test(v.path)&&!v.path.split('/').some(n=>!n||n==='..'||n==='.')&&!/build-profile|\.p12|\.cer/.test(v.path),'升级包路径无效。');
   v.data=raw64(v.bytes);
   verify(await hash(v.path,v.data)===v.hash,'升级包内容不完整。');
  }
@@ -42,41 +44,53 @@ async function plan(root){
  // Never open signing profiles, keys, IDE caches, login/session or user data.
  const entry=await read(root,app);
  verify(entry,'请选择原工程中同时包含 AppScope 和 entry 的 harmony 文件夹。');
- const text=dec.decode(entry);
- verify(/"bundleName"\s*:\s*"com\.biin\.workspace"/.test(text),'应用包名不同，未写入。');
- verify(/"versionCode"\s*:\s*(407|504)\b/.test(text),'只支持 0.4.7 原工程。');
+ let info;
+ try{info=JSON.parse(dec.decode(entry)).app}catch{}
+ verify(info?.bundleName==='com.biin.workspace','原工程配置不可读或应用包名不同，未写入。');
+ verify(info.versionCode===oldCode||info.versionCode===505,'只支持 '+oldName+' 原工程。');
+ verify(info.versionName===(info.versionCode===oldCode?oldName:'0.5.5'),'版本名称与版本号不一致，请核对原工程。');
  const har=await read(root,'entry/libs/dz-lpapi-2.2.0.har');
- verify(har&&await sha(har)==='84ec3db7f6b9068d06f9f08c3425da0fb74f7ccbd14006605851a4f85cd5b05f','没有找到原工程匹配的打印库，未写入。请使用原 0.4.7 完整工程。');
+ verify(har&&await sha(har)==='84ec3db7f6b9068d06f9f08c3425da0fb74f7ccbd14006605851a4f85cd5b05f','没有找到原工程匹配的打印库，未写入。请使用原 '+oldName+' 完整工程。');
  const tasks=[],conflicts=[];
- // Reject mismatched version fields before planning any writes.
- verify(/"versionCode"\s*:\s*407\b/.test(text)
-  ? /"versionName"\s*:\s*"0\.4\.7"/.test(text)
-  : /"versionName"\s*:\s*"0\.5\.4"/.test(text),'版本名称与版本号不一致，请核对原工程。');
  for(const v of await manifest()){
   const p=v.path,before=await read(root,p),digest=before&&await hash(p,before);
   if(digest===v.hash)continue;
-  if(p===mod&&before){
-   const source=dec.decode(before);
-   if(!/"name"\s*:\s*"EntryAbility"/.test(source)||!/"startWindowIcon"\s*:\s*"\$media:(app_icon|launch_mark)"/.test(source)||!/"icon"\s*:\s*"\$media:(app_icon|layered_image)"/.test(source)){conflicts.push(p);continue}
-   const changed=source.replace(/("icon"\s*:\s*")\$media:app_icon"/,'$1$$media:layered_image"')
-    .replace(/("startWindowIcon"\s*:\s*")\$media:app_icon"/,'$1$$media:launch_mark"');
-   if(source===changed)continue;
-   v.data=enc.encode(changed);
-  }else if(p===app&&before&&!v.previous.includes(digest)){
-   // Local app metadata can differ after DevEco signing. Change only the three known fields.
-   const source=dec.decode(before);
-   const changed=source.replace(/("versionCode"\s*:\s*)407\b/,(_,prefix)=>prefix+'504')
-    .replace(/("versionName"\s*:\s*")0\.4\.7"/,(_,prefix)=>prefix+'0.5.4"')
-    .replace(/("icon"\s*:\s*")\$media:app_icon"/,'$1$$media:layered_image"');
-   let from,to;
-   try{from=JSON.parse(source);to=JSON.parse(changed)}catch{conflicts.push(p);continue}
-   if(from.app?.bundleName!=='com.biin.workspace'||!['$media:app_icon','$media:layered_image'].includes(from.app.icon)){
+  if(p===main&&before&&!v.previous.includes(digest)){
+   // Accept a different screenshot preference only if all other code matches.
+   const enabled='main.setWindowPrivacyMode(true)',disabled='main.setWindowPrivacyMode(false)';
+   const source=dec.decode(before),standard=source.replace(enabled,disabled);
+   const standardHash=await hash(p,enc.encode(standard));
+   if(standardHash===v.hash)continue;
+   if(source===standard||!v.previous.includes(standardHash)){conflicts.push(p);continue}
+   const target=dec.decode(v.data);
+   verify(target.includes(disabled),'未能保留原截图策略，已停止。');
+   v.data=enc.encode(target.replace(disabled,enabled));
+  }else if(p===mod&&before&&!v.previous.includes(digest)){
+   // Keep the local Client ID and all other metadata. Only merge the
+   // new receiver into the known entry ability. Reject conflicting rules.
+   let doc;
+   try{doc=JSON.parse(dec.decode(before))}catch{conflicts.push(p);continue}
+   const entries=doc.module?.abilities?.filter(a=>a.name==='EntryAbility')||[];
+   const a=entries[0],target=JSON.parse(dec.decode(v.data)).module.abilities[0];
+   const action='ohos.want.action.sendData',rule=target.skills.find(s=>s.actions.includes(action));
+   if(entries.length!==1||a.srcEntry!==target.srcEntry||!a.exported||!Array.isArray(a.skills)||
+      ![target.icon,'$media:app_icon'].includes(a.icon)||![target.startWindowIcon,'$media:app_icon'].includes(a.startWindowIcon)){
     conflicts.push(p);continue;
    }
-   Object.assign(from.app,{versionCode:504,versionName:'0.5.4',icon:'$media:layered_image'});
-   if(JSON.stringify(from)!==JSON.stringify(to)){conflicts.push(p);continue}
-   if(source===changed)continue;
-   v.data=enc.encode(changed);
+   const same=a.skills.filter(s=>s.actions?.includes(action));
+   if(same.length>1||same.length===1&&JSON.stringify(same[0])!==JSON.stringify(rule)){
+    conflicts.push(p);continue;
+   }
+   if(same.length&&a.icon===target.icon&&a.startWindowIcon===target.startWindowIcon)continue;
+   if(!same.length)a.skills.push(rule);
+   a.icon=target.icon;a.startWindowIcon=target.startWindowIcon;
+   v.data=enc.encode(JSON.stringify(doc,null,2)+'\n');
+  }else if(p===app&&before&&!v.previous.includes(digest)){
+   const doc=JSON.parse(dec.decode(before)),a=doc.app;
+   if(!['$media:app_icon','$media:layered_image'].includes(a.icon)){conflicts.push(p);continue}
+   if(a.versionCode===505&&a.icon==='$media:layered_image')continue;
+   Object.assign(a,{versionCode:505,versionName:'0.5.5',icon:'$media:layered_image'});
+   v.data=enc.encode(JSON.stringify(doc,null,2)+'\n');
   }else if(before?!v.previous.includes(digest):!v.added){
    conflicts.push(p);continue;
   }
@@ -87,7 +101,7 @@ async function plan(root){
 }
 async function equalBytes(a,b){return a===null||b===null?a===b:await sha(a)===await sha(b)}
 async function apply(root,tasks){
- const folder='BIIN-backup-407-'+new Date().toISOString().replace(/\D/g,'')+'-'+crypto.randomUUID().slice(0,6);
+ const folder='BIIN-backup-'+oldCode+'-'+new Date().toISOString().replace(/\D/g,'')+'-'+crypto.randomUUID().slice(0,6);
  const backup=await root.getDirectoryHandle(folder,{create:true});
  for(const t of tasks)if(t.before)await write(backup,t.path+'.bak',t.before);
  await write(backup,'files.json',enc.encode(JSON.stringify(tasks.map(t=>[t.path,t.before?'replace':'add']))));
@@ -125,10 +139,10 @@ byID('pick').onclick=async()=>{
   const root=await window.showDirectoryPicker({mode:'readwrite'});
   say('正在核对原版与本机文件…');
   const tasks=await plan(root);
-  if(!tasks.length){say('源码已是 0.5.4。请在原工程同步后连接手机，点运行。');return}
+  if(!tasks.length){say('源码已是 0.5.5。请在原工程同步后连接手机，点运行。');return}
   if(!confirm('原工程「'+root.name+'」将先在本地备份受影响的文件，再更新 '+tasks.length+' 个源码和资源文件。\n已保存并关闭工程后，点确定继续。')){say('已取消，未写入源码。');return}
   const folder=await apply(root,tasks);
-  say('已核对 0.5.4 源码。重开原工程，同步后选手机，点绿色 ▶ 运行。请勿选择卸载。\n原文件备份在工程下的 '+folder);
+  say('已核对 0.5.5 源码。重开原工程，同步后选手机，点绿色 ▶ 运行。请勿选择卸载。\n原文件备份在工程下的 '+folder);
  }catch(e){say(e.name==='AbortError'?'已取消选择。':e.message)}
  finally{active=false;byID('pick').disabled=false}
 };

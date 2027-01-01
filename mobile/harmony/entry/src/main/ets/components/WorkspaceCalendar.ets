@@ -773,7 +773,7 @@ export struct WorkspaceCalendar {
             Text(this.editorError).fontSize(14).fontColor($r('app.color.contract_danger')).width('100%')
           }
         }.width('100%').padding({ left:20, right:20, top:8, bottom:20 }).alignItems(HorizontalAlign.Start)
-      }.width('100%').layoutWeight(1)
+      }.width('100%').layoutWeight(1).align(Alignment.Top)
       Column({ space:4 }) {
         if (this.editing) {
           Button(this.saving ? '保存中…' : '保存日程').width('100%').constraintSize({ minHeight:48 })

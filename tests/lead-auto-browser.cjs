@@ -14,8 +14,8 @@ const source=[
 'window.opening=()=>root.render(<OpeningDesk records={[]} settings={{startDate:"2026-02-01"}} canWrite notify={()=>{}} mutate={async()=>{throw Error("unexpected save")}} recognize={file} aiReady={false}/>);',
 'root.render(<React.StrictMode><AssetAccess.Provider value={true}><LeadDesk quickAdd canWrite crm={{clients:[],people:[]}} today="2026-01-02" clearError={()=>{}} save={async v=>{window.saved.push(v);return true}}/></AssetAccess.Provider></React.StrictMode>);'
 ].join('\n');
-const out=await build({stdin:{contents:source,loader:'tsx',resolveDir:process.cwd()},bundle:true,write:false,format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser'});
-const browser=await chromium.launch({channel:'chrome',headless:true});try{
+const out=await build({loader:{'.webp':'dataurl'},stdin:{contents:source,loader:'tsx',resolveDir:process.cwd()},bundle:true,write:false,format:'iife',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},platform:'browser'});
+const browser=await chromium.launch({...(process.env.BIIN_TEST_CHROMIUM_PATH?{executablePath:process.env.BIIN_TEST_CHROMIUM_PATH}:{channel:'chrome'}),headless:true});try{
 const a=await browser.newPage({viewport:{width:390,height:812}});a.setDefaultTimeout(4300);
 const errors=[];a.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,180))});
 const css=['style','baice-brand','baice-refined','agency-crm','smart-lead','opening'].map(n=>fs.readFileSync('src/'+n+'.css','utf8').replace(/^@import.*$/gm,'')).join('\n');
@@ -23,7 +23,7 @@ await a.route('http://localhost/**',route=>route.fulfill({contentType:'text/html
 await a.goto('http://localhost/');await a.addScriptTag({content:out.outputFiles[0].text});
 const btn=name=>a.getByRole('button',{name,exact:true}),calls=()=>a.evaluate(()=>window.calls);
 await btn('仅本地').waitFor();assert.equal((await calls()).length,0);
-await a.locator('.sl-card input[type=file]').setInputFiles({name:'brief.txt',mimeType:'text/plain',buffer:Buffer.from('brief')});
+await a.locator('.sl-card input[type=file][multiple]').setInputFiles({name:'brief.txt',mimeType:'text/plain',buffer:Buffer.from('brief')});
 await a.locator('.sl-review').waitFor();
 assert.deepEqual((await calls())[0],{text:'',ai:'true',ids:['upload']});
 const title=a.locator('dialog input[name=title]');

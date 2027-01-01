@@ -280,7 +280,7 @@
   const writes = new Set(['createLead', 'leadChange', 'createEvent', 'changeEvent', 'scheduleEvent', 'taskCompletion', 'saveTask', 'saveProject', 'markTax', 'taxCalendar']);
   const ledgerKinds = { projects: 'project', entries: 'entry', contacts: 'contact',
     reimbursements: 'projectReimbursement', contracts: 'contract' };
-  const titles = { contractReview:'审查来稿合同', companyDossier:'信息报告', networkAction:'协作网络', leadDetail:'线索详情', pitches:'线索协作', pitchMembers:'选择伙伴', insight:'经营问答', studioAction:'工作台', billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
+  const titles = { leadIntake:'客户材料', contractReview:'审查来稿合同', companyDossier:'信息报告', networkAction:'协作网络', leadDetail:'线索详情', pitches:'线索协作', pitchMembers:'选择伙伴', insight:'经营问答', studioAction:'工作台', billing: '服务点与订单', enroll: '开通协作网络', cacheIdentity: '核对工作室', thumbnail: '附件预览', network: '协作网络', joinNetwork: '加入协作网络', projectAction: '项目操作', guide: '操作提示', overview: '总览', brief: 'AI 简报', weather: '天气', projects: '项目', calendar: '日历', entries: '流水',
     contacts: '往来', contactReport: '综合调查报告', leads: '销售线索', tax: '税务提醒', contracts: '合同管理',
     reimbursements: '项目报销', drive: '工作云盘', project: '项目详情', lifecycle: '全周期管理',
     projectForm:'项目资料', projectContracts:'关联合同' };
@@ -339,12 +339,13 @@
     return Number.isFinite(date.valueOf()) ? beijing.format(date) : '';
   }
 
-  async function call(signal, path, body) {
+  async function call(signal, path, body, binary = false) {
     const send = window.filmledger?.workspaceFetch || window.fetch.bind(window);
     const response = await send('/ledger/api/' + path, {
       method: body ? 'POST' : 'GET', credentials: 'same-origin', mode: 'same-origin',
       cache: 'no-store', redirect: 'error', signal,
-      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      ...(binary ? {headers:{'Content-Type':'application/octet-stream'},body} :
+        typeof FormData!=='undefined' && body instanceof FormData ? {body} : body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     });
     if (response.status === 401) throw failure(401, '登录已过期，请重新登录。');
     if (response.status === 403) throw failure(403, '当前账号没有此项权限。');
@@ -541,10 +542,10 @@
     const opportunity = opportunityId && data.opportunities?.find(o=>o.id === opportunityId);
     const events = new Map();
     const add = (row, caption, note) => events.set(row.id, {id:row.id, stamp:row.createdAt||row.date||'',
-      title:caption, note:note||''});
+      title:caption, note:note||'',...(row!==record && row.materials?.length ? {materials:row.materials} : {})});
     add(record, '登记线索 · '+owner, title);
     for (const item of history) add(item, (leadStages[item.phase]||'联系')+' · '+item.actorName,
-      joined(item.note, item.next, item.followUpDate));
+      joined(item.note, joined(item.company,item.person,item.contact), item.next, item.followUpDate));
     for (const item of [...changes, ...(opportunity?.changes||[])]) add(item,item.summary+' · '+item.actorName,item.note);
     if (opportunity) {
       add({id:opportunityId,date:opportunity.updatedAt||updatedAt},
@@ -576,7 +577,7 @@
       }
       return lead.phase||'brief';
     };
-    return { revision: data.revision, canWrite: data.permissions?.includes('sales.write') === true,
+    return { revision: data.revision, categories:data.categories||[], canWrite: data.permissions?.includes('sales.write') === true,
       items: data.leads.map(lead => row({ id: lead.id, title: lead.title, kind: 'lead',
         subtitle: joined(lead.company, lead.person), date: lead.followUpDate,
         status: stages[phase(lead)]||'跟进中', ref: phase(lead), detail: joined(lead.next,lead.owner),
@@ -1206,6 +1207,64 @@
     return { ...result, cacheScope };
   }
 
+  // Native controls select and review the material. The page transports a
+  // bounded file through the current logged-in studio, never a remote URL.
+  async function leadIntake(signal,input) {
+    const allowed=/\.(?:jpe?g|png|webp|txt|md|csv|pdf|docx?|xlsx|pptx)$/i;
+    const invalid=()=>failure(400,'请重新选择聊天记录、截图或文档。');
+    if (input.action==='status') {
+      const s=await call(signal,'leads/status');
+      return {intake:{intakeVersion:s.intakeVersion||1,aiReady:s.aiReady===true}};
+    }
+    if(input.action==='documentText'){
+      if(!uuid.test(input.id))throw invalid();
+      const form=new FormData();
+      form.append('id',input.id);
+      const data=await call(signal,'leads/read-text',form);
+      return {text:data.text+(data.truncated?'\n（仅显示前 48,000 字）':'')};
+    }
+    if(input.action==='preview') {
+      const {id,offset,size}=input;
+      if(!uuid.test(id)||!Number.isSafeInteger(offset)||!Number.isSafeInteger(size)||
+        offset<0||offset>=size||size>8388608)throw invalid();
+      const end=Math.min(size,offset+393216)-1;
+      const send=window.filmledger?.workspaceFetch||window.fetch.bind(window);
+      const response=await send('/ledger/api/drive/file/'+id,{mode:'same-origin',credentials:'same-origin',
+        cache:'no-store',redirect:'error',signal,headers:{Range:'bytes='+offset+'-'+end}});
+      if(response.status!==206||response.headers.get('Content-Range')!=='bytes '+offset+'-'+end+'/'+size)
+        throw failure(response.status===401?401:409,'材料已变化，请刷新线索。');
+      const part=new Uint8Array(await response.arrayBuffer());
+      if(part.length!==end-offset+1)throw invalid();
+      let data='';
+      for(let i=0;i<part.length;i+=16384)data+=String.fromCharCode(...part.subarray(i,i+16384));
+      return {base64:btoa(data)};
+    }
+    if(input.confirmed!==true||!canLeave())throw failure(409,'请先确认工作室和要处理的材料。');
+    if(input.action==='upload'){
+      const {content,name}=input;
+      if(typeof name!=='string'||!allowed.test(name)||name.length>160||/[\/\\\x00-\x1f]/.test(name)||
+          typeof content!=='string'||!content.length||content.length>11184812)throw invalid();
+      let decoded;
+      try{decoded=atob(content)}catch{throw invalid()}
+      if(!decoded.length||decoded.length>8388608)throw invalid();
+      const bytes=new Uint8Array(decoded.length);
+      for(let at=0;at<decoded.length;at++)bytes[at]=decoded.charCodeAt(at);
+      const file=await call(signal,'drive/upload?private=1&name='+encodeURIComponent(name),bytes,true);
+      if(file.private!==true||!uuid.test(file.id)||file.size!==bytes.length)
+        throw failure(409,'云盘未确认内部材料，请先核对。');
+      const {id,mime,size}=file;
+      return {intake:{file:{id,name:file.name,mime,size}}};
+    }
+    if(input.action!=='recognize'||typeof input.allowAI!=='boolean'||!Array.isArray(input.materialIds)||
+        input.materialIds.length>8||typeof input.text!=='string'||input.text.length>16000||
+        (!input.materialIds.length&&!input.text.trim()))throw invalid();
+    const form=new FormData();
+    for(const id of input.materialIds){if(!uuid.test(id))throw invalid();form.append('id',id)}
+    form.append('text',input.text);
+    form.append('allowAI',String(input.allowAI));
+    return {intake:await call(signal,'leads/recognize',form)};
+  }
+
   async function readAction(signal, action, input, actor) {
     const { month, revision } = input;
     const has = permission => actor.permissions.includes(permission);
@@ -1246,6 +1305,9 @@
         }
         throw failure(404, '暂无预览。');
       }
+      case 'leadIntake':
+        if(!admin||!has('sales.read')||(input.action!=='preview'&&!has('sales.write')))throw failure(403,'请用有权限的工作室管理员账号处理客户材料。');
+        return leadIntake(signal,input);
       case 'contractReview': {
         if (!canReview) throw failure(403,'请使用工作室主账号审查来稿。');
         const verb=input.action;
@@ -1319,6 +1381,7 @@
           ...(Array.isArray(brief?.agenda) ? { agenda: calendar({ events: brief.agenda }, false).items } : {}),
           projects: brief?.projects?.map(p => row({id:p.id, kind:'project',
             title:p.name, subtitle:p.code, status:p.status})),
+          categories:crm?.categories||[], canIntake:!!crm&&admin&&has('sales.write'),
           canWrite: has('sales.write') && crm?.permissions?.includes('sales.write') === true &&
             Number.isSafeInteger(crm?.revision), revision: crm?.revision ?? 0 };
         if (!data) {
@@ -1493,13 +1556,17 @@
       }
       case 'leadDetail':
         if (!has('sales.read')) throw failure(403);
-        return leadRecord(await call(signal,'crm'), input.id, canPitch, has('sales.write'));
+        return {...leadRecord(await call(signal,'crm'), input.id, canPitch, has('sales.write')),canIntake:admin&&has('sales.write')};
       case 'leadChange': {
         if (!has('sales.read') || !has('sales.write')) throw failure(403);
         const {kind,id} = input;
         if (!['touch_lead','archive_lead','convert_lead','save_lead'].includes(kind) ||
             typeof id!=='string' || !id.trim()) throw failure(400,'请重新选择线索。');
         const body={action:kind,id,revision};
+        if(input.materialIds!==undefined&&['touch_lead','save_lead'].includes(kind)){
+          if(!admin)throw failure(403);
+          body.materialIds=input.materialIds;
+        }
         for (const key of ['requestId','title','categoryId','company','person','contact','source','notes',
           'followUpDate','expectedCents','archived','note','phase','next','clientId','personId','createPerson','stage'])
           if (Object.hasOwn(input,key)) body[key]=input[key];
@@ -1520,7 +1587,7 @@
         if (!read) window.dispatchEvent(new CustomEvent('biin-mobile-saved',{detail:'pitches'}));
         return {pitch};
       }
-      case 'leads': return {...leads(await call(signal, 'crm')), canPitch,studioActions:currentStudio};
+      case 'leads': return {...leads(await call(signal, 'crm')), canIntake:admin&&has('sales.write')&&has('sales.read'),canPitch,studioActions:currentStudio};
       case 'calendar': {
         const state = await call(signal, 'calendar/state');
         const schedule = currentStudio && admin && has('project.read') && has('project.write');
@@ -1553,9 +1620,11 @@
       case 'tax': return tax(await call(signal, 'mobile/tax-reminders?month=' + month));
       case 'drive': return drive(await call(signal, 'drive/state'));
       case 'createLead': {
+        if(!has('sales.read')||!has('sales.write')||(!admin&&input.materialIds!==undefined))throw failure(403);
         if (!uuid.test(input.requestId)) throw failure(400, '保存编号无效，请重新打开线索。');
         const saved = await call(signal, 'crm', { action: 'save_lead', revision, requestId: input.requestId,
           title: input.title, company: input.company, person: input.person, contact: input.contact,
+          expectedCents:input.expectedCents, categoryId:input.categoryId, source:input.source, materialIds:input.materialIds,
           notes: input.notes, followUpDate: input.followUpDate });
         if (saved.ok && saved.id) return {};
         break;
@@ -1617,7 +1686,7 @@
 
   async function runRequest(job, action, input) {
     const { signal } = job.controller;
-    const timeout = setTimeout(() => job.controller.abort(), action==='companyDossier'?108000:['billing','enroll'].includes(action) ? 56000 : 28000);
+    const timeout = setTimeout(() => job.controller.abort(), ['companyDossier','leadIntake'].includes(action)?108000:['billing','enroll'].includes(action) ? 56000 : 28000);
     try {
       if (action !== 'cacheIdentity') {
         for (let i = 0; i < 80 && !workspace() && !signal.aborted; i++) {
@@ -1695,7 +1764,9 @@
     if (!uuid.test(id) || requests.has(id) || requests.size >= 12 || !input || typeof input !== 'object' ||
         (!Object.hasOwn(titles, action) && !writes.has(action))) return 0;
     if (input.chunked===true) {
-      if (action!=='contractReview'|| input.action!=='start'||input.confirmed!==true||
+      const documentStart=action==='contractReview'&&input.action==='start';
+      const intakeUpload=action==='leadIntake'&&input.action==='upload';
+      if ((!documentStart&&!intakeUpload)||input.confirmed!==true||
           upload?.id!==id || input.contentLength!==upload.size || input.content!==undefined) {
         if (upload?.id===id) dropParts();
         return 0;
@@ -1704,7 +1775,7 @@
       input={...rest,content:upload.parts.join('')};
       dropParts();
     }
-    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), action==='companyDossier'?120000:['billing','enroll'].includes(action) ? 70000 : 45000) };
+    const job = { controller: new AbortController(), result: '', cleanup: setTimeout(() => cancel(id), ['companyDossier','leadIntake'].includes(action)?120000:['billing','enroll'].includes(action) ? 70000 : 45000) };
     requests.set(id, job);
     runRequest(job, action, input);
     return 1;

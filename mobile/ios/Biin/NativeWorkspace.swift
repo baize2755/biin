@@ -275,7 +275,7 @@ struct InsightResult: Decodable, Sendable {
 
 struct InsightTurn: Identifiable, Sendable {
     let id, query: String
-    let result: InsightResult
+    var result: InsightResult
     let amountPreference: String?
     var hidden: Bool { amountPreference.map { UserDefaults.standard.bool(forKey: $0) } ?? true }
     var plain = false
@@ -340,6 +340,8 @@ struct WorkspaceReply: Decodable {
     var pitch: PitchResult?
     var pitchMembers: [PitchResult.Member]?
     var lead: SalesLead?
+    var canIntake: Bool?
+    var intake: LeadRecognition?
     var clients, team, categories: [SalesLead.Option]?
     var canMaintain: Bool?
     var opportunityId: String?
@@ -758,9 +760,9 @@ enum GuideTopic: String, CaseIterable {
         case .eventForm:
             ("个人日程", "占用档期的事项可能和现有安排冲突。", "填写标题和日期。同一天的事项可指定起止时间，结束时间须晚于开始时间。")
         case .leads:
-            ("销售线索", "同一客户的多个需求可以分别跟进。先按公司或联系人查重。", "点右上角加号记录需求，补充客户与下次跟进日期。")
+            ("销售线索", "同一客户可以有多条需求。点卡片看详情，点状态看推进时间线。", "从记线索或记录跟进添加客户材料。可从系统分享选柏应，在本机暂存后回到这里导入。")
         case .leadForm:
-            ("新增线索", "先记清客户要做什么。联系方式仅填写获准保存的信息。", "用一句话概括需求。公司和联系人可选填，需要提醒时再设置跟进日期。")
+            ("线索与跟进", "手工记录，或添加截图、拍照、Word、PDF 和聊天文字。文件仅在你确认后上传到内部云盘。", "工作室内提取不调用豆包。授权识别后核对联系人、金额和跟进日期，可逐项采用。相似线索点追加跟进，否则继续新建，保存后才生效。")
         case .entries:
             ("流水", "核对核算月份和业务日期，避免将同笔交易重复登记。", "搜索业务单号或往来方，点开记录核对凭证与项目。有记账权限时点右下角加号录入。")
         case .contacts:
@@ -946,13 +948,44 @@ struct PitchAllocation {
     }
 }
 
+struct LeadRecognition: Decodable {
+    struct Draft: Decodable {
+        let title, company, person, contact, notes, source, categoryId: String?
+        let expectedCents: Int?
+    }
+    struct Follow: Decodable {
+        let note, next, followUpDate, phase: String?
+    }
+    struct Match: Decodable, Identifiable {
+        let id, type, title, reason, company: String
+        let phase, next, followUpDate: String?
+    }
+    struct Advice: Decodable {
+        let reply: String?
+        let nextSteps, execution: [String]?
+    }
+    let intakeVersion, revision: Int?
+    let aiReady: Bool?
+    let source: String?
+    let warnings: [String]?
+    let draft: Draft?
+    let follow: Follow?
+    let file: SalesLead.Material?
+    let matches: [Match]?
+    let guide: Advice?
+}
+
 struct SalesLead: Decodable, Identifiable {
     struct Entry: Decodable, Identifiable {
         let id: String
         let phase, next, date, actorName, note, followUpDate, createdAt, summary, stamp, title: String?
+        var materials: [Material]?
+        var company, person, contact: String?
     }
     struct Material: Decodable, Identifiable {
         let id, name: String
+        let mime: String?
+        let size: Int?
     }
     struct Option: Decodable, Identifiable {
         let id, name: String

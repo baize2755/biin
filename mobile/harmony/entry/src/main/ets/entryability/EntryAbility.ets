@@ -2,6 +2,7 @@ import { UIAbility, Want, AbilityConstant, Configuration, ConfigurationConstant 
 import { window } from '@kit.ArkUI';
 import { webview } from '@kit.ArkWeb';
 import { appController } from '../services/AppController';
+import { leadInbox } from '../services/LeadShare';
 import { WindowInsets } from '../services/WindowInsets';
 
 export default class EntryAbility extends UIAbility {
@@ -21,9 +22,11 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate('dataEpoch', 0); AppStorage.setOrCreate('reducedMotion', false);
     AppStorage.setOrCreate('safeTop', 0); AppStorage.setOrCreate('safeBottom', 0);
     AppStorage.setOrCreate('safeLeft', 0); AppStorage.setOrCreate('safeRight', 0);
+    leadInbox.receive(want);
     AppStorage.setOrCreate('quickEntryPending', want.parameters?.action === 'quickEntry');
   }
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    leadInbox.receive(want);
     if (want.parameters?.action === 'quickEntry') AppStorage.setOrCreate('quickEntryPending', true);
   }
   onWindowStageCreate(stage: window.WindowStage): void {

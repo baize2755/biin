@@ -184,7 +184,9 @@ UI 路径 /ledger/；`cloud/server.mjs` 进入后剥去 /ledger 前缀，故下�
 | /ledger/api/data | GET/POST；读账套、按 revision 与 ops 更新；非财务权限采用限权投影 | desktop/data-route.mjs, cloud/server.mjs, cloud/agency-authority.mjs |
 | /ledger/api/accounts | 成员账号、权限与操作 | cloud/agency-accounts.mjs |
 | /ledger/api/crm、/ledger/api/crm/operations、/ledger/api/crm/portal | CRM、业务操作、合作门户；按动作权限 | cloud/agency-crm.mjs, agency-operations.mjs, agency-supplier-portal.mjs |
-| /ledger/api/leads/status、/ledger/api/leads/recognize | GET 识别状态、POST 材料和文本识别；保留工作室资料权限 | cloud/lead-intake.mjs |
+| /ledger/api/leads/status、/ledger/api/leads/recognize | GET 返回 aiReady、intakeVersion。POST multipart 提交重复 id、text 及单个 allowAI，版本 2 增加 follow、matches 和 revision。仅按可见 CRM 匹配，不自动写入 | cloud/lead-intake.mjs |
+| /ledger/api/leads/read-text | POST multipart 单份内部文档 id，按材料权限返回 text、truncated，不调用模型 | cloud/lead-intake.mjs |
+| /ledger/api/mobile/insights | 同源 JSON POST，action 取 settings/configure/ask/read/stop/forget/resume。按会话和权限复检，ask/read 返回 used、analysisState，卡片允许为空，shared 仅指获准分析的指标 | cloud/insights.mjs |
 | /ledger/api/projects/overview、/ledger/api/projects/command | GET 概览、POST 项目动作 | cloud/project-service.mjs |
 | /ledger/api/projects/position | GET；项目经营口径与增项合同金额分解，保留现有财务读权限 | cloud/server.mjs, lib/business-view.mjs, lib/project-addons.mjs |
 | /ledger/api/projects/jobs、/ledger/api/projects/recognize | GET/POST 任务、POST 识别 | cloud/project-jobs.mjs, project-recognition.mjs |

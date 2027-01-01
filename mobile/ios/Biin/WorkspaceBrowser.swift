@@ -133,7 +133,8 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
         do {
             // Pass values as WebKit arguments, never splice form text into JavaScript.
             var input = payload
-            if action == "contractReview", payload["action"] as? String == "start",
+            if (action == "contractReview" && payload["action"] as? String == "start") ||
+                (action == "leadIntake" && payload["action"] as? String == "upload"),
                let content = input.removeValue(forKey: "content") as? String {
                 let size = content.utf8.count
                 guard size > 0, size <= 16_777_216 else { throw unavailable }
@@ -162,7 +163,7 @@ final class WorkspaceBrowser: NSObject, ObservableObject, WKNavigationDelegate, 
             guard (accepted as? NSNumber)?.intValue == 1 else {
                 throw WorkspaceLoadError(message: "工作台尚未就绪，请稍后刷新或打开完整工作台。")
             }
-            let deadline = ContinuousClock.now + .seconds(action == "companyDossier" ? 115 : ["enroll", "billing"].contains(action) ? 65 : 35)
+            let deadline = ContinuousClock.now + .seconds(["leadIntake", "companyDossier"].contains(action) ? 115 : ["enroll", "billing"].contains(action) ? 65 : 35)
             while ContinuousClock.now < deadline {
                 try await Task.sleep(for: .milliseconds(action == "cacheIdentity" ? 50 : 120))
                 try checkSession()

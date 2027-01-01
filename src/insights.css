@@ -21,6 +21,7 @@ dialog.biin-star-panel.is-panel[open]{animation:is-enter .22s ease-out both}
 .is-panel .is-tools{font-size:13px;color:#405385;padding:4px 0 8px;border-bottom:1px solid #dde5f3}
 .is-panel .is-tools button{padding:4px 7px;flex:none}
 .is-panel .is-tools button.is-context {flex:0 1 auto;margin-right:auto;background:#fff9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;justify-content:flex-start;max-width:58%}
+.is-tools .is-context span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .is-tools .is-context svg{flex:none}
 .is-panel .is-tools button:disabled.is-context{opacity:1}
 .is-panel .is-tools button:last-child{margin-left:auto}
@@ -39,7 +40,15 @@ dialog.biin-star-panel.is-panel[open]{animation:is-enter .22s ease-out both}
 .is-panel .is-guide p,.is-panel .is-scroll article p,.is-policy p,.is-panel .is-policy p{font-size:14px;line-height:1.7;color:#435976;margin:4px 0;white-space:pre-line}
 .is-panel .is-scroll small,.is-policy small{display:block;color:#627698;font-size:12px;line-height:1.65;white-space:normal}
 .is-panel .is-scroll article{position:relative;padding:12px 0}
-.is-panel .is-scroll article strong{display:block;font-size:17px;margin:6px 0 10px;line-height:1.6}
+.is-panel .is-scroll article .is-narrative{color:#1a2e53;font-size:16px;margin:7px 0 12px;line-height:1.7;font-weight:540}
+.is-panel .is-scroll article .is-origin{margin:2px 0 8px;color:#435d99}
+.is-panel .is-tools,.is-panel .is-chat>form{flex:none}
+.is-panel .is-chat form textarea{background:none;flex:1;font:inherit;font-size:16px;line-height:24px;padding:10px 0;box-sizing:border-box;min-width:0;min-height:44px;max-height:116px;resize:none;border:none;box-shadow:none;outline:none;color:#192b51}
+.is-panel .is-welcome .is-intro{justify-items:start;padding:16px 4px 18px}
+.is-panel .is-welcome .is-intro .is-orb{width:34px}
+.is-panel .is-welcome button{display:flex;justify-content:space-between;width:100%;text-align:left;margin:7px 0;background:#f3f6ff;color:#304994;padding:12px 14px;font-size:14px;border:1px solid #e1e7ff;border-radius:16px}
+.is-panel .is-welcome button svg{flex:none}
+.is-panel .is-welcome small{margin:17px 4px}
 .is-panel .is-q{color:white;background:linear-gradient(135deg,#3955b0,#5356c1);padding:11px 15px;max-width:88%;width:fit-content;margin:0 0 14px auto;border-radius:19px 19px 4px 19px;line-height:1.5;font-size:15px}
 .is-panel .is-scroll article .is-thinking,.is-advice>b{display:flex;gap:11px;align-items:center;color:#364c98;font-weight:650;font-size:14px;margin:10px 0}
 .is-advice{background:#f1f3ff;border-radius:15px;padding:5px 14px 10px;margin:10px 0}
@@ -72,12 +81,23 @@ dialog.biin-star-panel.is-panel[open]{animation:is-enter .22s ease-out both}
 .is-policy .is-modules label:has(:disabled){color:#73819d}
 .is-policy .is-save{margin:10px 0;font-weight:600}
 @media(max-width:640px){
- dialog.biin-star-panel.is-panel{margin:auto 6px 6px;width:calc(100vw - 12px);max-width:none;max-height:95dvh}
- .is-panel .biin-star-inner{height:min(90dvh,780px);padding:10px 13px max(12px,env(safe-area-inset-bottom))}
+ dialog.biin-star-panel.is-panel{margin:auto 6px calc(6px + var(--is-bottom,0px));width:calc(100vw - 12px);max-width:none;max-height:var(--is-height,95dvh)}
+ .is-panel .biin-star-inner{height:min(90dvh,780px,var(--is-height,95dvh));padding:10px 13px max(12px,env(safe-area-inset-bottom))}
+ .is-panel .biin-star-inner>header button,.is-panel .is-chat button.is-send{width:44px;min-height:44px}
+ .is-panel .is-chat .is-tools button{min-width:44px}
+ .is-panel .is-chat form{align-items:flex-end}
+ .is-panel .is-scroll .is-advice p,.is-panel .is-scroll article .is-events p{font-size:15px}
+ .is-panel .is-scroll .is-use summary{display:flex;align-items:center;min-height:44px}
+ .is-panel .is-scroll .is-use summary:before{content:'›';font-size:17px;margin-right:7px}
+ .is-panel .is-scroll .is-use[open] summary:before{transform:rotate(90deg)}
+ .is-panel.is-short .is-suggestions{display:none}
+ .is-panel.is-short .biin-star-inner{padding-block:4px}
+ .is-panel.is-short .is-tools{padding-block:0}
+ .is-panel.is-short .is-chat form textarea{max-height:68px}
  .is-panel .is-tools{padding-bottom:3px}
  .is-intro .is-orb{width:44px}
  .is-panel .is-guide{padding:12px}
- .is-panel .is-chat button{min-height:42px}
+ .is-panel .is-chat button{min-height:44px}
  .is-panel .is-scroll{padding-inline:1px}
 }
 @media(max-height:620px){.is-panel .is-intro{display:none}.is-panel .is-suggestions{margin:4px 0}}

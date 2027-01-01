@@ -148,7 +148,23 @@ function GuidePanel({topic,remote,close,insights}:{topic:string,remote:boolean,c
   const panel=dialog.current!;
   panel.showModal();
   void read();
-  return()=>{request.current?.abort();request.current=null;panel.close()};
+  // A fixed modal follows the layout viewport. Keep the composer above the phone keyboard.
+  const viewport=insights?window.visualViewport:null;
+  function fit(){
+    if(!viewport)return;
+    const visible=Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop);
+    panel.style.setProperty('--is-bottom',Math.ceil(visible)+'px');
+    panel.style.setProperty('--is-height',Math.floor(viewport.height-12)+'px');
+    panel.classList.toggle('is-short',viewport.height<475);
+  }
+  fit();
+  viewport?.addEventListener('resize',fit);
+  viewport?.addEventListener('scroll',fit);
+  return()=>{
+   viewport?.removeEventListener('scroll',fit);
+   viewport?.removeEventListener('resize',fit);
+   request.current?.abort();request.current=null;panel.close()
+  };
  },[]);
  const guide=<>
    <h2 id="biin-star-heading">{title}</h2>

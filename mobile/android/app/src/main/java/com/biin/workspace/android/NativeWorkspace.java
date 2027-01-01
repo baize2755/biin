@@ -100,6 +100,7 @@ final class NativeWorkspace {
 
     private final MainActivity host;
     private final NativeBridge bridge, assistant, weather, identity;
+    private LeadFilePreview leadPreview;
     private final BooleanSupplier trusted;
     private long viewTicket;
     private String scope = "";
@@ -243,6 +244,20 @@ final class NativeWorkspace {
         push(next);
     }
 
+    void previewLeadFile(JSONObject file) {
+        if (suspended || inBrowser || stale || !trusted.getAsBoolean()) return;
+        if (leadPreview != null) leadPreview.close();
+        leadPreview = new LeadFilePreview(host,bridge,file);
+        leadPreview.show();
+    }
+
+    void receiveLeadShare() {
+        if (leadForm != null) { leadForm.refreshInbox(); return; }
+        if (!suspended && !inBrowser && !stale && snapshot != null && editor == null && dialog == null &&
+                (page.route.equals("leads") || page.route.equals("overview"))) render();
+        else host.notice("分享已暂存。打开记线索或记录跟进，点导入。");
+    }
+
     void leadForm(NativeLeadForm form) {
         if (suspended || inBrowser || stale || leadForm != null || !trusted.getAsBoolean()) return;
         leadForm = form;
@@ -331,6 +346,7 @@ final class NativeWorkspace {
     }
 
     private void clearContent() {
+        if (leadPreview != null) { leadPreview.close(); leadPreview=null; }
         if (review != null) review.close();
         review = null;
         if (enrollment != null) enrollment.close();
@@ -610,6 +626,9 @@ final class NativeWorkspace {
             ScrollView view = scroll;
             view.post(() -> view.scrollTo(0, y));
             return;
+        }
+        if (!stale && (overview || page.route.equals("leads")) && snapshot.optBoolean("canIntake") && LeadMedia.pending() != null) {
+            add(panel, action("本机有待导入的分享 · 记线索或跟进", false, () -> edit(null)), 8);
         }
         if (overview) {
             overview(panel);
@@ -1653,6 +1672,13 @@ final class NativeWorkspace {
     private void edit(String route, JSONObject reminder) {
         if (editor != null) return;
         if (stale) { host.notice("请在数据更新后操作。"); return; }
+        if (route.equals("leads")) {
+            if (snapshot == null || !snapshot.optBoolean("canWrite")) return;
+            NativeLeadForm form = new NativeLeadForm(host, this, bridge, "记录线索", "leadForm");
+            form.lead(snapshot, new JSONObject(), "createLead");
+            leadForm(form);
+            return;
+        }
         boolean task = route.equals("scheduleEvent") || route.equals("taskCompletion") || route.equals("saveTask");
         editor = new NativeEditor(host, this, bridge, snapshot.optLong(task ? "taskRevision" : "revision"), page.date);
         if (task) editor.taskContext(page.id, snapshot.optJSONArray("participants"));

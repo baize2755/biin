@@ -10,7 +10,7 @@ import {answerFacts,queryRange} from '../cloud/insight-facts.mjs';
 import {createInsights} from '../cloud/insights.mjs';
 import {calendarRows} from '../lib/calendar.mjs';
 import {taskChange} from '../cloud/calendar.mjs';
-import {demoRecords} from '../lib/ledger.mjs';
+import {demoRecords,calculate} from '../lib/ledger.mjs';
 const owner={id:'user1',source:'local',roles:['admin'],isWorkspaceOwner:true,permissions:['sales.read','sales.write','sales.approve','project.read','accounts.manage','settings.manage','finance.read','finance.write','procurement.approve']};
 const today='2026-12-01';
 async function fixture(t){
@@ -290,4 +290,230 @@ test('投标试算 · 最多可再承诺的金额与合伙人承担分列，不�
  assert.equal(noLocal.cards.length,0);
  assert.match(noLocal.prompts[0],/协作网络/);
  assert.equal(store.revision(),before);
+});
+
+test('移动连续对话 · 排期之后问「我上个月的税怎么样」优先切到税务，同时校验财务权限',async t=>{
+ const {ask,store,put}=await fixture(t);
+ const prior=(await ask('今天有活吗？')).context;
+ assert.equal(prior.topic,'calendar');
+ const unknown=await ask('我上个月的税怎么样？',{prior});
+ assert.equal(unknown.topic,'tax');
+ assert.ok(!unknown.sources.some(s=>s.page==='calendar'));
+ const settings=store.snapshot().records.find(r=>r.kind==='settings');
+ put({...settings,kind:'settings',id:settings?.id||'settings',startDate:'2025-01-01',
+  taxReminders:{vatType:'general',vatCycle:'month',citCycle:'quarter',leadDays:7,pit:true,ad:false,stamp:false,dates:{},done:{}}});
+ const january='2027-01-01';
+ for(const q of ['我上个月的税怎么样？','上个月税怎么样','那上个月的个税呢','上月的税','12月的所得税还有吗？']){
+  const result=await ask(q,{prior,today:january,calendar:()=>assert.fail('should not look up schedules')});
+  assert.equal(result.topic,'tax',q);
+  if(!q.startsWith('12月'))assert.equal(result.period,'2026-12');
+  assert.ok(result.cards.some(x=>x.label==='期限内待核对'));
+  assert.equal(result.sources[0].page,'tax');
+  assert.doesNotMatch(JSON.stringify(result),/本人暂占|本人已确认|工作室其他安排/);
+ }
+ const last=await ask('我上个月的税怎么样？',{prior,today:january});
+ const next=await ask('那本月呢？',{prior:last.context,today:january});
+ assert.equal(next.topic,'tax');assert.equal(next.period,'2027-01');
+ assert.equal((await ask('明天有活吗？',{prior:next.context})).topic,'calendar');
+ assert.equal((await ask('本月含税回款是多少？',{prior})).topic,'money');
+ await assert.rejects(ask('我上个月的税怎么样？',{prior,actor:{...owner,permissions:['project.read']}}),{status:403});
+});
+
+const projectQuestion='你看一下这个项目的回款还有多少没回来？我需要开发票吗？你整体帮我评估一下吧';
+function mockCollections(put,project){
+ put({...project,contract:120000});
+ const c={kind:'contract',role:'乙方',projectId:project.id,status:'履约中',amount:120000,id:'sale2',name:'绝不发送的合同名称',signDate:'2026-11-06'};
+ const cash={kind:'entry',id:'pay2',type:'receive_advance',date:'2026-11-12',projectId:project.id,contractId:c.id,amount:81000};
+ const invoice={kind:'contractEvent',id:'invoice2',eventType:'invoice',status:'有效',contractId:c.id,amount:52000,date:'2026-11-21',number:'ABS123',color:'蓝字'};
+ for(const r of [c,cash,invoice,{...cash,id:'ref',type:'refund_advance',amount:1000},{...cash,id:'future',date:'2028-10-10'},
+    {...invoice,id:'credit',color:'红字',amount:2000},{...invoice,id:'void',status:'作废'},{...invoice,id:'later',date:'2028-01-01'},
+    {...c,id:'buyer2',role:'甲方'},{...c,id:'inactive2',status:'草稿'},{...c,id:'upcoming',signDate:'2028-01-01'}])put(r);
+ return {cash,c,invoice};
+}
+test('同一项目同时问回款与开票，扣退款、红字，排除作废及未来记录，不跳去全公司税历',async t=>{
+ const {ask,project,put}=await fixture(t);
+ const {cash,c}=mockCollections(put,project);
+ const context={page:'project',projectId:project.id};
+ const f=await ask(projectQuestion,{context,prior:(await ask('今天有活吗？')).context});
+ assert.equal(f.topic,'money');
+ assert.equal(f.scope,'P202 · 山海设计');assert.equal(f.analyze,true);
+ assert.deepEqual(f.requiredModules,['money','tax']);
+ assert.equal(f.cards[0].value,'¥40,000.00');
+ assert.equal(f.cards[1].value,'¥70,000.00');
+ assert.equal(f.cards[2].value,'¥80,000.00');
+ assert.match(f.summary,/尚待收款.*开票记录差额.*实际履约/);
+ assert.doesNotMatch(JSON.stringify(f),/申报|印花税|山海之外|绝不发送/);
+ assert.doesNotMatch(JSON.stringify(f.stats),/山海|2026|P202|ABS|合同名称|说明/);
+ assert.equal(f.stats.有效开票净额,5000000);
+ const inv=await ask('那我需要开发票吗？',{prior:f.context});
+ assert.equal(inv.topic,'tax');assert.equal(inv.scope,f.scope);assert.equal(inv.cards[0].value,'¥70,000.00');
+ const next=await ask('这单还有多少没回来？',{prior:inv.context});
+ assert.equal(next.scope,f.scope);assert.equal(next.cards[0].value,'¥40,000.00');
+ const plain=await ask('这个项目整体情况怎么样？',{context});
+ assert.equal(plain.cards.length,0);assert.ok(plain.analyze);assert.match(plain.summary,/主视觉初稿/);
+ assert.equal((await ask('待开票的合同有多少？')).cards[0].value,'¥70,000.00');
+ assert.equal((await ask(projectQuestion)).choices.length>0,true);
+ assert.equal((await ask('P202 要开票吗？')).scope,f.scope);
+ assert.equal((await ask('工作室整体回款呢？',{prior:f.context})).scope,'工作室');
+ put({...cash,contractId:''});
+ const unlinked=await ask(projectQuestion,{context});
+ assert.match(unlinked.notice,/分摊/);assert.match(unlinked.summary,/估算/);
+ put({...c,status:'草稿'});
+ const noContract=await ask(projectQuestion,{context});
+ assert.match(noContract.summary,/没有查到已签/);
+ assert.equal(noContract.cards.some(c=>c.label.includes('开票')),false);
+ for(const permissions of [['project.read'],['finance.read']])
+   await assert.rejects(ask(projectQuestion,{context,actor:{...owner,permissions}}),{status:403});
+ await assert.rejects(ask(projectQuestion,{context:{projectId:'unknown'}}),{status:404});
+});
+test('问答来源 · 纯查询不消耗，评估授权完整才送出一次，返回、断流、空回复和本机结果分开',async t=>{
+ const {store,calendar,project,put}=await fixture(t);
+ mockCollections(put,project);
+ const posted=[];
+ let behavior='ok';
+ const service=createInsights({store,calendar,connection:()=>'binding',status:()=>({configured:true,origin:'hub'}),terms:async()=>({}),
+   explain:async({facts,onChunk})=>{posted.push(facts);
+     if(behavior==='empty')return;
+     await onChunk('先对照回款记录。');
+     if(behavior==='fail')throw Error('not for the user');
+     await onChunk('再复核开票条款。');}});
+ const session=randomUUID();
+ const run=body=>service.handle({actor:owner,session,body,verify:async()=>owner});
+ const enable=async modules=>run({...await run({action:'settings'}),action:'configure',enabled:true,financial:true,modules});
+ const ask=(text,opt={})=>run({action:'ask',id:randomUUID(),text,context:{projectId:project.id},...opt});
+ const read=async r=>{
+   let offset=0,text='',x;
+   do{x=await run({action:'read',id:r.id,offset});text+=x.chunk;offset=x.offset}while(!x.done);
+   return {...x,text};
+ };
+ const question=projectQuestion+'，电话 13912345678，备注绝不发送';
+ await enable(['money','projects']);
+ const denied=await ask(question);
+ assert.equal(denied.analysisState,'local');assert.match(denied.used,/未授权分析税务/);assert.equal(posted.length,0);
+ await enable(['money','projects','tax']);
+ const simple=await ask('这单还剩多少应收？');
+ assert.equal(simple.running,false);assert.equal(posted.length,0);
+ const answer=await ask(question);
+ assert.equal(answer.analysisState,'running');assert.doesNotMatch(answer.used,/已回复/);
+ const result=await read(answer);
+ assert.equal(result.analysisState,'complete');assert.match(result.used,/火山方舟 已回复.*柏应中台/);
+ assert.match(result.text,/回款记录。再复核/);assert.equal(posted.length,1);
+ assert.doesNotMatch(JSON.stringify(posted),/P202|山海|绝不发送|备注|139123|2026|ABS/);
+ assert.equal(posted[0].合同开票差额,7000000);
+ const replay=await ask(question,{id:answer.id});
+ assert.equal(replay.analysisState,'complete');assert.equal(posted.length,1);
+ const general=await ask('项目整体情况怎么样？');
+ assert.ok(general.running);assert.equal((await read(general)).analysisState,'complete');
+ assert.doesNotMatch(JSON.stringify(posted[1]),/回款|收款|账面|开票|项目名|山海|主视觉/);
+ for(const mode of ['fail','empty']){
+   behavior=mode;
+   const r=await ask(question);
+   const part=await read(r);
+   assert.equal(part.analysisState,'failed');assert.match(part.warning,/未完成/);
+   assert.doesNotMatch(JSON.stringify(part),/not for the user|已回复/);
+ }
+ const noAnswer=await ask('你好');
+ assert.deepEqual(noAnswer.cards,[]);
+ assert.equal(noAnswer.analysisState,'local');
+});
+
+test('口语化追问区分客户欠款、销项发票、进项和不确定的发票方向',async t=>{
+ const {ask,put,project}=await fixture(t);
+ mockCollections(put,project);
+ const context={projectId:project.id};
+ for(const q of ['这单还有多少没收？','甲方还欠多少？','目前回款进度呢？','项目还有多少尾款？']){
+   const f=await ask(q,{context});
+   assert.equal(f.cards[0]?.value,'¥40,000.00',q);
+   assert.doesNotMatch(f.summary,/开票/);
+ }
+ for(const q of ['我们开票还差多少？','发票需要开吗？','要不要给客户开专票？']){
+   const f=await ask(q,{context});
+   assert.equal(f.cards[0]?.value,'¥70,000.00',q);
+   assert.equal(f.topic,'tax',q);
+   assert.doesNotMatch(f.summary,/实收|期限/);
+ }
+ const issued=await ask('给客户开了多少票？',{context});
+ assert.equal(issued.cards[0]?.value,'¥50,000.00');
+ assert.match(issued.summary,/有效开票净额为 ¥50,000/);
+ const both=await ask('发票还差多少？还要收款吗？',{context});
+ assert.deepEqual(both.requiredModules,['money','tax']);
+ const unknown=await ask('这个项目发票情况怎么样？',{context});
+ assert.deepEqual(unknown.choices.map(c=>c.label),['给客户开票','向供应商催票']);
+ assert.equal(unknown.choices[0].projectId,project.id);
+ assert.equal(unknown.stats,undefined);
+ assert.match((await ask('供应商给我开发票了吗？',{context})).summary,/供应商/);
+ assert.ok((await ask('所有的项目进度怎么样？',{context})).scope==='工作室');
+});
+test('财税 · 问期限、明确税种和账套测算走不同口径，未知与小规模不套用一般计税',async t=>{
+ const {ask,put,store}=await fixture(t);
+ const settings=store.snapshot().records.find(r=>r.kind==='settings');
+ const q='上个月要交多少增值税？';
+ const unknown=await ask(q);
+ assert.equal(unknown.stats,undefined);
+ const config={...settings,kind:'settings',id:settings?.id||'settings',startDate:'2025-01-01',
+    taxReminders:{vatType:'general',vatCycle:'month',citCycle:'quarter',leadDays:7,pit:true,ad:false,stamp:false,dates:{},done:{}}};
+ put(config);
+ const f=await ask(q);
+ assert.equal(f.stats.增值税测算,calculate(store.snapshot().records,'2026-11').tax.due);
+ assert.match(f.summary,/增值税测算/);
+ assert.match(f.notice,/申报表/);assert.doesNotMatch(f.summary,/企业所得税|应缴金额/);
+ const pit=await ask('本月的个税还有几项申报提醒？');
+ assert.match(pit.summary,/个人所得税/);assert.doesNotMatch(pit.lines.join(''),/增值税/);
+ assert.match((await ask('本月还要缴多少个税？')).summary,/不能根据提醒推算/);
+ put({...config,taxReminders:{...config.taxReminders,vatCycle:'quarter'}});
+ assert.match((await ask(q)).summary,/仅本月计提/);
+ put({...config,taxReminders:{...config.taxReminders,vatType:'small'}});
+ const limited=await ask(q);
+ assert.equal(limited.stats,undefined);assert.match(limited.summary,/不适用/);
+ assert.equal((await ask('明年1月要交多少增值税？')).stats,undefined);
+});
+
+test('追问只延续上次主题和指标，重新读数，改问概况或切到工作室就释放该指标',async t=>{
+ const {ask,put,project}=await fixture(t);
+ const {cash}=mockCollections(put,project);
+ const context={page:'project',projectId:project.id};
+ const f=await ask(projectQuestion,{context});
+ put({...cash,amount:86000});
+ for(const q of ['为什么？','那帮我分析一下吧','那，上个月呢？','再评估一下','那怎么办？']){
+   const next=await ask(q,{prior:f.context,context});
+   assert.equal(next.topic,'money',q);
+   assert.deepEqual(next.requiredModules,['money','tax'],q);
+   assert.equal(next.context.projectId,project.id);
+   assert.equal(next.cards[0].value,'¥35,000.00');
+   if(q.includes('月'))assert.equal(next.period,'截至 2026-11-30');
+   else assert.equal(next.analyze,true,q);
+ }
+ const n=await ask('这个项目整体情况怎么样？',{prior:f.context,context});
+ assert.equal(n.topic,'projects');
+ assert.ok(!n.stats.项目合同额&&!n.stats.合同开票差额);
+ const m=await ask('那工作室整体回款呢？',{prior:f.context,context});
+ assert.equal(m.scope,'工作室');assert.equal(m.context.focus,'received');
+ const i=await ask('这个项目开过多少票？',{context});
+ assert.equal(i.cards[0].value,'¥50,000.00');
+ assert.equal((await ask('那上个月呢？',{prior:i.context})).cards[0].value,'¥50,000.00');
+ const h=await ask('那还要开多少？',{prior:i.context});
+ assert.equal(h.cards[0].value,'¥70,000.00');
+ const pr=await ask('这笔钱还差多少？',{context});
+ assert.equal((await ask('那全工作室呢？',{context,prior:pr.context})).scope,'工作室');
+ await assert.rejects(ask('那为什么？',{prior:f.context,actor:{...owner,permissions:['project.read']}}),{status:403});
+});
+test('追问税种和时间时保留范围，改口问提醒不续用测算，明确换种类不沿用上次税种',async t=>{
+ const {ask,put,store}=await fixture(t);
+ const settings=store.snapshot().records.find(r=>r.kind==='settings');
+ put({...settings,kind:'settings',id:settings?.id||'settings',startDate:'2025-01-01',
+  taxReminders:{vatType:'general',vatCycle:'month',citCycle:'quarter',leadDays:7,pit:true,ad:false,stamp:false,dates:{},done:{}}});
+ const prior=(await ask('本月的增值税要交多少？')).context;
+ const vat=await ask('那上个月呢？',{prior});
+ assert.equal(vat.period,'2026-11');assert.match(vat.summary,/增值税测算/);
+ assert.doesNotMatch(vat.summary,/企业所得税/);
+ const reason=await ask('为什么呢？',{prior:vat.context});
+ assert.equal(reason.period,vat.period);assert.equal(reason.summary,vat.summary);
+ const pit=await ask('这个月有几项个税提醒？',{prior:vat.context});
+ assert.match(pit.summary,/个人所得税/);assert.doesNotMatch(pit.summary,/测算/);
+ const follow=await ask('那上个月呢？',{prior:pit.context});
+ assert.match(follow.summary,/个人所得税/);assert.doesNotMatch(follow.lines.join(''),/增值税/);
+ const general=await ask('我上个月的税怎么样？',{prior:pit.context});
+ assert.match(general.summary,/期限内/);assert.match(general.summary,/增值税测算/);
+ assert.equal(general.stats.增值税测算,calculate(store.snapshot().records,'2026-11').tax.due);
+ assert.ok(general.lines.length<=3);
 });

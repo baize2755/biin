@@ -63,6 +63,8 @@ test('小星星 · 同源、显式生成、项目草稿和窄屏项目操作', {
  const panel=page.locator('dialog.biin-star-panel');
  const tip=async (title,from=star)=>{
   await from.click();
+  await panel.waitFor();
+  if(await panel.locator('textarea[aria-label="问小星星"]').isVisible())await panel.getByRole('button',{name:'这页怎么用'}).click();
   await panel.getByRole('heading',{name:title,exact:true}).waitFor();
   assert.ok(await panel.getByText('注意事项',{exact:true}).isVisible());
  };

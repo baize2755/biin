@@ -1,4 +1,8 @@
 export interface LeadHistory {
+  company?: string;
+  person?: string;
+  contact?: string;
+  materials?: LeadMaterial[];
   phase?: string;
   next?: string;
   createdAt?: string;
@@ -54,7 +58,13 @@ export interface LeadPerson {
   phone: string;
 }
 
+export interface LeadCategory {
+  id: string;
+  name: string;
+}
+
 export interface LeadOverview {
+  categories: LeadCategory[];
   revision: number;
   canWrite: boolean;
   leads: Lead[];
@@ -131,6 +141,7 @@ interface LeadReceived extends Lead {
 }
 
 interface LeadOverviewReply {
+  categories?: LeadCategory[];
   ok?: boolean;
   revision?: number;
   permissions?: string[];
@@ -159,7 +170,42 @@ export interface LeadSuggestionFields {
   expectedCents?: number | null;
 }
 
+export interface LeadFollow {
+  note: string;
+  next: string;
+  phase: string;
+  followUpDate: string;
+}
+
+export interface LeadTouchDetails {
+  requestId: string;
+  company?: string;
+  person?: string;
+  contact?: string;
+  materialIds?: string[];
+}
+
+export interface LeadMatch {
+  id: string;
+  type: string;
+  title: string;
+  company: string;
+  person: string;
+  reason: string;
+  phase?: string;
+}
+
+export interface LeadAdvice {
+  reply?: string;
+  nextSteps?: string[];
+  execution?: string[];
+}
+
 export interface LeadRecognition {
+  guide?: LeadAdvice;
+  intakeVersion?: number;
+  matches?: LeadMatch[];
+  follow?: LeadFollow;
   draft?: LeadSuggestionFields;
   warnings?: string[];
   source?: string;
@@ -198,6 +244,46 @@ export function leadSuggestion(value: LeadSuggestionFields | undefined): LeadSug
     expectedCents: typeof budget === 'number' && Number.isSafeInteger(budget) &&
       budget >= 0 && budget <= 1000000000000 ? budget : null
   };
+}
+
+export function leadFollow(value: LeadFollow | undefined): LeadFollow {
+  const date = stringField(value?.followUpDate);
+  const phase = stringField(value?.phase);
+  const instant = new Date(date + 'T00:00:00Z');
+  return {
+    note: stringField(value?.note).trim().slice(0, 2200),
+    next: stringField(value?.next).trim().slice(0, 120),
+    phase: ['brief', 'proposal', 'submitted', 'waiting', 'paused'].includes(phase) ? phase : '',
+    followUpDate: /^20\d\d-\d\d-\d\d$/.test(date) && Number.isFinite(instant.getTime()) &&
+      instant.toISOString().slice(0, 10) === date ? date : ''
+  };
+}
+
+export function leadChoices(data: LeadRecognition, rows: Lead[], clients: LeadClient[]): LeadMatch[] {
+  const result: LeadMatch[] = [];
+  if (data.intakeVersion !== 2 || !Array.isArray(data.matches)) return result;
+  for (const match of data.matches) {
+    if (!match || result.length >= 5 || !stringField(match.id) ||
+      result.some((previous: LeadMatch) => previous.id === match.id && previous.type === match.type)) continue;
+    if (match.type === 'lead') {
+      const row = rows.find((entry: Lead) => entry.id === match.id);
+      if (row && row.status === 'open' && row.phase !== 'won' && row.phase !== 'lost') {
+        result.push({ id: row.id, type: 'lead', title: row.title, company: row.company, person: row.person,
+          phase: row.phase, reason: stringField(match.reason).slice(0, 120) });
+      }
+    } else if (match.type === 'client') {
+      const client = clients.find((entry: LeadClient) => entry.id === match.id);
+      if (client) result.push({ id: client.id, type: 'client', title: client.name, company: client.name,
+        person: stringField(match.person).slice(0, 140), reason: stringField(match.reason).slice(0, 120) });
+    }
+  }
+  return result;
+}
+
+export function leadIncomingText(existing: string, addition: string): string {
+  const merged = [existing.trimEnd(), addition.trim()].filter((s: string) => !!s).join('\n');
+  if (merged.length > 16000) throw new Error('聊天文字合计最多 16000 字，请分次添加。');
+  return merged;
 }
 
 function stringField(value: string | undefined): string {
@@ -293,7 +379,9 @@ export function readLeadOverview(body: string): LeadOverview {
     .map((row): LeadClient => ({ id: row.id, name: row.name }));
   const people = reply.people.filter(row => !!row && !!row.id && !!row.clientId && !!row.name)
     .map((row): LeadPerson => ({ id: row.id, clientId: row.clientId, name: row.name, phone: stringField(row.phone) }));
-  return { revision, canWrite: Array.isArray(reply.permissions) && reply.permissions.includes('sales.write'), leads, clients, people };
+  const categories: LeadCategory[] = Array.isArray(reply.categories) ? reply.categories.filter((row: LeadCategory): boolean =>
+    !!row && !!stringField(row.id) && !!stringField(row.name)) : [];
+  return { revision, categories, canWrite: Array.isArray(reply.permissions) && reply.permissions.includes('sales.write'), leads, clients, people };
 }
 
 export function readLeadResult(body: string): LeadResult {
