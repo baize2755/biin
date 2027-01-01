@@ -362,6 +362,9 @@ private struct LeadEditor: View {
                     Text(chosen.company).font(.subheadline).foregroundStyle(.secondary)
                     Button("返回新建线索") {
                         draft = beforeMatch
+                        revision = page.revision
+                        conflict = false
+                        issue = ""
                         self.chosen = nil
                     }.disabled(intake.running)
                 }
@@ -452,7 +455,11 @@ private struct LeadEditor: View {
         beforeMatch = draft
         chosen = match
         revision = rev
-        draft["note"] = recognition.follow?.note ?? draft["notes"]
+        if draft["notes", default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft["note"] = recognition.follow?.note ?? recognition.draft?.notes ?? ""
+        } else {
+            draft["note"] = draft["notes"]
+        }
         draft["phase"] = match.phase ?? "brief"
         draft["next"] = match.next ?? ""
         draft["followUpDate"] = match.followUpDate ?? ""

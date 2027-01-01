@@ -152,8 +152,10 @@ final class LeadIntake: ObservableObject {
     }
 
     func run(_ mode: Action, _ client: NativeClient) {
-        guard ready, hasInput, !running, client.available, text.utf16.count <= 16000,
-              mode != .model || ai else { return }
+        guard !running else { return }
+        guard ready, client.available, mode != .model || ai else { message = "材料服务暂不可用，请重新连接。"; return }
+        guard hasInput, text.utf16.count <= 16000 else { message = "请添加材料，聊天记录最多 16000 字。"; return }
+        let sourceText = text
         resetReview()
         begin("正在准备材料…") { [self] in
             let total = selected.count
@@ -175,8 +177,9 @@ final class LeadIntake: ObservableObject {
             }
             processing = mode == .model ? "豆包正在整理沟通…" : "正在提取可读文字…"
             let result = try await client.request("leadIntake", ["action": "recognize", "materialIds": ids,
-                "text": text, "allowAI": mode == .model, "confirmed": true])
+                "text": sourceText, "allowAI": mode == .model, "confirmed": true])
             try Task.checkCancellation()
+            guard sourceText == text else { message = "文字已变化，请重新识别。"; return }
             guard result.ok, let intake = result.intake, (intake.intakeVersion ?? 0) >= 2 else {
                 throw WorkspaceLoadError(message: result.error.isEmpty ? "识别未完成，请重试或手填。" : result.error)
             }
@@ -225,6 +228,7 @@ struct LeadMaterialPanel: View {
     @State private var files = false
     @State private var camera = false
     @State private var typing = false
+    @FocusState private var editingChat: Bool
     @State private var choice: LeadIntake.Action?
     @State private var removeShare: UUID?
 
@@ -269,9 +273,10 @@ struct LeadMaterialPanel: View {
                     }.buttonStyle(.borderless)
                     if typing || !intake.text.isEmpty {
                         TextField("粘贴聊天记录或输入需求", text: Binding(get: { intake.text }, set: {
+                            guard intake.text != $0 else { return }
                             intake.resetReview()
                             intake.text = $0
-                        }), axis: .vertical).lineLimit(3...9).accessibilityIdentifier("lead-material-text")
+                        }), axis: .vertical).lineLimit(3...9).focused($editingChat).accessibilityIdentifier("lead-material-text")
                             .padding(12).background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 14))
                         HStack {
                             Text("\(intake.text.utf16.count) / 16,000").monospacedDigit()
@@ -312,7 +317,13 @@ struct LeadMaterialPanel: View {
                     }.buttonStyle(.borderless)
                 }
                 if intake.running { ProgressView(intake.processing) }
-                else if intake.hasInput { actions }
+                else if intake.review != nil {
+                    HStack {
+                        Label("已提取，请核对下方建议", systemImage: "checkmark.circle").font(.subheadline.weight(.medium))
+                        Spacer()
+                        Button("重新识别") { intake.resetReview() }.buttonStyle(.borderless).frame(minHeight: 44)
+                    }
+                } else if intake.hasInput { actions }
                 if !intake.message.isEmpty { Text(intake.message).font(.footnote).foregroundStyle(.secondary) }
             }
         }
@@ -350,7 +361,7 @@ struct LeadMaterialPanel: View {
         .onChange(of: intake.pending.map(\.id)) { _, _ in NotificationCenter.default.post(name: .leadInboxUpdated, object: nil) }
     }
 
-    private func tile(_ name: String, _ image: String) -> some View {
+    nonisolated private func tile(_ name: String, _ image: String) -> some View {
         VStack(spacing: 7) {
             Image(systemName: image).font(.title3)
             Text(name).font(.footnote.weight(.medium))
@@ -368,6 +379,7 @@ struct LeadMaterialPanel: View {
     private var actions: some View {
         HStack {
             Button {
+                editingChat = false
                 let mode: LeadIntake.Action = intake.ai ? .model : .local
                 if intake.unstored || intake.ai { choice = mode } else { intake.run(mode, client) }
             } label: {
