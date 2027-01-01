@@ -215,7 +215,9 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
     const leads = (admin
       ? db.prepare('SELECT data FROM agency_crm_leads ORDER BY updated_at DESC,id').all()
       : db.prepare('SELECT data FROM agency_crm_leads WHERE created_by=? ORDER BY updated_at DESC,id').all(actor.id))
-      .map(parse).map(({createdBy,materials, ...lead}) => ({...lead, ...(materials?.length&&driveOwner(actor)?{materials}:{}), ...(admin ? {createdBy} : {})}));
+      .map(parse).map(({createdBy,materials,history=[], ...lead}) => ({...lead,
+        history:driveOwner(actor)?history:history.map(({materials:privateFiles,...entry})=>entry),
+        ...(materials?.length&&driveOwner(actor)?{materials}:{}), ...(admin ? {createdBy} : {})}));
     const actualContacts = officialList('contact');
     const contactById = new Map(actualContacts.map(contact => [contact.id, contact]));
     const actualProjects = officialList('project');
@@ -354,8 +356,26 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
       if(!['brief','proposal','submitted','waiting','paused','won','lost'].includes(phase))fail('请选择线索阶段。');
       const step=field(input.next??old.next,'下一步',120)||'';
       const scheduled=phase==='lost'?'':followUpDate;
-      const entry={id:newId('leadnote'),note,date:localDate(),createdAt:at,actorName:displayName(actor),followUpDate:scheduled,phase,next:step};
+      const key=identifier(input.requestId,'保存请求编号');
+      const entryId=key?stableId('leadnote',actor.id+'|'+id+'|'+key):newId('leadnote');
+      if(key&&old.history.some(row=>row.id===entryId))fail('这次跟进已保存，请刷新查看。',409);
+      const entry={id:entryId,note,date:localDate(),createdAt:at,actorName:displayName(actor),followUpDate:scheduled,phase,next:step};
+      if(has(input,'materialIds'))entry.materials=leadMaterials(actor,input,null);
+      for(const [name,label,limit] of [['company','客户名称',160],['person','联系人',140],['contact','联系方式',140]]){
+        const value=field(input[name],label,limit);
+        if(value)entry[name]=value;
+      }
       next={...old,phase,next:step,history:[entry,...old.history],followUpDate:scheduled,updatedAt:at};
+      // A different contact belongs to this conversation. Never pair a new
+      // phone with the old person's name, or silently reassign a company.
+      const compatible=(!entry.company||!old.company||entry.company===old.company)
+        &&(!entry.person||!old.person||entry.person===old.person)
+        &&(!entry.contact||!old.contact||entry.contact===old.contact);
+      if(compatible){
+        if(!old.company&&entry.company)next.company=entry.company;
+        if(!old.person&&entry.person&&(!old.contact||entry.contact===old.contact))next.person=entry.person;
+        if(!old.contact&&entry.contact&&(!old.person||entry.person===old.person))next.contact=entry.contact;
+      }
     } else {
       const data={...old,...input};
       const source=field(data.source,'来源',50)||'其他';
@@ -425,7 +445,7 @@ export function createAgencyCRM({ store, saveOps, drive, now = Date.now, onProje
       if(newPerson)db.prepare('INSERT INTO agency_crm_people(id,client_id,data,updated_at) VALUES (?,?,?,?)')
         .run(person.id,client.id,JSON.stringify(person),at);
       saveOpportunityRow(opp);
-      for(const row of lead.history) {
+      for(const {materials:privateFiles,...row} of lead.history) {
         const activity={...row,kind:'other',opportunityId:id};
         db.prepare('INSERT INTO agency_crm_activities(id,opportunity_id,created_at,data) VALUES(?,?,?,?)')
           .run(activity.id,id,activity.createdAt,JSON.stringify(activity));

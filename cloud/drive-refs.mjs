@@ -131,6 +131,8 @@ export function driveReferences({db,ids,now,extra}){
   const lead=parse(row.data);
   for(const f of rows(lead.materials))add(f?.id,{kind:'lead',id:row.id,title:join(lead.company,lead.title)||'线索 '+short(row.id),
    detail:join('商务线索附件',lead.status==='converted'?'已转商机':lead.status==='archived'?'已归档':'')});
+  for(const entry of rows(lead.history))for(const f of rows(entry.materials))add(f?.id,{
+   kind:'lead',id:row.id,title:join(lead.company,lead.title)||'线索 '+short(row.id),detail:join('线索跟进附件',entry.date)});
  }
  if(has('ledger_records'))for(const row of db.prepare("SELECT id,data FROM ledger_records WHERE owner=? AND kind='contract'").iterate(OWNER)){
   const c=parse(row.data);contracts.set(row.id,{name:join(c.code,c.name||c.title),project:projects.get(c.projectId)});
