@@ -1065,6 +1065,44 @@ public class WorkspaceUITest {
         assertEquals("insight",web.previousAction);
     }
 
+    @Test public void projectInsightsKeepScopeAndUseHighlightsOnlyWhenAvailable() throws Exception {
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("页面帮助");
+        var chat = dialog();
+        String story = "项目正在制作，主视觉拍摄按计划推进。下一步和客户确认剪辑初版。";
+        web.syntheticAnswer = new JSONObject().put("topic", "projects").put("scope", PROJECT)
+                .put("period","2026-12").put("used","工作台核对 · 未调用外部模型")
+                .put("cards",new org.json.JSONArray()).put("summary", story);
+        Screen.clickInDialog(chat,"这个项目整体情况怎么样？"); idle();
+        assertEquals("mock-p1",web.payload.getJSONObject("context").getString("projectId"));
+        assertFalse(web.payload.has("analyze"));
+        assertTrue(Screen.inDialog(chat,story));
+        assertFalse(Screen.inDialog(chat,"查看原文"));
+        screen.capture("insight-project",false,chat);
+        String previous=web.payload.getString("id");
+        web.syntheticAnswer = new JSONObject().put("topic","money").put("scope",PROJECT)
+                .put("period","截至 2026-12-31").put("used","工作台核对 · 火山方舟 已回复（模拟）")
+                .put("summary","按已签合同核对，部分回款尚未到账。开票前请核对合同条款和交付记录。")
+                .put("analysis","建议先核对下一笔回款的约定日期，确认已开票记录是否完整。")
+                .put("cards",new org.json.JSONArray()
+                        .put(new JSONObject().put("kind","amount").put("label","已签合同待收").put("value","¥40,000.00").put("detail","按合同分别核对，已扣退款"))
+                        .put(new JSONObject().put("kind","amount").put("label","合同开票差额").put("value","¥70,000.00").put("detail","合同金额减有效发票净额")))
+                .put("lines",new org.json.JSONArray().put("有效开票净额 ¥50,000.00。"));
+        title(chat).setText("回款还差多少，需要开票吗？帮我评估一下");
+        Screen.clickInDialog(chat,"发送");idle();
+        assertEquals(previous,web.payload.getString("previous"));
+        assertEquals("mock-p1",web.payload.getJSONObject("context").getString("projectId"));
+        assertTrue(Screen.inDialog(chat,"已签合同待收"));
+        assertTrue(Screen.inDialog(chat,"¥70,000.00"));
+        assertTrue(Screen.inDialog(chat,"工作台核对 · 火山方舟 已回复（模拟）"));
+        screen.capture("insight-payment",false,chat);
+        Screen.clickInDialog(chat,"查看原文");
+        assertTrue(Screen.inDialog(chat,"有效开票净额 ¥50,000.00。"));
+        assertFalse(Screen.inDialog(chat,"已签合同待收"));
+        assertTrue(web.writes.isEmpty());
+    }
+
     @Test public void insightStartsOnRequestAndDoesNotIncludeDraft() throws Exception {
         screen.click("记线索");
         var form = dialog();

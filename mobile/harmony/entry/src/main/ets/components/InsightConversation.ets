@@ -460,6 +460,9 @@ export struct InsightConversation {
         this.bubble(turn.query)
         Text([text(turn.result, 'scope'), text(turn.result, 'period')].filter((s: string): boolean => !!s).join(' · '))
           .fontSize(13).fontColor($r('app.color.text_secondary')).width('100%')
+        if (turn.used) {
+          Text(turn.used).fontSize(13).lineHeight(20).width('100%').fontColor($r('app.color.text_secondary'))
+        }
         Text(text(turn.result, 'summary')).fontSize(16).lineHeight(25).width('100%')
           .fontColor($r('app.color.text_primary')).copyOption(CopyOptions.LocalDevice)
         if (turn.showCards()) {
@@ -495,9 +498,6 @@ export struct InsightConversation {
         }
         if (turn.warning) {
           Text(turn.warning).fontSize(14).width('100%').fontColor($r('app.color.warning_text'))
-        }
-        if (turn.used) {
-          Text(turn.used).fontSize(13).lineHeight(20).width('100%').fontColor($r('app.color.text_secondary'))
         }
         if (turn.result['shared']) {
           this.smallAction(turn.expanded ? '收起分析依据' : '查看分析依据', (): void => {

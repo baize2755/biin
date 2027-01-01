@@ -25,11 +25,11 @@ function highlights({cards=[],topic,stats,summary,lines}){
   if(topic==='projects'&&(!stats?.项目数||!stats?.未完成节点&&!stats?.已完成节点))return [];
   if(topic==='calendar'&&!stats?.本人确认&&!stats?.本人暂占&&!stats?.工作室其他安排&&!stats?.提醒或已完成)return [];
   if(topic==='leads'&&!lines.length&&/未找到|没有|样本不足/.test(summary))return [];
-  const meaningful=c=>c.kind==='date'?!['未排期','待核对',''].includes(c.value):
-    !/^(?:¥\s*)?0(?:\.00)?\s*(?:项|笔|份|个|次|条|天|%)?$/.test(c.value);
+  const meaningful=c=>!['未排期','待核对',''].includes(c.value)&&
+    !/^(?:¥\s*)?0(?:\.0+)?\s*(?:项|笔|份|个|次|条|天|%)?$/.test(c.value);
   if(!cards.some(meaningful))return [];
   return cards.filter((c,i)=>meaningful(c)||i===0&&c.kind==='amount'||
-    c.kind==='count'&&c.detail&&/[1-9]/.test(c.detail)).slice(0,4);
+    c.kind==='count'&&c.detail&&/(?:已登记|另有)\s*[1-9]\d*\s*项/.test(c.detail)).slice(0,4);
 }
 const invalid=()=>fail('账号或授权已变化，请重新提问。',403);
 const idOf=value=>{

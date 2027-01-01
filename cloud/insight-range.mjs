@@ -65,7 +65,7 @@ export function dateMentioned(q){
 // A short period on its own keeps the preceding subject and metric. An
 // explicit new subject, e.g. “本月工作室回款”, must not inherit a project.
 export function onlyPeriod(q){
- const s=normal(q).replace(/^(?:看看|查下|看下|换成|换到|换个|改成)/,'').replace(/[吗呢吧了的呀?。！!]*$/,'');
+ const s=normal(q).replace(/^(?:那(?:么)?|然后)[,、]?/,'').replace(/^(?:看看|查下|看下|换成|换到|换个|改成)/,'').replace(/[吗呢吧了的呀?。！!]*$/,'');
  return dateMentioned(s)&&/^(?:\d|[一二三四五六七日天周末这上本全个下当年月号季第度份前后今明昨去大来至到近最接未来〇零.~—–/-]|星期|礼拜|现在)+$/.test(s);
 }
 export function queryRange(q,today,prior,topic){

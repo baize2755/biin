@@ -266,6 +266,24 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  assert.match(await article.locator('.is-origin').innerText(),/未授权分析/);
  assert.doesNotMatch(await article.innerText(),/申报日程|期限内/);
  await checkComposer();await shot('chat-collection');
+ // Same question with explicit private analysis enabled. Only this fixture's
+ // loopback model sees the aggregate. Clearing previous turns must release scope.
+ await b('经营问答设置',star).click();
+ await star.getByLabel('允许分析金额和财税状态').check();
+ await b('保存问答设置',star).click();
+ await star.getByText(/已保存。只有需要分析时/).waitFor();
+ await b('返回对话',star).click();
+ await page.setViewportSize({width:412,height:880});
+ await ask('你看一下「山海之间」的回款还有多少没回来？我需要开发票吗？你整体帮我评估一下吧',/开票差额/);
+ await article.locator('.is-origin').filter({hasText:'已回复'}).waitFor({timeout:5000});
+ assert.match(await article.locator('.is-advice').innerText(),/先把回款和合同逐项对应。.*没有找到已签合同/);
+ assert.match(await article.locator('.is-board').innerText(),/72,000.00/);
+ await checkComposer(880);await shot('chat-approved');
+ await ask('为什么呢？',/开票差额/);
+ await article.locator('.is-origin').filter({hasText:'已回复'}).waitFor({timeout:5000});
+ assert.match(await article.innerText(),/72,000.00/);
+ assert.doesNotMatch(await article.innerText(),/税务提醒|项目进度|未授权/);
+ await checkComposer(880);
  await page.setViewportSize({width:320,height:740});
  await field.fill('还能看看\n下周的安排吗？');
  await checkComposer();

@@ -13,9 +13,13 @@ globalThis.fetch=async(url,options)=>{
   if(/机密|杭州|山野|青岚|为什么|原问题|今天|客户名称/.test(text))throw Error('Expected numeric summary only');
   const event=(s,finish_reason=null)=>new TextEncoder().encode('data: '+JSON.stringify({choices:[{index:0,delta:{content:s},finish_reason}]})+'\n\n');
   return new Response(new ReadableStream({async start(out){
-   const project=text.includes('项目进度');
-   out.enqueue(event(project?'目前仍有未完成的节点。':'先核对到期安排。'));await sleep(450);
-   out.enqueue(event(project?'可以先跟负责人确认下一步交付。':'可在日历中调整优先顺序。','stop'));out.close();
+   const project=text.includes('项目进度'), combined=text.includes('回款与销售开票');
+   if(combined){
+     const facts=JSON.parse(text);
+     if(facts.项目未收差额!==7200000||facts.已签销售合同数!==0||/山海之间|你看一下|客户名|整体帮我|P001|公司/.test(text))throw Error('Expected anonymous, scoped numbers');
+   }
+   out.enqueue(event(combined?'先把回款和合同逐项对应。':project?'目前仍有未完成的节点。':'先核对到期安排。'));await sleep(450);
+   out.enqueue(event(combined?'目前没有找到已签合同，需要补齐依据。':project?'可以先跟负责人确认下一步交付。':'可在日历中调整优先顺序。','stop'));out.close();
   }}),{headers:{'Content-Type':'text/event-stream'}});
  }
  let answer;

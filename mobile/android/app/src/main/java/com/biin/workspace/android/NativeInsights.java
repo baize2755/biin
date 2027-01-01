@@ -503,12 +503,12 @@ final class NativeInsights {
             }
             bubble(t.query);
             add(transcript,host.text(r.optString("scope")+"  "+r.optString("period"),13,host.muted,false),3);
+            if(!t.used.isEmpty())add(transcript,host.text(t.used,13,host.muted,false),2);
             facts(t);
             if(privateAnswer)add(transcript,button("隐藏这条金额",()->{t.reveal=false;showHistory();}),6);
             if(!r.optString("notice").isEmpty())add(transcript,host.text(r.optString("notice"),13,host.muted,false),5);
-            if(!t.notes.isEmpty())add(transcript,host.text("智能分析 · 供参考\n"+t.notes,15,host.accent,false),10);
+            if(!t.notes.isEmpty())add(transcript,host.text((t.warning.isEmpty()?"智能分析 · 供参考\n":"方舟片段 · 分析未完成\n")+t.notes,15,host.accent,false),10);
             if(!t.warning.isEmpty())add(transcript,host.text(t.warning,13,host.errorTone,false),6);
-            if(!t.used.isEmpty())add(transcript,host.text(t.used,12,host.muted,false),8);
             if(r.has("shared")){
                 add(transcript,quiet(button(t.explain?"收起分析依据":"查看分析依据",()->{t.explain=!t.explain;showHistory();})),2);
                 if(t.explain)add(transcript,host.text(String.join("\n",strings(r.optJSONArray("shared"))),13,host.muted,false),4);

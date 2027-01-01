@@ -25,6 +25,7 @@ final class SyntheticWebView extends WebView {
     final List<String> mutations = new ArrayList<>();
     final List<JSONObject> writes = new ArrayList<>();
     String action, previousAction;
+    JSONObject syntheticAnswer;
     JSONObject payload;
     String holdNext;
     boolean draft;
@@ -124,7 +125,9 @@ final class SyntheticWebView extends WebView {
         else if (key.equals("insight")) {
             String op = payload.getString("action");
             JSONObject value = new JSONObject();
-            if (op.equals("ask")) {
+            if (op.equals("ask") && syntheticAnswer != null) {
+                value=new JSONObject(syntheticAnswer.toString()).put("id", payload.getString("id"));
+            } else if (op.equals("ask")) {
                 value.put("id", payload.getString("id")).put("topic", "calendar")
                         .put("summary", "已核对两项安排").put("running", true)
                         .put("scope","工作室").put("period","1月2日").put("used","工作台核对 · 正在请求火山方舟")

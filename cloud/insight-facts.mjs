@@ -28,7 +28,11 @@ const salesInvoice=q=>!/进项|供应商|收票|收到.{0,5}发票|催票|催收
   /开(?:具|出|过|了|完|齐|给客户)?(?:多少|几张|多大金额|多少金额|多少的|增值税|电子|增值税专用)?(?:发票|票|专票|普票)|销项|发票.*(?:开|出|差额|还差|还剩)|给客户.*票|(?:税票|专票|普票).{0,6}开/.test(q);
 const collectionGap=q=>/没回来|未收|没收|待收|尾款|还差|未回|没回|没到[帐账]|未到账|剩多少款|还[有剩]多少.*款|收齐|回款.*(?:差|剩|还|情况|怎样|怎么样|到哪|进度)|合同.*(?:还欠|欠款|应收)|(?:还[有剩]|尚有).*应收|(?:客户|甲方).{0,6}(?:欠|未付|没付)/.test(q);
 const projectReference=q=>/这单|这笔|这个项目|本项目|当前项目|该项目|这家项目|这份项目|这次项目/.test(q);
-const followUp=q=>/^(那|再|然后|为什么|分析|建议|还有)|呢[?。]?$/.test(q)||onlyPeriod(q);
+// A continuation never comes from a user-supplied scope or a model. These
+// phrases reuse the server's previous subject, then run a fresh authorized read.
+const again=q=>/^(?:(?:那么?|然后|再|接着|请|你|帮我|能不能|给我|继续|进一步|具体|详细|所以|这|是|一下)[,、]?){0,9}(?:为什么|为什么会这样|什么原因|分析|评估|建议|怎么办|怎么做|要注意什么|有什么风险|有什么建议|解释|解读|怎么回事)(?:一下|下|看看|呢|吗|吧|啊|呀|的|原因|[?!.。])*$/u.test(q);
+const sameMeasure=q=>onlyPeriod(q)||again(q);
+const followUp=q=>/^(那|再|然后|为什么|分析|建议|还有)|呢[?。]?$/.test(q)||sameMeasure(q);
 const asksForService=q=>/服务费|服务款|我方酬劳|我的酬劳/.test(q);
 const asksForPayment=q=>/垫付|垫了|先付|先出|已付|实际付/.test(q);
 const asksForTotal=q=>/总投入|总成本|一共|已花|总共|合计|总计|花了多少|投了多少|投入多少|总支出/.test(q);
@@ -43,6 +47,8 @@ const asksTax=q=>/税务|申报|催票|催哪些票|缺票|催收发票|补票|�
   ||/税/.test(q.replace(/(?:含税|不含税|税[前后]|价税合计)/g,''));
 function scopeOf(q,prior,context){
   const {page,pitch,leadId}=context;
+  if(prior?.topic&&sameMeasure(q))return prior.topic;
+  if(prior?.projectId&&['unbilled','collectionInvoice'].includes(prior.focus)&&/^那?(?:还|再|总共)?(?:要|需要|可以|能)?开多少(?:钱|金额|的)?[呢吗?。]*$/.test(q))return 'tax';
   if(salesInvoice(q))return /收款|回款|未收|待收|实收|应收|收回|没收|未回|没回|尾款|已收|收齐|欠款|还欠|未到账|到账|客户.*欠/.test(q)?'money':'tax';
   if(asksTax(q))return 'tax';
   if(retrospective(q)||leadCosts(q))return 'pitch';
@@ -121,8 +127,9 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  if(!q||q.length>600)fail('请用 600 字以内描述想了解的情况。');
  if(!actor?.id||actor.source!=='local')restricted();
  const topic=scopeOf(q,prior,context);
- const range=queryRange(q,today,prior,topic);
- const result={topic,cards:[],scope:'工作室',summary:'',lines:[],notice:'',sources:[],prompts:[],choices:[],analyze:wantsAnalysis(q),
+ const keepMeasure=prior?.topic===topic&&sameMeasure(q);
+ const range=keepMeasure&&again(q)&&prior?.from?{from:prior.from,to:prior.to,period:prior.period}:queryRange(q,today,prior,topic);
+ const result={topic,cards:[],scope:'工作室',summary:'',lines:[],notice:'',sources:[],prompts:[],choices:[],analyze:wantsAnalysis(q)||again(q),
    context:{topic},asOf:new Date().toISOString()};
  if(!topic||/请?帮我(发送|付款|发出|邀请|删除|提交|转账|代付|入账|修改)|替我(申报|支付|开票)/.test(q)){
    return {...result,summary:'我可以核对经营记录，不会替你改动账目或发出邀请。',prompts:['明天我有活吗？','项目进度怎么样？','本月回款多少？','这周要跟进哪些线索？']};
@@ -240,7 +247,9 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  }
  if(['tax','money'].includes(topic)&&(!has(actor,'finance.read')||scopedStaff(actor)))restricted();
  // Resolve project references before selecting a studio-wide tax report.
- const billing=salesInvoice(q)||topic==='tax'&&prior?.focus==='unbilled'&&followUp(q)&&!asksTax(q);
+ const billing=salesInvoice(q)||topic==='tax'&&(
+   prior?.focus==='unbilled'&&followUp(q)&&!asksTax(q)||
+   prior?.focus==='collectionInvoice'&&prior?.projectId&&q.includes('开多少')&&!asksTax(q));
  if(billing&&topic==='tax'){
    const scoped=context.projectId||prior?.projectId||/项目|这单|这笔|「|《|“|p\d+/i.test(q);
    if(scoped&&!has(actor,'project.read'))restricted();
@@ -250,7 +259,8 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
    if(selected){
      result.context.projectId=selected.id;
      result.scope=projectName(selected);
-     return projectCollection({store,result,selected,asOf:to<today?to:today,invoice:true,collection:false,issued:/已开|开了|开过|开出|开具了|开完|开齐/.test(q)});
+     result.context.issued=/已开|开了|开过|开出|开具了|开完|开齐/.test(q)||keepMeasure&&!!prior.issued;
+     return projectCollection({store,result,selected,asOf:to<today?to:today,invoice:true,collection:false,issued:result.context.issued});
    }
    if(!/多少|哪些|几份|全部|所有|全工作室|公司|工作室|待开票|未开票/.test(q))
      return {...result,summary:'需要先核对哪一份合同？请打开项目详情，或告诉我项目编号。',sources:[link('contracts','合同中心')]};
@@ -279,7 +289,8 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
       return expenseProof({result,evidence,range,focus,q,today});
     if(profile.vatType==='unknown')return {...result,summary:'尚未设置纳税人身份，无法据此判断申报安排。',sources:[link('tax','提醒设置','settings')]};
     const filter=/个税|个人所得税/.test(q)?'pit':/企业所得税|企税/.test(q)?'cit':/印花税/.test(q)?'stamp':
-      /增值税|附加税/.test(q)?'vat':/文化事业/.test(q)?'ad':'';
+      /增值税|附加税/.test(q)?'vat':/文化事业/.test(q)?'ad':keepMeasure?prior.taxType||'':'';
+    result.context.taxType=filter;
     const relevant=filter?events.filter(e=>e.id.startsWith(filter+'-')):events;
     const active=relevant.filter(e=>e.dueDate>=from&&e.dueDate<=to);
     const pending=active.filter(e=>!e.done),overdue=relevant.filter(e=>!e.done&&e.days<0&&e.dueDate<=to);
@@ -297,9 +308,22 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
     if(!active.length)result.summary=period+' 没有查到'+subject+'到期提醒，请确认提醒设置和所属期。';
     else if(overview(q)&&pending.length)result.summary+='建议先看'+pending[0].dueDate+' 的'+pending[0].title+'。';
     result.stats=safeStats(subject+'税务提醒核对',{期限内待核对:pending.length,含历史逾期:overdue.length,缺凭证:evidence.missingCount,待核对进项:evidence.pendingCount});
-    if(/交多少|缴多少|多少[钱元税]|多少钱|测算|估算|预估|税额|要交|应交|要缴|应缴|税.{0,4}(?:是|有|要|为)?多少(?:呢|吗|\?|$)/.test(q)||result.context.focus==='estimate'){
+    if(/交多少|缴多少|多少[钱元税]|多少钱|测算|估算|预估|税额|要交|应交|要缴|应缴|税.{0,4}(?:是|有|要|为)?多少(?:呢|吗|\?|$)|税.{0,5}(?:高|低|多了|少了)/.test(q)||result.context.focus==='estimate'){
       result.context.focus='estimate';
       return taxEstimate({records,month,today,from,to,result,filter});
+    }
+    // Combine period estimates and time-boxed reminders only for an overview.
+    // A request about filing dates alone should not disclose additional amounts.
+    if(!filter&&(overview(q)&&!/申报|期限|提醒|日程|滞纳|缴款|已交|交了|已缴|缴了/.test(q)||keepMeasure&&prior.focus==='taxOverview')){
+      result.context.focus='taxOverview';
+      const estimate=taxEstimate({records,month,today,from,to,result:{...result,cards:[],stats:undefined},filter});
+      if(estimate.stats){
+        result.summary+='账套测算与实际缴款要分开看。'+estimate.summary;
+        result.cards=[result.cards[0],...estimate.cards.slice(0,2),...result.cards.filter(c=>c.kind==='date')];
+        result.stats={...result.stats,...estimate.stats,主题:'税务提醒及账套测算（金额单位为分，非缴款金额）'};
+        result.notice=estimate.notice+'登记完成不能代替申报回执。';
+      }
+      result.lines=result.lines.slice(0,3);
     }
     return result;
  }
@@ -313,8 +337,8 @@ export async function answerFacts({text,actor,context={},prior={},store,calendar
  const projectId=selected?.id;
  if(projectId){result.context.projectId=projectId;result.scope=projectName(selected)}
  if(topic==='money'){
-   const combined=billing||prior?.focus==='collectionInvoice'&&onlyPeriod(q);
-   const checkBalance=combined||collectionGap(q)||prior?.focus==='collection'&&onlyPeriod(q);
+   const combined=billing||prior?.focus==='collectionInvoice'&&keepMeasure;
+   const checkBalance=combined||collectionGap(q)||prior?.focus==='collection'&&keepMeasure;
    if(combined&&!selected)
      return projectChoices(result,q,visible.slice(0,12));
    if(selected&&checkBalance){
@@ -528,7 +552,9 @@ function moneyFocus(q,prior){
   if(/收入|营收/.test(q))return 'revenue';
   if(/成本投入|项目投入/.test(q))return 'cost';
   if(/付了|实付|付款|花了|开支|支出/.test(q))return 'paid';
-  return isMoney(q)?'received':prior||'received';
+  if(isMoney(q))return 'received';
+  if(prior==='collection'||prior==='collectionInvoice')return 'ar';
+  return prior||'received';
 }
 function financial({store,projectId,result,range,q,month,visible,today}){
   const {from,to,period}=range;
