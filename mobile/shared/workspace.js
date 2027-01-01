@@ -604,6 +604,50 @@
           status:m.available === true ? '可接洽' : '暂停接单' })) : [] };
   }
 
+  const purchaseBlock = value => ['billing_off','free','no_access','fee_unset','no_channel','no_plan'].includes(value) ? value : '';
+
+  // Only verify can refer to another channel's platform. The hub checks ownership
+  // and the stored order platform. A web order can never be launched by the SDK.
+  function useOriginalPlatform(input, body) {
+    if (input.orderPlatform == null || input.orderPlatform === input.platform) return;
+    if (input.platform !== 'android' || input.orderPlatform !== 'web' || input.channel !== 'wechat' ||
+        !/^[a-f0-9]{32}$/.test(input.orderId)) throw failure(400);
+    body.platform = 'web';
+    if (input.wechatH5 === true) body.wechatH5 = true;
+  }
+
+  function paymentWindow(order) {
+    if (!['wechat','alipay'].includes(order.channel)) return {};
+    const expiresInMs = Number.isSafeInteger(order.expiresInMs) ? order.expiresInMs :
+      Number.isSafeInteger(order.expiresAt) ? Math.max(0,order.expiresAt - Date.now()) : undefined;
+    return {expired:order.expired === true || expiresInMs === 0, expiresInMs,
+      wechatH5:order.channel === 'wechat' && order.platform === 'web' && order.wechatH5 === true};
+  }
+
+  function bindOriginalOrder(input, body) {
+    if (input.resumeOrderId === undefined) return;
+    if (input.platform !== 'android' || typeof input.resumeOrderId !== 'string' ||
+        !/^[a-f0-9]{32}$/.test(input.resumeOrderId)) throw failure(400);
+    body.resumeOrderId = input.resumeOrderId;
+  }
+
+  function paymentHint(error) {
+    if (error.status !== 424) return '';
+    // Never pass arbitrary upstream messages, receipt payloads or merchant data through the bridge.
+    const code = /\[WX-(SIGN|KEY|BIND|AUTH|PARAM|ORDER|NET|REVIEW)\]/.exec(error.message)?.[1];
+    const hints = {
+      SIGN:'请联系运营方核对商户签名和证书。',
+      KEY:'未能核验微信响应，请联系运营方核对微信支付公钥。',
+      BIND:'请联系运营方核对应用与微信支付商户号的绑定。',
+      AUTH:'请联系运营方核对微信支付产品权限。',
+      PARAM:'请联系运营方核对微信下单参数。',
+      ORDER:'请先核对原订单。',
+      NET:'微信支付连接暂时异常，请稍后核对订单。',
+      REVIEW:'请联系运营方核对原订单。'
+    };
+    return code ? hints[code] + '已付款请勿重复支付。 [WX-' + code + ']' : '';
+  }
+
   // All enrollment writes use the existing authenticated, same-origin session.
   // A payment SDK response is never authority to grant access.
   async function enrollment(signal, input, admin) {
@@ -643,9 +687,11 @@
       case 'order':
         if (!text(input.planId) || !Number.isSafeInteger(input.revision) || !store.includes(input.channel)) throw invalid();
         Object.assign(body, { planId:input.planId, revision:input.revision, channel:input.channel });
+        bindOriginalOrder(input, body);
         break;
       case 'verify':
         if (!text(input.orderId)) throw invalid();
+        useOriginalPlatform(input, body);
         body.orderId = input.orderId;
         body.proof = {};
         if (platform === 'ios') {
@@ -664,7 +710,7 @@
       const support = value => ({ email:text(value?.email), feishu:text(value?.feishu) });
       const order = source => {
         const result = { id:text(source.id), channel:text(source.channel), planId:text(source.planId),
-          amountCents:source.amountCents, sandbox:source.payload?.sandbox === true, platform:text(source.platform), productId:text(source.productId), appAccountToken:text(source.appAccountToken) };
+          ...paymentWindow(source), amountCents:source.amountCents, sandbox:source.payload?.sandbox === true, platform:text(source.platform), productId:text(source.productId), appAccountToken:text(source.appAccountToken) };
         if (action === 'order' && store.includes(source.channel)) {
           const keys = source.channel === 'apple' ? ['productId','appAccountToken'] : source.channel === 'alipay' ?
             ['orderInfo'] : ['appId','partnerId','prepayId','packageValue','nonceStr','timeStamp','sign'];
@@ -688,7 +734,7 @@
             p.months > 0 && Number.isSafeInteger(p.amountCents) && p.amountCents > 0)
             .map(p => ({ id:p.id, title:p.title, months:p.months, priceCents:p.priceCents, amountCents:p.amountCents,
               productId:text(p.productId) }));
-          return { enrollment:{ mode:data.mode, revision:data.revision, ocr:data.ocr === true, plans, support:support(data.support),
+          return { enrollment:{ mode:data.mode, revision:data.revision, ocr:data.ocr === true, plans, support:support(data.support), purchaseBlock:purchaseBlock(data.purchaseBlock),
             channels:store.filter(channel => data.channels?.includes(channel)),
             application:application ? { status:text(application.status), identityType:text(application.identityType),
               name:text(application.name), city:text(application.city), reason:text(application.reason),
@@ -730,10 +776,12 @@
         if (action === 'order') {
           if (!channels.includes(channel) || !string(planId) || !uuid.test(string(requestId))) throw invalid();
           Object.assign(body, { planId, channel, requestId });
+          bindOriginalOrder(input, body);
         }
         break;
       case 'verify':
         if (!/^[a-f0-9]{32}$/.test(string(orderId))) throw invalid();
+        useOriginalPlatform(input, body);
         body.orderId = orderId;
         if (platform === 'ios') {
           if (!/^\d{1,30}$/.test(string(input.proof?.transactionId))) throw invalid();
@@ -751,7 +799,7 @@
     }
     function order(x, includePayload = false) {
       const result = {id:string(x.id), channel:string(x.channel), platform:string(x.platform), planId:string(x.planId),
-        productId:string(x.productId), amountCents:x.amountCents, points:x.points, revision:x.revision,
+        ...paymentWindow(x), productId:string(x.productId), amountCents:x.amountCents, points:x.points, revision:x.revision,
         appAccountToken:string(x.appAccountToken || x.payload?.appAccountToken), sandbox:x.sandbox === true || x.payload?.sandbox === true};
       if (includePayload) {
         if (result.platform !== platform || result.channel !== channel || result.planId !== planId ||
@@ -785,7 +833,7 @@
       const ledger = data.ledger.filter(item => Number.isSafeInteger(item?.delta)).map(item =>
         ({id:string(item.id), date:localDate(item.created), description:string(item.description), delta:item.delta}));
       return {billing:{ code:data.code, paidAccess, enabled:data.enabled === true, free:data.free, accepted:data.accepted, balance:data.balance, held:data.held,
-        revision:data.revision, channels:channels.filter(c => data.channels?.includes(c)), rates, orders, ledger,
+        revision:data.revision, channels:channels.filter(c => data.channels?.includes(c)), rates, orders, ledger, purchaseBlock:purchaseBlock(data.purchaseBlock),
         plans:data.plans.filter(x => string(x?.id) && positive(x.points) && positive(x.amountCents))
           .map(x => ({id:x.id, title:string(x.title), points:x.points, amountCents:x.amountCents, productId:string(x.productId)})),
         pending:data.pending ? order(data.pending) : undefined, hasMore:data.hasMore === true }};
@@ -1198,11 +1246,16 @@
     } catch (error) {
       if (action === 'billing') {
         const status = error.status || 503;
+        if (input.action === 'status' && status === 409 && error.message === '请先接入协作网络。') {
+          job.result = JSON.stringify(reply({ok:false, status, needsNetwork:true,
+            error:'请先接入协作网络或恢复原有柏应号，再查看工作室的服务点与订单。'}));
+          return;
+        }
         const message = status === 401 ? '请重新登录工作台。' : status === 403 ? '请使用工作室主账号，核对协作网络授权。' :
           status === 404 ? '请确认工作台与中台已升级并支持服务点。' : status === 400 ? '请核对资料与订单后重试。' :
           status === 409 ? '请刷新服务点与订单，确认工作室、价格与未完成订单。' :
           '暂时无法核对，请检查协作网络连接。已付款请勿重复支付。';
-        job.result = JSON.stringify(reply({ok:false, status, error:message}));
+        job.result = JSON.stringify(reply({ok:false, status, error:paymentHint(error) || message}));
         return;
       }
       if (action === 'enroll') {
@@ -1212,7 +1265,7 @@
           input.action === 'recognize' ? '暂未识别，请手动填写证件上的姓名或企业全称。' :
           input.action === 'apply' && status === 400 ? '请核对姓名、公开名称和证件照片。' :
           '未能确认最新状态，请刷新核对。已付款请勿重复支付。';
-        job.result = JSON.stringify(reply({ ok:false, status, error:message }));
+        job.result = JSON.stringify(reply({ ok:false, status, error:paymentHint(error) || message }));
         return;
       }
       if (action === 'joinNetwork' || action === 'network') {

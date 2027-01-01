@@ -21,8 +21,9 @@ test('柏应 · 审核、付费、开通与老用户直达',{timeout:165000},asy
   if(previous===undefined)delete process.env.BIIN_ENROLLMENT_ORIGIN;else process.env.BIIN_ENROLLMENT_ORIGIN=previous;
   server.closeAllConnections();await new Promise(done=>server.close(done));hub?.close();rmSync(dir,{recursive:true,force:true});
  });
- const gateway={validateGateway(){},async createPayment(){return {codeUrl:'weixin://wxpay/bizpayurl?test=EXAMPLE'}},
-  async verifyPayment(o){return {paid:true,transactionId:'demo',amountCents:o.amountCents}}};
+ const opened=[];
+ const gateway={validateGateway(){},async createPayment(o){opened.push(o);return {codeUrl:'weixin://wxpay/bizpayurl?test=EXAMPLE'}},
+  async verifyPayment(o){return o.id===opened[0].id?{paid:false,closed:true}:{paid:true,transactionId:'demo',amountCents:o.amountCents}}};
  hub=openHub(dir,{origin,gateway});
  hub.enrollment.admin({action:'channel',channel:'wechat',enabled:true,credentials:{synthetic:true}},'test');
  const app=await firstOwnerFixture(t);if(!app)return;
@@ -76,6 +77,19 @@ test('柏应 · 审核、付费、开通与老用户直达',{timeout:165000},asy
  await btn(page,'查看进度').click();await page.locator('.en-price').last().click();
  await shoot(page,'checkout');
  await page.locator('.en-pay').click();await page.locator('.en-qr img').waitFor();
+ // Simulate a page reopened after its first checkout expires. Verifying cannot initiate a charge.
+ hub.db.prepare("UPDATE by_checkout SET metadata=json_set(metadata,'$.expiresAt',?) WHERE id=?").run(Date.now()-1000,opened[0].id);
+ await page.reload();await page.locator('.sidebar').waitFor();await open();
+ await btn(page,'核对并重新发起').waitFor();
+ assert.equal(await page.locator('.en-qr').count(),0);
+ assert.equal(await btn(page,'继续原订单').count(),0);
+ await shoot(page,'checkout-expired');
+ await btn(page,'核对并重新发起').click();
+ await page.getByText(/原订单已关闭/).waitFor();
+ await page.locator('.en-price').last().click();
+ assert.equal(opened.length,1);assert.equal(hub.list().length,0);
+ await page.locator('.en-pay').click();await page.locator('.en-qr img').waitFor();
+ assert.equal(opened.length,2);assert.notEqual(opened[0].id,opened[1].id);
  await btn(page,'查询付款结果并开通').click();await btn(page,'编辑主页').waitFor();
  await shoot(page,'joined');
  assert.equal(hub.list().length,1);

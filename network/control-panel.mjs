@@ -658,6 +658,22 @@ async function admissionSettings(el,tab){
   ['h5','手机浏览器','H5 支付 · 仅微信外，需审核 biin.work']
  ];
  const wxSelection=row=>row?.wechatScenes??['web','android'];
+ function wxDiagnostics(row){
+  const health=state.wechatHealth;
+  if(!health)return '';
+  const reasons={'WX-SIGN':'核对商户证书序列号、配套签名私钥和服务器时间','WX-KEY':'核对微信支付公钥与公钥 ID',
+   'WX-BIND':'核对 AppID 与商户号的绑定','WX-AUTH':'核对商户状态和对应支付产品权限','WX-PARAM':'核对下单参数与收款场景',
+   'WX-ORDER':'请先查原订单，避免重复付款','WX-NET':'检查到微信的连接，稍后查原单','WX-REVIEW':'请人工核对原订单和退款记录'};
+  const notes=[];
+  if(!health.billing)notes.push('服务点充值已暂停，请核对「服务与计费 → 服务定价」。');
+  if(row&&wxSelection(row).includes('android')&&!health.androidPriced)
+   notes.push('安卓充值未定价。请在「服务定价」填写安卓佣金，无佣金填 0。');
+  const rows=(health.issues||[]).filter(i=>Object.hasOwn(reasons,i.code));
+  return notes.map(text=>'<small class="ad-scope">'+text+'</small>').join('')+
+   (rows.length?'<details class="ad-scope" open><summary>微信支付异常 · '+html(rows[0].code)+'</summary>'+
+    rows.map(i=>'<p><b>'+html(wxProducts.find(p=>p[0]===i.scene)?.[1]||'微信')+' · '+(i.action==='prepay'?'下单':'查单')+'</b> '+datestr(i.at)+'<br>'+html(reasons[i.code])+'。 '+html(i.code)+'</p>').join('')+
+    '<small>仅显示本次启动后 24 小时内各场景最近的未解决异常。凭据保存后仍需验证实际支付。</small></details>':'');
+ }
  function wxOptions(row){
   const selected=wxSelection(row);
   return '<div class="ad-scenes" role="group" aria-label="微信收款场景"><strong>收款场景</strong>'+
@@ -736,6 +752,7 @@ async function admissionSettings(el,tab){
      badge(!row?'未配置':!row.enabled?'已停用':blocked||n?.needsUpdate?'暂不可用':'已启用',row?.enabled&&!blocked&&!n?.needsUpdate?'done':'quiet')+(n?.needsUpdate?badge('需补录凭据','wait'):'')+
      (n?.pendingReviews?badge(n.pendingReviews+' 条待核对','wait'):'')+'</div>'+
      (key==='wechat'&&row?'<small class="ad-scope">已选场景　'+(wxProducts.filter(([id])=>wxSelection(row).includes(id)).map(([,t])=>t).join(' · ')||'请重新选择')+'</small>':'')+
+     (key==='wechat'?wxDiagnostics(row):'')+
      '<div class="ad-target">'+(url?'<code>'+html(url)+'</code><small>'+usage[key]+'</small>':'<p>暂无通知地址，请核对中台版本和公网 HTTPS 协作域名。</p>')+'</div>'+
      '<small class="ad-last">'+(blocked?'隔离测试环境停用此渠道':html(status))+'</small>'+
      '<div class="ad-tools">'+(url?'<button type="button" class="by-btn" data-copy-url="'+key+'" aria-label="复制'+title+'通知地址">复制地址</button>':'')+

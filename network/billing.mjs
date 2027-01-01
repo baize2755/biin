@@ -88,7 +88,7 @@ const orderSelect=`SELECT o.id,o.created,o.channel,o.txn,o.metadata,o.status,
 const pageIndex=x=>number(x??0,'页码',0,10000000);
 const pageSize=20;
 
-export function createBilling({db,run,get,all,commit,audit,config,read,seal,policies,available,checkout,exposed,startPayment,checkPayment}){
+export function createBilling({db,run,get,all,commit,audit,config,read,seal,policies,available,checkout,exposed,startPayment,checkPayment,assertRetirable}){
   db.exec(schema);
   // No old supplier or wallet flag implies consent to charge for Doubao.
   const settings=()=>{
@@ -192,7 +192,9 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
     const cfg=settings(),s=summary(code,cfg),enabled=available(wechatH5?'h5':platform);
     const channels=s.paidAccess?policies[platform].filter(k=>enabled.includes(k)):[];
     const plans=channels.length?cfg.plans.map(p=>planFor(p,platform,cfg)).filter(Boolean):[];
-    return {...s,channels:plans.length?channels:[],plans,...(wechatH5?{wechatH5:true}:{})};
+    const purchaseBlock=!s.enabled?'billing_off':s.free?'free':!s.paidAccess?'no_access':
+      platform!=='web'&&cfg.fees[platform]==null?'fee_unset':!channels.length?'no_channel':!plans.length?'no_plan':'';
+    return {...s,channels:plans.length?channels:[],plans,...(purchaseBlock?{purchaseBlock}:{}),...(wechatH5?{wechatH5:true}:{})};
   }
   function status(code,body){
     cleanup();
@@ -234,6 +236,8 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
       const existing=get('SELECT id FROM by_credit WHERE code=? AND request=?',code,requestId)||
         get('SELECT id FROM by_credit_retry WHERE code=? AND request=?',code,requestId);
       const current=pending(code);
+      if(body.resumeOrderId!==undefined&&(!current||current.id!==body.resumeOrderId))
+        conflict('原订单状态已更新，请刷新并重新确认套餐。');
       if(existing&&existing.id!==current?.id)conflict('该请求已处理，请查看订单。');
       if(current){
         const prior=JSON.parse(current.metadata);
@@ -295,7 +299,11 @@ export function createBilling({db,run,get,all,commit,audit,config,read,seal,poli
       if(current.status!=='ordered')conflict('订单状态已变更。');
       if(result.paid!==true){
         const closed=result.closed===true&&!stores.includes(o.channel);
-        if(closed)run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",id);
+        if(closed){
+          if(o.channel==='wechat')assertRetirable(id);
+          run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",id);
+          audit(code,'billing.closed',{id,channel:o.channel});
+        }
         return {paid:false,closed};
       }
       const txn=str(result.transactionId,'交易流水',256);

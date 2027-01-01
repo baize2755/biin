@@ -96,7 +96,7 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   }).map(r=>r.channel);
  }
  const exposed=row=>{const {id,planId,amountCents,channel,productId,appAccountToken,developerPayload,platform,expiresAt,wechatH5,points,title,revision}=JSON.parse(row.metadata);
-  return {id,planId,amountCents,channel,productId,...(wechatH5?{wechatH5:true}:{}),...(points?{points,title,revision}:{}),appAccountToken,developerPayload,platform,expiresAt,payload:{productId,appAccountToken,developerPayload,sandbox}}};
+  return {id,planId,amountCents,channel,productId,...(wechatH5?{wechatH5:true}:{}),...(points?{points,title,revision}:{}),appAccountToken,developerPayload,platform,expiresAt,...(!stores.includes(channel)?{expired:expiresAt<=Date.now(),expiresInMs:Math.max(expiresAt-Date.now(),0)}:{}),payload:{productId,appAccountToken,developerPayload,sandbox}}};
  function vault(){
   const file=path.join(directory,'admission.secret');
   if(!fs.existsSync(file)&&!get('SELECT 1 FROM by_channel LIMIT 1')&&!get('SELECT 1 FROM by_enrollment WHERE evidence IS NOT NULL LIMIT 1'))
@@ -108,12 +108,63 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
  function read(x){try{return JSON.parse(vault().decryptString(Buffer.from(x)))}catch{fail('中台无法读取受保护的资料，请核对备份。',409)}}
  // Identity OCR is independently opt-in and never debits a studio wallet.
  const canRecognize=()=>!!get("SELECT 1 FROM by_providers WHERE name='doubao'");
- const cashier=createWechatCashier({config,origin,checkout,available,read,gateway,get,run});
- const startPayment=(order,credentials)=>order.wechatH5?cashier.open(order):gateway.createPayment(order,read(credentials));
- // An unopened checkout has no transaction at WeChat to verify.
- const checkPayment=(order,credentials,proof)=>order.wechatH5&&!order.wechatStarted?
-  {paid:false,closed:order.expiresAt<=Date.now()}:gateway.verifyPayment(order,read(credentials),proof);
- const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,policies,available,checkout,exposed,startPayment,checkPayment});
+ // In-memory, owner-only and bounded. No order identifiers, response text or key material.
+ const issues=new Map();
+ async function observeWx(order,action,fn){
+  if(order.channel!=='wechat')return fn();
+  const scene=order.wechatH5?'h5':order.platform, key=scene+'-'+action;
+  try{
+   const response=await fn();
+   issues.delete(key);
+   return response;
+  }catch(e){
+   const code=e?.message?.match(/\[(WX-(?:SIGN|KEY|AUTH|BIND|PARAM|ORDER|NET|REVIEW))\]$/)?.[1];
+   if(code)issues.set(key,{scene,action,code,at:Date.now()});
+   throw e;
+  }
+ }
+ const cashier=createWechatCashier({config,origin,checkout,available,read,gateway,get,run,observeWx});
+ // Guard prepay and lookup across interactive requests and notification workers.
+ // The original merchant, app and price are immutable, including after rotation.
+ const starting=new Set(),recovering=new Set();
+ const busy=id=>starting.has(id)||recovering.has(id)||cashier.preparing(id);
+ const canRetire=id=>checkout(id)?.status==='ordered'&&!starting.has(id)&&!cashier.preparing(id)&&
+  !get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND (kind IN ('paid','refund') OR state='review') LIMIT 1",id);
+ function assertRetirable(id){
+  if(!canRetire(id))fail('原订单有付款或退款记录待核对，请联系运营方，勿重复支付。 [WX-REVIEW]',424);
+ }
+ async function startPayment(order,credentials){
+  if(order.channel!=='wechat')return gateway.createPayment(order,read(credentials));
+  if(busy(order.id))fail('正在核对原订单，请稍后刷新。',409);
+  starting.add(order.id);
+  try{
+   return order.wechatH5?cashier.open(order):await observeWx(order,'prepay',()=>gateway.createPayment(order,read(credentials)));
+  }finally{starting.delete(order.id)}
+ }
+ async function checkPayment(order,credentials,proof){
+  if(order.channel!=='wechat')return gateway.verifyPayment(order,read(credentials),proof);
+  const id=order.id;
+  if(busy(id))return {paid:false};
+  recovering.add(id);
+  try{
+   if(order.wechatH5&&!order.wechatStarted)return {paid:false,closed:order.expiresAt<=Date.now()};
+   const original=read(credentials);
+   const query=cfg=>observeWx(order,'query',()=>gateway.verifyPayment(order,cfg,{},()=>order.expiresAt<=Date.now()&&canRetire(id)));
+   try{return await query(original)}
+   catch(error){
+    // A corrected key must not strand a historical order. Only re-query on
+    // credential errors, only with the very same app and merchant. Never replay prepay.
+    if(!production||error.status!==424||!/\[WX-(SIGN|KEY)\]$/.test(error.message))throw error;
+    const enabled=get("SELECT sealed FROM by_channel WHERE channel='wechat' AND enabled=1");
+    if(!enabled?.sealed)throw error;
+    const current=read(enabled.sealed);
+    if(current.appId!==original.appId||current.mchId!==original.mchId||
+       ['privateKey','publicKey','publicKeyId','serialNo'].every(k=>current[k]===original[k]))throw error;
+    return await query(current);
+   }
+  }finally{recovering.delete(id)}
+ }
+ const billing=createBilling({db,run,get,all,commit,audit,config,read,seal,policies,available,checkout,exposed,startPayment,checkPayment,assertRetirable});
  const production=gateway.validateGateway===validateGateway;
  const notices=createNotifications({db,run,get,all,commit,origin,sandbox,seal,read,checkout,production,
   async settle(row,proof,expected){
@@ -221,7 +272,10 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    case 'status':break;
    default:fail('未知入网管理操作。');
   }
-  return {...config(),sandbox,wechatH5Ready:cashier.ready,...notices.summary(),channels:all('SELECT channel,enabled FROM by_channel')
+  const tariff=billing.settings();
+  const wechatHealth={billing:tariff.enabled,androidPriced:tariff.fees.android!=null,
+   issues:[...issues.values()].filter(x=>x.at>Date.now()-86400000).sort((a,b)=>b.at-a.at)};
+  return {...config(),sandbox,wechatHealth,wechatH5Ready:cashier.ready,...notices.summary(),channels:all('SELECT channel,enabled FROM by_channel')
    .map(r=>r.channel==='wechat'?{...r,wechatScenes:wechatScenes()}:r),
    pending:all("SELECT id,name,kind,created FROM by_enrollment WHERE status='review' ORDER BY created LIMIT 100"),
    orders:all('SELECT o.id,o.created,o.channel,o.status,o.metadata,a.name,a.code FROM by_checkout o LEFT JOIN by_enrollment a ON a.pub=o.pub WHERE NOT EXISTS(SELECT 1 FROM by_credit b WHERE b.id=o.id) ORDER BY o.created DESC LIMIT 100')
@@ -244,13 +298,17 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    }
    return [{id,title,months,priceCents,amountCents,productId:store?p[store]:''}];
   });
-  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&canRecognize(),support:cfg.support,plans,channels:usable,...(wechatH5?{wechatH5:true}:{}),
+  const purchaseBlock=cfg.mode!=='paid'?'':tariff.revision>0&&platform!=='web'&&tariff.fees[platform]==null?'fee_unset':
+   !usable.length?'no_channel':!plans.length?'no_plan':'';
+  return {mode:cfg.mode,revision:cfg.revision,ocr:cfg.ocr&&canRecognize(),support:cfg.support,plans,channels:usable,...(purchaseBlock?{purchaseBlock}:{}),...(wechatH5?{wechatH5:true}:{}),
    ...(row?{application:{status:row.status,identityType:row.kind,name:row.name,city:row.city,reason:row.reason,order:row.order_id?exposed(checkout(row.order_id)):undefined}}:{})};
  }
  async function order(pub,body){
   const {revision,platform,channel,planId,wechatH5}=body;
   const data=commit(()=>{
    const row=find(pub);
+   if(body.resumeOrderId!==undefined&&(row?.status!=='ordered'||row.order_id!==body.resumeOrderId))
+    fail('原订单状态已更新，请刷新并重新确认方案。',409);
    if(row?.status==='ordered'){
     const old=checkout(row.order_id),order=JSON.parse(old.metadata);
     if(channel!==order.channel||planId!==order.planId||platform!==order.platform)fail('请在原渠道核对未完成订单，避免重复扣费。',409);
@@ -278,6 +336,7 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
   const old=checkout(str(body.orderId,'订单号',32));
   if(!old||old.pub!==pub||get('SELECT 1 FROM by_credit WHERE id=?',old.id))fail('订单不存在。',404);
   if(old.status==='paid')return {paid:true};
+  if(old.status==='closed'&&!find(pub)?.order_id)return {paid:false,closed:true};
   if(old.status!=='ordered'||find(pub)?.order_id!==old.id)fail('订单已结束。',409);
   const proof=obj(body.proof||{}),order=JSON.parse(old.metadata);
   if(order.platform!==body.platform)fail('请使用原支付平台核对订单。',409);
@@ -290,6 +349,8 @@ export function createEnrollment({db,run,get,all,origin,directory,commit,audit,p
    if(latest.status!=='ordered'||find(pub)?.order_id!==old.id)fail('订单已变更，请刷新。',409);
    if(result.paid!==true){
     if(result.closed===true&&!stores.includes(old.channel)){
+     if(old.channel==='wechat')assertRetirable(old.id);
+     audit('enroll','checkout.closed',{id:old.id,channel:old.channel});
      run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?",old.id);
      run("UPDATE by_enrollment SET status='approved',order_id=NULL,created=? WHERE pub=?",Date.now(),pub);
     }

@@ -99,9 +99,10 @@ function validateOrder(order) {
 }
 
 // Do not log request bodies, signed URLs, upstream error bodies, receipts or credentials.
-async function request(url, options, allowNotFound = false) {
+async function request(url, options, wechat = false) {
   const response = await fetch(url, {...options, redirect:'error', signal:AbortSignal.timeout(10000)});
-  if ((!response.ok && !(allowNotFound && response.status === 404)) || !response.body) {
+  if (wechat && response.status === 204) return {status:204,headers:response.headers,raw:Buffer.alloc(0),body:''};
+  if ((!wechat && !response.ok) || !response.body) {
     await response.body?.cancel();
     throw new PaymentError('支付平台暂未完成核验，请稍后重新查询原订单。', 503);
   }
@@ -121,6 +122,7 @@ async function safely(order, config, operation) {
   const keys = gatewayKeys(order.channel, config);
   try { return await operation(keys) }
   catch (error) {
+    if (order.channel === 'wechat' && (!(error instanceof PaymentError) || error.status === 503)) wxFail('NET');
     if (error instanceof PaymentError) throw error;
     throw new PaymentError('支付平台暂时无法核验交易，请稍后重新查询原订单，勿重复支付。', 503);
   }
@@ -204,6 +206,29 @@ export function verifyWechatMessage(config, publicKey, header, raw) {
       header('signature')));
 }
 
+// Never return the upstream error text, a header or a merchant value to an OPC.
+// 424 passes through the collaboration bridge without posing as a hub outage.
+const wxHints = {
+  SIGN:'微信未通过商户签名校验。请运营方核对证书序列号、配套私钥和中台时间。',
+  KEY:'无法核验微信应答。请运营方核对微信支付公钥和公钥 ID，再查询原单。',
+  AUTH:'微信未允许此次请求。请运营方核对商户状态及对应的支付产品权限。',
+  BIND:'请运营方核对微信应用 AppID 与收款商户的绑定关系。',
+  PARAM:'微信未接受请求参数。请运营方核对商户、应用和支付场景。',
+  ORDER:'微信订单状态有变化，请先核对原订单，勿重复付款。',
+  NET:'微信暂未返回可核验的结果，请稍后核对原订单，勿重复付款。'
+};
+function wxFail(reason) {
+  throw new PaymentError(wxHints[reason]+' [WX-'+reason+']',424);
+}
+function wxFailure(code,status) {
+  if (code==='SIGN_ERROR') wxFail('SIGN');
+  if (['APPID_MCHID_NOT_MATCH','APPID_NOT_EXIST','MCH_NOT_EXISTS','MCH_NOT_EXIST'].includes(code)) wxFail('BIND');
+  if (['ORDERPAID','ORDER_PAID','ORDERCLOSED','ORDER_CLOSED','OUT_TRADE_NO_USED','ORDER_NOT_EXIST'].includes(code)) wxFail('ORDER');
+  if (['NO_AUTH','NOT_AUTH','MCH_NOT_AUTHORIZED','PRODUCT_NOT_OPEN','MCH_NOT_SUPPORT','MCH_ACCOUNT_ABNORMAL'].includes(code)||status===403) wxFail('AUTH');
+  if (['PARAM_ERROR','INVALID_REQUEST'].includes(code)) wxFail('PARAM');
+  wxFail('NET');
+}
+
 async function wxCall(config, keys, path, data, allowNotFound = false) {
   const method = data ? 'POST' : 'GET';
   const body = data ? JSON.stringify(data) : '';
@@ -213,9 +238,15 @@ async function wxCall(config, keys, path, data, allowNotFound = false) {
     + '",timestamp="' + ts + '",serial_no="' + config.serialNo + '",signature="' + signature + '"';
   const result = await request('https://api.mch.weixin.qq.com' + path, {method, body:data ? body : undefined,
     headers:{'Content-Type':'application/json',Accept:'application/json',Authorization:auth,'Wechatpay-Serial':config.publicKeyId}},
-    allowNotFound);
-  verifyWechatMessage(config, keys.publicKey, name => result.headers.get('wechatpay-' + name), result.raw);
-  return {status:result.status, data:JSON.parse(result.body)};
+    true);
+  // Unverified failures can inform the operator, never change an order.
+  const reply = result.status === 204 ? null : JSON.parse(result.body);
+  if (result.status !== 200 && result.status !== 204 && !(allowNotFound && result.status===404 && reply?.code==='ORDER_NOT_EXIST'))
+    wxFailure(reply?.code,result.status);
+  try {
+    verifyWechatMessage(config, keys.publicKey, name => result.headers.get('wechatpay-' + name), result.raw);
+  } catch { wxFail('KEY') }
+  return {status:result.status, data:reply};
 }
 
 // Only the first-party cashier supplies the current device's IP. It is not a
@@ -258,23 +289,39 @@ async function wxCreate(order, config, keys) {
     nonceStr,timeStamp,sign:rsaSign(keys.privateKey,[config.appId,timeStamp,nonceStr,prepay.prepay_id,''].join('\n'))};
 }
 
-async function wxCheck(order, config, keys) {
-  const h5 = order.wechatH5 === true;
-  const {status,data:tx} = await wxCall(config, keys,
-    '/v3/pay/transactions/out-trade-no/' + order.id + '?mchid=' + config.mchId, undefined, h5);
-  // An H5 order may have been reserved without ever reaching WeChat. Only
-  // a verified ORDER_NOT_EXIST reply after expiry can retire such an order.
-  if (h5 && status === 404) {
-    requireMatch(tx.code === 'ORDER_NOT_EXIST');
-    return Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now() ? {paid:false,closed:true} : pending();
+async function wxCheck(order, config, keys, canClose) {
+  const type = order.platform === 'android' ? 'APP' : order.wechatH5 ? 'MWEB' : 'NATIVE';
+  const expired = Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now();
+  const path = '/v3/pay/transactions/out-trade-no/' + order.id;
+  async function query(afterClose) {
+    const {status,data:tx} = await wxCall(config,keys,path+'?mchid='+config.mchId,undefined,true);
+    // A prepay error can leave an order solely on the hub. Require signed
+    // absence, never infer it from a timeout, a bare 404 or a missing header.
+    if (status === 404) {
+      requireMatch(!afterClose && tx.code === 'ORDER_NOT_EXIST');
+      return expired ? {paid:false,closed:true} : pending();
+    }
+    requireMatch(status===200 && tx?.out_trade_no === order.id && tx.appid === config.appId && tx.mchid === config.mchId);
+    if (tx.trade_type !== undefined) requireMatch(tx.trade_type === type);
+    if (tx.amount != null) requireMatch(tx.amount.currency==='CNY' && tx.amount.total===order.amountCents);
+    if (tx.trade_state === 'NOTPAY') {
+      if (afterClose || !expired || !canClose() || Date.now()-order.createdAt < 300000) return pending();
+      // A payer may win this race. Even a 204 is not the final state.
+      try {
+        const closed = await wxCall(config,keys,path+'/close',{mchid:config.mchId});
+        requireMatch(closed.status===204);
+      } catch (error) {
+        if (!(error instanceof PaymentError && error.message.endsWith('[WX-ORDER]'))) throw error;
+      }
+      return query(true);
+    }
+    if (tx.trade_state === 'USERPAYING') return pending();
+    if (tx.trade_state === 'CLOSED') return {paid:false,closed:true};
+    requireMatch(tx.trade_state === 'SUCCESS' && tx.trade_type === type && tx.amount?.currency === 'CNY'
+      && tx.amount.total === order.amountCents && matches(tx.transaction_id,/^[0-9]{1,64}$/));
+    return tx.transaction_id;
   }
-  requireMatch(tx.out_trade_no === order.id && tx.appid === config.appId && tx.mchid === config.mchId);
-  if (h5 && tx.trade_type !== undefined) requireMatch(tx.trade_type === 'MWEB');
-  if (['NOTPAY','USERPAYING'].includes(tx.trade_state)) return pending();
-  if (tx.trade_state === 'CLOSED') return {paid:false,closed:true};
-  requireMatch(tx.trade_state === 'SUCCESS' && tx.trade_type === (order.platform === 'android' ? 'APP' : h5 ? 'MWEB' : 'NATIVE')
-    && tx.amount?.currency === 'CNY' && tx.amount.total === order.amountCents && matches(tx.transaction_id,/^[0-9]{1,64}$/));
-  return tx.transaction_id;
+  return query(false);
 }
 
 // Apple and Huawei IAP. JWS is obtained from the vendor over TLS, never accepted from a client.
@@ -400,10 +447,10 @@ export async function createPayment(order, config) {
   });
 }
 
-export async function verifyPayment(order, config, proof = {}) {
+export async function verifyPayment(order, config, proof = {}, canClose = () => false) {
   return safely(order, config, async keys => {
     const check = {apple:appleCheck,huawei:huaweiCheck,wechat:wxCheck,alipay:aliCheck}[order.channel];
-    const transactionId = await check(order,config,keys,proof);
+    const transactionId = await check(order,config,keys,order.channel==='wechat' ? canClose : proof);
     if (transactionId?.paid === false) return transactionId;
     requireMatch(typeof transactionId === 'string' && transactionId.length > 0);
     return {paid:true,transactionId,amountCents:order.amountCents};

@@ -3756,6 +3756,10 @@ button.qcc-trigger:hover{background:#e9f0fb;color:#1d407f}
  .sb .sb-total{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;text-align:left;gap:8px}
  .sb .sb-hero{padding:12px 16px 18px}
  .sb .sb-hero .sb-actions{justify-content:flex-end;flex:1 1 auto}
+ .sb .sb-compact{position:relative}
+ .sb .sb-compact .sb-actions{position:absolute;right:14px;top:12px}
+ .sb .sb-compact .sb-wallet>div{padding-right:52px}
+ .sb .sb-pay .sb-actions .sb-main{width:100%}
  .sb .sb-plans{grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr))}
  .sb .sb-pay,.sb .sb-invoice{padding:14px}
  .sb .sb-tabs{justify-content:space-between}
@@ -3961,6 +3965,8 @@ dialog.biin-star-panel{padding:0;border:0;border-radius:26px;background:#fff;col
 .op-net .en-card input:not([type=checkbox]){min-width:0;width:100%;padding:11px 13px;border-radius:12px;border:1px solid #dce3ee;background:#f9fbfe;color:#1f2c4d}
 .op-net .en-card h3{font-size:23px;color:#202c4f;font-weight:660;margin:0;line-height:1.42;overflow-wrap:anywhere}
 .op-net .en-card fieldset>small:first-child{color:#4957a7;font-weight:600;margin-bottom:-9px}
+.op-net .en-card fieldset>small.en-expired:first-child,.sb .sb-pay small.en-expired{display:inline-block;justify-self:start;
+ padding:4px 10px;border-radius:12px;color:#813a0d;background:#fff1de;font-weight:600;margin-bottom:6px}
 .op-net .en-card :is(.en-toggle,.en-fields){display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .op-net .en-card .en-toggle{gap:4px;background:#eff2fa;border-radius:14px;padding:4px}
 .op-net .en-card .en-toggle button{background:none;color:#586684;border:none;min-height:38px;border-radius:11px}

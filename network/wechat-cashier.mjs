@@ -57,7 +57,7 @@ function page({mode,plans,support,publishOffers},nonce,enabled){
  '<footer>开发运营、销售及开票由杭州推拉摇移文化传媒有限公司负责。网站备案及微信支付商户为福毛养猫（杭州）科技有限公司。<br>咨询、投诉或退款申请请发邮件至 <a href="mailto:'+help+'">'+help+'</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main>'+
  '<script nonce="'+nonce+'">('+browser.toString()+')()</script></html>';
 }
-export function createWechatCashier({origin,checkout,available,read,gateway,run,config}){
+export function createWechatCashier({origin,checkout,available,read,gateway,run,config,observeWx=(_order,_action,fn)=>fn()}){
  const ready=(origin==='https://hub-biin.bzhome.site:9443'&&!!isIP(process.env.BIIN_WECHAT_H5_RELAY_IP||''))||
   /^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(origin);
  const tickets=new Map(),inFlight=new Set();
@@ -93,7 +93,7 @@ export function createWechatCashier({origin,checkout,available,read,gateway,run,
    const credentials=read(row.credentials);
    if(!order.wechatStarted&&!run("UPDATE by_checkout SET metadata=? WHERE id=? AND status='ordered' AND metadata=?",
       JSON.stringify({...order,wechatStarted:true}),order.id,row.metadata).changes)fail('请核对原订单。',409);
-   const {h5Url}=await gateway.createPayment({...order,payerClientIp},credentials);
+   const {h5Url}=await observeWx(order,'prepay',()=>gateway.createPayment({...order,payerClientIp},credentials));
    if(!enabled()||checkout(order.id)?.status!=='ordered'||order.expiresAt<=Date.now()||!h5Link.test(h5Url))fail('请核对原订单。',409);
    return {h5Url};
   }finally{inFlight.delete(order.id)}
@@ -121,5 +121,5 @@ export function createWechatCashier({origin,checkout,available,read,gateway,run,
    amount:money(order.amountCents),suffix:order.id.slice(-8)};
   send('application/json',JSON.stringify(result));
  }
- return {ready,open,prepare,handle};
+ return {ready,open,prepare,handle,preparing:id=>inFlight.has(id)};
 }

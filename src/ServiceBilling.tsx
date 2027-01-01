@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Wallet,ChevronRight,RefreshCw,ReceiptText,ArrowUpRight,ArrowDownLeft,Eye,EyeOff,Check} from 'lucide-react';
-import {isNative,Receipt,webScene,webChannels,payTitle,canResume} from './Enrollment';
+import {isNative,Receipt,webScene,webChannels,payTitle,canResume,canVerify,originalPayment,usePaymentExpired,paymentUnavailable,type CheckoutOrder} from './Enrollment';
 
 const serviceNames={doubao:'豆包助手',search:'工商基础查询',fuzzy:'企业模糊搜索',verify:'企业信息核验',identity:'客户身份识别',risk:'合作风险排查'};
 export type ServiceRates=Record<keyof typeof serviceNames,number|null>;
@@ -9,12 +9,12 @@ const paymentState={ordered:'待核验',paid:'已支付',closed:'已关闭',refu
 const invoiceState={requested:'开票中',issued:'已开票',returned:'重新申请',none:'申请开票',store:'平台开票'};
 const tabs={orders:'我的订单',ledger:'使用明细',rates:'服务单价'};
 type Plan={id:string;title:string;points:number;amountCents:number};
-type Order={revision?:number;id:string;channel:string;platform:string;planId:string;amountCents:number;points:number;wechatH5?:boolean;payload?:{url?:string;codeUrl?:string;cashierUrl?:string}};
+type Order=CheckoutOrder&{revision?:number;points:number};
 type AccountOrder={
  id:string;kind:'credits'|'membership';title:string;points:number;amountCents:number;channel:string;created:number;
  status:keyof typeof paymentState;invoice:{status:keyof typeof invoiceState;number?:string;note?:string};
 };
-type Bill={wechatH5?:boolean;
+type Bill={wechatH5?:boolean;purchaseBlock?:string;
  code:string;balance:number;held:number;free:boolean;accepted:boolean;enabled:boolean;paidAccess?:boolean;revision:number;
  rates:ServiceRates;orders:AccountOrder[];plans:Plan[];pending?:Order;channels:string[];hasMore:boolean;
  ledger:{id:string;created:number;description:string;delta:number;orderId:string}[];
@@ -23,6 +23,12 @@ const dateText=(n:number)=>new Date(n).toLocaleString('zh-CN',{month:'2-digit',d
 const points=(n:number)=>n.toLocaleString('zh-CN')+' 点';
 const amount=(n:number)=>'¥'+(n/100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const request=(action:string,body:Record<string,unknown>={})=>window.filmledger.opc('/billing',{action,platform:'web',...webScene(),...body});
+function purchaseReason(b:Bill){
+ if(b.free||b.purchaseBlock==='free')return '本工作室免扣点，无需充值。';
+ if(!b.enabled||b.purchaseBlock==='billing_off')return '运营方暂未开启按量计费，充值暂停。';
+ if(b.paidAccess===false||b.purchaseBlock==='no_access')return '本工作室未获授权使用收费项目。需要使用时，请联系运营方开通。';
+ return '当前暂无可用充值方案。'+paymentUnavailable(b.purchaseBlock);
+}
 
 export default function ServiceBilling(){
  const [open,expand]=useState(false);
@@ -72,8 +78,9 @@ function ServiceAccount(){
   b={...b,channels:webChannels(b)};
   setBill(b);setPage(index);agree(false);toggle(false);setInvoice('');
   select(b.plans[0]?.id||'');payVia(b.channels.find(v=>['wechat','alipay'].includes(v))||'');
+  return b;
  }
- async function run(action:()=>Promise<void>){
+ async function run(action:()=>Promise<unknown>){
   if(lock.current)return;
   lock.current=true;wait(true);fail('');say('');
   try{await action()}
@@ -87,30 +94,35 @@ function ServiceAccount(){
   if(page)void run(()=>read());
  }
  const pending=bill?.pending,chosen=bill?.plans.find(p=>p.id===plan);
+ const expired=usePaymentExpired(pending);
  const paidService=bill&&!bill.free&&bill.enabled&&
    (bill.paidAccess??Object.values(bill.rates).some(n=>n!=null&&n>0));
- const canBuy=paidService&&chosen&&channel;
+ const canBuy=paidService&&chosen&&channel&&!bill?.purchaseBlock;
  const buy=()=>run(async()=>{
   if(!bill||isNative()||(!pending&&(!consent||!canBuy)))return;
   const planId=pending?.planId||plan,method=pending?.channel||channel;
-  if(pending&&!canResume(pending))return;
+  if(pending&&(expired||!canResume(pending)))return;
   if(method==='wechat'&&!bill.channels.includes(method))throw Error('此付款方式暂未开放，请先查询原订单。');
   if(!key.current)key.current=crypto.randomUUID();
   const intended=pending||chosen!;
   try{
-   const {order}:{order:Order}=await request('order',{expectedCode:bill.code,revision:pending?.revision??bill.revision,channel:method,planId,requestId:key.current,confirmed:true});
+   const {order}:{order:Order}=await request('order',{expectedCode:bill.code,revision:pending?.revision??bill.revision,channel:method,planId,requestId:key.current,confirmed:true,resumeOrderId:pending?.id});
    if(order?.platform!=='web'||order.amountCents!==intended.amountCents||order.points!==intended.points||order.planId!==planId||
      order.channel!==method||!order.id||(pending&&pending.id!==order.id))throw Error('订单信息发生变化，请刷新后核对。');
    setBill({...bill,pending:order});toggle(false);agree(false);key.current='';
   }catch(e){await read().catch(()=>{});throw e}
  });
  const verify=()=>run(async()=>{
-  if(!pending||pending.platform!=='web')return;
-  const result=await request('verify',{expectedCode:bill?.code,orderId:pending.id});
+  if(!pending||!canVerify(pending))return;
+  const result=await request('verify',{expectedCode:bill?.code,...originalPayment(pending)}).catch(async(e:unknown)=>{await read().catch(()=>{});throw e});
   if(result?.paid!==true&&result?.closed!==true){say('暂未核实收款，稍后请再查询。已付款请勿重复支付。');return}
   key.current='';setBill(undefined);choose('orders');
-  say(result.paid?'支付已核验，服务点已到账。':'订单已关闭。如有扣款，请联系运营方核对。');
-  await read();
+  const next=await read();
+  if(result.paid){say('支付已核验，服务点已到账。');return}
+  const reopen=next&&!next.pending&&!next.purchaseBlock&&next.enabled&&!next.free&&next.paidAccess!==false&&
+   next.plans.length>0&&next.channels.some(c=>['alipay','wechat'].includes(c));
+  if(reopen)toggle(true);
+  say('原订单已关闭。'+(reopen?'请核对最新金额，重新确认后再付款。':'')+'如有扣款，请先联系运营方。');
  });
  const confirm=()=>run(async()=>{
   load(await request('accept',{expectedCode:bill?.code,confirmed:true,revision:bill?.revision}));
@@ -132,7 +144,7 @@ function ServiceAccount(){
   复用缓存或使用自有凭据不扣点。</p></>;
  return <fieldset className="sb" disabled={busy} aria-busy={busy}>
   {!invoice&&<>
-   <div className="sb-hero">
+   <div className={pending||!canBuy?'sb-hero sb-compact':'sb-hero'}>
     <div className="sb-wallet">
      <div>可用服务点<button aria-label={hidden?'显示服务点余额':'隐藏服务点余额'} onClick={()=>hide(!hidden)}>{hidden?<EyeOff size={16}/>:<Eye size={16}/>}</button></div>
      <strong>{hidden?'••••':bill.balance.toLocaleString('zh-CN')}</strong>
@@ -145,13 +157,15 @@ function ServiceAccount(){
       {charge?'收起充值':'充值服务点'}</button>}
     </div>
    </div>
+   {notice}
    {pending?<div className="sb-pay">
-    <div><small>待核验 · {channels[pending.channel]}</small><h3>{amount(pending.amountCents)}　{points(pending.points)}</h3>
+    <div><small className={expired?'en-expired':undefined}>{expired?'支付窗口已到期':'待核验'} · {channels[pending.channel]}</small><h3>{amount(pending.amountCents)}　{points(pending.points)}</h3>
     <small>订单号 {pending.id}</small></div>
-    {pending.platform==='web'?
-     <><Receipt order={pending} resume={buy}/><div className="sb-actions">
-      <button onClick={verify} className="sb-main">查询付款结果</button>
-     </div><p>已扣款请勿重复支付。请在此核对结果，到账后余额会自动更新。</p></>:
+    {canVerify(pending)?
+     <>{expired?<p>先核对原订单。付款成功后服务点会自动到账，确认未付并关单后可重新充值。</p>:
+      <Receipt order={pending} resume={buy}/>}<div className="sb-actions">
+      <button onClick={verify} className="sb-main">{expired?'核对并重新发起':'查询付款结果'}</button>
+     </div><p>已扣款请勿重复支付。</p></>:
      <p>请在原购买设备的柏应应用内核对这笔订单。已扣款请勿重复支付。</p>}
    </div>:charge&&canBuy?<div className="sb-pay">
     <h3>选择充值金额</h3>
@@ -166,10 +180,9 @@ function ServiceAccount(){
    </div>:paidService&&!bill.accepted?<div className="sb-pay">
     <h3>确认后才会扣点</h3>{tariff}<div className="sb-actions"><button className={canBuy?'':'sb-main'} onClick={confirm}>同意以上单价并启用扣点</button></div>
    </div>:null}
-   {!pending&&!canBuy&&paidService&&<p>当前暂无可用充值方案。请联系运营方核对支付渠道。</p>}
+   {!pending&&!canBuy&&<p>{purchaseReason(bill)}</p>}
    {!pending&&!bill.free&&!paidService&&freeAI&&<p>豆包在每日授权额度内免费使用，无需充值或确认单价。</p>}
   </>}
-  {!invoice&&notice}
   {!charge&&<>
    {!invoice&&<div className="sb-tabs">{(Object.keys(tabs) as (keyof typeof tabs)[]).map(k=>
     <button key={k} aria-pressed={tab===k} onClick={()=>change(k)}>{tabs[k]}</button>)}</div>}

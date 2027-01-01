@@ -143,15 +143,21 @@ const window = {
           assert.equal(input.paid,undefined);
           if (input.platform === 'ios') assert.deepEqual(input.proof,{transactionId:'100'});
           else assert.equal(input.proof,undefined);
+          if (input.platform === 'web') return Response.json({paid:false,closed:true});
+          if (input.orderId === 'c'.repeat(32)) return Response.json({error:'sensitive [WX-KEY]'}, {status:424});
+          if (input.orderId === 'd'.repeat(32)) return Response.json({error:'sensitive [WX-UNKNOWN]'}, {status:424});
           return Response.json({paid:false});
         }
         if (input.action === 'order') {
           assert.equal(input.confirmed,true);
           assert.equal(input.amountCents,undefined);
+          if (input.platform === 'android') assert.equal(input.resumeOrderId,id);
           return Response.json({order});
         }
         const freeOnly = input.page === 4;
+        if (input.page === 6) return Response.json({error:'请先接入协作网络。'}, {status:409});
         return Response.json({code:'100001',paidAccess:!freeOnly,enabled:true,free:false,revision:8,accepted:false,balance:1256,held:24,
+          ...(input.page === 5 ? {purchaseBlock:'fee_unset',pending:{...order,platform:'web',channel:'wechat',expired:true}} : {}),
           rates:{doubao:0,verify:freeOnly ? null : 120},channels:['wechat','alipay','apple','huawei'],plans:[plan],hasMore:false,
           orders:[{...order,channel:'wechat',platform:'android',status:'paid',kind:'credits',created:Date.parse(date),
             invoice:{status:'none',private:'secret'}}],ledger:[{id:'row',delta:-10,description:'豆包助手',created:Date.parse(date)}]});
@@ -164,6 +170,7 @@ const window = {
         if (input.action === 'support') return Response.json(contact);
         if (input.action === 'verify') {
           assert.deepEqual(input.proof, input.platform === 'ios' ? { transactionId:'100' } : {});
+          if (input.platform === 'web') return Response.json({paid:false,closed:true});
           return Response.json({paid:false, private:'ignored'});
         }
         if (input.action === 'activate') return Response.json({connected:true, private:'ignored'});
@@ -269,6 +276,24 @@ assert.equal(JSON.stringify(issued).includes('secret'),false);
 const check = {orderId:issued.billingOrder.id,paid:true,proof:{transactionId:'100',ignored:true}};
 assert.equal((await bill('verify',check)).paid,false);
 assert.equal((await bill('verify',{...check,platform:'android'})).paid,false);
+const webCheck = {orderId:issued.billingOrder.id,platform:'android',orderPlatform:'web',channel:'wechat'};
+const expired = (await bill('status',{platform:'android',page:5})).billing;
+assert.equal(expired.purchaseBlock,'fee_unset');
+assert.equal(expired.pending.expired,true);
+assert.equal(expired.pending.platform,'web');
+assert.equal(expired.pending.payload,undefined);
+responses.billingDisconnected = await bill('status',{platform:'android',page:6},409);
+assert.equal(responses.billingDisconnected.needsNetwork,true);
+assert.equal((await bill('verify',webCheck)).closed,true);
+await bill('verify',{...webCheck,channel:'alipay'},400);
+await bill('verify',{...webCheck,platform:'ios'},400);
+const resume = {...selection,platform:'android',channel:'wechat',resumeOrderId:webCheck.orderId};
+assert.equal((await bill('order',resume)).billingOrder.id,webCheck.orderId);
+await bill('order',{...resume,resumeOrderId:'invalid'},400);
+const keyFailure = await bill('verify',{platform:'android',orderId:'c'.repeat(32)},424);
+assert.match(keyFailure.error,/\[WX-KEY\]/);
+assert.doesNotMatch(keyFailure.error,/sensitive/);
+assert.doesNotMatch((await bill('verify',{platform:'android',orderId:'d'.repeat(32)},424)).error,/sensitive|WX-UNKNOWN/);
 await bill('verify',{orderId:issued.billingOrder.id},400);
 const invoiceApplication = {orderId:issued.billingOrder.id,title:'示例',taxId:'',email:'test@example.org',confirmed:true};
 await bill('invoice',invoiceApplication,400);
@@ -304,6 +329,9 @@ assert.equal(recognized.image,undefined);
 await enrollment('verify',{orderId:'100',proof:{transactionId:'x'}},400);
 assert.equal((await enrollment('verify',{orderId:'100',proof:{transactionId:'100'}})).paid,false);
 assert.equal((await enrollment('verify',{platform:'android',orderId:'100',proof:{paid:true}})).paid,false);
+assert.equal((await enrollment('verify',webCheck)).closed,true);
+await enrollment('verify',{...webCheck,orderPlatform:'harmony'},400);
+await enrollment('order',{...resume,resumeOrderId:'invalid'},400);
 assert.equal((await enrollment('activate')).connected,true);
 await enrollment('activate',{},409);
 samples['opc/state'] = linked;

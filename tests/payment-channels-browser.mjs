@@ -18,7 +18,7 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  }}));
  const origin='https://ops.example.invalid',hub='https://'+('example-'.repeat(6))+'hub.example.invalid';
  const channels=['wechat','alipay','apple','huawei'],now=Date.now(),orderId='a'.repeat(32);
- const status={mode:'invite',support:{email:'test@example.invalid'},plans:[],pending:[],
+ const status={mode:'invite',wechatHealth:{billing:true,androidPriced:false,issues:[{scene:'web',code:'WX-SIGN',action:'prepay',at:now}]},support:{email:'test@example.invalid'},plans:[],pending:[],
   channels:[{channel:'wechat',enabled:false},{channel:'alipay',enabled:true}],
   notifications:channels.map((channel,i)=>({channel,notifyUrl:hub+'/payments/'+channel+'/notify',
    needsUpdate:i===0,lastAt:i?now:0,lastStatus:['','paid','test','refund'][i],pendingReviews:i===3?2:0})),
@@ -54,6 +54,8 @@ test('收款渠道 · 通知、凭据和人工核对',{timeout:60000},async t=>{
  await page.locator('.bb-search').waitFor();
  await selectChannels();
  await page.getByText('需补录凭据').waitFor();
+ await page.getByText(/安卓充值未定价/).waitFor();
+ await page.getByText(/微信支付异常 · WX-SIGN/).waitFor();
  assert.equal(await page.locator('.ad-gate').count(),4);
  for(const width of [320,390,768,920,1440])await checkSize(width,960);
  for(const n of status.notifications){

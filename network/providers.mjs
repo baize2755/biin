@@ -414,9 +414,10 @@ function validateOrder(order) {
     throw new PaymentError("请核对订单金额、商品和支付平台。", 400);
   }
 }
-async function request(url, options, allowNotFound = false) {
+async function request(url, options, wechat2 = false) {
   const response = await fetch(url, { ...options, redirect: "error", signal: AbortSignal.timeout(1e4) });
-  if (!response.ok && !(allowNotFound && response.status === 404) || !response.body) {
+  if (wechat2 && response.status === 204) return { status: 204, headers: response.headers, raw: Buffer.alloc(0), body: "" };
+  if (!wechat2 && !response.ok || !response.body) {
     await response.body?.cancel();
     throw new PaymentError("支付平台暂未完成核验，请稍后重新查询原订单。", 503);
   }
@@ -436,6 +437,7 @@ async function safely(order, config, operation) {
   try {
     return await operation(keys);
   } catch (error) {
+    if (order.channel === "wechat" && (!(error instanceof PaymentError) || error.status === 503)) wxFail("NET");
     if (error instanceof PaymentError) throw error;
     throw new PaymentError("支付平台暂时无法核验交易，请稍后重新查询原订单，勿重复支付。", 503);
   }
@@ -510,6 +512,26 @@ function verifyWechatMessage(config, publicKey, header, raw) {
     header("signature")
   ));
 }
+var wxHints = {
+  SIGN: "微信未通过商户签名校验。请运营方核对证书序列号、配套私钥和中台时间。",
+  KEY: "无法核验微信应答。请运营方核对微信支付公钥和公钥 ID，再查询原单。",
+  AUTH: "微信未允许此次请求。请运营方核对商户状态及对应的支付产品权限。",
+  BIND: "请运营方核对微信应用 AppID 与收款商户的绑定关系。",
+  PARAM: "微信未接受请求参数。请运营方核对商户、应用和支付场景。",
+  ORDER: "微信订单状态有变化，请先核对原订单，勿重复付款。",
+  NET: "微信暂未返回可核验的结果，请稍后核对原订单，勿重复付款。"
+};
+function wxFail(reason) {
+  throw new PaymentError(wxHints[reason] + " [WX-" + reason + "]", 424);
+}
+function wxFailure(code, status) {
+  if (code === "SIGN_ERROR") wxFail("SIGN");
+  if (["APPID_MCHID_NOT_MATCH", "APPID_NOT_EXIST", "MCH_NOT_EXISTS", "MCH_NOT_EXIST"].includes(code)) wxFail("BIND");
+  if (["ORDERPAID", "ORDER_PAID", "ORDERCLOSED", "ORDER_CLOSED", "OUT_TRADE_NO_USED", "ORDER_NOT_EXIST"].includes(code)) wxFail("ORDER");
+  if (["NO_AUTH", "NOT_AUTH", "MCH_NOT_AUTHORIZED", "PRODUCT_NOT_OPEN", "MCH_NOT_SUPPORT", "MCH_ACCOUNT_ABNORMAL"].includes(code) || status === 403) wxFail("AUTH");
+  if (["PARAM_ERROR", "INVALID_REQUEST"].includes(code)) wxFail("PARAM");
+  wxFail("NET");
+}
 async function wxCall(config, keys, path5, data, allowNotFound = false) {
   const method = data ? "POST" : "GET";
   const body = data ? JSON.stringify(data) : "";
@@ -523,10 +545,17 @@ async function wxCall(config, keys, path5, data, allowNotFound = false) {
       body: data ? body : void 0,
       headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: auth, "Wechatpay-Serial": config.publicKeyId }
     },
-    allowNotFound
+    true
   );
-  verifyWechatMessage(config, keys.publicKey, (name) => result.headers.get("wechatpay-" + name), result.raw);
-  return { status: result.status, data: JSON.parse(result.body) };
+  const reply = result.status === 204 ? null : JSON.parse(result.body);
+  if (result.status !== 200 && result.status !== 204 && !(allowNotFound && result.status === 404 && reply?.code === "ORDER_NOT_EXIST"))
+    wxFailure(reply?.code, result.status);
+  try {
+    verifyWechatMessage(config, keys.publicKey, (name) => result.headers.get("wechatpay-" + name), result.raw);
+  } catch {
+    wxFail("KEY");
+  }
+  return { status: result.status, data: reply };
 }
 var localAddresses = new BlockList();
 for (const [address, prefix] of [
@@ -580,25 +609,35 @@ async function wxCreate(order, config, keys) {
     sign: rsaSign(keys.privateKey, [config.appId, timeStamp, nonceStr, prepay.prepay_id, ""].join("\n"))
   };
 }
-async function wxCheck(order, config, keys) {
-  const h5 = order.wechatH5 === true;
-  const { status, data: tx } = await wxCall(
-    config,
-    keys,
-    "/v3/pay/transactions/out-trade-no/" + order.id + "?mchid=" + config.mchId,
-    void 0,
-    h5
-  );
-  if (h5 && status === 404) {
-    requireMatch(tx.code === "ORDER_NOT_EXIST");
-    return Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now() ? { paid: false, closed: true } : pending();
+async function wxCheck(order, config, keys, canClose) {
+  const type = order.platform === "android" ? "APP" : order.wechatH5 ? "MWEB" : "NATIVE";
+  const expired = Number.isSafeInteger(order.expiresAt) && order.expiresAt <= Date.now();
+  const path5 = "/v3/pay/transactions/out-trade-no/" + order.id;
+  async function query(afterClose) {
+    const { status, data: tx } = await wxCall(config, keys, path5 + "?mchid=" + config.mchId, void 0, true);
+    if (status === 404) {
+      requireMatch(!afterClose && tx.code === "ORDER_NOT_EXIST");
+      return expired ? { paid: false, closed: true } : pending();
+    }
+    requireMatch(status === 200 && tx?.out_trade_no === order.id && tx.appid === config.appId && tx.mchid === config.mchId);
+    if (tx.trade_type !== void 0) requireMatch(tx.trade_type === type);
+    if (tx.amount != null) requireMatch(tx.amount.currency === "CNY" && tx.amount.total === order.amountCents);
+    if (tx.trade_state === "NOTPAY") {
+      if (afterClose || !expired || !canClose() || Date.now() - order.createdAt < 3e5) return pending();
+      try {
+        const closed = await wxCall(config, keys, path5 + "/close", { mchid: config.mchId });
+        requireMatch(closed.status === 204);
+      } catch (error) {
+        if (!(error instanceof PaymentError && error.message.endsWith("[WX-ORDER]"))) throw error;
+      }
+      return query(true);
+    }
+    if (tx.trade_state === "USERPAYING") return pending();
+    if (tx.trade_state === "CLOSED") return { paid: false, closed: true };
+    requireMatch(tx.trade_state === "SUCCESS" && tx.trade_type === type && tx.amount?.currency === "CNY" && tx.amount.total === order.amountCents && matches(tx.transaction_id, /^[0-9]{1,64}$/));
+    return tx.transaction_id;
   }
-  requireMatch(tx.out_trade_no === order.id && tx.appid === config.appId && tx.mchid === config.mchId);
-  if (h5 && tx.trade_type !== void 0) requireMatch(tx.trade_type === "MWEB");
-  if (["NOTPAY", "USERPAYING"].includes(tx.trade_state)) return pending();
-  if (tx.trade_state === "CLOSED") return { paid: false, closed: true };
-  requireMatch(tx.trade_state === "SUCCESS" && tx.trade_type === (order.platform === "android" ? "APP" : h5 ? "MWEB" : "NATIVE") && tx.amount?.currency === "CNY" && tx.amount.total === order.amountCents && matches(tx.transaction_id, /^[0-9]{1,64}$/));
-  return tx.transaction_id;
+  return query(false);
 }
 var accountToken = (id2) => id2.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
 var encode = (object) => Buffer.from(JSON.stringify(object)).toString("base64url");
@@ -703,10 +742,10 @@ async function createPayment(order, config) {
     return aliCreate(order, config, keys);
   });
 }
-async function verifyPayment(order, config, proof = {}) {
+async function verifyPayment(order, config, proof = {}, canClose = () => false) {
   return safely(order, config, async (keys) => {
     const check3 = { apple: appleCheck, huawei: huaweiCheck, wechat: wxCheck, alipay: aliCheck }[order.channel];
-    const transactionId = await check3(order, config, keys, proof);
+    const transactionId = await check3(order, config, keys, order.channel === "wechat" ? canClose : proof);
     if (transactionId?.paid === false) return transactionId;
     requireMatch(typeof transactionId === "string" && transactionId.length > 0);
     return { paid: true, transactionId, amountCents: order.amountCents };
@@ -1830,7 +1869,7 @@ function page({ mode, plans, support, publishOffers }, nonce2, enabled) {
   const help = escape2(support?.email || "liutong@foomym.com");
   return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>柏应协作网络 · 微信支付</title><style nonce="' + nonce2 + '">*{box-sizing:border-box}body{margin:0;padding:7vh 18px;font:16px/1.7 system-ui,sans-serif;color:#172c50;background:linear-gradient(140deg,#eaeaff,#e5f6fb) fixed}main{max-width:490px;margin:auto}header{font-size:18px;font-weight:700;color:#3f51b5;margin:0 0 22px}section{padding:24px;border-radius:24px;background:#fff;box-shadow:0 10px 50px #35446b0d}h1{font-size:24px;line-height:1.4;margin:0 0 10px}p,footer{color:#425574;font-size:15px}ul{padding:0}li{display:flex;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid #e1e6ee}b{white-space:nowrap}button{font:inherit;border:0;background:#384dbb;color:white;width:100%;border-radius:14px;padding:14px;cursor:pointer}button:disabled{opacity:.55}a{color:#3049b0}footer{margin:22px 4px}strong{display:block;font-size:32px;overflow-wrap:anywhere}small{color:#53658a}</style><main><header>BIIN　柏应</header><section id="offer"><h1>柏应协作网络</h1><p>展示作品与报价，寻找制作伙伴，跟进委托、交付与验收。独立管理工作室业务无需入网。</p>' + (rates2 ? "<ul>" + rates2 + "</ul><p>以上为网页入网服务费，不包含项目委托款。" + (mode === "invite" ? "当前凭邀请开通。" : "工作台管理员申请并通过审核后可选购，到期不自动续费。") + "</p>" : "<p>" + (mode === "free" ? "目前可免费申请加入。" : "当前仅限邀请加入。") + "</p>") + "<p>" + (enabled ? "请在自己的工作台打开「协作网络」，确认订单后再到这里付款。" : "手机网页微信支付暂未开放。") + '</p><a href="/ledger/experience/">在线体验与核价</a>　<a href="https://www.biin.work/#payment">了解协作服务</a>　<a href="/ledger/access/">工作台登录</a></section><section id="bill" hidden><h1 id="title">核对订单</h1><strong id="price"></strong><small id="order"></small><p id="hint" role="status">请在手机系统浏览器内打开。</p><button id="pay" hidden>前往微信支付</button></section><footer>开发运营、销售及开票由杭州推拉摇移文化传媒有限公司负责。网站备案及微信支付商户为福毛养猫（杭州）科技有限公司。<br>咨询、投诉或退款申请请发邮件至 <a href="mailto:' + help + '">' + help + '</a>，注明订单号和问题。请勿提供密码或证件照片。</footer></main><script nonce="' + nonce2 + '">(' + browser.toString() + ")()</script></html>";
 }
-function createWechatCashier({ origin, checkout, available, read, gateway, run, config }) {
+function createWechatCashier({ origin, checkout, available, read, gateway, run, config, observeWx = (_order, _action, fn) => fn() }) {
   const ready = origin === "https://hub-biin.bzhome.site:9443" && !!isIP3(process.env.BIIN_WECHAT_H5_RELAY_IP || "") || /^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(origin);
   const tickets = /* @__PURE__ */ new Map(), inFlight = /* @__PURE__ */ new Set();
   const enabled = () => ready && available("h5").includes("wechat");
@@ -1868,7 +1907,7 @@ function createWechatCashier({ origin, checkout, available, read, gateway, run, 
         order.id,
         row.metadata
       ).changes) fail5("请核对原订单。", 409);
-      const { h5Url } = await gateway.createPayment({ ...order, payerClientIp }, credentials);
+      const { h5Url } = await observeWx(order, "prepay", () => gateway.createPayment({ ...order, payerClientIp }, credentials));
       if (!enabled() || checkout(order.id)?.status !== "ordered" || order.expiresAt <= Date.now() || !h5Link.test(h5Url)) fail5("请核对原订单。", 409);
       return { h5Url };
     } finally {
@@ -1911,7 +1950,7 @@ function createWechatCashier({ origin, checkout, available, read, gateway, run, 
     };
     send("application/json", JSON.stringify(result));
   }
-  return { ready, open, prepare, handle };
+  return { ready, open, prepare, handle, preparing: (id2) => inFlight.has(id2) };
 }
 
 // network/billing.mjs
@@ -2003,7 +2042,7 @@ var orderSelect = `SELECT o.id,o.created,o.channel,o.txn,o.metadata,o.status,
  i.status invoiceStatus, i.number invoiceNumber, i.note invoiceNote ` + ownerJoin;
 var pageIndex = (x) => number4(x ?? 0, "页码", 0, 1e7);
 var pageSize = 20;
-function createBilling({ db, run, get, all, commit, audit, config, read, seal, policies: policies2, available, checkout, exposed, startPayment, checkPayment }) {
+function createBilling({ db, run, get, all, commit, audit, config, read, seal, policies: policies2, available, checkout, exposed, startPayment, checkPayment, assertRetirable }) {
   db.exec(schema3);
   const settings2 = () => {
     const saved = get("SELECT value FROM config WHERE key='service-billing'");
@@ -2119,7 +2158,8 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
     const cfg = settings2(), s = summary(code, cfg), enabled = available(wechatH5 ? "h5" : platform);
     const channels3 = s.paidAccess ? policies2[platform].filter((k) => enabled.includes(k)) : [];
     const plans = channels3.length ? cfg.plans.map((p) => planFor(p, platform, cfg)).filter(Boolean) : [];
-    return { ...s, channels: plans.length ? channels3 : [], plans, ...wechatH5 ? { wechatH5: true } : {} };
+    const purchaseBlock = !s.enabled ? "billing_off" : s.free ? "free" : !s.paidAccess ? "no_access" : platform !== "web" && cfg.fees[platform] == null ? "fee_unset" : !channels3.length ? "no_channel" : !plans.length ? "no_plan" : "";
+    return { ...s, channels: plans.length ? channels3 : [], plans, ...purchaseBlock ? { purchaseBlock } : {}, ...wechatH5 ? { wechatH5: true } : {} };
   }
   function status(code, body) {
     cleanup();
@@ -2168,6 +2208,8 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
     const row = commit(() => {
       const existing = get("SELECT id FROM by_credit WHERE code=? AND request=?", code, requestId) || get("SELECT id FROM by_credit_retry WHERE code=? AND request=?", code, requestId);
       const current2 = pending2(code);
+      if (body.resumeOrderId !== void 0 && (!current2 || current2.id !== body.resumeOrderId))
+        conflict("原订单状态已更新，请刷新并重新确认套餐。");
       if (existing && existing.id !== current2?.id) conflict("该请求已处理，请查看订单。");
       if (current2) {
         const prior = JSON.parse(current2.metadata);
@@ -2241,7 +2283,11 @@ function createBilling({ db, run, get, all, commit, audit, config, read, seal, p
       if (current2.status !== "ordered") conflict("订单状态已变更。");
       if (result.paid !== true) {
         const closed = result.closed === true && !stores.includes(o.channel);
-        if (closed) run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?", id2);
+        if (closed) {
+          if (o.channel === "wechat") assertRetirable(id2);
+          run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?", id2);
+          audit(code, "billing.closed", { id: id2, channel: o.channel });
+        }
         return { paid: false, closed };
       }
       const txn = str2(result.transactionId, "交易流水", 256);
@@ -2446,7 +2492,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
   }
   const exposed = (row) => {
     const { id: id2, planId, amountCents, channel, productId, appAccountToken, developerPayload, platform, expiresAt, wechatH5, points, title, revision } = JSON.parse(row.metadata);
-    return { id: id2, planId, amountCents, channel, productId, ...wechatH5 ? { wechatH5: true } : {}, ...points ? { points, title, revision } : {}, appAccountToken, developerPayload, platform, expiresAt, payload: { productId, appAccountToken, developerPayload, sandbox: sandbox2 } };
+    return { id: id2, planId, amountCents, channel, productId, ...wechatH5 ? { wechatH5: true } : {}, ...points ? { points, title, revision } : {}, appAccountToken, developerPayload, platform, expiresAt, ...!stores2.includes(channel) ? { expired: expiresAt <= Date.now(), expiresInMs: Math.max(expiresAt - Date.now(), 0) } : {}, payload: { productId, appAccountToken, developerPayload, sandbox: sandbox2 } };
   };
   function vault() {
     const file = path4.join(directory, "admission.secret");
@@ -2464,10 +2510,61 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     }
   }
   const canRecognize = () => !!get("SELECT 1 FROM by_providers WHERE name='doubao'");
-  const cashier = createWechatCashier({ config, origin, checkout, available, read, gateway, get, run });
-  const startPayment = (order2, credentials) => order2.wechatH5 ? cashier.open(order2) : gateway.createPayment(order2, read(credentials));
-  const checkPayment = (order2, credentials, proof) => order2.wechatH5 && !order2.wechatStarted ? { paid: false, closed: order2.expiresAt <= Date.now() } : gateway.verifyPayment(order2, read(credentials), proof);
-  const billing = createBilling({ db, run, get, all, commit, audit, config, read, seal, policies, available, checkout, exposed, startPayment, checkPayment });
+  const issues = /* @__PURE__ */ new Map();
+  async function observeWx(order2, action, fn) {
+    if (order2.channel !== "wechat") return fn();
+    const scene = order2.wechatH5 ? "h5" : order2.platform, key = scene + "-" + action;
+    try {
+      const response = await fn();
+      issues.delete(key);
+      return response;
+    } catch (e) {
+      const code = e?.message?.match(/\[(WX-(?:SIGN|KEY|AUTH|BIND|PARAM|ORDER|NET|REVIEW))\]$/)?.[1];
+      if (code) issues.set(key, { scene, action, code, at: Date.now() });
+      throw e;
+    }
+  }
+  const cashier = createWechatCashier({ config, origin, checkout, available, read, gateway, get, run, observeWx });
+  const starting = /* @__PURE__ */ new Set(), recovering = /* @__PURE__ */ new Set();
+  const busy = (id2) => starting.has(id2) || recovering.has(id2) || cashier.preparing(id2);
+  const canRetire = (id2) => checkout(id2)?.status === "ordered" && !starting.has(id2) && !cashier.preparing(id2) && !get("SELECT 1 FROM by_payment_notice WHERE orderId=? AND (kind IN ('paid','refund') OR state='review') LIMIT 1", id2);
+  function assertRetirable(id2) {
+    if (!canRetire(id2)) fail7("原订单有付款或退款记录待核对，请联系运营方，勿重复支付。 [WX-REVIEW]", 424);
+  }
+  async function startPayment(order2, credentials) {
+    if (order2.channel !== "wechat") return gateway.createPayment(order2, read(credentials));
+    if (busy(order2.id)) fail7("正在核对原订单，请稍后刷新。", 409);
+    starting.add(order2.id);
+    try {
+      return order2.wechatH5 ? cashier.open(order2) : await observeWx(order2, "prepay", () => gateway.createPayment(order2, read(credentials)));
+    } finally {
+      starting.delete(order2.id);
+    }
+  }
+  async function checkPayment(order2, credentials, proof) {
+    if (order2.channel !== "wechat") return gateway.verifyPayment(order2, read(credentials), proof);
+    const id2 = order2.id;
+    if (busy(id2)) return { paid: false };
+    recovering.add(id2);
+    try {
+      if (order2.wechatH5 && !order2.wechatStarted) return { paid: false, closed: order2.expiresAt <= Date.now() };
+      const original = read(credentials);
+      const query = (cfg) => observeWx(order2, "query", () => gateway.verifyPayment(order2, cfg, {}, () => order2.expiresAt <= Date.now() && canRetire(id2)));
+      try {
+        return await query(original);
+      } catch (error) {
+        if (!production || error.status !== 424 || !/\[WX-(SIGN|KEY)\]$/.test(error.message)) throw error;
+        const enabled = get("SELECT sealed FROM by_channel WHERE channel='wechat' AND enabled=1");
+        if (!enabled?.sealed) throw error;
+        const current2 = read(enabled.sealed);
+        if (current2.appId !== original.appId || current2.mchId !== original.mchId || ["privateKey", "publicKey", "publicKeyId", "serialNo"].every((k) => current2[k] === original[k])) throw error;
+        return await query(current2);
+      }
+    } finally {
+      recovering.delete(id2);
+    }
+  }
+  const billing = createBilling({ db, run, get, all, commit, audit, config, read, seal, policies, available, checkout, exposed, startPayment, checkPayment, assertRetirable });
   const production = gateway.validateGateway === validateGateway;
   const notices = createNotifications({
     db,
@@ -2612,9 +2709,16 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       default:
         fail7("未知入网管理操作。");
     }
+    const tariff = billing.settings();
+    const wechatHealth = {
+      billing: tariff.enabled,
+      androidPriced: tariff.fees.android != null,
+      issues: [...issues.values()].filter((x) => x.at > Date.now() - 864e5).sort((a, b) => b.at - a.at)
+    };
     return {
       ...config(),
       sandbox: sandbox2,
+      wechatHealth,
       wechatH5Ready: cashier.ready,
       ...notices.summary(),
       channels: all("SELECT channel,enabled FROM by_channel").map((r) => r.channel === "wechat" ? { ...r, wechatScenes: wechatScenes() } : r),
@@ -2639,6 +2743,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       }
       return [{ id: id2, title, months, priceCents, amountCents, productId: store ? p[store] : "" }];
     });
+    const purchaseBlock = cfg.mode !== "paid" ? "" : tariff.revision > 0 && platform !== "web" && tariff.fees[platform] == null ? "fee_unset" : !usable.length ? "no_channel" : !plans.length ? "no_plan" : "";
     return {
       mode: cfg.mode,
       revision: cfg.revision,
@@ -2646,6 +2751,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       support: cfg.support,
       plans,
       channels: usable,
+      ...purchaseBlock ? { purchaseBlock } : {},
       ...wechatH5 ? { wechatH5: true } : {},
       ...row ? { application: { status: row.status, identityType: row.kind, name: row.name, city: row.city, reason: row.reason, order: row.order_id ? exposed(checkout(row.order_id)) : void 0 } } : {}
     };
@@ -2654,6 +2760,8 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     const { revision, platform, channel, planId, wechatH5 } = body;
     const data = commit(() => {
       const row = find(pub);
+      if (body.resumeOrderId !== void 0 && (row?.status !== "ordered" || row.order_id !== body.resumeOrderId))
+        fail7("原订单状态已更新，请刷新并重新确认方案。", 409);
       if (row?.status === "ordered") {
         const old = checkout(row.order_id), order3 = JSON.parse(old.metadata);
         if (channel !== order3.channel || planId !== order3.planId || platform !== order3.platform) fail7("请在原渠道核对未完成订单，避免重复扣费。", 409);
@@ -2682,6 +2790,7 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
     const old = checkout(str3(body.orderId, "订单号", 32));
     if (!old || old.pub !== pub || get("SELECT 1 FROM by_credit WHERE id=?", old.id)) fail7("订单不存在。", 404);
     if (old.status === "paid") return { paid: true };
+    if (old.status === "closed" && !find(pub)?.order_id) return { paid: false, closed: true };
     if (old.status !== "ordered" || find(pub)?.order_id !== old.id) fail7("订单已结束。", 409);
     const proof = obj4(body.proof || {}), order2 = JSON.parse(old.metadata);
     if (order2.platform !== body.platform) fail7("请使用原支付平台核对订单。", 409);
@@ -2694,6 +2803,8 @@ function createEnrollment({ db, run, get, all, origin, directory, commit, audit,
       if (latest.status !== "ordered" || find(pub)?.order_id !== old.id) fail7("订单已变更，请刷新。", 409);
       if (result.paid !== true) {
         if (result.closed === true && !stores2.includes(old.channel)) {
+          if (old.channel === "wechat") assertRetirable(old.id);
+          audit("enroll", "checkout.closed", { id: old.id, channel: old.channel });
           run("UPDATE by_checkout SET status='closed',credentials=NULL WHERE id=?", old.id);
           run("UPDATE by_enrollment SET status='approved',order_id=NULL,created=? WHERE pub=?", Date.now(), pub);
         }

@@ -486,3 +486,36 @@ test('微信通知丢失时按新订单查单，服务点与客户端核对复�
  await a.verify(order);
  assert.equal((await a.bill()).balance,100);
 });
+
+test('充值被中断后保留原单。跨端查单、通知争议、已关闭恢复和延迟请求不产生第二笔',async t=>{
+ const f=await fixture(t),a=await f.studio();
+ assert.equal((await a.bill()).purchaseBlock,'billing_off');
+ f.set({...prices,fees:{...prices.fees,android:null}});
+ assert.equal((await a.bill('status',{},'android')).purchaseBlock,'fee_unset');
+ f.set({...prices,fees:{...prices.fees,android:0}});
+ assert((await a.bill('status',{},'android')).plans.length>0);
+ const start=f.gateway.createPayment;
+ f.gateway.createPayment=async()=>{throw Object.assign(Error('微信未通过商户签名校验。 [WX-SIGN]'),{status:424})};
+ await assert.rejects(a.buy(),{status:424,message:/WX-SIGN/});
+ const o=(await a.bill('status',{},'android')).pending;
+ assert(o.expiresInMs>0);assert.equal(o.expired,false);assert.equal(o.platform,'web');
+ f.hub.db.prepare("UPDATE by_checkout SET metadata=json_set(metadata,'$.expiresAt',0) WHERE id=?").run(o.id);
+ const old=(await a.bill()).pending;
+ assert(old.expired);assert.equal(old.expiresInMs,0);
+ const resume={resumeOrderId:o.id};
+ f.gateway.createPayment=start;
+ await assert.rejects(a.buy(resume),conflict);
+ f.gateway.result={paid:false,closed:true};
+ const block=key();
+ f.hub.db.prepare("INSERT INTO by_payment_notice(id,channel,orderId,kind,state,created) VALUES(?,'wechat',?,'paid','review',?)").run(block,o.id,Date.now());
+ await assert.rejects(a.verify(o),{status:424,message:/WX-REVIEW/});
+ assert.equal((await a.bill()).pending.id,o.id);
+ f.hub.db.prepare('DELETE FROM by_payment_notice WHERE id=?').run(block);
+ assert.deepEqual(await a.verify(o),{paid:false,closed:true});
+ await assert.rejects(a.buy(resume),conflict);
+ assert.equal((await a.bill()).balance,0);
+ const next=(await a.buy({},'android')).order;
+ assert.notEqual(next.id,o.id);
+ await assert.rejects(a.buy({...resume},'android'),conflict);
+ assert.equal((await a.bill()).pending.id,next.id);
+});

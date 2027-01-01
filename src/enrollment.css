@@ -18,6 +18,8 @@
 .op-net .en-card input:not([type=checkbox]){min-width:0;width:100%;padding:11px 13px;border-radius:12px;border:1px solid #dce3ee;background:#f9fbfe;color:#1f2c4d}
 .op-net .en-card h3{font-size:23px;color:#202c4f;font-weight:660;margin:0;line-height:1.42;overflow-wrap:anywhere}
 .op-net .en-card fieldset>small:first-child{color:#4957a7;font-weight:600;margin-bottom:-9px}
+.op-net .en-card fieldset>small.en-expired:first-child,.sb .sb-pay small.en-expired{display:inline-block;justify-self:start;
+ padding:4px 10px;border-radius:12px;color:#813a0d;background:#fff1de;font-weight:600;margin-bottom:6px}
 .op-net .en-card :is(.en-toggle,.en-fields){display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .op-net .en-card .en-toggle{gap:4px;background:#eff2fa;border-radius:14px;padding:4px}
 .op-net .en-card .en-toggle button{background:none;color:#586684;border:none;min-height:38px;border-radius:11px}
