@@ -44,10 +44,14 @@ async function plan(root){
  verify(entry,'请选择原工程中同时包含 AppScope 和 entry 的 harmony 文件夹。');
  const text=dec.decode(entry);
  verify(/"bundleName"\s*:\s*"com\.biin\.workspace"/.test(text),'应用包名不同，未写入。');
- verify(/"versionCode"\s*:\s*(407|503)\b/.test(text),'只支持 0.4.7 原工程。');
+ verify(/"versionCode"\s*:\s*(407|504)\b/.test(text),'只支持 0.4.7 原工程。');
  const har=await read(root,'entry/libs/dz-lpapi-2.2.0.har');
  verify(har&&await sha(har)==='84ec3db7f6b9068d06f9f08c3425da0fb74f7ccbd14006605851a4f85cd5b05f','没有找到原工程匹配的打印库，未写入。请使用原 0.4.7 完整工程。');
  const tasks=[],conflicts=[];
+ // Reject mismatched version fields before planning any writes.
+ verify(/"versionCode"\s*:\s*407\b/.test(text)
+  ? /"versionName"\s*:\s*"0\.4\.7"/.test(text)
+  : /"versionName"\s*:\s*"0\.5\.4"/.test(text),'版本名称与版本号不一致，请核对原工程。');
  for(const v of await manifest()){
   const p=v.path,before=await read(root,p),digest=before&&await hash(p,before);
   if(digest===v.hash)continue;
@@ -58,7 +62,22 @@ async function plan(root){
     .replace(/("startWindowIcon"\s*:\s*")\$media:app_icon"/,'$1$$media:launch_mark"');
    if(source===changed)continue;
    v.data=enc.encode(changed);
-  }else if(before?!v.previous.includes(digest):v.previous.length){
+  }else if(p===app&&before&&!v.previous.includes(digest)){
+   // Local app metadata can differ after DevEco signing. Change only the three known fields.
+   const source=dec.decode(before);
+   const changed=source.replace(/("versionCode"\s*:\s*)407\b/,(_,prefix)=>prefix+'504')
+    .replace(/("versionName"\s*:\s*")0\.4\.7"/,(_,prefix)=>prefix+'0.5.4"')
+    .replace(/("icon"\s*:\s*")\$media:app_icon"/,'$1$$media:layered_image"');
+   let from,to;
+   try{from=JSON.parse(source);to=JSON.parse(changed)}catch{conflicts.push(p);continue}
+   if(from.app?.bundleName!=='com.biin.workspace'||!['$media:app_icon','$media:layered_image'].includes(from.app.icon)){
+    conflicts.push(p);continue;
+   }
+   Object.assign(from.app,{versionCode:504,versionName:'0.5.4',icon:'$media:layered_image'});
+   if(JSON.stringify(from)!==JSON.stringify(to)){conflicts.push(p);continue}
+   if(source===changed)continue;
+   v.data=enc.encode(changed);
+  }else if(before?!v.previous.includes(digest):!v.added){
    conflicts.push(p);continue;
   }
   tasks.push({path:p,before,data:v.data});
@@ -106,10 +125,10 @@ byID('pick').onclick=async()=>{
   const root=await window.showDirectoryPicker({mode:'readwrite'});
   say('正在核对原版与本机文件…');
   const tasks=await plan(root);
-  if(!tasks.length){say('源码已是 0.5.3。请在原工程同步后连接手机，点运行。');return}
+  if(!tasks.length){say('源码已是 0.5.4。请在原工程同步后连接手机，点运行。');return}
   if(!confirm('原工程「'+root.name+'」将先在本地备份受影响的文件，再更新 '+tasks.length+' 个源码和资源文件。\n已保存并关闭工程后，点确定继续。')){say('已取消，未写入源码。');return}
   const folder=await apply(root,tasks);
-  say('已核对 0.5.3 源码。重开原工程，同步后选手机，点绿色 ▶ 运行。请勿选择卸载。\n原文件备份在工程下的 '+folder);
+  say('已核对 0.5.4 源码。重开原工程，同步后选手机，点绿色 ▶ 运行。请勿选择卸载。\n原文件备份在工程下的 '+folder);
  }catch(e){say(e.name==='AbortError'?'已取消选择。':e.message)}
  finally{active=false;byID('pick').disabled=false}
 };
