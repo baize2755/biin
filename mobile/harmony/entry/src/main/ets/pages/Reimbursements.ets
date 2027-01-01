@@ -873,7 +873,7 @@ struct Reimbursements {
                   }
                 }.width('100%').enabled(!this.progress)
               }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 20}).alignItems(HorizontalAlign.Start)
-            }.width('100%').layoutWeight(1)
+            }.width('100%').layoutWeight(1).align(Alignment.Top)
             if (this.ready) {Column(){this.primary()}.width('100%').constraintSize({maxWidth:760}).padding({left:20,right:20,top:6,bottom:12})}
           }
         }.width('100%').height('100%').padding({ bottom: this.safeBottom })

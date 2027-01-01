@@ -155,11 +155,7 @@ struct NativeEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var revision: Int
     @State private var title = ""
-    @State private var company = ""
-    @State private var person = ""
-    @State private var contact = ""
     @State private var note = ""
-    @State private var followUp = false
     @State private var start: Date
     @State private var end: Date
     @State private var timed = false
@@ -170,7 +166,6 @@ struct NativeEditor: View {
     @State private var discard = false
     @State private var failure = ""
     @State private var conflict = false
-    @State private var requestID = UUID().uuidString
     @State private var overlap: Overlap?
 
     private struct Overlap {
@@ -191,20 +186,16 @@ struct NativeEditor: View {
         _toTime = State(initialValue: calendar.date(bySettingHour: 10, minute: 0, second: 0, of: day) ?? day)
     }
 
-    private var isLead: Bool { section == .leads }
     private var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var changed: Bool {
-        ![title, company, person, contact, note].allSatisfy(\.isEmpty)
-            || followUp || timed || !busy || start != initialDay || end != initialDay
+        ![title, note].allSatisfy(\.isEmpty)
+            || timed || !busy || start != initialDay || end != initialDay
     }
 
     private var validation: String? {
-        let maxTitle = isLead ? 160 : 96
+        let maxTitle = 96
         if trimmedTitle.utf16.count > maxTitle { return "标题最多 \(maxTitle) 个字符。" }
-        if note.utf16.count > (isLead ? 2000 : 360) { return "备注过长，请缩短后保存。" }
-        if company.utf16.count > 160 || person.utf16.count > 140 || contact.utf16.count > 140 {
-            return "公司名称最多 160 个字符，联系人和联系方式各限 140 个字符。"
-        }
+        if note.utf16.count > 360 { return "备注过长，请缩短后保存。" }
         if timed && WorkspaceDates.time(fromTime) >= WorkspaceDates.time(toTime) {
             return "结束时间需晚于开始时间。"
         }
@@ -213,36 +204,24 @@ struct NativeEditor: View {
 
     var body: some View {
         Form {
-            Section(isLead ? "线索内容" : "个人日程") {
-                TextField(isLead ? "简述客户需求" : "日程标题", text: $title, axis: .vertical)
+            Section("个人日程") {
+                TextField("日程标题", text: $title, axis: .vertical)
                     .accessibilityIdentifier("native-editor-title")
-                if isLead {
-                    TextField("客户公司（选填）", text: $company)
-                    TextField("联系人（选填）", text: $person)
-                    TextField("联系方式（选填）", text: $contact)
-                }
             }
-            if isLead {
-                Section {
-                    Toggle("安排跟进", isOn: $followUp)
-                    if followUp { datePicker("跟进日期", selection: $start) }
+            Section {
+                datePicker("开始日期", selection: $start)
+                Toggle("指定时间", isOn: $timed)
+                if timed {
+                    DatePicker("开始时间", selection: $fromTime, displayedComponents: .hourAndMinute)
+                    DatePicker("结束时间", selection: $toTime, displayedComponents: .hourAndMinute)
+                } else {
+                    DatePicker("结束日期", selection: $end, in: start...WorkspaceDates.interval.upperBound, displayedComponents: .date)
                 }
-            } else {
-                Section {
-                    datePicker("开始日期", selection: $start)
-                    Toggle("指定时间", isOn: $timed)
-                    if timed {
-                        DatePicker("开始时间", selection: $fromTime, displayedComponents: .hourAndMinute)
-                        DatePicker("结束时间", selection: $toTime, displayedComponents: .hourAndMinute)
-                    } else {
-                        DatePicker("结束日期", selection: $end, in: start...WorkspaceDates.interval.upperBound, displayedComponents: .date)
-                    }
-                    Toggle("占用档期", isOn: $busy)
-                } footer: {
-                    Text("按北京时间安排。指定时间的日程在同一天内结束。")
-                }
-                .onChange(of: start) { _, newDate in if end < newDate { end = newDate } }
+                Toggle("占用档期", isOn: $busy)
+            } footer: {
+                Text("按北京时间安排。指定时间的日程在同一天内结束。")
             }
+            .onChange(of: start) { _, newDate in if end < newDate { end = newDate } }
             Section("备注") {
                 TextField("补充说明（选填）", text: $note, axis: .vertical).lineLimit(3...8)
             }
@@ -281,13 +260,13 @@ struct NativeEditor: View {
         }
         .disabled(saving)
         .onChange(of: client.session) { _, _ in overlap = nil }
-        .navigationTitle(isLead ? "新增线索" : "新建个人日程")
+        .navigationTitle("新建个人日程")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden()
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                WorkspaceGuide(topic: isLead ? .leadForm : .eventForm, client: client)
+                WorkspaceGuide(topic: .eventForm, client: client)
                     .disabled(saving)
             }
             ToolbarItem(placement: .cancellationAction) {
@@ -308,11 +287,6 @@ struct NativeEditor: View {
     }
 
     private var payload: [String: AnyHashable] {
-        if isLead {
-            return ["revision": revision, "requestId": requestID, "title": trimmedTitle,
-                    "company": company, "person": person, "contact": contact, "notes": note,
-                    "followUpDate": followUp ? WorkspaceDates.day(start) : ""]
-        }
         return ["revision": revision, "title": trimmedTitle, "start": WorkspaceDates.day(start),
                 "end": WorkspaceDates.day(timed ? start : end), "busy": busy, "note": note,
                 "fromTime": timed ? WorkspaceDates.time(fromTime) : "",
@@ -333,7 +307,7 @@ struct NativeEditor: View {
         failure = ""
         defer { saving = false }
         do {
-            let result = try await client.request(isLead ? "createLead" : "createEvent", submission.mapValues { $0.base })
+            let result = try await client.request("createEvent", submission.mapValues { $0.base })
             if section == .calendar && !result.ok && result.status == 412 {
                 submission.removeValue(forKey: "confirmOverlap")
                 overlap = Overlap(message: result.error, payload: submission)
@@ -345,7 +319,7 @@ struct NativeEditor: View {
                 return
             }
             dismiss()
-            saved(isLead ? nil : start)
+            saved(start)
         } catch {
             conflict = true
             failure = "暂时无法确认保存结果，请先核对最新记录。"

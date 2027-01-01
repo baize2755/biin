@@ -1,4 +1,4 @@
-export const HUB_VERSION='3.8.4';
+export const HUB_VERSION='3.8.5';
 // Also installed as a standalone verifier outside the replaceable application.
 // Keep this module independent of the payload, including lib/update-format.mjs.
 import {createHash,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';

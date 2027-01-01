@@ -748,7 +748,15 @@ struct Partnerships {
   agreementList() {
     LedgerHeading({ title: '共同投入，按份清分', subtitle: '项目份额与原有按价委托分别管理。' })
     if (this.me && !this.agreements.length && !this.busy && !this.failed) {
-      LedgerEmpty({ title: '尚无项目合伙', subtitle: '先核对项目预算，再选择邀请顺序。' })
+      Row({ space: 14 }) {
+        Stack() {
+          SymbolGlyph($r('sys.symbol.person_2')).fontSize(23).fontColor([$r('app.color.accent')])
+        }.width(46).height(46).backgroundColor($r('app.color.accent_container')).borderRadius(15).accessibilityLevel('no')
+        Column({ space: 6 }) {
+          Text('尚无项目合伙').fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+          Text('先选项目，核对预算后再邀请伙伴。').fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary'))
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      }.width('100%').padding(18).borderRadius(20).backgroundColor($r('app.color.surface'))
     }
     ForEach(this.agreements, (row: DataRecord) => {
       Column({ space: 8 }) {
@@ -1186,14 +1194,15 @@ struct Partnerships {
                   this.finalEditor()
                 }
               }.width('100%').padding({ top: this.safeTop + TITLE_BAR_HEIGHT + 14, bottom: 20 }).enabled(!this.busy)
-            }.layoutWeight(1).width('100%')
+            }.layoutWeight(1).width('100%').align(Alignment.Top)
             if (this.busy || this.feedback) {
               Text(this.busy || this.feedback).width('100%').fontSize(14).lineHeight(22).margin({ bottom: 10 })
                 .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))
             }
             this.footer()
           }
-        }.width('100%').height('100%').padding({ left: 20, right: 20, bottom: this.safeBottom + 14 })
+        }.width('100%').constraintSize({ maxWidth: 760 }).height('100%')
+          .padding({ left: 20, right: 20, bottom: this.safeBottom + 14 })
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .titleMode(HdsNavigationTitleMode.MINI).hideBackButton(true)
         .titleBar(harmonyTitleBar((): void => this.harmonyHeader()))

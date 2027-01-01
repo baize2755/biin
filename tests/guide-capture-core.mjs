@@ -152,9 +152,34 @@ test('独立工作台 · 使用指南界面', {timeout:240000},async t=>{
   await page.keyboard.press('Escape');
   await capture('lead',btn('从材料识别'),'从材料识别','把聊天截图或客户需求书整理成一条线索。',clip(78,280));
   await btn('从材料识别').click();
-  await capture('material',btn('上传材料'),'上传材料','选择截图或文档，也可以从云盘选择或粘贴聊天。',clip(86,306,212,756));
+  async function around(target,height=290){
+    const card=await page.locator('dialog.acrm-dialog').boundingBox();
+    const pin=await target.boundingBox();
+    const left=2*Math.floor(card.x/2),width=2*Math.ceil(card.width/2);
+    return clip(2*Math.floor(Math.max(card.y,Math.min(pin.y-height*.46,970-height))/2),height,left,width);
+  }
+  const addMaterial=btn('上传材料');
+  await capture('material',addMaterial,'上传材料','选择截图、Word 或 PDF。也可粘贴聊天。先看清当前使用本地提取还是豆包。',()=>around(addMaterial,298));
   await page.getByLabel('客户或品牌').fill('示例映像');
-  await capture('qcc',btn('核查企业'),'核查企业','点客户名称右侧的小图标，选择核查用途。',clip(390,304,218,744));
+  const lookup=btn('核查企业');
+  await capture('qcc',lookup,'核查企业','点客户名称右侧的小图标，选择核查用途。',()=>around(lookup,294));
+  await btn('粘贴聊天').click();
+  await page.getByLabel('粘贴客户沟通文字').fill('项目：礼盒包装改版\n联系人：顾老师\n下一步：确认纸样\n下次联系：2027-03-16');
+  await btn('本地提取').click();
+  const append=btn('追加跟进');
+  await append.waitFor();
+  await center(append);
+  await capture('followMaterial',append,'追加跟进','先核对匹配理由和上次进展。确认是同一需求，再把本次沟通记到这条线索。',()=>around(append,286));
+  if(process.env.BIIN_GUIDE_CAPTURE_INTAKE==='1'){
+    const file=new URL('core.json',out),current=JSON.parse(fs.readFileSync(file,'utf8'));
+    for(const id of ['askStudio','pitchStage','pitch','lead','material','qcc','followMaterial']){
+      const {bytes,...pointer}=info[id];
+      fs.writeFileSync(new URL(id+'.png',out),bytes);
+      current[id]=pointer;
+    }
+    fs.writeFileSync(file,JSON.stringify(current,null,2)+'\n');
+    return;
+  }
   await btn('取消').click();
   await btn('客户档案').click();
   await capture('clients',btn('新建客户'),'新建客户','先查重，没有对应档案时再添加客户。',clip(78,224));

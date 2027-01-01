@@ -83,7 +83,7 @@ struct AnswerDay {
               }
             }.width('100%').constraintSize({ maxWidth: 760 })
               .padding({ left: 18, right: 18, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: this.safeBottom + 24 })
-          }.layoutWeight(1).width('100%')
+          }.layoutWeight(1).width('100%').align(Alignment.Top)
         }.width('100%').height('100%')
       }.width('100%').height('100%').mode(NavigationMode.Stack)
         .hideBackButton(true).titleMode(HdsNavigationTitleMode.MINI).backgroundColor(Color.Transparent)

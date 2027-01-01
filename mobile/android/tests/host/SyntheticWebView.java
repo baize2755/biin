@@ -25,6 +25,7 @@ final class SyntheticWebView extends WebView {
     final List<String> mutations = new ArrayList<>();
     final List<JSONObject> writes = new ArrayList<>();
     String action, previousAction;
+    JSONObject syntheticAnswer;
     JSONObject payload;
     String holdNext;
     boolean draft;
@@ -124,19 +125,40 @@ final class SyntheticWebView extends WebView {
         else if (key.equals("insight")) {
             String op = payload.getString("action");
             JSONObject value = new JSONObject();
-            if (op.equals("ask")) {
+            if (op.equals("ask") && syntheticAnswer != null) {
+                value=new JSONObject(syntheticAnswer.toString()).put("id", payload.getString("id"));
+            } else if (op.equals("ask")) {
                 value.put("id", payload.getString("id")).put("topic", "calendar")
                         .put("summary", "已核对两项安排").put("running", true)
+                        .put("scope","工作室").put("period","1月2日").put("used","工作台核对 · 正在请求火山方舟")
                         .put("cards", new JSONArray().put(new JSONObject().put("label","查询日期").put("value","1月2日 · 周六")))
                         .put("sources", new JSONArray().put(new JSONObject().put("page", "calendar").put("label", "排期")));
             } else if (op.equals("read")) {
-                value.put("chunk", "本周先确认提案日").put("done", true).put("offset", 8);
+                value.put("chunk", "本周先确认提案日").put("done", true).put("offset", 8)
+                        .put("used","工作台核对 · 火山方舟 已回复（经柏应中台）");
             } else if (op.equals("settings")) {
                 value.put("canManage", false);
             }
             if (op.equals("resume")) value.put("valid",true);
             response = new JSONObject().put("ok", true).put("insight", value)
                     .put("accountKey",fixture.getJSONObject("overview").getString("accountKey"));
+        }
+        else if (key.equals("leadIntake")) {
+            JSONObject intake = new JSONObject().put("intakeVersion",2).put("aiReady",false);
+            if (payload.optString("action").equals("recognize")) {
+                intake.put("revision",51).put("source","工作室").put("draft",new JSONObject()
+                        .put("company","澄野设计").put("title","春季品牌提案").put("contact","sample_studio").put("person","顾老师")
+                        .put("expectedCents",2400000).put("source","微信"))
+                        .put("follow",new JSONObject().put("note","提交春季提案").put("phase","submitted")
+                                .put("next","确认样张").put("followUpDate","2027-03-16"))
+                        .put("matches",new JSONArray().put(new JSONObject()
+                                .put("id","lead-sample").put("type","lead").put("title","春季品牌提案").put("company","澄野设计")
+                                .put("phase","proposal").put("reason","客户名称相同 · 需求相似")));
+            } else if (payload.optString("action").equals("upload")) {
+                intake.put("file",new JSONObject().put("id","00000000-1111-4333-8999-000000000001")
+                        .put("name","Brief.txt").put("size",5));
+            }
+            response=new JSONObject().put("ok",true).put("intake",intake);
         }
         else if (key.equals("guide")) {
             boolean ai = payload.getBoolean("generate");

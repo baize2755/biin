@@ -672,7 +672,7 @@ struct ProjectLifecycle {
     else if(this.sheetKind==='policy'){this.check('remindersEnabled','通过已连接的小柏提醒项目节点');Text('沿用账本提醒设置的提前天数、时间和房间。工作日默认周一至周五；节假日和调休可在下方补充。').fontSize(13).lineHeight(23).fontColor($r('app.color.text_secondary')).width('100%').margin({bottom:20});ContractNote({label:'额外休息日 · 每行 YYYY-MM-DD',value:text(this.form,'holidays'),onValueChange:(v:string)=>{this.set('holidays',v);}});ContractNote({label:'额外工作日 · 每行 YYYY-MM-DD',value:text(this.form,'workdays'),onValueChange:(v:string)=>{this.set('workdays',v);}})}
   }
   @Builder
-  editor(){Column(){Row(){Text(this.sheetKind==='import'?'导入资料 · 豆包识别':this.sheetKind==='progress'?'标记节点完成':this.sheetKind==='node'?'履约规则':this.sheetKind==='reviewTask'||this.sheetKind==='reviewItem'?'核对识别字段':'项目资料调整').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);PageGuide({ topic: 'lifecycle' });Button('返回').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.closeSheet();})}.width('100%').padding(20);Scroll(){Column(){this.notice();this.editForm();Button('刷新版本并保留填写').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.refresh();})}.width('100%').padding(20)}.width('100%').layoutWeight(1);Row(){Button(this.busy?'正在处理…':this.sheetKind==='import'?'选择文件并交给豆包':this.sheetKind==='progress'?'确认完成':'保存调整').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy).onClick(()=>{if(this.sheetKind==='import')this.upload();else this.saveForm();})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.material()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))}
+  editor(){Column(){Row(){Text(this.sheetKind==='import'?'导入资料 · 豆包识别':this.sheetKind==='progress'?'标记节点完成':this.sheetKind==='node'?'履约规则':this.sheetKind==='reviewTask'||this.sheetKind==='reviewItem'?'核对识别字段':'项目资料调整').fontSize(21).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).layoutWeight(1);PageGuide({ topic: 'lifecycle' });Button('返回').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.closeSheet();})}.width('100%').padding(20);Scroll(){Column(){this.notice();this.editForm();Button('刷新版本并保留填写').height(44).fontColor($r('app.color.accent')).backgroundColor(Color.Transparent).onClick(()=>{this.refresh();})}.width('100%').padding(20)}.width('100%').layoutWeight(1).align(Alignment.Top);Row(){Button(this.busy?'正在处理…':this.sheetKind==='import'?'选择文件并交给豆包':this.sheetKind==='progress'?'确认完成':'保存调整').height(50).layoutWeight(1).fontSize(16).fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action')).enabled(!this.busy).onClick(()=>{if(this.sheetKind==='import')this.upload();else this.saveForm();})}.width('calc(100% - 32vp)').padding(10).borderRadius(28).systemMaterial(this.material()).margin({top:8,bottom:16})}.width('100%').height('100%').backgroundColor($r('app.color.canvas'))}
   @Builder
   itemForJobs() {
     Column() {
@@ -703,7 +703,7 @@ struct ProjectLifecycle {
         }
       }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: 12, bottom: 24 })
         .alignItems(HorizontalAlign.Start)
-    }.width('100%').height('100%').scrollBar(BarState.Auto)
+    }.width('100%').height('100%').scrollBar(BarState.Auto).align(Alignment.Top)
   }
 
   @Builder
@@ -734,7 +734,7 @@ struct ProjectLifecycle {
         }
       }.width('100%').constraintSize({ maxWidth: 760 }).padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 12, bottom: 24 })
         .alignItems(HorizontalAlign.Start)
-    }.width('100%').layoutWeight(1)
+    }.width('100%').layoutWeight(1).align(Alignment.Top)
   }
 
   @Builder
@@ -862,7 +862,7 @@ struct ProjectLifecycle {
                 }.width('100%').constraintSize({ maxWidth: 760 })
                   .padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 12, bottom: 24 })
                   .alignItems(HorizontalAlign.Start)
-              }.width('100%').layoutWeight(1)
+              }.width('100%').layoutWeight(1).align(Alignment.Top)
             }
             if (this.assigned()) {
               this.assignedActions()

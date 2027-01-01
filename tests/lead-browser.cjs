@@ -14,7 +14,7 @@ const start=()=>{
 const snap=async name=>{await page.waitForTimeout(450);await page.screenshot({path:path.resolve(scratch,name+'.png')})};
 (async()=>{try{
  const link=await start();assert.ok(link.includes('#setup='));console.log('first startup');
- b=await chromium.launch({channel:'chrome',headless:true,downloadsPath:dir}); page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5700);
+ b=await chromium.launch({...(process.env.BIIN_TEST_CHROMIUM_PATH?{executablePath:process.env.BIIN_TEST_CHROMIUM_PATH}:{channel:'chrome'}),headless:true,downloadsPath:dir}); page=await b.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5700);
  page.on('pageerror',e=>console.log('PAGEERROR',e.message.slice(0,500)));
  page.on('response',async r=>{if(r.status()>=400)console.log('http',new URL(r.url()).pathname,r.status(),(await r.text().catch(()=>'')).slice(0,125))});
  const status=await fetch(local+'api/data');assert.equal(status.status,401);
@@ -26,14 +26,14 @@ const snap=async name=>{await page.waitForTimeout(450);await page.screenshot({pa
  assert.equal((await fetch(local+'api/leads/status')).status,401);
  const crm=async()=>await(await page.request.get(local+'api/crm')).json();
  await nav('商务与客户');await btn('从材料识别');await page.locator('.sl-card').waitFor();
- await page.locator('.sl-card input[type=file]').setInputFiles([
+ await page.locator('.sl-card input[type=file][multiple]').setInputFiles([
   {name:'春季客户Brief.txt',mimeType:'text/plain',buffer:Buffer.from('客户：澄野饮品\n联系人：小顾\n需求：春季品牌 TVC，30 秒主片和 15 秒竖版\n预算：12 万元\n档期：3 月 16 日拍摄')},
   {name:'客户补充.md',mimeType:'text/markdown',buffer:Buffer.from('交付：成片和竖版剪辑')},
  ]);
  await page.locator('.sl-files a').nth(1).waitFor();await btn('本地提取');
  await page.locator('.sl-review').waitFor();
  assert.equal((await crm()).leads.length,0);
- await page.locator('.sl-advice').getByText('怎么安排制作').waitFor();await page.locator('.sl-advice').scrollIntoViewIfNeeded();await snap('lead-review');
+ await page.locator('.sl-review .sl-advice summary').click();await page.locator('.sl-advice').getByText('怎么安排制作').waitFor();await page.locator('.sl-advice').scrollIntoViewIfNeeded();await snap('lead-review');
  await page.getByRole('button',{name:/带入表单/}).click();
  const dlg=page.locator('dialog.sl-modal');
  assert.equal(await dlg.locator('select[name=categoryId]').inputValue(),'tvc');
@@ -57,14 +57,14 @@ const snap=async name=>{await page.waitForTimeout(450);await page.screenshot({pa
  await btn('粘贴聊天');await page.getByLabel('粘贴客户沟通文字').fill('请联系 xxx@example.com');await btn('本地提取');
  await page.locator('.sl-review').waitFor();assert.ok((await page.locator('.sl-review').innerText()).includes('xxx@example.com'));
  await btn('取消');assert.equal((await crm()).leads.length,1);
- await page.setViewportSize({width:1420,height:932});await btn('公司与设置');await page.locator('.wa33 summary').click();
- await page.locator('.wa33').scrollIntoViewIfNeeded();await snap('assistant');
+ await page.setViewportSize({width:1420,height:932});await btn('公司与设置');await page.locator('#assistant-settings > summary').click();
+ await page.locator('#assistant-settings').scrollIntoViewIfNeeded();await snap('assistant');
  assert.equal((await fetch(local+'api/assistant/status')).status,401);
  const report=await(await page.request.get(local+'api/assistant/status')).json();
  assert.equal(report.configured,false);assert.equal(report.mode,'agent_plan');
- assert.equal(await page.locator('.wa33 input[type=password]').count(),1);
- assert.equal(await page.locator('.wa33 input[type=file]').count(),0);
- await page.locator('.wa33').getByText('连接并保存',{exact:true}).waitFor();
+ assert.equal(await page.locator('#assistant-settings input[type=password]').count(),1);
+ assert.equal(await page.locator('#assistant-settings input[type=file]').count(),0);
+ await page.locator('#assistant-settings').getByText('连接并保存',{exact:true}).waitFor();
  assert.equal((await(await page.request.get(local+'api/leads/status')).json()).aiReady,false);
  assert.equal((await(await page.request.get(local+'api/opening/status')).json()).aiReady,false);
   console.log('PASS lead capture, two private uploads, draft only, CRM conversion and material retention, multi-select, paste, mobile layout',scratch);

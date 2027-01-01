@@ -78,6 +78,11 @@ struct CollaborationScreen: View {
             .frame(maxWidth: 700, alignment: .leading).padding(20)
             .frame(maxWidth: .infinity)
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let page, client.available, page.connected == true, page.revoked != true {
+                networkHeader(page)
+            }
+        }
         .background(MobileCanvas())
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("协作网络")
@@ -220,20 +225,33 @@ struct CollaborationScreen: View {
         .padding(20).background(.background, in: RoundedRectangle(cornerRadius: 22))
     }
 
+    private func networkHeader(_ page: WorkspaceReply) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
+                    .font(.title2).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(page.myName.flatMap { $0.isEmpty ? nil : $0 } ?? "本工作室")
+                        .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text(["已接入", page.myCode.map { "柏应号 " + $0 } ?? "", page.myCity ?? ""]
+                        .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .task(id: page.myCode) { await DeliveredPurchase.reconcile(client) }
+            Picker("协作功能", selection: $section) {
+                ForEach(SectionChoice.allCases, id: \.self) { selection in
+                    Text(selection.rawValue).tag(selection)
+                }
+            }.pickerStyle(.segmented)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 10)
+        .frame(maxWidth: 740).frame(maxWidth: .infinity)
+        .background(.thinMaterial)
+    }
+
     @ViewBuilder
     private func connected(_ page: WorkspaceReply) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor)
-                .font(.title2).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(page.myName.flatMap { $0.isEmpty ? nil : $0 } ?? "本工作室")
-                    .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                Text(["已接入", page.myCode.map { "柏应号 " + $0 } ?? "", page.myCity ?? ""]
-                    .filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .task(id: page.myCode) { await DeliveredPurchase.reconcile(client) }
         if page.canPitch == true {
             NavigationLink { PitchBoard(client: client) } label: {
                 HStack(spacing: 14) {
@@ -249,11 +267,6 @@ struct CollaborationScreen: View {
             }
             .accessibilityIdentifier("network-pitches")
         }
-        Picker("协作功能", selection: $section) {
-            ForEach(SectionChoice.allCases, id: \.self) { selection in
-                Text(selection.rawValue).tag(selection)
-            }
-        }.pickerStyle(.segmented)
         switch section {
         case .jobs: jobs(page)
         case .partners: partners(page)
@@ -293,6 +306,8 @@ struct CollaborationScreen: View {
                     Text("当前未开放接单和发单，可在「我的主页」核对权限。").foregroundStyle(.secondary)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20).background(.background, in: RoundedRectangle(cornerRadius: 22))
         } else {
             Label("当前没有待我处理的协作单", systemImage: "checkmark.circle")
                 .font(.subheadline).foregroundStyle(.secondary)

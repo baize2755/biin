@@ -537,6 +537,16 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    @Test public void networkWithNoInvitationsKeepsTopAnchor() throws Exception {
+        web.fixture.getJSONObject("network").put("items",new org.json.JSONArray());
+        screen.click("我的");
+        screen.click("协作网络");
+        screen.capture("network-empty");
+        ScrollView scroll=screen.first(ScrollView.class);
+        assertTrue(scroll.getChildAt(0).getTop()<=scroll.getPaddingTop()+1);
+        assertEquals(0,scroll.getScrollY());
+    }
+
     @Test public void nativeNetworkOrderPinsVersionAndWaitsForConfirmation() throws Exception {
         JSONObject inbox=web.fixture.getJSONObject("network");
         String id=inbox.getJSONArray("items").getJSONObject(0).getString("id");
@@ -971,12 +981,16 @@ public class WorkspaceUITest {
         assertEquals("project", web.payload.getString("topic"));
         assertFalse(web.payload.getBoolean("generate"));
         assertEquals(0, web.generated);
+        assertFalse(Screen.inDialog(guide, "注意事项"));
+        assertTrue(Screen.inDialog(guide,"关联当前项目"));
+        Screen.clickInDialog(guide,"指引");
         assertTrue(Screen.inDialog(guide, "注意事项"));
         assertTrue(Screen.inDialog(guide, "生成 AI 建议"));
         screen.capture("help", false, guide);
         Screen.clickInDialog(guide, "关闭");
         web.failNext(503, "离线");
         screen.click("页面帮助");
+        Screen.clickInDialog(dialog(),"指引");
         assertTrue(Screen.inDialog(dialog(), "当前显示本机提示。"));
         assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
         Screen.clickInDialog(dialog(), "关闭");
@@ -985,6 +999,7 @@ public class WorkspaceUITest {
         web.guideAvailable = false;
         screen.click("页面帮助");
         assertEquals("profile", web.payload.getString("topic"));
+        Screen.clickInDialog(dialog(),"指引");
         assertFalse(Screen.inDialog(dialog(), "生成 AI 建议"));
         Screen.clickInDialog(dialog(), "关闭");
         screen.click("日历");
@@ -1005,6 +1020,7 @@ public class WorkspaceUITest {
         Screen.clickInDialog(form, "页面帮助");
         assertEquals("eventForm", web.payload.getString("topic"));
         assertFalse(web.payload.getBoolean("generate"));
+        Screen.clickInDialog(dialog(),"指引");
         web.failNext(503, "暂时无法生成");
         Screen.clickInDialog(dialog(), "生成 AI 建议");
         assertEquals(2, web.payload.length());
@@ -1037,12 +1053,54 @@ public class WorkspaceUITest {
         Screen.clickInDialog(form,"页面帮助");idle();
         var again=dialog();
         assertFalse(Screen.inDialog(again,"演示制作费用 2000 元"));
-        Screen.clickInDialog(again, "仅显示这条金额");
+        var concealed=Screen.visible(again.getWindow().getDecorView()).stream()
+                .filter(v->v instanceof android.widget.TextView txt && "仅显示这条金额".contentEquals(txt.getText())).toList();
+        assertEquals(2,concealed.size());
+        assertTrue(concealed.get(1).performClick());idle();
+        assertFalse(Screen.inDialog(again,"演示制作费用 2000 元"));
         assertTrue(Screen.inDialog(again,"提案费用 8000 元"));
         Screen.clickInDialog(again,"隐藏这条金额");
         assertFalse(Screen.inDialog(again,"提案费用 8000 元"));
         assertEquals("guide",web.action);
         assertEquals("insight",web.previousAction);
+    }
+
+    @Test public void projectInsightsKeepScopeAndUseHighlightsOnlyWhenAvailable() throws Exception {
+        screen.click("项目");
+        screen.click(PROJECT);
+        screen.click("页面帮助");
+        var chat = dialog();
+        String story = "项目正在制作，主视觉拍摄按计划推进。下一步和客户确认剪辑初版。";
+        web.syntheticAnswer = new JSONObject().put("topic", "projects").put("scope", PROJECT)
+                .put("period","2026-12").put("used","工作台核对 · 未调用外部模型")
+                .put("cards",new org.json.JSONArray()).put("summary", story);
+        Screen.clickInDialog(chat,"这个项目整体情况怎么样？"); idle();
+        assertEquals("mock-p1",web.payload.getJSONObject("context").getString("projectId"));
+        assertFalse(web.payload.has("analyze"));
+        assertTrue(Screen.inDialog(chat,story));
+        assertFalse(Screen.inDialog(chat,"查看原文"));
+        screen.capture("insight-project",false,chat);
+        String previous=web.payload.getString("id");
+        web.syntheticAnswer = new JSONObject().put("topic","money").put("scope",PROJECT)
+                .put("period","截至 2026-12-31").put("used","工作台核对 · 火山方舟 已回复（模拟）")
+                .put("summary","按已签合同核对，部分回款尚未到账。开票前请核对合同条款和交付记录。")
+                .put("analysis","建议先核对下一笔回款的约定日期，确认已开票记录是否完整。")
+                .put("cards",new org.json.JSONArray()
+                        .put(new JSONObject().put("kind","amount").put("label","已签合同待收").put("value","¥40,000.00").put("detail","按合同分别核对，已扣退款"))
+                        .put(new JSONObject().put("kind","amount").put("label","合同开票差额").put("value","¥70,000.00").put("detail","合同金额减有效发票净额")))
+                .put("lines",new org.json.JSONArray().put("有效开票净额 ¥50,000.00。"));
+        title(chat).setText("回款还差多少，需要开票吗？帮我评估一下");
+        Screen.clickInDialog(chat,"发送");idle();
+        assertEquals(previous,web.payload.getString("previous"));
+        assertEquals("mock-p1",web.payload.getJSONObject("context").getString("projectId"));
+        assertTrue(Screen.inDialog(chat,"已签合同待收"));
+        assertTrue(Screen.inDialog(chat,"¥70,000.00"));
+        assertTrue(Screen.inDialog(chat,"工作台核对 · 火山方舟 已回复（模拟）"));
+        screen.capture("insight-payment",false,chat);
+        Screen.clickInDialog(chat,"查看原文");
+        assertTrue(Screen.inDialog(chat,"有效开票净额 ¥50,000.00。"));
+        assertFalse(Screen.inDialog(chat,"已签合同待收"));
+        assertTrue(web.writes.isEmpty());
     }
 
     @Test public void insightStartsOnRequestAndDoesNotIncludeDraft() throws Exception {
@@ -1052,6 +1110,15 @@ public class WorkspaceUITest {
         Screen.clickInDialog(form, "页面帮助");
         var chat = dialog();
         assertEquals("guide", web.action);
+        screen.capture("insight-welcome",false,chat);
+        android.view.View root=chat.getWindow().getDecorView();
+        ScrollView feed=root.findViewWithTag("insight-feed");
+        android.view.View composer=root.findViewWithTag("insight-composer");
+        assertTrue(feed.getParent()==composer.getParent());
+        assertTrue(composer.getTop()>=feed.getBottom()&&feed.getHeight()>0);
+        assertTrue("empty conversation composer must reach the safe lower edge",
+                composer.getBottom()>=root.getHeight()*0.86);
+        assertTrue(root.findViewWithTag("insight-query")==title(chat));
         title(chat).setText("明天有哪些安排");
         web.holdNext = "insight";
         Screen.clickInDialog(chat, "发送");
@@ -1059,10 +1126,16 @@ public class WorkspaceUITest {
         assertEquals("ask", web.payload.getString("action"));
         assertEquals("明天有哪些安排", web.payload.getString("text"));
         assertFalse(web.payload.toString().contains("未保存提案"));
+        title(chat).setText("后天呢？");
         web.holdNext = null;
         idle();
         idle();
         assertTrue(Screen.inDialog(chat, "1月2日 · 周六"));
+        assertEquals("后天呢？",title(chat).getText().toString());
+        assertTrue(composer.getTop()>=feed.getBottom());
+        assertTrue("messages cannot move the composer away from the lower edge",
+                composer.getBottom()>=root.getHeight()*0.86);
+        assertTrue(Screen.inDialog(chat,"工作台核对 · 火山方舟 已回复（经柏应中台）"));
         screen.capture("insight-cards", false, chat);
         var lastRequest = web.payload;
         Screen.clickInDialog(chat, "查看原文");
@@ -1318,6 +1391,7 @@ public class WorkspaceUITest {
         assertEquals(2, web.payload.length());
         assertFalse(web.payload.getBoolean("generate"));
         assertEquals(0, web.generated);
+        Screen.clickInDialog(dialog(),"指引");
         Screen.clickInDialog(dialog(), "生成 AI 建议");
         assertTrue(web.payload.getBoolean("generate"));
         assertEquals(2, web.payload.length());
@@ -1528,6 +1602,98 @@ public class WorkspaceUITest {
 
     private static EditText title(AlertDialog form) {
         return Screen.first(form.getWindow().getDecorView(), EditText.class);
+    }
+
+    private AlertDialog materialDialog() throws Exception {
+        web.fixture.put("leadChange",new JSONObject().put("ok",true));
+        screen.click("记线索");
+        var dialog=dialog();
+        idle();
+        assertTrue(Screen.inDialog(dialog,"从客户材料开始"));
+        Screen.clickInDialog(dialog,"输入聊天记录");
+        title(dialog).setText("联系人：顾老师\n确认三月十六日复联");
+        return dialog;
+    }
+
+    @Test public void recognizeThenAppendToTheReviewedLeadWithNoAutomaticWrite() throws Exception {
+        var dialog=materialDialog();
+        screen.capture("lead-material-input",false,dialog);
+        Screen.clickInDialog(dialog,"提取可读文字");idle();
+        assertEquals("leadIntake",web.action);
+        assertFalse(web.payload.getBoolean("allowAI"));
+        assertTrue(web.payload.getBoolean("confirmed"));
+        assertTrue(web.writes.isEmpty());
+        assertTrue(Screen.inDialog(dialog,"可能已有记录"));
+        screen.capture("lead-material-match",false,dialog);
+        Screen.clickInDialog(dialog,"追加跟进");
+        Screen.clickInDialog(dialog,"填入空白项");
+        Screen.clickInDialog(dialog,"采用推进阶段");
+        assertTrue(web.writes.isEmpty());
+        Screen.clickInDialog(dialog,"确认追加跟进");
+        assertEquals(List.of("leadChange"),web.mutations);
+        JSONObject write=web.writes.get(0);
+        assertEquals("lead-sample",write.getString("id"));
+        assertEquals("touch_lead",write.getString("kind"));
+        assertEquals("顾老师",write.getString("person"));
+        assertEquals("sample_studio",write.getString("contact"));
+        assertEquals("提交春季提案",write.getString("note"));
+        assertEquals("submitted",write.getString("phase"));
+        assertEquals("2027-03-16",write.getString("followUpDate"));
+        assertFalse(write.has("expectedCents"));
+        assertFalse(write.has("text"));
+        assertEquals(0,web.moduleOpens);
+    }
+
+    @Test public void returningToNewRestoresManualInputAndCancellingDropsLateRecognition() throws Exception {
+        var form=materialDialog();
+        web.holdNext="leadIntake";
+        Screen.clickInDialog(form,"提取可读文字");
+        Screen.clickInDialog(form,"停止处理");
+        web.holdNext=null;
+        idle();
+        assertFalse(Screen.inDialog(form,"填入空白项"));
+        Screen.clickInDialog(form,"提取可读文字");idle();
+        Screen.clickInDialog(form,"填入空白项");
+        Screen.clickInDialog(form,"追加跟进");
+        Screen.clickInDialog(form,"返回新建线索");
+        submit(form);
+        assertEquals(List.of("createLead"),web.mutations);
+        assertEquals("春季品牌提案",web.writes.get(0).getString("title"));
+        assertEquals(2400000,web.writes.get(0).getInt("expectedCents"));
+        assertEquals("微信",web.writes.get(0).getString("source"));
+    }
+
+    @Test public void sharedChatRemainsLocalUntilImportAndExplicitRead() throws Exception {
+        var intent=new android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_TEXT,"微信聊天");
+        var input=LeadMedia.read(host,intent,true);
+        LeadMedia.stage(input);
+        try{
+            screen.click("记线索");
+            var form=dialog();
+            idle();
+            assertTrue(Screen.inDialog(form,"导入本次材料"));
+            assertEquals("status",web.payload.getString("action"));
+            Screen.clickInDialog(form,"导入本次材料");
+            assertTrue(LeadMedia.pending()==null);
+            assertTrue(Screen.inDialog(form,"微信聊天"));
+            assertEquals("status",web.payload.getString("action"));
+            Screen.clickInDialog(form,"提取可读文字");idle();
+            assertEquals("微信聊天",web.payload.getString("text"));
+            assertTrue(web.writes.isEmpty());
+        }finally{LeadMedia.discard(input);}
+    }
+
+    @Test public void sharedIntakeRejectsPathsUrlsOversizedAndDuplicateFiles() throws Exception {
+        for(String address:new String[]{"file:///tmp/brief.txt","https://example.invalid/brief","content://"+host.getPackageName()+".lead-camera/photo.jpg"}){
+            var intent=new android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_STREAM,android.net.Uri.parse(address));
+            org.junit.Assert.assertThrows(java.io.IOException.class,()->LeadMedia.read(host,intent,true));
+        }
+        var selection=new LeadMedia.Selection();
+        selection.add(new LeadMedia.Part("a.png",new byte[]{1,2}));
+        selection.add(new LeadMedia.Part("b.png",new byte[]{1,2}));
+        assertEquals(1,selection.parts.size());
+        org.junit.Assert.assertThrows(java.io.IOException.class,()->selection.append("a".repeat(16001)));
+        org.junit.Assert.assertThrows(java.io.IOException.class,()->LeadMedia.bounded(new java.io.ByteArrayInputStream(new byte[8388609])));
     }
 
     @Test public void submitLeadAndRefresh() {

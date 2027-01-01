@@ -395,7 +395,7 @@ struct Drive {
         }
       }.width('100%').constraintSize({maxWidth:760}).alignItems(HorizontalAlign.Start)
         .padding({left:this.safeLeft + 20,right:this.safeRight + 20,bottom:this.safeBottom + 20})
-    }.width('100%')
+    }.width('100%').align(Alignment.Top)
   }
   @Builder
   fileRow(file: DriveItem) {
@@ -555,7 +555,7 @@ struct Drive {
                 } else if (!this.progress) { this.action('重新读取云盘',() => { this.refresh(); }) }
               }.width('100%').constraintSize({maxWidth:760}).padding({left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 16, bottom: 24})
                 .alignItems(HorizontalAlign.Start)
-            }.layoutWeight(1).width('100%')
+            }.layoutWeight(1).width('100%').align(Alignment.Top)
             if (this.ready && !this.naming && !this.activeId && this.filter !== 'trash') {
               Column() {
                 this.primary('上传资料',() => { this.openUpload(); })

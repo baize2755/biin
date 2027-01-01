@@ -848,7 +848,7 @@ struct TaxReminders {
                   }
                 }
               }.width('100%').padding({ top: this.topInset + TITLE_BAR_HEIGHT + 12, bottom: 20 }).enabled(!this.busy)
-            }.width('100%').layoutWeight(1)
+            }.width('100%').layoutWeight(1).align(Alignment.Top)
             if (this.busy || this.notice) {
               Text(this.busy || this.notice).fontSize(14).lineHeight(22).width('100%').margin({ bottom: 12 })
                 .fontColor(this.failed ? $r('app.color.contract_danger') : $r('app.color.text_secondary'))

@@ -124,60 +124,72 @@ export struct PageGuide {
   }
 
   @Builder
+  helpBody() {
+    Column({ space: 18 }) {
+      Column({ space: 16 }) {
+        this.note('怎么做', this.tips().start)
+        this.note('留意一下', this.tips().check)
+      }.width('100%').padding(18).borderRadius(20)
+        .linearGradient({ angle: 145, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.home_lilac'), 0.55],
+          [$r('app.color.home_mist'), 1]] })
+      if (this.answer?.ai) {
+        this.note('AI 示例 · 供参考', this.answer.summary)
+      } else if (this.answer) {
+        Column({ space: 6 }) {
+          Button(this.expanded ? '收起工作台提示' : '查看更多工作台提示')
+            .constraintSize({ minHeight: 44 }).fontSize(15).padding({ left: 0, right: 12 })
+            .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
+            .onClick(() => { this.expanded = !this.expanded; })
+          if (this.expanded) {
+            Text(this.answer.summary).fontSize(15).lineHeight(24).fontColor($r('app.color.text_primary')).width('100%')
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start)
+      }
+      if (this.pending && !this.answer) {
+        Text('正在读取工作台提示…').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
+      }
+      if (this.feedback) {
+        Text(this.feedback).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
+      }
+      if (this.answer?.canAsk) {
+        Column({ space: 10 }) {
+          Text('仅发送页面主题，不读取你填写的内容。生成可能消耗 AI 额度。')
+            .width('100%').fontSize(13).lineHeight(21).fontColor($r('app.color.text_secondary'))
+          Button(this.pending ? '正在生成…' : this.answer.ai ? '重新生成 AI 示例' : '生成 AI 示例')
+            .constraintSize({ minHeight: 48 }).width('100%').fontSize(16)
+            .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
+            .enabled(!this.pending).onClick(() => { this.fetchAdvice(true); })
+        }.width('100%')
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
   panel() {
-    Column() {
-      Row({ space: 10 }) {
-        SymbolGlyph($r('sys.symbol.star_fill')).fontSize(22).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
-        Text(this.startSettings ? '经营问答设置' : this.tips().title).fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
-          .fontColor($r('app.color.text_primary'))
-        Button('关闭').constraintSize({ minHeight: 44, minWidth: 56 }).backgroundColor(Color.Transparent)
-          .fontColor($r('app.color.accent')).onClick(() => { this.dismiss(); })
-      }.width('100%').padding({ left: 20, right: 10, top: 4, bottom: 10 })
-      Scroll() {
-        Column({ space: 20 }) {
-          if (this.opened && !this.signIn && !this.locked && this.visible && this.scope === app.scope) {
-            InsightConversation({ topic: this.tips().key, projectId: this.projectId, leadId: this.leadId,
-              pitchId: this.pitchId, audience: this.audience, startSettings: this.startSettings,
-              closePanel: (): void => { this.dismiss(); } })
-          }
-          Column({ space: 16 }) {
-            this.note('怎么做', this.tips().start)
-            this.note('留意一下', this.tips().check)
-          }.width('100%').padding(18).borderRadius(20)
-            .linearGradient({ angle: 145, colors: [[$r('app.color.home_sky'), 0], [$r('app.color.home_lilac'), 0.55],
-              [$r('app.color.home_mist'), 1]] })
-          if (this.answer?.ai) {
-            this.note('AI 示例 · 供参考', this.answer.summary)
-          } else if (this.answer) {
-            Column({ space: 6 }) {
-              Button(this.expanded ? '收起工作台提示' : '查看更多工作台提示')
-                .constraintSize({ minHeight: 44 }).fontSize(15).padding({ left: 0, right: 12 })
-                .fontColor($r('app.color.accent')).backgroundColor(Color.Transparent)
-                .onClick(() => { this.expanded = !this.expanded; })
-              if (this.expanded) {
-                Text(this.answer.summary).fontSize(15).lineHeight(24).fontColor($r('app.color.text_primary')).width('100%')
-              }
-            }.width('100%').alignItems(HorizontalAlign.Start)
-          }
-          if (this.pending && !this.answer) {
-            Text('正在读取工作台提示…').fontSize(14).fontColor($r('app.color.text_secondary')).width('100%')
-          }
-          if (this.feedback) {
-            Text(this.feedback).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary')).width('100%')
-          }
-          if (this.answer?.canAsk) {
-            Column({ space: 10 }) {
-              Text('仅发送页面主题，不读取你填写的内容。生成可能消耗 AI 额度。')
-                .width('100%').fontSize(13).lineHeight(21).fontColor($r('app.color.text_secondary'))
-              Button(this.pending ? '正在生成…' : this.answer.ai ? '重新生成 AI 示例' : '生成 AI 示例')
-                .constraintSize({ minHeight: 48 }).width('100%').fontSize(16)
-                .fontColor($r('app.color.contract_on_action')).backgroundColor($r('app.color.contract_action'))
-                .enabled(!this.pending).onClick(() => { this.fetchAdvice(true); })
-            }.width('100%')
-          }
-        }.width('100%').constraintSize({ maxWidth: 680 }).padding({ left: 20, right: 20, bottom: 32 })
-      }.layoutWeight(1).width('100%').scrollBar(BarState.Auto)
-    }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+    if (this.opened && !this.signIn && !this.locked && this.visible && this.scope === app.scope) {
+      InsightConversation({ topic: this.tips().key, pageTitle: this.tips().title, projectId: this.projectId,
+        leadId: this.leadId, pitchId: this.pitchId, audience: this.audience, startSettings: this.startSettings,
+        closePanel: (): void => { this.dismiss(); } }) {
+        this.helpBody()
+      }
+    } else {
+      Column() {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.star_fill')).fontSize(22).fontColor([$r('app.color.home_star')]).accessibilityLevel('no')
+          Text(this.tips().title).fontSize(21).fontWeight(FontWeight.Medium).layoutWeight(1)
+            .fontColor($r('app.color.text_primary'))
+          Button('关闭').constraintSize({ minHeight: 44, minWidth: 56 }).backgroundColor(Color.Transparent)
+            .fontColor($r('app.color.accent')).onClick(() => { this.dismiss(); })
+        }.width('100%').padding({ left: 20, right: 10, top: 4, bottom: 10 })
+        Scroll() {
+          Column() {
+            if (this.signIn) {
+              this.helpBody()
+            }
+          }.width('100%').constraintSize({ maxWidth: 680 }).padding({ left: 20, right: 20, bottom: 32 })
+        }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Auto)
+      }.width('100%').height('100%').backgroundColor($r('app.color.canvas'))
+    }
   }
 
   build() {
@@ -187,6 +199,7 @@ export struct PageGuide {
           leadingIcon: $r('sys.symbol.star_fill'), onChoose: () => { this.showTips(); } })
       }.width('100%')
         .bindSheet($$this.opened, this.panel, { height: SheetSize.LARGE, showClose: false, dragBar: true,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
           backgroundColor: $r('app.color.canvas'), onDisappear: () => { this.dismiss(); } })
     } else {
     Button({ type: ButtonType.Circle, buttonStyle: ButtonStyleMode.TEXTUAL }) {
@@ -197,6 +210,7 @@ export struct PageGuide {
       .enabled(this.visible && (this.signIn || !this.locked))
       .onClick(() => { this.showTips(); })
       .bindSheet($$this.opened, this.panel, { height: SheetSize.LARGE, showClose: false, dragBar: true,
+        keyboardAvoidMode: SheetKeyboardAvoidMode.RESIZE_ONLY,
         backgroundColor: $r('app.color.canvas'), onDisappear: () => { this.dismiss(); } })
     }
   }

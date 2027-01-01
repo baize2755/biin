@@ -185,9 +185,11 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await dateArticle.getByText(/安排/).first().waitFor();
  assert.equal(await dateArticle.locator('.is-board').count(),0);
  assert.equal(queries,dateCount);
- await ask('第二天呢？',/查询日期/);
+ await ask('第二天呢？',/没查到明确指派/);
+ assert.equal(await article.locator('.is-board').count(),0,'没有安排时只需如实说明');
+ assert.match(await article.locator('.is-origin').innerText(),/未调用外部模型/);
  assert.equal(await star.locator('article').first().getByText('查看卡片').count(),1);
- assert.equal(await star.locator('article').last().getByText('查看原文').count(),1);
+ assert.equal(await star.locator('article').last().getByText('查看原文').count(),0);
  await b('关闭操作提示',star).click();await nav('合作方');await b('小星星操作提示').click();
  await star.locator('article').last().waitFor();assert.equal(await star.locator('article').count(),2);
  assert.equal(await star.locator('article').first().getByText('查看卡片').count(),1,'跨页保留已切换的原文');
@@ -199,6 +201,9 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  const firstDelta=Date.now()-firstAnswer;
  await star.getByText(/可在日历中调整优先顺序/).first().waitFor();
  console.log('隔离浏览器 · 局域查询含输入和渲染（毫秒）',times.join(','),'模拟流式首段', firstDelta,'结束',Date.now()-firstAnswer);
+ await article.locator('.is-origin').filter({hasText:'已回复'}).waitFor();
+ await article.getByText('查看分析依据',{exact:true}).click();
+ assert.match(await article.locator('.is-use').innerText(),/商务跟进/);
  await shot('star-stream');await b('清空对话',star).click();
  await ask('本月回款多少？',/客户实收/);
  assert.match(await article.locator('.is-board').innerText(),/48,000\.00/);
@@ -232,6 +237,67 @@ test('经营问答及工作台界面 · 合成工作室',{timeout:130000},async 
  await b('清空对话',star).click();
  await b('关闭操作提示',star).click();await b('显示首页金额').click();
  assert.equal((await app.public('/ledger/api/mobile/insights',{method:'POST',headers:{...headers,Origin:'https://outside.invalid'},body:{action:'settings'}})).status,403);
+ // On phones the guide lives behind an explicit action, leaving the composer and thread in view.
+ await page.setViewportSize({width:360,height:740});
+ await b('小星星操作提示').click();
+ await star.locator('.is-welcome').waitFor();
+ const field=star.getByLabel('问小星星');
+ const checkComposer=async (h=740)=>{
+   const box=await field.boundingBox(), frame=await star.boundingBox();
+   assert.ok(box.y+box.height<=h&&box.y+box.height>=h-42,JSON.stringify({box,frame,h}));
+   assert.ok(frame.y>=0&&frame.y+frame.height<=h&&frame.x>=0);
+   assert.equal(await star.evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.scrollHeight<=d.clientHeight+1),true);
+ };
+ await checkComposer();await shot('chat-welcome');
+ await b('这页怎么用',star).click();await star.getByText('注意事项',{exact:true}).waitFor();
+ await b('返回问答',star).click();
+ await field.fill('再问一句');
+ await b('明天我有活吗？',star).click();
+ await article.locator('.is-origin').waitFor();
+ assert.equal(await field.inputValue(),'再问一句');
+ await b('清空对话',star).click();
+ await ask('「山海之间」这个项目整体情况怎么样？',/下一项是/);
+ await article.locator('.is-origin').filter({hasText:'已回复'}).waitFor();
+ assert.equal(await article.locator('.is-board').count(),0);
+ assert.match(await article.locator('.is-narrative').innerText(),/确认主视觉初稿/);
+ await checkComposer();await shot('chat-story');
+ await ask('你看一下这个项目的回款还有多少没回来？我需要开发票吗？你整体帮我评估一下吧',/开票差额/);
+ assert.match(await article.locator('.is-board').innerText(),/72,000.00/);
+ assert.match(await article.locator('.is-origin').innerText(),/未授权分析/);
+ assert.doesNotMatch(await article.innerText(),/申报日程|期限内/);
+ await checkComposer();await shot('chat-collection');
+ // Same question with explicit private analysis enabled. Only this fixture's
+ // loopback model sees the aggregate. Clearing previous turns must release scope.
+ await b('经营问答设置',star).click();
+ await star.getByLabel('允许分析金额和财税状态').check();
+ await b('保存问答设置',star).click();
+ await star.getByText(/已保存。只有需要分析时/).waitFor();
+ await b('返回对话',star).click();
+ await page.setViewportSize({width:412,height:880});
+ await ask('你看一下「山海之间」的回款还有多少没回来？我需要开发票吗？你整体帮我评估一下吧',/开票差额/);
+ await article.locator('.is-origin').filter({hasText:'已回复'}).waitFor({timeout:5000});
+ assert.match(await article.locator('.is-advice').innerText(),/先把回款和合同逐项对应。.*没有找到已签合同/);
+ assert.match(await article.locator('.is-board').innerText(),/72,000.00/);
+ await checkComposer(880);await shot('chat-approved');
+ await ask('为什么呢？',/开票差额/);
+ await article.locator('.is-origin').filter({hasText:'已回复'}).waitFor({timeout:5000});
+ assert.match(await article.innerText(),/72,000.00/);
+ assert.doesNotMatch(await article.innerText(),/税务提醒|项目进度|未授权/);
+ await checkComposer(880);
+ await page.setViewportSize({width:320,height:740});
+ await field.fill('还能看看\n下周的安排吗？');
+ await checkComposer();
+ // Reproduce a software keyboard that shrinks only the visual viewport.
+ await page.evaluate(()=>{
+   Object.defineProperty(visualViewport,'height',{configurable:true,value:391});
+   visualViewport.dispatchEvent(new Event('resize'));
+ });
+ await checkComposer(391);
+ await page.evaluate(()=>{
+   delete visualViewport.height;
+   visualViewport.dispatchEvent(new Event('resize'));
+ });
+ await b('清空对话',star).click();await b('关闭操作提示',star).click();
  await page.setViewportSize({width:390,height:844});
  await page.evaluate(source=>window.eval(source),fs.readFileSync('mobile/shared/workspace.js','utf8'));
  const native=(action,body={})=>page.evaluate(async ([action,body,id])=>{

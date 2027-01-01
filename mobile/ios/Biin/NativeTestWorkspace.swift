@@ -162,6 +162,7 @@ struct NativeTestWorkspace: View {
                                   detail: "准备交付成果", status: "待交付", note: "pending"),
                              item("外景勘察", id: "second", subtitle: "春日影像", kind: "sent", date: day,
                                   detail: "等伙伴回复邀请", status: "待接单")])
+                if ProcessInfo.processInfo.arguments.contains("--empty-network") { page = rows([]) }
                 page.myCode = "123456"
                 page.myName = "云岚文化"
                 page.members = [item("山海创意", id: "234567", subtitle: "上海", status: "可接洽")]
@@ -217,6 +218,41 @@ struct NativeTestWorkspace: View {
                   let operation = ProjectOperation(rawValue: raw),
                   operation == .create ? payload.count == 1 : (payload.count == 2 && payload["id"] as? String == "sample")
             else { throw WorkspaceLoadError(message: "操作参数未匹配当前样例") }
+        case "insight":
+            let action = payload["action"] as? String
+            var response = InsightResult()
+            page.accountKey = String(repeating: "a", count: 64)
+            if action == "ask" {
+                let incoming = (payload["context"] as? [String: String])?["projectId"]
+                guard incoming == "sample", let question = payload["text"] as? String else {
+                    throw WorkspaceLoadError(message: "样例需要当前项目")
+                }
+                response.id = payload["id"] as? String
+                response.scope = "春日短片"
+                response.period = "截至 2026-12-02"
+                response.used = "工作台核对 · 未调用外部模型"
+                if question.contains("整体") {
+                    response.topic = "projects"
+                    response.summary = "春日短片正在制作，已完成三个节点，暂无超期任务。下一步是和客户核对分镜。"
+                    response.cards = []
+                } else {
+                    response.topic = "money"
+                    response.summary = "按已签合同分摊，尚待收款 ¥40,000.00。是否现在开票，还要核对开票约定和实际履约。"
+                    response.cards = [
+                        .init(kind: "amount", label: "已签合同待收", value: "¥40,000.00", detail: "按合同分别核对，已扣退款", tone: "ink"),
+                        .init(kind: "amount", label: "合同开票差额", value: "¥70,000.00", detail: "合同金额减有效发票净额", tone: "ink")]
+                    response.lines = ["已签销售合同 1 份，合计 ¥120,000.00，已开票 ¥50,000.00。"]
+                    response.used = "工作台核对 · 正在请求火山方舟"
+                    response.running = true
+                }
+                response.sources = [.init(page: "projects", label: "项目详情", id: "sample", month: nil, pitch: nil, timeline: nil)]
+            } else if action == "read" {
+                response.done = true
+                response.chunk = "先核对回款节点与验收记录，再对照合同中的开票条款。"
+                response.offset = response.chunk?.utf16.count
+                response.used = "工作台核对 · 火山方舟 已回复（模拟）"
+            } else if action == "resume" { response.valid = true }
+            page.insight = response
         case "guide":
             guard payload.count == 2, let topic = payload["topic"] as? String,
                   let guide = GuideTopic(rawValue: topic), let generate = payload["generate"] as? Bool else {
@@ -225,7 +261,17 @@ struct NativeTestWorkspace: View {
             page.canAsk = writable
             page.ai = writable && generate
             page.summary = generate ? "可以先核对本周的交付节点，再和负责人确认时间。" : guide.guidance.steps
-        case "leads": page = rows(lead.isEmpty ? [] : [item(lead)])
+        case "leads":
+            page = rows(lead.isEmpty ? [] : [item(lead)])
+            page.canIntake = writable
+        case "leadIntake":
+            let status = #"{"intakeVersion":2,"aiReady":false}"#
+            let recognized = #"{"intakeVersion":2,"revision":1,"source":"本地","draft":{"company":"澄野设计","title":"春季品牌提案","person":"顾老师","contact":"sample_studio","expectedCents":2400000},"follow":{"note":"提交春季提案","next":"确认样张","phase":"submitted","followUpDate":"2027-03-16"},"matches":[{"id":"lead-sample","type":"lead","title":"春季品牌提案","company":"澄野设计","phase":"proposal","reason":"客户名称相同 · 需求相似"}]}"#
+            let json = payload["action"] as? String == "status" ? status : recognized
+            page.intake = try JSONDecoder().decode(LeadRecognition.self, from: Data(json.utf8))
+        case "leadChange":
+            if payload["kind"] as? String == "touch_lead", payload["id"] as? String == "lead-sample",
+               payload["note"] as? String == "提交春季提案" { lead = "已跟进春季品牌提案" }
         case "createLead": lead = payload["title"] as? String ?? ""
         case "tax": page = rows([item("增值税核对", done: marked)])
         case "markTax": marked = payload["done"] as? Bool ?? false

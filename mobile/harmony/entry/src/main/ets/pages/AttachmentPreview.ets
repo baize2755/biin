@@ -276,7 +276,7 @@ struct AttachmentPreview {
               Scroll() { Image(fileUri.getUriFromPath(this.localPath)).width('100%').objectFit(ImageFit.Contain)
                   .onComplete(()=>{if(this.active())this.stage='';}).onError(()=>{if(this.active())this.failRender('图片暂时无法显示，可以直接保存原件。');}) }.layoutWeight(1).width('100%')
             } else if (this.kind === 'text') {
-              Scroll() { Text(this.content || '文档没有可显示的文字').fontColor($r('app.color.text_primary')).fontSize(15).lineHeight(27).copyOption(CopyOptions.LocalDevice).width('100%').padding(20) }.layoutWeight(1).width('100%')
+              Scroll() { Text(this.content || '文档没有可显示的文字').fontColor($r('app.color.text_primary')).fontSize(15).lineHeight(27).copyOption(CopyOptions.LocalDevice).width('100%').padding(20) }.layoutWeight(1).width('100%').align(Alignment.Top)
             }
           }
         }.width('100%').height('100%').padding({ bottom: this.safeBottom })

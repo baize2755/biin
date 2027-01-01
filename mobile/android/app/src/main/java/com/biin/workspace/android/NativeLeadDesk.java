@@ -233,7 +233,10 @@ final class NativeLeadDesk {
                 tab -> { route.tab = tab == 1 ? 4 : 0; screens.leadRefresh(); });
         if (route.tab == 4) {
             List<JSONObject> events = rows(lead, "timeline");
-            for (JSONObject e : events) event(e.optString("stamp"), e.optString("title"), e.optString("note"));
+            for (JSONObject e : events) {
+                LinearLayout node = event(e.optString("stamp"),e.optString("title"),e.optString("note"));
+                materials(node, e);
+            }
             if (events.isEmpty()) {
                 for (JSONObject e : rows(lead,"history")) event(e.optString("date"),
                         join(phase(e.optString("phase")),e.optString("actorName")),join(e.optString("note"),e.optString("next"),e.optString("followUpDate")));
@@ -246,7 +249,7 @@ final class NativeLeadDesk {
         hint(info, join(lead.optString("person"), lead.optString("contact"), lead.optString("source")));
         if (!lead.isNull("expectedCents")) amount(info,"预估金额",lead.optLong("expectedCents"),false);
         hint(info, lead.optString("notes"));
-        for (JSONObject f : rows(lead, "materials")) hint(info, "附件 · " + f.optString("name"));
+        materials(info,lead);
         if (open && data.optBoolean("canWrite")) {
             act(panel,"转为商机",false,() -> editLead(lead,"convert_lead","转为商机"));
             act(panel,"编辑线索",false,() -> editLead(lead,"save_lead","编辑线索"));
@@ -258,7 +261,11 @@ final class NativeLeadDesk {
             act(panel,label,false,() -> editLead(lead,"archive_lead",label));
         }
     }
-    private void event(String stamp, String title, String note) {
+    private void materials(LinearLayout box,JSONObject record) {
+        for(JSONObject file:rows(record,"materials"))
+            act(box,"查看 · "+file.optString("name"),false,()->screens.previewLeadFile(file));
+    }
+    private LinearLayout event(String stamp, String title, String note) {
         LinearLayout row = card(panel,false);
         try {
             stamp = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.CHINA)
@@ -267,6 +274,7 @@ final class NativeLeadDesk {
         if (!stamp.isEmpty()) add(row,host.text("●  "+stamp,13,host.accent,true),0);
         heading(row,title);
         hint(row,note);
+        return row;
     }
 
     private void board() {

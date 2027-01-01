@@ -42,7 +42,7 @@ final class Screen {
         }
     }
 
-    private static List<View> visible(View root) {
+    static List<View> visible(View root) {
         List<View> result = new ArrayList<>();
         visit(root, result);
         return result;

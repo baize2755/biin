@@ -143,3 +143,55 @@ test('出处按原答复打开日历、线索时间线和指定月份，工作�
   assert.match(source('pages/Leads'),/this.openDetail\(target, route.timeline === true\)/);
   assert.match(source('pages/Workbench'),/workspaceReadyScript\(.+this.sourceMonth/);
 });
+
+test('经营问答先讲结论，按需要展示指标，输入区在消息列表外，来源按实际回执更新',()=>{
+  const turn = new studio.ChatTurn('check','项目整体情况怎么样？',{
+    topic:'projects',summary:'暂未排期。',cards:[],used:'工作台核对 · 正在请求方舟'
+  });
+  assert.equal(turn.showCards(),false);
+  turn.appendReply({chunk:'建议先核对。',offset:6,done:true,used:'工作台核对 · 火山方舟已回复'});
+  assert.match(turn.used,/已回复/);
+  assert.equal(turn.showCards(),false);
+  assert.throws(()=>turn.appendReply({chunk:'错误',offset:3,used:'不可信'}));
+  assert.match(turn.used,/已回复/);
+  const s=source('components/InsightConversation');
+  const answer=s.slice(s.indexOf('  response(turn:'),s.indexOf('  bubble(value:'));
+  assert.ok(answer.indexOf("'summary'")>=0&&answer.indexOf("'summary'")<answer.indexOf('turn.showCards()'));
+  assert.match(answer,/turn\.expanded[\s\S]*查看分析依据/);
+  assert.match(s,/this\.topBar\(\)[\s\S]*this\.conversation\(\)\s*this\.composer\(\)/);
+  assert.match(s,/List\(\{ scroller: this\.feed[\s\S]*history\.slice\(\)\.reverse\(\)[\s\S]*layoutWeight\(1\)/);
+  assert.match(s,/TextArea\([\s\S]*maxLines\(4\)[\s\S]*EnterKeyType.Send/);
+  assert.doesNotMatch(s,/Circle\(\)|this\.focusedScope = true;\s*const turn/);
+  assert.equal((source('components/PageGuide').match(/SheetKeyboardAvoidMode\.RESIZE_ONLY/g)||[]).length,2);
+});
+
+test('协作网络和合伙标题、分栏、底部操作不随空态居中，正文单独滚动',()=>{
+  const network=source('pages/OpcNetwork').split('  build() {').at(-1);
+  assert.match(network,/this\.dashboardBar\(\)[\s\S]+Scroll\(this\.body\)[\s\S]+layoutWeight\(1\)[^\n]*align\(Alignment.Top\)[\s\S]+this\.tools\(\)[\s\S]+this\.safeBottom/);
+  const agreements=source('pages/Partnerships').split('  build() {').at(-1);
+  assert.match(agreements,/Scroll\(this\.scroller\)[\s\S]+align\(Alignment.Top\)[\s\S]+this\.footer\(\)[\s\S]+this\.safeBottom/);
+});
+
+test('逐个检查短内容纵向 Scroll 的顶部锚点，水平滑动与媒体查看器独立',()=>{
+  let count=0;
+  for(const dir of ['components','pages']){
+    for(const file of fs.readdirSync(path.join(__dirname,'../entry/src/main/ets',dir)).filter(f=>f.endsWith('.ets'))){
+      const raw=source(dir+'/'+file.slice(0,-4));
+      const code=raw.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,x=>' '.repeat(x.length));
+      for(const match of code.matchAll(/\bScroll\([^{};]*?\)\s*\{/g)){
+        const start=match.index+match[0].length;
+        let depth=1,k=start;
+        for(;depth&&k<code.length;++k){
+          if(code[k]==='{')depth++;
+          if(code[k]==='}')depth--;
+        }
+        const modifiers=raw.slice(k).match(/^[^\n;}]*(?:\n[ \t]*\.[^\n;}]*)*/)[0];
+        if(modifiers.includes('ScrollDirection.Horizontal'))continue;
+        if(file==='AttachmentPreview.ets'&&/^\s*Image\(/.test(code.slice(start,k)))continue;
+        assert.match(modifiers,/\.align\(Alignment\.Top/,file+' line '+raw.slice(0,start).split('\n').length);
+        count++;
+      }
+    }
+  }
+  assert.ok(count>=39);
+});

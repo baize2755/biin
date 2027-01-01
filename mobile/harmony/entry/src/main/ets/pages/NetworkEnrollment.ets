@@ -548,7 +548,7 @@ struct NetworkEnrollment {
             }
           }.width('100%').constraintSize({ maxWidth: 540 }).enabled(!this.busy)
             .padding({ left: 20, right: 20, top: this.safeTop + TITLE_BAR_HEIGHT + 12, bottom: this.safeBottom + 28 })
-        }.width('100%').height('100%')
+        }.width('100%').height('100%').align(Alignment.Top)
       }.width('100%').height('100%').mode(NavigationMode.Stack).hideBackButton(true)
         .titleMode(HdsNavigationTitleMode.MINI).titleBar(harmonyTitleBar((): void => this.harmonyHeader()))
         .bindToScrollable([this.body]).backgroundColor(Color.Transparent)

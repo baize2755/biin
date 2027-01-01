@@ -296,7 +296,7 @@ export struct ProjectAddons {
         Button(this.saving?'正在保存…':'保存增项').height(48).width('100%').fontColor($r('app.color.contract_on_action'))
           .backgroundColor($r('app.color.contract_action')).enabled(!this.saving).onClick(()=>{this.save();})
       }.width('100%').padding({left:20,right:20,bottom:28}).alignItems(HorizontalAlign.Start)
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').align(Alignment.Top)
   }
   @Builder
   contractPicker(){
@@ -332,7 +332,7 @@ export struct ProjectAddons {
           }
         }
       }.width('100%').padding({left:20,right:20,bottom:28}).alignItems(HorizontalAlign.Start)
-    }.width('100%').height('100%')
+    }.width('100%').height('100%').align(Alignment.Top)
   }
   @Builder
   sheetContent(){

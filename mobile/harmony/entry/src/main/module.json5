@@ -29,6 +29,20 @@
             "actions": [
               "ohos.want.action.home"
             ]
+          },
+          {
+            "actions": ["ohos.want.action.sendData"],
+            "uris": [
+              { "scheme": "file", "utd": "general.plain-text", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "general.image", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "com.adobe.pdf", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "com.microsoft.word.doc", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "org.openxmlformats.wordprocessingml.document", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "org.openxmlformats.spreadsheetml.sheet", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "org.openxmlformats.presentationml.presentation", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "general.markdown", "maxFileSupported": 8 },
+              { "scheme": "file", "utd": "general.comma-separated-values-text", "maxFileSupported": 8 }
+            ]
           }
         ]
       }

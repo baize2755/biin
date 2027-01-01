@@ -1,11 +1,13 @@
 import { HdsNavigation, HdsNavigationTitleMode } from '@kit.UIDesignKit';
 import { harmonyTitleBar, TITLE_BAR_HEIGHT, glassButtonMaterial } from '../components/HarmonyChrome';
+import { LeadProposal } from '../components/LeadProposal';
 import { PhaseChip } from '../components/PhaseChip';
 import { pitchAccess, stageLabel } from '../core/Studio';
 import { PageGuide } from '../components/PageGuide';
 import { EnterpriseEntry } from '../components/EnterpriseEntry';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { FormDate, FormField, FormNote } from '../components/FormFields';
 import { LedgerBackButton, LedgerEmpty, LedgerHeading, LedgerInfoRow, LedgerMenuRow, LedgerStatus } from '../components/LedgerUI';
@@ -13,11 +15,13 @@ import { calendarStart, calendarEnd, pickerDate, pickedValue } from '../core/Dat
 import { formatMoney, LedgerError } from '../core/LedgerCore';
 import {
   Lead, LeadClient, LeadConversion, LeadDraft, LeadHistory, LeadMaterial, LeadOverview, LeadPerson, LeadResult,
+  leadFollow, leadChoices, leadIncomingText, LeadCategory, LeadMatch, LeadFollow, LeadTouchDetails,
   LeadRecognition, LeadSuggestionFields, LEAD_BATCH_LIMIT, canAttachLeadMaterials, leadBudgetCents, leadDate, leadSuggestion
 } from '../core/Leads';
 import { appController as app } from '../services/AppController';
 import { WorkspaceFormField } from '../services/CloudClient';
-import { LeadSelection, selectLeadMaterials, uploadLeadMaterial } from '../services/LeadMaterials';
+import { leadInbox, SharedLeadPacket } from '../services/LeadShare';
+import { captureLead, LeadSelection, selectLeadMaterials, uploadLeadMaterial } from '../services/LeadMaterials';
 import { CommerceWorkspace } from './CommerceWorkspace';
 
 const SOURCES: string[] = ['客户复购', '朋友转介绍', '代理公司', '微信', '小红书', '抖音', '活动现场', '主动开发', '官网', '其他'];
@@ -40,6 +44,21 @@ interface LeadRoute {
   create?: boolean;
   leadId?: string;
   opportunityId?: string;
+}
+
+interface OriginalLeadForm {
+  title: string;
+  company: string;
+  person: string;
+  contact: string;
+  source: string;
+  sourceChanged: boolean;
+  notes: string;
+  budget: string;
+  categoryId: string;
+  followUpDate: string;
+  requestId: string;
+  initial: string;
 }
 
 interface LeadPreviewRoute {
@@ -70,6 +89,18 @@ struct Leads {
   @StorageLink('safeBottom') safeBottom: number = 0;
   @StorageLink('safeLeft') safeLeft: number = 0;
   @StorageLink('safeRight') safeRight: number = 0;
+  @StorageLink('leadShareHint') leadShareHint: string = '';
+  @StorageLink('leadShareVersion') @Watch('inboxChanged') leadShareVersion: number = 0;
+  @State private sharedNames: string = '';
+  @State private sharedExcerpt: string = '';
+  @State private categories: LeadCategory[] = [];
+  @State private replyText: string = '';
+  @State private replySteps: string[] = [];
+  @State private showAdvice: boolean = false;
+  @State private followReady: boolean = false;
+  @State private follow: LeadFollow = leadFollow(undefined);
+  @State private choices: LeadMatch[] = [];
+  @State private switched: boolean = false;
   @State private mode: string = 'list';
   @State private timeline: boolean = false;
   @State private leadPhase: string = 'brief';
@@ -124,7 +155,10 @@ struct Leads {
   private revision: number = 0;
   private editRevision: number = 0;
   private requestId: string = '';
-  private categoryId: string = '';
+  @State private categoryId: string = '';
+  private original: OriginalLeadForm | undefined = undefined;
+  private recognitionJob: number = 0;
+  private sharedId: number = 0;
   private sourceChanged: boolean = false;
   private initialFields: string = '';
   private datePickerOpen: boolean = false;
@@ -138,6 +172,7 @@ struct Leads {
 
   async onPageShow(): Promise<void> {
     this.active = true;
+    this.inboxChanged();
     if (!this.locked && app.scope) {
       if (this.workspaceScope && this.workspaceScope !== app.scope) this.clearWorkspace();
       this.workspaceScope = app.scope;
@@ -176,6 +211,9 @@ struct Leads {
     try { this.listScroller.scrollEdge(Edge.Top); } catch (_) {}
     this.workspaceScope = '';
     this.rows = [];
+    this.categories = [];
+    this.sharedExcerpt = '';
+    this.sharedNames = '';
     this.clients = [];
     this.people = [];
     this.selected = undefined;
@@ -226,8 +264,10 @@ struct Leads {
     this.materialsChanged = false;
     this.materialText = '';
     this.materialStatus = '';
-    this.recognition = undefined;
-    this.recognitionWarnings = [];
+    this.resetReview();
+    this.switched = false;
+    this.original = undefined;
+    this.followReady = false;
     this.recognitionReady = false;
     this.contactGroupOpen = false;
     this.detailGroupOpen = false;
@@ -247,6 +287,7 @@ struct Leads {
       const overview: LeadOverview = await app.client.leads();
       if (!this.sameScope(scope, epoch)) return false;
       this.rows = overview.leads;
+      this.categories = overview.categories;
       this.clients = overview.clients;
       this.people = overview.people;
       this.allowWrite = overview.canWrite;
@@ -340,7 +381,7 @@ struct Leads {
   }
 
   private formFields(): string {
-    return JSON.stringify([this.title, this.company, this.person, this.contact, this.source, this.notes, this.budget,
+    return JSON.stringify([this.title, this.categoryId, this.company, this.person, this.contact, this.source, this.notes, this.budget,
       this.followUpDate, this.leadPhase, this.nextStep, this.clientId, this.personId, this.createPerson, this.newCompany, this.stage,
       this.materialText, this.materials.map((row: LeadMaterial) => row.id)]);
   }
@@ -359,7 +400,13 @@ struct Leads {
     const selected = mode === 'new' ? undefined : this.selected;
     if (mode !== 'new' && selected?.status !== 'open') return;
     this.copyFields(selected);
-    if (mode === 'touch') this.notes = '';
+    if (mode === 'touch') {
+      this.notes = '';
+      this.company = '';
+      this.person = '';
+      this.contact = '';
+      this.materials = [];
+    }
     if (mode === 'convert' && selected?.company) {
       const matches = this.clients.filter((client: LeadClient) => client.name === selected.company);
       if (matches.length === 1) this.clientId = matches[0].id;
@@ -371,7 +418,10 @@ struct Leads {
     this.notice = '';
     this.directDraft = directDraft;
     if (mode === 'new' && this.canSelectMaterials()) this.openMaterialStep(false);
-    else this.scrollToFormStart();
+    else {
+      if (mode === 'touch') this.checkRecognition();
+      this.scrollToFormStart();
+    }
   }
 
   private visibleTabs(): CommerceTab[] {
@@ -409,7 +459,11 @@ struct Leads {
       this.commerceBack += 1;
       return;
     }
-    if (this.mode === 'new' || this.mode === 'edit') {
+    if (this.mode === 'new' || this.mode === 'edit' || this.mode === 'touch') {
+      if (this.switched && !this.materialsReturnToFields) {
+        this.backToNew();
+        return;
+      }
       if (this.leadStep === 'materials' && this.materialsReturnToFields) {
         this.openFormFields();
         return;
@@ -474,7 +528,7 @@ struct Leads {
   private materialActionTitle(): string {
     if (this.pickingMaterials) return '正在处理材料…';
     if (this.runningRecognition) return '正在识别…';
-    if (this.recognition) return '带入线索表单';
+    if (this.recognition) return this.mode === 'touch' ? '填入空白项，核对跟进' : '填入空白项，核对线索';
     if (!this.canSelectMaterials()) return '手动填写';
     return this.recognitionReady ? '用豆包识别' : '提取可读文字';
   }
@@ -489,6 +543,7 @@ struct Leads {
   }
 
   private openMaterialStep(returnToFields: boolean): void {
+    this.notice = '';
     this.materialsReturnToFields = returnToFields;
     this.leadStep = 'materials';
     this.scrollToFormStart();
@@ -502,7 +557,7 @@ struct Leads {
   }
 
   private formCurrent(scope: string, epoch: number, request: string): boolean {
-    return this.sameScope(scope, epoch) && request === this.requestId && (this.mode === 'new' || this.mode === 'edit');
+    return this.sameScope(scope, epoch) && request === this.requestId && (this.mode === 'new' || this.mode === 'edit' || this.mode === 'touch');
   }
 
   private async checkRecognition(): Promise<void> {
@@ -512,13 +567,65 @@ struct Leads {
     const request = this.requestId;
     try {
       const status = await app.client.workspaceGet('/ledger/api/leads/status');
-      if (this.formCurrent(scope, epoch, request)) this.recognitionReady = status['aiReady'] === true;
+      if (this.formCurrent(scope, epoch, request)) {
+        this.recognitionReady = status['aiReady'] === true;
+        this.followReady = status['intakeVersion'] === 2;
+      }
     } catch (_) {}
   }
 
-  private async addMaterials(photos: boolean): Promise<void> {
+  private resetReview(): void {
+    this.recognitionJob++;
+    this.runningRecognition = false;
+    this.recognition = undefined;
+    this.choices = [];
+    this.replyText = '';
+    this.replySteps = [];
+    this.showAdvice = false;
+    this.follow = leadFollow(undefined);
+    this.recognitionWarnings = [];
+  }
+
+  private inboxChanged(): void {
+    const packet = leadInbox.first();
+    this.sharedId = packet?.id || 0;
+    this.sharedNames = packet?.files.map((file: LeadSelection) => file.name).join('、') || '';
+    this.sharedExcerpt = packet?.text.slice(0, 120) || '';
+  }
+
+  private receiveShare(): void {
+    const packet = leadInbox.first();
+    if (!packet || packet.id !== this.sharedId) {
+      this.materialStatus = '分享已过期，请重新分享。';
+      return;
+    }
+    this.addMaterials(false, false, packet);
+  }
+
+  private async pasteChat(): Promise<void> {
+    const scope = this.workspaceScope;
+    const epoch = this.scopeEpoch;
+    const request = this.requestId;
+    if (!this.canSelectMaterials() || !this.canUsePrimaryMaterialAction()) return;
+    this.pasteVisible = true;
+    try {
+      const value = (await pasteboard.getSystemPasteboard().getData()).getPrimaryText();
+      if (!this.formCurrent(scope, epoch, request) || !this.canUsePrimaryMaterialAction()) return;
+      if (!value?.trim()) {
+        this.materialStatus = '剪贴板里没有文字。请从相册选择截图，或在输入框里粘贴。';
+        return;
+      }
+      this.materialText = leadIncomingText(this.materialText, value);
+      this.resetReview();
+      this.materialStatus = '';
+    } catch (_) {
+      if (this.formCurrent(scope, epoch, request)) this.materialStatus = '请在输入框中粘贴，合计不超过 16000 字。';
+    }
+  }
+
+  private async addMaterials(photos: boolean, camera: boolean = false, shared?: SharedLeadPacket): Promise<void> {
     if (!this.canSelectMaterials() || this.pickingMaterials || this.runningRecognition || this.saving ||
-        this.waitingConfirmation || this.materials.length >= 8 || !app.context) return;
+        this.waitingConfirmation || (!shared && this.materials.length >= 8) || !app.context) return;
     const context: common.UIAbilityContext = app.context;
     const scope = this.workspaceScope;
     const epoch = this.scopeEpoch;
@@ -528,8 +635,10 @@ struct Leads {
     this.pickingMaterials = true;
     this.materialStatus = '';
     try {
-      const chosen: LeadSelection[] = await selectLeadMaterials(context, 8 - this.materials.length, photos);
-      if (!current() || !chosen.length) return;
+      const chosen: LeadSelection[] = shared ? shared.files : camera ? await captureLead(context, current) :
+        await selectLeadMaterials(context, 8 - this.materials.length, photos);
+      if (!current() || (!chosen.length && !shared?.text)) return;
+      const merged = shared?.text ? leadIncomingText(this.materialText, shared.text) : this.materialText;
       const bytes = this.materials.reduce((size: number, material: LeadMaterial) => size + material.size, 0) +
         chosen.reduce((size: number, entry: LeadSelection) => size + entry.size, 0);
       if (this.materials.length + chosen.length > 8 || bytes > LEAD_BATCH_LIMIT) {
@@ -537,13 +646,19 @@ struct Leads {
         return;
       }
       const choice = await this.getUIContext().getPromptAction().showDialog({
-        title: '上传所选材料？',
-        message: '将 ' + chosen.length + ' 份材料放入本工作室云盘内部区。关联线索在保存后生效。',
-        buttons: [{ text: '取消', color: $r('app.color.text_secondary') }, { text: '上传', color: $r('app.color.accent') }]
+        title: chosen.length ? '上传至工作盘内部区？' : '导入分享的文字？',
+        message: app.client.session.username + ' · ' + app.client.origin + '\n' +
+          (chosen.length ? chosen.map((file: LeadSelection) => file.name).join('、') + '\n共 ' +
+          chosen.length + ' 份，保存后关联本次记录。' : '仅填入当前表单，暂不识别。'),
+        buttons: [{ text: '取消', color: $r('app.color.text_secondary') },
+          { text: chosen.length ? '上传' : '导入', color: $r('app.color.accent') }]
       });
       if (!current() || choice.index !== 1) return;
-      this.recognition = undefined;
-      this.recognitionWarnings = [];
+      if (shared && leadInbox.first()?.id !== shared.id) {
+        this.materialStatus = '分享已过期，请重新分享。';
+        return;
+      }
+      this.resetReview();
       for (const entry of chosen) {
         if (!current()) return;
         this.materialStatus = '正在上传 ' + entry.name;
@@ -553,7 +668,14 @@ struct Leads {
           this.materialsChanged = true;
         }
       }
-      if (current()) this.materialStatus = '';
+      if (current()) {
+        if (shared) {
+          this.materialText = merged;
+          if (shared.text) this.pasteVisible = true;
+          leadInbox.forget(shared.id);
+        }
+        this.materialStatus = '';
+      }
     } catch (error) {
       if (!current()) return;
       const reason = error as LedgerError;
@@ -568,9 +690,8 @@ struct Leads {
     if (!this.canSelectMaterials() || this.pickingMaterials || this.runningRecognition || this.saving) return;
     this.materials = this.materials.filter((item: LeadMaterial) => item.id !== id);
     this.materialsChanged = true;
-    this.recognition = undefined;
-    this.recognitionWarnings = [];
-    this.materialStatus = '已移出本次线索，云盘原件保留。';
+    this.resetReview();
+    this.materialStatus = '已移出本次记录，云盘原件保留。';
   }
 
   private previewMaterial(material: LeadMaterial): void {
@@ -590,6 +711,12 @@ struct Leads {
     const request = this.requestId;
     if (!this.formCurrent(scope, epoch, request)) return;
     const client = app.client;
+    const job = ++this.recognitionJob;
+    const current = (): boolean => this.formCurrent(scope, epoch, request) && job === this.recognitionJob;
+    if (this.mode === 'touch' && !this.followReady) {
+      this.materialStatus = '工作台暂不支持跟进识别，可以手动记录。';
+      return;
+    }
     this.runningRecognition = true;
     try {
       if (allowAI) {
@@ -598,30 +725,93 @@ struct Leads {
           message: '本次所选原件及粘贴文字将交由工作室配置的豆包处理。识别结果需核对后保存。',
           buttons: [{ text: '取消', color: $r('app.color.text_secondary') }, { text: '同意并识别', color: $r('app.color.accent') }]
         });
-        if (!this.formCurrent(scope, epoch, request) || choice.index !== 1) return;
+        if (!current() || choice.index !== 1) return;
       }
       this.materialStatus = allowAI ? '豆包正在整理客户材料…' : '正在提取可读文字…';
       const fields: WorkspaceFormField[] = this.materials.map((file: LeadMaterial): WorkspaceFormField =>
         ({ name: 'id', value: file.id }));
       fields.push({ name: 'text', value: this.materialText.trim() }, { name: 'allowAI', value: allowAI ? 'true' : 'false' });
       const response = await client.workspaceForm('/ledger/api/leads/recognize', fields);
-      if (!this.formCurrent(scope, epoch, request)) return;
+      if (!current()) return;
       const result = response as Object as LeadRecognition;
+      if (this.mode === 'touch' && result.intakeVersion !== 2) {
+        this.materialStatus = '工作台版本已变化，请核对后重试。';
+        return;
+      }
+      this.follow = leadFollow(result.follow);
+      this.replyText = result.guide?.reply || '';
+      this.replySteps = (result.guide?.nextSteps || []).concat(result.guide?.execution || []);
+      this.choices = this.mode === 'new' ? leadChoices(result, this.rows, this.clients) : [];
       const proposal = leadSuggestion(result.draft);
       const valid = !!proposal.title || !!proposal.company || !!proposal.person || !!proposal.contact ||
-        !!proposal.notes || proposal.expectedCents !== null;
+        !!proposal.notes || !!this.follow.note || !!this.follow.next || !!this.follow.followUpDate ||
+        !!this.follow.phase || proposal.expectedCents !== null;
       this.recognition = valid ? proposal : undefined;
       this.recognitionWarnings = Array.isArray(result.warnings) ? result.warnings.slice(0, 6) : [];
       this.materialStatus = valid ? '' : '暂未提取到可用字段，可以手动填写。';
       if (valid) this.scrollToFormStart();
     } catch (error) {
-      if (!this.formCurrent(scope, epoch, request)) return;
+      if (!current()) return;
       const reason = error as LedgerError;
       if (reason.status === 401) app.lock();
       else this.materialStatus = reason.message || '识别未完成，材料仍可继续使用。';
     } finally {
-      if (this.formCurrent(scope, epoch, request)) this.runningRecognition = false;
+      if (current()) this.runningRecognition = false;
     }
+  }
+
+  private applyMatch(match: LeadMatch): void {
+    if (this.mode !== 'new' || !this.followReady || !this.recognition || !this.canUsePrimaryMaterialAction()) return;
+    if (match.type === 'client') {
+      this.company = match.company;
+      this.adoptSuggestion();
+      return;
+    }
+    const row = this.rows.find((item: Lead) => item.id === match.id);
+    if (!row || row.status !== 'open' || row.phase === 'won' || row.phase === 'lost') {
+      this.materialStatus = '这条线索已变化，请刷新后重试。';
+      return;
+    }
+    this.original = { title: this.title, company: this.company, person: this.person, contact: this.contact,
+      notes: this.notes, source: this.source, sourceChanged: this.sourceChanged, categoryId: this.categoryId,
+      budget: this.budget, followUpDate: this.followUpDate, requestId: this.requestId, initial: this.initialFields };
+    this.selected = row;
+    this.switched = true;
+    this.mode = 'touch';
+    this.requestId = util.generateRandomUUID();
+    this.leadPhase = row.phase || 'brief';
+    if (!this.followUpDate) this.followUpDate = row.followUpDate || '';
+    this.nextStep = row.next || '';
+    this.adoptSuggestion();
+  }
+
+  private backToNew(): void {
+    const saved = this.original;
+    if (!saved || !this.canUsePrimaryMaterialAction()) return;
+    this.title = saved.title;
+    this.company = saved.company;
+    this.person = saved.person;
+    this.contact = saved.contact;
+    this.source = saved.source;
+    this.sourceChanged = saved.sourceChanged;
+    this.categoryId = saved.categoryId;
+    this.notes = saved.notes;
+    this.budget = saved.budget;
+    this.followUpDate = saved.followUpDate;
+    this.requestId = saved.requestId;
+    this.initialFields = saved.initial;
+    this.leadPhase = 'brief';
+    this.nextStep = '';
+    this.selected = undefined;
+    this.original = undefined;
+    this.switched = false;
+    this.mode = 'new';
+    this.notice = '';
+    this.openMaterialStep(false);
+  }
+
+  private categoryName(id: string): string {
+    return this.categories.find((entry: LeadCategory) => entry.id === id)?.name || '未分类';
   }
 
   private adoptSuggestion(): void {
@@ -631,6 +821,15 @@ struct Leads {
     if (!this.company.trim()) this.company = proposal.company || '';
     if (!this.person.trim()) this.person = proposal.person || '';
     if (!this.contact.trim()) this.contact = proposal.contact || '';
+    if (!this.followUpDate) this.followUpDate = this.follow.followUpDate;
+    if (this.mode === 'touch') {
+      if (!this.notes.trim()) this.notes = this.follow.note || proposal.notes || proposal.title || '';
+      if (!this.nextStep.trim()) this.nextStep = this.follow.next;
+      this.contactGroupOpen = !!this.company || !!this.person || !!this.contact;
+      this.notice = '';
+      this.openFormFields();
+      return;
+    }
     if (!this.notes.trim()) this.notes = proposal.notes || '';
     if (!this.categoryId) this.categoryId = proposal.categoryId || '';
     if (!this.sourceChanged && SOURCES.includes(proposal.source || '')) this.source = proposal.source || '';
@@ -663,7 +862,37 @@ struct Leads {
     const revision = this.editRevision;
     const date = this.followUpDate;
     if (this.mode === 'touch') {
-      await this.commit(() => app.client.touchLead(revision, id, this.notes.trim(), date, this.leadPhase, this.nextStep), id, '已记录跟进。');
+      if (this.materials.length > 0 && (!this.followReady || !this.canSelectMaterials())) {
+        this.notice = '工作台版本或账号权限已变更，请核对原件后再保存。';
+        return;
+      }
+      const details: LeadTouchDetails = { requestId: this.requestId };
+      if (this.followReady) {
+        details.company = this.company.trim();
+        details.person = this.person.trim();
+        details.contact = this.contact.trim();
+        if (this.materials.length > 0) details.materialIds = this.materials.map((file: LeadMaterial) => file.id);
+      }
+      if (this.switched || this.hasMaterialInput() || this.leadPhase === 'lost' || this.leadPhase === 'won') {
+        const scope = this.workspaceScope;
+        const epoch = this.scopeEpoch;
+        const request = this.requestId;
+        const snapshot = this.formFields();
+        this.waitingConfirmation = true;
+        try {
+          const choice = await this.getUIContext().getPromptAction().showDialog({
+            title: '确认保存这次跟进？',
+            message: (lead?.title || '') + ' · ' + stageLabel(this.leadPhase) +
+              (this.materials.length > 0 ? ' · ' + this.materials.length + ' 份内部材料' : ''),
+            buttons: [{ text: '返回核对', color: $r('app.color.text_secondary') },
+              { text: '保存跟进', color: $r('app.color.accent') }]
+          });
+          if (choice.index !== 1 || !this.formCurrent(scope, epoch, request) || snapshot !== this.formFields()) return;
+        } catch (_) { return; }
+        finally { if (this.formCurrent(scope, epoch, request)) this.waitingConfirmation = false; }
+      }
+      await this.commit(() => app.client.touchLead(revision, id, this.notes.trim(), date, this.leadPhase, this.nextStep,
+        details), id, '已记录跟进。');
     } else if (this.mode === 'convert') {
       const request: LeadConversion = { id: id, title: this.title.trim(), categoryId: this.categoryId,
         company: this.newCompany ? this.company.trim() : '', clientId: this.newCompany ? '' : this.clientId,
@@ -735,6 +964,8 @@ struct Leads {
     try {
       const result: LeadResult = await run();
       if (!this.sameScope(scope, epoch)) return;
+      this.timeline = this.mode === 'touch';
+      const showTimeline = this.timeline;
       this.mode = 'list';
       this.initialFields = '';
       this.copyFields(undefined);
@@ -742,7 +973,7 @@ struct Leads {
       if (!this.sameScope(scope, epoch)) return;
       if (updated) {
         this.selected = this.rows.find((lead: Lead) => lead.id === (leadId || result.id));
-        if (this.selected) this.mode = 'detail';
+        if (this.selected) { this.mode = 'detail'; this.timeline = showTimeline; this.scrollToFormStart(); }
       }
       this.notice = updated ? confirmation : confirmation + ' 刷新未完成，请稍后重试。';
     } catch (error) {
@@ -797,6 +1028,10 @@ struct Leads {
   @Builder
   ListContent() {
     Column({ space: 14 }) {
+      if (this.leadShareHint && this.allowWrite && this.canSelectMaterials()) {
+        LedgerMenuRow({ title: this.leadShareHint, subtitle: '查看本机分享，选择新建或跟进',
+          onChoose: () => { this.startForm('new'); } })
+      }
       Search({ value: this.query, placeholder: '搜索需求、客户或联系方式' })
         .height(48).textFont({ size: 16 }).backgroundColor($r('app.color.input_surface')).borderRadius(14)
         .onChange((value: string) => { this.query = value; }).width('100%')
@@ -893,6 +1128,13 @@ struct Leads {
               Text(record.summary || (record.phase ? stageLabel(record.phase) : '跟进'))
                 .fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.accent'))
               Text(record.note).fontSize(16).fontColor($r('app.color.text_primary'))
+              if (record.company || record.person || record.contact) {
+                Text([record.company || '', record.person || '', record.contact || ''].filter((v: string) => !!v).join(' · '))
+                  .fontSize(14).fontColor($r('app.color.text_secondary')).copyOption(CopyOptions.InApp)
+              }
+              ForEach(record.materials || [], (file: LeadMaterial) => {
+                LedgerMenuRow({ title: file.name, subtitle: '本次跟进原件', onChoose: () => { this.previewMaterial(file); } })
+              }, (file: LeadMaterial) => file.id)
               if (record.next) {
                 Text('下一步 · ' + record.next).fontSize(15).fontColor($r('app.color.text_primary'))
               }
@@ -974,6 +1216,8 @@ struct Leads {
   @Builder
   MaterialSourceMenu() {
     Menu() {
+      MenuItem({ content: '拍摄现场材料' }).enabled(this.materials.length < 8)
+        .onClick(() => { this.addMaterials(false, true); })
       MenuItem({ content: '从相册选截图' }).enabled(this.materials.length < 8)
         .onClick(() => { this.addMaterials(true); })
       MenuItem({ content: '从文件选 Brief 或文档' }).enabled(this.materials.length < 8)
@@ -990,18 +1234,132 @@ struct Leads {
   }
 
   @Builder
+  ShareNotice() {
+    if (this.leadShareHint) {
+      Column({ space: 8 }) {
+        Text(this.leadShareHint).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+        if (this.sharedNames) {
+          Text(this.sharedNames).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontColor($r('app.color.text_primary'))
+        }
+        if (this.sharedExcerpt) {
+          Text(this.sharedExcerpt).fontSize(14).maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontColor($r('app.color.text_secondary'))
+        }
+        Text('仅在本机暂存 1 小时，退出进程后清除。').fontSize(13).fontColor($r('app.color.text_secondary'))
+        Row({ space: 12 }) {
+          if (this.sharedNames || this.sharedExcerpt) {
+            Button('导入这组材料', { buttonStyle: ButtonStyleMode.NORMAL })
+              .fontColor($r('app.color.accent')).constraintSize({ minHeight: 44 }).onClick(() => { this.receiveShare(); })
+          }
+          Button('移除', { buttonStyle: ButtonStyleMode.TEXTUAL }).constraintSize({ minHeight: 44 })
+            .fontColor($r('app.color.text_secondary')).onClick(() => { leadInbox.forget(this.sharedId); })
+        }.enabled(this.canUsePrimaryMaterialAction())
+      }.width('100%').alignItems(HorizontalAlign.Start).padding(18).borderRadius(18)
+        .backgroundColor($r('app.color.accent_container'))
+    }
+  }
+
+  @Builder
+  MatchPreview() {
+    if (this.mode === 'new' && this.choices.length > 0 && this.followReady) {
+      Column({ space: 8 }) {
+        LedgerHeading({ title: '可能已有记录', subtitle: '不选择就继续新建。只有保存后才会追加跟进。' })
+        ForEach(this.choices, (match: LeadMatch) => {
+          Column({ space: 8 }) {
+            Text(match.title).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary'))
+            Text((match.type === 'lead' && match.company ? match.company + ' · ' : '') + match.reason)
+              .fontSize(14).lineHeight(21).fontColor($r('app.color.text_secondary'))
+            Row({ space: 8 }) {
+              LedgerStatus({ label: match.type === 'lead' ? stageLabel(match.phase || 'brief') : '客户档案' })
+              Blank()
+              Button(match.type === 'lead' ? '追加跟进' : '使用客户名称', { buttonStyle: ButtonStyleMode.TEXTUAL })
+                .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
+                .enabled(this.canUsePrimaryMaterialAction()).onClick(() => { this.applyMatch(match); })
+            }.width('100%')
+          }.padding(16).borderRadius(16).width('100%').alignItems(HorizontalAlign.Start)
+            .backgroundColor($r('app.color.surface'))
+        }, (match: LeadMatch) => match.type + match.id)
+      }.width('100%').alignItems(HorizontalAlign.Start)
+    }
+  }
+
+  @Builder
+  TouchProposals() {
+    if (this.follow.note) {
+      LeadProposal({ label: '沟通记录', value: this.follow.note, applied: this.notes === this.follow.note,
+        accept: () => { this.notes = this.follow.note; } })
+    }
+    if (this.follow.phase) {
+      LeadProposal({ label: '建议阶段', value: stageLabel(this.follow.phase), applied: this.leadPhase === this.follow.phase,
+        accept: () => { this.leadPhase = this.follow.phase; } })
+    }
+    if (this.follow.next) {
+      LeadProposal({ label: '下一步', value: this.follow.next, applied: this.nextStep === this.follow.next,
+        accept: () => { this.nextStep = this.follow.next; } })
+    }
+  }
+
+  @Builder
   RecognitionPreview() {
     if (this.recognition) {
       Column({ space: 4 }) {
-        LedgerHeading({ title: '核对识别建议' })
-        if (this.recognition.title) { LedgerInfoRow({ label: '需求简述', value: this.recognition.title || '' }) }
-        if (this.recognition.company) { LedgerInfoRow({ label: '客户 / 品牌', value: this.recognition.company || '' }) }
-        if (this.recognition.person) { LedgerInfoRow({ label: '联系人', value: this.recognition.person || '' }) }
-        if (this.recognition.contact) { LedgerInfoRow({ label: '联系方式', value: this.recognition.contact || '' }) }
-        if (this.recognizedBudget()) {
-          LedgerInfoRow({ label: '预算（元）', value: this.recognizedBudget() })
+        LedgerHeading({ title: '核对识别建议', subtitle: '逐项采用可更新已有内容。下方按钮只填空白项。' })
+        if (this.mode === 'touch') {
+          this.TouchProposals()
+        } else {
+          if (this.recognition.title) {
+            LeadProposal({ label: '需求简述', value: this.recognition.title || '', applied: this.title === this.recognition.title,
+              accept: () => { this.title = this.recognition?.title || ''; } })
+          }
+          if (this.recognizedBudget()) {
+            LeadProposal({ label: '预算', value: this.recognizedBudget(),
+              applied: !!this.budget && Math.round(Number(this.budget) * 100) === this.recognition.expectedCents,
+              accept: () => { this.budget = String((this.recognition?.expectedCents ?? 0) / 100); } })
+          }
+          if (this.recognition.categoryId) {
+            LeadProposal({ label: '业务类别', value: this.categoryName(this.recognition.categoryId || ''),
+              applied: this.categoryId === this.recognition.categoryId,
+              accept: () => { this.categoryId = this.recognition?.categoryId || ''; } })
+          }
+          if (this.recognition.source) {
+            LeadProposal({ label: '来源', value: this.recognition.source || '', applied: this.source === this.recognition.source,
+              accept: () => { this.source = this.recognition?.source || '其他'; this.sourceChanged = true; } })
+          }
+          if (this.recognition.notes) {
+            LeadProposal({ label: '需求备注', value: this.recognition.notes || '', applied: this.notes === this.recognition.notes,
+              accept: () => { this.notes = this.recognition?.notes || ''; } })
+          }
         }
-        if (this.recognition.notes) { LedgerInfoRow({ label: '需求备注', value: this.recognition.notes || '' }) }
+        if (this.follow.followUpDate) {
+          LeadProposal({ label: '下次联系', value: this.follow.followUpDate, applied: this.followUpDate === this.follow.followUpDate,
+            accept: () => { this.followUpDate = this.follow.followUpDate; } })
+        }
+        if (this.recognition.company) {
+          LeadProposal({ label: '客户 / 品牌', value: this.recognition.company || '', applied: this.company === this.recognition.company,
+            accept: () => { this.company = this.recognition?.company || ''; } })
+        }
+        if (this.recognition.person) {
+          LeadProposal({ label: '联系人', value: this.recognition.person || '', applied: this.person === this.recognition.person,
+            accept: () => { this.person = this.recognition?.person || ''; } })
+        }
+        if (this.recognition.contact) {
+          LeadProposal({ label: '联系方式', value: this.recognition.contact || '', applied: this.contact === this.recognition.contact,
+            accept: () => { this.contact = this.recognition?.contact || ''; } })
+        }
+        if (this.replyText || this.replySteps.length > 0) {
+          Button(this.showAdvice ? '收起沟通建议' : '查看沟通建议与回复草稿', { buttonStyle: ButtonStyleMode.TEXTUAL })
+            .fontColor($r('app.color.accent')).constraintSize({ minHeight: 44 }).onClick(() => { this.showAdvice = !this.showAdvice; })
+          if (this.showAdvice) {
+            ForEach(this.replySteps, (step: string) => {
+              Text(step).fontSize(14).lineHeight(22).fontColor($r('app.color.text_secondary'))
+            }, (step: string, index: number) => index + step)
+            if (this.replyText) {
+              Text(this.replyText).fontSize(16).lineHeight(25).fontColor($r('app.color.text_primary'))
+                .copyOption(CopyOptions.LocalDevice).padding(14).backgroundColor($r('app.color.input_surface')).borderRadius(12)
+            }
+          }
+        }
       }.width('100%').alignItems(HorizontalAlign.Start).padding(20).borderRadius(20)
         .backgroundColor($r('app.color.surface'))
     }
@@ -1010,6 +1368,8 @@ struct Leads {
   @Builder
   MaterialContent() {
     Column({ space: 16 }) {
+      this.ShareNotice()
+      this.MatchPreview()
       this.RecognitionPreview()
       Column({ space: 12 }) {
         if (!this.hasMaterialInput() && !this.pasteVisible) {
@@ -1020,10 +1380,27 @@ struct Leads {
           .fontSize(19).lineHeight(28).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.text_primary')).width('100%')
         if (!this.hasMaterialInput() && !this.pasteVisible) {
-          Text('选择聊天截图、客户 Brief 或粘贴文字，核对识别结果后保存。').fontSize(14).lineHeight(22)
+          Text('选择截图、Word 或 PDF，也可以粘贴客户的聊天记录。').fontSize(14).lineHeight(22)
             .fontColor($r('app.color.text_secondary')).width('100%')
         }
         if (this.canSelectMaterials()) {
+          Row({ space: 8 }) {
+            Button('截图').layoutWeight(1).constraintSize({ minHeight: 48 }).fontSize(15)
+              .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container'))
+              .enabled(this.materials.length < 8).onClick(() => { this.addMaterials(true); })
+            Button('拍照').layoutWeight(1).constraintSize({ minHeight: 48 }).fontSize(15)
+              .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container'))
+              .enabled(this.materials.length < 8).onClick(() => { this.addMaterials(false, true); })
+            Button('文件').layoutWeight(1).constraintSize({ minHeight: 48 }).fontSize(15)
+              .fontColor($r('app.color.accent')).backgroundColor($r('app.color.accent_container'))
+              .enabled(this.materials.length < 8).onClick(() => { this.addMaterials(false); })
+            PasteButton({ text: PasteDescription.PASTE, buttonType: ButtonType.Capsule }).height(48).width('23%')
+              .fontSize(15).backgroundColor($r('app.color.accent_container')).fontColor($r('app.color.accent'))
+              .onClick((_event: ClickEvent, result: PasteButtonOnClickResult) => {
+                if (result === PasteButtonOnClickResult.SUCCESS) this.pasteChat();
+                else this.pasteVisible = true;
+              })
+          }.width('100%').enabled(this.canUsePrimaryMaterialAction())
           ForEach(this.materials, (file: LeadMaterial) => {
             Row({ space: 4 }) {
               LedgerMenuRow({ title: file.name, subtitle: '原件', onChoose: () => { this.previewMaterial(file); } })
@@ -1039,16 +1416,24 @@ struct Leads {
               placeholder: '粘贴或输入客户需求',
               onValueChange: (value: string) => {
                 this.materialText = value;
-                this.recognition = undefined;
-                this.recognitionWarnings = [];
+                this.resetReview();
               } })
               .enabled(!this.pickingMaterials && !this.runningRecognition)
           }
-          if (this.hasMaterialInput()) {
-            Button('补充材料', { buttonStyle: ButtonStyleMode.TEXTUAL })
+          if (!this.pasteVisible) {
+            Button('输入聊天记录', { buttonStyle: ButtonStyleMode.TEXTUAL })
               .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
-              .enabled(!this.pickingMaterials && !this.runningRecognition)
-              .bindMenu(this.MaterialSourceMenu)
+              .enabled(this.canUsePrimaryMaterialAction()).onClick(() => { this.pasteVisible = true; })
+          } else {
+            Text(this.materialText.length + ' / 16000 字').fontSize(13).fontColor($r('app.color.text_secondary'))
+          }
+          if (this.runningRecognition) {
+            Button('停止识别', { buttonStyle: ButtonStyleMode.TEXTUAL }).constraintSize({ minHeight: 44 })
+              .fontColor($r('app.color.accent')).onClick(() => { this.resetReview(); this.materialStatus = '已停止接收识别结果。'; })
+          } else if (this.recognition) {
+            Button('重新识别', { buttonStyle: ButtonStyleMode.TEXTUAL }).constraintSize({ minHeight: 44 })
+              .fontColor($r('app.color.accent')).enabled(this.canUsePrimaryMaterialAction())
+              .onClick(() => { this.resetReview(); this.recognizeMaterials(this.recognitionReady); })
           }
         }
         if (this.materialStatus) {
@@ -1080,10 +1465,10 @@ struct Leads {
     Button({ type: ButtonType.Normal }) {
       Row({ space: 12 }) {
         Column({ space: 4 }) {
-          Text(group === 'contact' ? '联系与跟进' : '预算与备注').fontSize(17).lineHeight(25)
+          Text(group === 'contact' ? this.mode === 'touch' ? '本次联系人' : '联系与跟进' : '预算与备注').fontSize(17).lineHeight(25)
             .fontWeight(FontWeight.Medium).fontColor($r('app.color.text_primary')).width('100%')
             .textAlign(TextAlign.Start)
-          Text(group === 'contact' ? this.followUpDate ? '下次联系 ' + this.followUpDate : '联系人、联系方式、下次联系' :
+          Text(group === 'contact' ? this.mode === 'touch' ? this.person || this.company || '公司、联系人和联系方式' : this.followUpDate ? '下次联系 ' + this.followUpDate : '联系人、联系方式、下次联系' :
             this.budget ? '预算 ¥' + this.budget : '预算、线索来源、需求备注')
             .fontSize(13).lineHeight(20).fontColor($r('app.color.text_secondary')).width('100%')
             .textAlign(TextAlign.Start)
@@ -1112,6 +1497,11 @@ struct Leads {
         FormField({ label: '客户 / 品牌', value: this.company, placeholder: '选填',
           onValueChange: (value: string) => { this.company = value; } })
         EnterpriseEntry({ scene: 'search', lookupText: this.company })
+        if (this.categories.length > 0) {
+          this.FieldSelector('业务类别', this.categoryName(this.categoryId),
+            this.selects(['未分类'].concat(this.categories.map((row: LeadCategory) => row.name))),
+            (index: number) => { this.categoryId = index ? this.categories[index - 1].id : ''; })
+        }
       }.width('100%').padding({ left: 20, right: 20, top: 18 }).borderRadius(20)
         .backgroundColor($r('app.color.surface'))
       Column() {
@@ -1153,6 +1543,46 @@ struct Leads {
     if (this.mode === 'new' || this.mode === 'edit') {
       this.LeadFields()
     } else {
+      if (this.mode === 'touch') {
+        Column({ space: 6 }) {
+          Text(this.switched ? '追加到已有线索' : '本次跟进').fontSize(13).fontColor($r('app.color.text_secondary'))
+          Text(this.selected?.title || '').fontSize(20).lineHeight(28).fontColor($r('app.color.text_primary'))
+            .fontWeight(FontWeight.Medium)
+          if (this.selected?.company) {
+            Text(this.selected?.company || '').fontSize(14).fontColor($r('app.color.text_secondary'))
+          }
+          if (this.switched) {
+            Button('返回新建，恢复原稿', { buttonStyle: ButtonStyleMode.TEXTUAL })
+              .constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent')).onClick(() => { this.backToNew(); })
+          }
+        }.alignItems(HorizontalAlign.Start).width('100%').padding(18).borderRadius(18)
+          .backgroundColor($r('app.color.accent_container'))
+        if (this.canSelectMaterials()) {
+          Column() {
+            LedgerMenuRow({ title: this.recognition ? '核对本次识别' : '识别聊天和文件',
+              leadingIcon: $r('sys.symbol.doc_text'), value: this.materials.length ? this.materials.length + ' 份' : '',
+              subtitle: !this.followReady ? '检查服务版本，或在下方手填' :
+                this.leadShareHint || '截图、拍照、粘贴、Word 和 PDF',
+              onChoose: () => { if (this.followReady) this.openMaterialStep(true); else this.checkRecognition(); } })
+            if (this.followReady && this.recognition) {
+              Column() {
+                if (this.follow.phase && this.leadPhase !== this.follow.phase) {
+                  LeadProposal({ label: '建议阶段', value: stageLabel(this.follow.phase),
+                    accept: () => { this.leadPhase = this.follow.phase; } })
+                }
+                if (this.follow.next && this.nextStep !== this.follow.next) {
+                  LeadProposal({ label: '下一步', value: this.follow.next, accept: () => { this.nextStep = this.follow.next; } })
+                }
+                if (this.follow.followUpDate && this.followUpDate !== this.follow.followUpDate) {
+                  LeadProposal({ label: '下次联系', value: this.follow.followUpDate,
+                    accept: () => { this.followUpDate = this.follow.followUpDate; } })
+                }
+              }.padding({ left: 18, right: 18 })
+            }
+          }.width('100%').borderRadius(18).clip(true).backgroundColor($r('app.color.surface'))
+            .enabled(this.canUsePrimaryMaterialAction())
+        }
+      }
       Column() {
         if (this.mode === 'touch') {
           this.FieldSelector('当前阶段', stageLabel(this.leadPhase),
@@ -1173,6 +1603,22 @@ struct Leads {
         }
       }.width('100%').padding(20).borderRadius(20).backgroundColor($r('app.color.surface'))
         .enabled(!this.saving && !this.waitingConfirmation)
+      if (this.mode === 'touch' && this.followReady) {
+        Column() {
+          this.FormGroupToggle('contact')
+          if (this.contactGroupOpen) {
+            FormField({ label: '本次沟通的公司', value: this.company, placeholder: '选填',
+              onValueChange: (s: string) => { this.company = s; } })
+            FormField({ label: '本次联系人', value: this.person, placeholder: '选填',
+              onValueChange: (s: string) => { this.person = s; } })
+            FormField({ label: '联系方式', value: this.contact, placeholder: '手机、微信或邮箱',
+              onValueChange: (s: string) => { this.contact = s; } })
+            Text('本次记录会保留联系人，只补全线索中相符的空白项。').fontSize(14).lineHeight(21)
+              .fontColor($r('app.color.text_secondary')).margin({ bottom: 12 })
+          }
+        }.width('100%').padding({ left: 20, right: 20, top: 12, bottom: 6 }).borderRadius(20)
+          .backgroundColor($r('app.color.surface')).enabled(!this.saving && !this.waitingConfirmation)
+      }
     }
   }
 
@@ -1211,7 +1657,7 @@ struct Leads {
           })
       }
       if (this.canSelectMaterials()) {
-        Button(this.materialsReturnToFields ? '返回线索表单' : '手动填写', { buttonStyle: ButtonStyleMode.TEXTUAL })
+        Button(this.materialsReturnToFields ? this.mode === 'touch' ? '返回跟进表单' : '返回线索表单' : '手动填写', { buttonStyle: ButtonStyleMode.TEXTUAL })
           .width('100%').constraintSize({ minHeight: 44 }).fontColor($r('app.color.accent'))
           .enabled(this.canUsePrimaryMaterialAction()).onClick(() => { this.openFormFields(); })
       }
@@ -1232,7 +1678,7 @@ struct Leads {
           if (this.selected?.status === 'archived') this.archive(this.selected);
           else this.startForm('touch');
         })
-    } else if ((this.mode === 'new' || this.mode === 'edit') && this.leadStep === 'materials') {
+    } else if ((this.mode === 'new' || this.mode === 'edit' || this.mode === 'touch') && this.leadStep === 'materials') {
       this.MaterialActions()
     } else if (this.mode !== 'list' && this.mode !== 'detail') {
       Button(this.saving ? '正在提交…' : this.mode === 'convert' ? '确认转商机' :
@@ -1317,7 +1763,7 @@ struct Leads {
                       this.Feedback()
                       if (this.mode === 'detail' && this.selected) {
                         this.DetailContent(this.selected)
-                      } else if ((this.mode === 'new' || this.mode === 'edit') && this.leadStep === 'materials') {
+                      } else if ((this.mode === 'new' || this.mode === 'edit' || this.mode === 'touch') && this.leadStep === 'materials') {
                         this.MaterialContent()
                       } else {
                         this.FormContent()

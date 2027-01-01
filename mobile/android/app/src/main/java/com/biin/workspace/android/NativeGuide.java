@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.drawable.InsetDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -58,7 +59,7 @@ final class NativeGuide {
             case "calendar" -> new String[]{"日历", "月、周可点选日期，圆点表示日程。列表汇总当月安排，点「全部」筛选类别。", "点加号记个人日程，点日程查看详情。有编辑权限时可修改或移除，保存前核对档期冲突。"};
             case "eventForm" -> new String[]{"个人日程", "保存前检查起止日期、时间和占用档期的选择。", "名称写清事项。需要具体时段时，打开指定起止时间，再分别选择开始和结束时间。"};
             case "leads" -> new String[]{"线索池", "共享前请用代称，勿填写客户隐私。服务费与合伙分摊分开核对。", "点卡片看详情，点阶段看推进时间线。进入前期投入可登记提案、邀请伙伴并确认未中选的承担方式。"};
-            case "leadForm" -> new String[]{"记录线索", "先核对客户和联系人，避免记录与合作无关的个人信息。", "线索内容写清客户想做什么。在备注补充交付时间和预算范围，再选下次跟进日期。"};
+            case "leadForm" -> new String[]{"记录线索", "可手填、粘贴、拍照，或从系统分享选择柏应，再导入聊天截图、Word 和 PDF。确认上传后存入内部云盘。", "仅提取文字不调用豆包。识别后可逐项采用或只填空白，核对联系人和日期。匹配到已有线索可选择追加跟进，原件保存在对应时间线节点。"};
             case "entries", "entry" -> new String[]{"流水", "确认业务日期、收付方向和账户，注意是否已有相同记录。", "查找对应项目和凭证。记业务时核对对方、实际金额和付款方式。"};
             case "contacts" -> new String[]{"往来", "留意相似名称，核对客户或供应商身份。", "用全称搜索后查看详情。新增前确认签约主体和联系人。"};
             case "contracts" -> new String[]{"合同", "请核对签约主体、合同编号、项目和金额。", "查找合同名称或编号，核对签订日期、收付款条件和交付节点。"};
@@ -85,8 +86,7 @@ final class NativeGuide {
         TextView heading = host.text(tips[0] + " · 操作提示", 19, host.text, true);
         heading.setPaddingRelative(host.dp(10), 0, 0, 0);
         title.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        host.addBlock(content, title, 12, -2);
-        if (chat != null) chat.mount(content, topic, projectId == null ? "" : projectId, projectId != null);
+        if (chat == null) host.addBlock(content, title, 12, -2);
         host.addBlock(content, host.text("注意事项", 14, host.accent, true), 20, -2);
         host.addBlock(content, host.text(tips[1], 16, host.text, false), 6, -2);
         host.addBlock(content, host.text("操作与填写", 14, host.accent, true), 18, -2);
@@ -101,19 +101,52 @@ final class NativeGuide {
         host.addBlock(content, ask, 12, -2);
         Button done = host.button("关闭", false);
         done.setBackground(host.buttonBackground(Color.TRANSPARENT));
-        host.addBlock(content, done, 6, -2);
         ScrollView scroll = new ScrollView(host);
-        scroll.addView(content);
-        AlertDialog popup = new AlertDialog.Builder(host).setView(scroll).create();
+        scroll.addView(content, new ScrollView.LayoutParams(-1,-2));
+        LinearLayout shell = host.column();
+        if (chat == null) {
+            host.addBlock(content, done, 6, -2);
+            shell.addView(scroll);
+        } else {
+            chat.mount(shell, topic, projectId == null ? "" : projectId, projectId != null, tips[0], scroll, done);
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(host);
+        if (chat == null) builder.setView(shell);
+        AlertDialog popup = builder.create();
         active = popup;
         popup.setOnDismissListener(ignored -> {
             if (active == popup) close();
         });
         done.setOnClickListener(v -> popup.dismiss());
+        if (chat != null) {
+            popup.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            popup.getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE,WindowManager.LayoutParams.FLAG_SECURE);
+        }
         popup.show();
-        var background = host.glass();
-        background.setAlpha(255);
-        popup.getWindow().setBackgroundDrawable(new InsetDrawable(background, host.dp(16)));
+        if (chat == null) {
+            var background = host.glass();
+            background.setAlpha(255);
+            popup.getWindow().setBackgroundDrawable(new InsetDrawable(background, host.dp(16)));
+        } else {
+            // The viewport can shrink with the keyboard. The composer is a sibling of the feed.
+            var window = popup.getWindow();
+            // AlertDialog's custom panel measures children with wrap_content even
+            // in a full-height window. Mount directly so the feed gets the remainder.
+            window.setContentView(shell,new android.view.ViewGroup.LayoutParams(-1,-1));
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(host.canvas));
+            window.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            window.setLayout(Math.min(host.dp(752), host.getResources().getDisplayMetrics().widthPixels), -1);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                window.setDecorFitsSystemWindows(false);
+                shell.setOnApplyWindowInsetsListener((v, insets) -> {
+                    android.graphics.Insets safe = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                            | android.view.WindowInsets.Type.displayCutout() | android.view.WindowInsets.Type.ime());
+                    v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                    return android.view.WindowInsets.CONSUMED;
+                });
+                shell.requestApplyInsets();
+            }
+        }
         if (channel == null || topic.equals("billing")) {
             status.setVisibility(View.GONE);
             return;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canAttachLeadMaterials, leadBudgetCents, leadDate, leadMaterialFits, leadSuggestion, LEAD_MATERIAL_LIMIT,
+import { leadChoices, leadFollow, leadIncomingText, canAttachLeadMaterials, leadBudgetCents, leadDate, leadMaterialFits, leadSuggestion, LEAD_MATERIAL_LIMIT,
   readLeadOverview, readLeadResult } from '../entry/src/main/ets/core/Leads.ts';
 
 test('native lead budget keeps whole cents and distinguishes zero from empty', () => {
@@ -72,4 +72,27 @@ test('new lead suggestions retain legitimate zero budgets and bound server-suppl
   assert.equal(leadSuggestion({ expectedCents: 3.5 }).expectedCents, null);
   assert.equal(leadSuggestion({ expectedCents: -5 }).expectedCents, null);
   assert.equal(leadSuggestion(undefined).title, '');
+});
+
+test('only offer reviewed matches that are still visible in this studio', () => {
+  const full = { id: 'live', title: '春季品牌提案', person: '顾老师', company: '虚构星原', phase: 'proposal', status: 'open' };
+  const rows = [full, {...full, id:'converted', status:'converted'}, {...full, id:'final', phase:'lost'}];
+  const clients = [{id:'client',name:'示例品牌'}];
+  const incoming = ['live','converted','final','foreign','live'].map(id => ({
+    id,type:'lead',title:'不可信的旧标题',reason:'客户名称相同'
+  }));
+  const matches = [...incoming, {type:'client',id:'client'}, {type:'client',id:'removed'}];
+  const choices = leadChoices({intakeVersion:2,matches},rows,clients);
+  assert.deepEqual(choices.map(x => [x.id,x.title]),[['live',full.title],['client',clients[0].name]]);
+  assert.deepEqual(leadChoices({matches},rows,clients),[]);
+  assert.deepEqual(leadChoices({intakeVersion:2,matches},[],[]),[]);
+});
+
+test('follow-up suggestions cannot choose terminal stages or invalid dates and paste never truncates', () => {
+  assert.equal(leadFollow({phase:'won',followUpDate:'2027-02-29'}).followUpDate,'');
+  for(const phase of ['won','lost','other']) assert.equal(leadFollow({phase}).phase,'');
+  assert.deepEqual(leadFollow({phase:'waiting',followUpDate:'2028-02-29',next:' 看样稿 ',note:' 已当面确认 '}),
+    {phase:'waiting',followUpDate:'2028-02-29',next:'看样稿',note:'已当面确认'});
+  assert.equal(leadIncomingText('第一份\n',' 第二份 '),'第一份\n第二份');
+  assert.throws(()=>leadIncomingText('第一份','x'.repeat(16000)),/16000/);
 });

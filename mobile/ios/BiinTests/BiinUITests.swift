@@ -69,6 +69,67 @@ final class BiinUITests: XCTestCase {
     }
 
     @MainActor
+    func testLeadMaterialMatchAndFollowUp() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        func show(_ element: XCUIElement) {
+            for _ in 0..<5 {
+                if element.waitForExistence(timeout: 1), element.isHittable { return }
+                app.swipeUp()
+            }
+            XCTAssertTrue(element.isHittable, "元素未能滚动至可操作位置")
+        }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        let create = app.buttons["native-quick-lead"]
+        XCTAssertTrue(create.waitForExistence(timeout: 12))
+        show(create)
+        create.tap()
+        let input = app.buttons["lead-material-type"]
+        XCTAssertTrue(input.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        capture("01-LeadCapture")
+        input.tap()
+        let text = app.descendants(matching: .any).matching(identifier: "lead-material-text").firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 4))
+        text.tap()
+        text.typeText("Brief 24000")
+        let read = app.buttons["lead-material-recognize"]
+        show(read)
+        XCTAssertTrue(read.isEnabled)
+        read.tap()
+        capture("02-Review")
+        let match = app.buttons["lead-append-match"]
+        show(match)
+        capture("02-Match")
+        match.tap()
+        XCTAssertTrue(app.navigationBars["追加跟进"].waitForExistence(timeout: 6))
+        let fill = app.buttons["lead-fill-empty"]
+        show(fill)
+        fill.tap()
+        let save = app.buttons["lead-save-confirm"]
+        show(save)
+        capture("03-FollowUp")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        let confirm = app.alerts.buttons["确认"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let saved = app.buttons["native-view-saved-lead"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        show(saved)
+        saved.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "已跟进春季品牌提案"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+    }
+
+    @MainActor
     func testNativeTabsOpenAProjectAndCreateALead() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -230,6 +291,70 @@ final class BiinUITests: XCTestCase {
     }
 
     @MainActor
+    func testConversationAndShortNetwork() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--native-sample", "--guide-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        let send = app.buttons["insight-send"]
+        let input = app.descendants(matching: .any).matching(identifier: "insight-query").firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 14))
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        let question = app.buttons["这个项目整体情况怎么样？"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.isHittable)
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        capture("04-Ask")
+        let home = send.frame.midY
+        XCTAssertGreaterThan(home, app.frame.height * 0.55)
+        question.tap()
+        let narrative = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "三个节点")).firstMatch
+        XCTAssertTrue(narrative.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["insight-toggle-facts"].exists)
+        XCTAssertEqual(home, send.frame.midY, accuracy: 4)
+        capture("05-Paragraph")
+        input.tap()
+        input.typeText("Payment")
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY + 4)
+        }
+        XCTAssertTrue(send.isHittable)
+        capture("06-Keyboard")
+        send.tap()
+        let toggle = app.buttons["insight-toggle-facts"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已回复")).firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
+        capture("07-Highlights")
+        if !toggle.isHittable { app.scrollViews["insight-feed"].firstMatch.swipeUp() }
+        toggle.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已签销售合同")).firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(send.isHittable)
+        app.terminate()
+        app.launchArguments = ["--native-sample", "--empty-network", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        // The iPad floating tab strip exposes cells, whereas the iPhone tab bar exposes buttons.
+        let profile = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "我的")).firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 12))
+        profile.tap()
+        let network = app.descendants(matching: .any).matching(identifier: "workspace-shortcut-opc-network").firstMatch
+        XCTAssertTrue(network.waitForExistence(timeout: 6))
+        network.tap()
+        let empty = app.staticTexts["还没有协作单"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 8))
+        XCTAssertLessThan(empty.frame.midY, app.frame.height * 0.46)
+        capture("08-ShortNetwork")
+        XCTAssertTrue(app.buttons["找合作伙伴"].isHittable)
+        app.buttons["找合作伙伴"].tap()
+        XCTAssertTrue(app.staticTexts["山海创意"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testProjectActionsAndOptInGuidance() {
         let app = XCUIApplication()
         app.launchArguments = ["--native-sample", "--projects-sample", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -250,6 +375,9 @@ final class BiinUITests: XCTestCase {
         XCTAssertTrue(app.buttons["native-project-contracts"].exists)
         XCTAssertTrue(app.buttons["native-project-more"].exists)
         guide.tap()
+        XCTAssertTrue(app.buttons["insight-guide"].waitForExistence(timeout: 6))
+        XCTAssertFalse(app.buttons["native-guide-generate"].exists)
+        app.buttons["insight-guide"].tap()
         let generate = app.buttons["native-guide-generate"]
         XCTAssertTrue(generate.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "本周的交付节点")).firstMatch.exists)

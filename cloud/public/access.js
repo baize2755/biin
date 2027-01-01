@@ -1,4 +1,9 @@
 'use strict';
+// Preserve only an opaque share ticket over sign-in. Never store shared text or files.
+const leadTicket = new URLSearchParams(location.hash.slice(1)).get('lead-share');
+if (leadTicket && /^(?:invalid|[0-9a-f-]{36})$/.test(leadTicket)) {
+ try { sessionStorage.setItem('biin-lead-ticket',leadTicket); } catch {}
+}
 const q = selector => document.querySelector(selector);
 for (let i = 0; i < 66; i++) {
  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
