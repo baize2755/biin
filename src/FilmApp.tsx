@@ -1,4 +1,5 @@
 import AttachmentPeek from './AttachmentPeek';
+import LeadShareNotice from './LeadShare';
 import WorkspaceStar from './WorkspaceStar';
 import {TaxReminderBadge,TaxReminderSettings} from './TaxReminderDesk';
 import {taxProfileForMonth,withPrivateTaxRows} from '../lib/tax-reminders.mjs';
@@ -406,6 +407,9 @@ export default function FilmApp(){
    }
  }} page={lifecycle?'lifecycle':reimbursements?'reimbursements':detail?.kind==='project'?'project':page} form={modal?.kind}/>{seeFinance&&<button className="icon-button bell" title="待处理提醒" aria-expanded={noticeOpen} onClick={()=>setNoticeOpen(!noticeOpen)} aria-label="待处理提醒"><Bell size={19}/>{alerts.length>0&&<i/>}</button>}<span className="bw-spacer"/>{native&&<button className="icon-button bw-logout" title="退出账号" aria-label="退出账号" onClick={async()=>{try{await window.filmledger.accounts.logout();location.replace('/ledger/access/')}catch{notify('退出失败，请重试')}}}><LogOut size={17}/></button>}{portalAvailable&&!standalone&&<a className="baice-portal-link"  href="/ledger/portal/">门户</a>}<span className="avatar">{(identity?.name||'柏').slice(0,1)}</span></header>
  <div className="content">
+ {cloud&&identityReady&&!!identity?.id&&mode==='real'&&<LeadShareNotice account={identity.id} allowed={canLink&&right('sales.read')&&right('sales.write')} open={()=>{
+    navigate('crm');setCrmStart({view:'leads',quickAdd:true,stamp:crypto.randomUUID()});
+ }}/>}
  {cloud&&(window as any).BAICE_PREVIEW&&<div className="baice-preview-banner" role="status"><Info size={15}/>独立演示环境 · 使用虚构客户和项目，不连接公司生产数据。</div>}
  {mode==='demo'&&<div className="demo-bar"><Play size={15}/><span><b>练习账套</b> · 10.6 万元宣传片案例，任何修改都不影响正式数据。</span><button onClick={changeMode}>回到正式账套 <ArrowRight size={14}/></button></div>}
  {mode==='real'&&syncError&&<div className="connection-error"><CloudOff size={18}/><span>{syncError}</span><button onClick={()=>load()}>重新读取</button>{!standalone&&<button onClick={changeMode}>先体验练习账套</button>}</div>}

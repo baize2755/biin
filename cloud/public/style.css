@@ -2529,6 +2529,84 @@ dialog.drv-dialog::backdrop {background:#14222c70;backdrop-filter:blur(3px)}
 .acrm .sl-card .sl-route small{flex:1 1 200px;margin:0}
 .acrm .sl-card .sl-route button{color:var(--biin-indigo);padding:5px 10px;background:white;border:1px solid var(--biin-line);border-radius:8px;font-size:12px;line-height:1.5;cursor:pointer}
 
+/* The import, match and confirmation steps share a single quiet panel. */
+.sl-inbox,.acrm .sl-target{
+ display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;
+ padding:14px 16px;margin:0 0 16px;border:1px solid var(--biin-line);border-radius:16px;
+ background:linear-gradient(112deg,#f3f6ff,#f3f0ff 61%,#e9fafb);
+ color:var(--biin-ink);line-height:1.55
+}
+.sl-inbox>svg,.acrm .sl-head strong svg{color:var(--biin-indigo);flex:none}
+.sl-inbox>div,.acrm .sl-target>span{flex:1 1 200px;overflow-wrap:anywhere}
+.sl-inbox p,.acrm .sl-target>span{margin:2px 0 0;font-size:13px;color:var(--biin-copy)}
+.acrm .sl-target{padding:10px 14px;gap:8px}
+.acrm .sl-target .acrm-button{font-size:13px}
+.acrm .sl-modal{width:min(752px,calc(100vw - 24px));scroll-padding-block:78px}
+.acrm .sl-modal .acrm-lead-title{padding-bottom:12px}
+.acrm .sl-modal .acrm-lead-title strong{font-size:18px}
+.acrm .sl-modal .acrm-edit>.acrm-fields{margin-top:18px;gap:14px 16px}
+.acrm .sl-card{
+ background:linear-gradient(122deg,#eef4ff 0,#f2f1fd 51%,#edf9fa 100%);
+ gap:12px;padding:17px 18px;border-radius:16px;grid-template-columns:minmax(0,1fr)
+}
+.acrm .sl-head strong{font-size:16px;letter-spacing:.01em}
+.acrm .sl-head button,.acrm .sl-head [aria-expanded]{font-size:12px;min-height:30px}
+.acrm .sl-card .sl-route{padding:0}
+.acrm .sl-card .sl-camera{display:none}
+.acrm .sl-card .sl-process small{display:flex;align-items:center;gap:6px}
+.acrm .sl-card .sl-process .sl-main,.acrm .sl-card .sl-existing button{flex-shrink:0}
+.acrm .sl-existing,.acrm .sl-shared,.acrm .sl-contact,.acrm .sl-legacy{
+ display:grid;min-width:0;grid-template-columns:minmax(0,1fr);gap:9px;
+ padding:13px 15px;border:1px solid var(--biin-line);border-radius:13px;background:white;
+ font-size:14px;line-height:1.55;overflow-wrap:anywhere
+}
+.acrm .sl-shared>strong,.acrm .sl-existing strong,.acrm .sl-review>strong{font-size:15px;color:var(--biin-ink)}
+.acrm .sl-existing article{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--biin-line)}
+.acrm .sl-existing article div{display:grid;gap:3px;min-width:0}
+.acrm .sl-existing article b{font-size:14px;font-weight:620}
+.acrm .sl-existing article button{background:var(--biin-pale);color:var(--biin-hover);font-weight:600}
+.acrm .sl-existing article button:hover{background:var(--biin-selected)}
+.acrm .sl-contact{display:block}
+.acrm .sl-contact summary,.acrm .sl-review .sl-advice summary{font-weight:620;color:var(--biin-hover);cursor:pointer}
+.acrm .sl-contact .acrm-fields{margin-top:12px;gap:12px}
+.acrm .sl-contact small,.acrm .sl-legacy{color:var(--biin-muted);font-size:13px}
+.acrm .sl-legacy{background:var(--biin-tint)}
+.acrm .sl-review{border-radius:13px;padding:14px 15px;grid-template-columns:minmax(0,1fr);gap:6px}
+.acrm .sl-row{align-items:baseline;font-size:14px;padding:7px 2px;line-height:1.6}
+.acrm .sl-review .sl-row input{align-self:start}
+.acrm .sl-row:has(input:checked)>span{color:var(--biin-hover);font-weight:550}
+.acrm .sl-review .sl-advice{margin:4px 0;padding:10px 12px}
+.acrm .sl-review .sl-advice[open] summary{margin-bottom:8px}
+.acrm .sl-review>.sl-actions{justify-content:flex-end;margin-top:5px}
+.acrm .sl-card button:focus-visible,.sl-inbox button:focus-visible,.acrm .sl-contact summary:focus-visible{
+ outline:3px solid var(--biin-focus);outline-offset:2px
+}
+@media(pointer:coarse){
+ .acrm .sl-card .sl-camera{display:inline-flex}
+ .acrm .sl-modal button,.acrm .sl-modal .sl-card button,.sl-inbox button{min-height:44px}
+ .acrm .sl-row{min-height:44px}
+ .acrm .sl-contact summary{line-height:40px}
+ .acrm .sl-card .sl-files button{min-width:40px}
+}
+@media(max-width:620px){
+ .sl-inbox{display:grid;grid-template-columns:min-content minmax(0,1fr) min-content;gap:10px;padding:12px}
+ .sl-inbox .primary{grid-column:1/-1;grid-row:2}
+ .sl-inbox .icon-button{grid-column:3;grid-row:1}
+ .acrm .sl-modal .acrm-edit>.acrm-fields{margin-top:14px;gap:12px}
+ .acrm .sl-card{padding:11px;gap:10px}
+ .acrm .sl-head strong{font-size:14px}
+ .acrm .sl-card .sl-head button{padding:4px 7px}
+ .acrm .sl-card>.sl-actions,.acrm .sl-review>.sl-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+ .acrm .sl-card .sl-actions button{padding-inline:5px;font-size:13px}
+ .acrm .sl-actions button:only-child{grid-column:1/-1}
+ .acrm .sl-existing,.acrm .sl-shared,.acrm .sl-contact,.acrm .sl-review{padding:11px}
+ .acrm .sl-existing article{gap:8px}
+ .acrm .sl-existing article button{padding:6px 9px}
+ .acrm .sl-card .sl-process{gap:8px}
+ .acrm .sl-row{grid-template-columns:17px 66px minmax(0,1fr);gap:6px}
+ .acrm .sl-modal textarea,.acrm .sl-modal input:not([type=checkbox]),.acrm .sl-modal select{font-size:16px}
+}
+
 .up32 .up32-in{border-top:1px solid var(--biin-line);margin-top:15px;padding:16px 0 0;color:var(--biin-ink);font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .up32 summary span,.up32 button,.up32 a,.up32 b{display:inline-flex;align-items:center;gap:7px}.up32[open]>summary span svg{transform:none}
 .up32 .up32-bar,.up32 .up32-row{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:12px 0}.up32-row>div,.up32-bar>div{flex:1;min-width:180px}
