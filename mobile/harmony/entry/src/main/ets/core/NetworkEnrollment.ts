@@ -13,6 +13,18 @@ export function enrollBody(action: string, data: DataRecord): DataRecord {
   return data;
 }
 
+// Reconcile an existing direct-merchant order only. Never close a pending store purchase.
+export function canCancelDirect(order: DataRecord): boolean {
+  return ['wechat', 'alipay'].includes(text(order, 'channel')) && ['android', 'web'].includes(text(order, 'platform')) &&
+    /^[a-f0-9]{32}$/.test(text(order, 'id'));
+}
+
+export function cancelDirect(order: DataRecord): DataRecord {
+  if (!canCancelDirect(order)) throw new LedgerError('请在原渠道核对购买记录。');
+  return { 'action': 'cancel', 'confirmed': true, 'orderId': order['id'], 'platform': order['platform'],
+    'channel': order['channel'], 'wechatH5': order['wechatH5'] === true };
+}
+
 export function validPlans(catalog: DataRecord): DataRecord[] {
   if (catalog['mode'] !== 'paid') return [];
   return recordList(catalog['plans']).filter((item: DataRecord): boolean => {

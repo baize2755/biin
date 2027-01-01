@@ -36,6 +36,12 @@ final class NativeEditor {
     private final LocalDate day;
     private final TextView error;
     private CheckBox timed;
+    private JSONObject original;
+    private JSONObject task;
+    private JSONObject project;
+    private JSONArray people;
+    private String projectId;
+    void taskContext(String project, JSONArray value) { projectId = project; people = value; }
     private android.widget.Switch calendarSwitch;
     private final java.util.Set<String> initialKinds = new java.util.HashSet<>();
     private final java.util.List<CheckBox> kinds = new java.util.ArrayList<>();
@@ -102,6 +108,70 @@ final class NativeEditor {
             values.put("month", YearMonth.from(day).toString());
             host.addBlock(content, host.text("仅更新工作室的提醒状态，申报和缴款需在正式渠道办理。", 14, host.muted, false), 16, -2);
             submit = done ? "撤销登记" : "登记已办理";
+        } else if (route.equals("saveTask")) {
+            command = route;
+            task = reminder;
+            String ref = task.optString("ref");
+            values.put("id",ref);
+            values.put("projectId",projectId);
+            values.put("requestId",UUID.randomUUID().toString());
+            content.addView(screens.helpHeading(ref.isEmpty() ? "新建任务" : "编辑任务", "lifecycle"));
+            input("title","任务名称（必填）",240,false);
+            inputs.get("title").setText(task.optString("title"));
+            choosePhase();
+            input("location","地点",Math.max(240,task.optString("location").length()),false);
+            inputs.get("location").setText(task.optString("location"));
+            host.addBlock(content,host.text("日期可暂不填。只选一天时，当天开始并结束。",14,host.muted,false),14,-2);
+            date("start","开始日期",task.optString("date"));
+            date("end","结束日期",task.optString("end"));
+            submit = "保存任务";
+        } else if (route.equals("taskCompletion")) {
+            command = route;
+            task = reminder;
+            boolean done = !task.optBoolean("done");
+            values.put("id", task.optString("ref"));
+            values.put("projectId", projectId);
+            values.put("requestId", UUID.randomUUID().toString());
+            values.put("confirmed", true);
+            values.put("done", done);
+            content.addView(screens.helpHeading(done ? "登记任务完成" : "撤销任务完成", "lifecycle"));
+            host.addBlock(content, host.text(task.optString("title"), 18, host.text, true), 14, -2);
+            if (done) date("actualDate", "实际完成日", WorkspaceDates.today().toString());
+            else values.put("actualDate", "");
+            host.addBlock(content, host.text(done ? "请核对实际完成日，完成后会释放此任务占用的档期。"
+                    : "撤销将清空实际完成日，原计划日期保留。", 14, host.muted, false), 8, -2);
+            submit = done ? "确认完成" : "确认撤销";
+        } else if (route.equals("scheduleEvent")) {
+            command = "scheduleEvent";
+            task = reminder;
+            values.put("id", task.optString("id"));
+            content.addView(screens.helpHeading("项目排期", "calendar"));
+            host.addBlock(content, host.text(task.optString("title"), 18, host.text, true), 14, -2);
+            host.addBlock(content, host.text("只调整这一个节点，其他排期保持不变。", 14, host.muted, false), 4, -2);
+            date("start", "开始日期", task.optString("date").isEmpty() ? day.toString() : task.optString("date"));
+            date("end", "结束日期", task.optString("end").isEmpty() ? day.toString() : task.optString("end"));
+            if (people != null && people.length() > 0) chooseMember();
+            CheckBox tentative = option("暂占档期", task.optBoolean("tentative"));
+            values.put("tentative", tentative.isChecked());
+            tentative.setOnCheckedChangeListener((button, checked) -> values.put("tentative", checked));
+            submit = "保存排期";
+        } else if (route.equals("projectForm")) {
+            command = "saveProject";
+            project = reminder;
+            String id = project.optString("id");
+            values.put("id", id);
+            values.put("requestId", UUID.randomUUID().toString());
+            values.put("contactId", project.optString("contactId"));
+            content.addView(screens.helpHeading(id.isEmpty() ? "新建项目" : "编辑项目", "projectForm"));
+            String info = id.isEmpty() ? "保存后自动分配项目编号" : "项目编号  " + project.optString("code");
+            host.addBlock(content, host.text(info, 14, host.muted, false), 8, -2);
+            input("name", "项目名称（必填）", Math.max(160,project.optString("name").length()), false);
+            inputs.get("name").setText(project.optString("name"));
+            projectContacts(project.optJSONArray("contacts"));
+            projectNumber("contract","原项目合同含税额（元）");
+            projectNumber("budget","制作预算（元）");
+            projectNumber("rate","合同税率（%）");
+            submit = id.isEmpty() ? "新建项目" : "保存修改";
         } else if (route.equals("leads")) {
             command = "createLead";
             content.addView(screens.helpHeading("记录线索", "leadForm"));
@@ -114,22 +184,35 @@ final class NativeEditor {
             input("notes", "需求备注", 2000, true);
             submit = "保存线索";
         } else {
-            command = "createEvent";
-            content.addView(screens.helpHeading("添加个人日程", "eventForm"));
+            original = reminder;
+            command = original == null ? "createEvent" : "changeEvent";
+            content.addView(screens.helpHeading(original == null ? "添加个人日程" : "编辑个人日程", "eventForm"));
             input("title", "日程名称（必填）", 96, false);
-            date("start", "开始日期", day.toString());
-            date("end", "结束日期", day.toString());
-            timed = option("指定起止时间", false);
+            date("start", "开始日期", original == null ? day.toString() : original.optString("date"));
+            date("end", "结束日期", original == null ? day.toString() : original.optString("end"));
+            boolean hasTime = original != null && !original.optString("fromTime").isEmpty();
+            timed = option("指定起止时间", hasTime);
             LinearLayout clock = host.column();
-            clock.setVisibility(View.GONE);
+            clock.setVisibility(hasTime ? View.VISIBLE : View.GONE);
             content.addView(clock);
-            startTime = time(clock, "开始时间", "09:00");
-            endTime = time(clock, "结束时间", "10:00");
+            startTime = time(clock, "开始时间", hasTime ? original.optString("fromTime") : "09:00");
+            endTime = time(clock, "结束时间", hasTime ? original.optString("toTime") : "10:00");
             timed.setOnCheckedChangeListener((button, checked) -> clock.setVisibility(checked ? View.VISIBLE : View.GONE));
-            CheckBox busy = option("占用档期", true);
+            CheckBox busy = option("占用档期", original == null || original.optBoolean("reserve", true));
             input("note", "备注", 360, true);
-            values.put("busy", true);
+            values.put("busy", busy.isChecked());
             busy.setOnCheckedChangeListener((button, checked) -> values.put("busy", checked));
+            if (original != null) {
+                values.put("id", original.optString("ref"));
+                values.put("done", original.optBoolean("done"));
+                for (String key : inputs.keySet()) inputs.get(key).setText(original.optString(key));
+                CheckBox done = option("已完成", original.optBoolean("done"));
+                done.setOnCheckedChangeListener((button, checked) -> values.put("done", checked));
+                Button remove = host.button("移除日程", false);
+                remove.setTextColor(host.errorTone);
+                remove.setOnClickListener(v -> confirmRemove());
+                host.addBlock(content, remove, 12, -2);
+            }
             submit = "保存日程";
         }
         host.addBlock(content, error, 12, -2);
@@ -153,7 +236,102 @@ final class NativeEditor {
         }
     }
 
+    private void projectNumber(String key, String label) {
+        String value = project.optString(key);
+        input(key, label, Math.max(16,value.length()), false);
+        EditText field = inputs.get(key);
+        field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        field.setHint(key.equals("rate") ? "按合同填写" : "0.00");
+        field.setText(value);
+    }
+
+    private void projectContacts(JSONArray contacts) {
+        String[] labels = new String[contacts.length()+1];
+        labels[0] = "暂不关联";
+        int current = project.optString("contactId").isEmpty() ? 0 : -1;
+        for (int i = 1; i < labels.length; i++) {
+            JSONObject contact = contacts.optJSONObject(i-1);
+            if (contact == null) return;
+            labels[i] = contact.optString("name");
+            if (contact.optString("id").equals(values.get("contactId"))) current = i;
+        }
+        String prefix = "客户 / 代理 · ";
+        Button selection = host.button(prefix + (current < 0 ? "保留原客户" : labels[current]), false);
+        selection.setTag(current);
+        selection.setOnClickListener(v -> picker = new AlertDialog.Builder(host).setTitle("选择客户或代理")
+                .setSingleChoiceItems(labels, (int)selection.getTag(), (dialog, selected) -> {
+                    selection.setTag(selected);
+                    selection.setText(prefix + labels[selected]);
+                    values.put("contactId", selected == 0 ? "" : contacts.optJSONObject(selected-1).optString("id"));
+                    dialog.dismiss();
+                }).setNegativeButton("取消", null).show());
+        host.addBlock(content, selection, 12, -2);
+    }
+
+    private void choosePhase() {
+        String[] keys = {"creative","preproduction","shoot","edit","finish","delivery","custom"};
+        String[] names = {"创意脚本","前期筹备","拍摄","剪辑","后期制作","交付","其他制作"};
+        int current = keys.length-1;
+        for (int index=0; index < keys.length; index++)
+            if (keys[index].equals(task.optString("phase"))) current = index;
+        values.put("phase",keys[current]);
+        Button phase = host.button("阶段 · " + names[current],false);
+        phase.setTag(current);
+        phase.setOnClickListener(v -> picker = new AlertDialog.Builder(host).setTitle("选择制作阶段")
+                .setSingleChoiceItems(names,(int)phase.getTag(),(dialog, selected) -> {
+                    phase.setTag(selected);
+                    phase.setText("阶段 · " + names[selected]);
+                    values.put("phase",keys[selected]);
+                    dialog.dismiss();
+                }).setNegativeButton("取消",null).show());
+        host.addBlock(content,phase,10,-2);
+    }
+
+    private void chooseMember() {
+        String[] names = new String[people.length() + 1], ids = new String[names.length];
+        ids[0] = "";
+        names[0] = "未指派";
+        String assignee = task.optString("assigneeId");
+        int selected = assignee.isEmpty() ? 0 : -1;
+        for (int i = 1; i < names.length; i++) {
+            JSONObject person = people.optJSONObject(i - 1);
+            if (person == null) return;
+            names[i] = person.optString("name");
+            ids[i] = person.optString("id");
+            if (assignee.equals(ids[i])) selected = i;
+        }
+        Button member = host.button("负责人 · " + (selected < 0 ? "保留原负责人" : names[selected]), false);
+        member.setTag(selected);
+        member.setOnClickListener(v -> picker = new AlertDialog.Builder(host).setTitle("选择负责人")
+                .setSingleChoiceItems(names, (int)member.getTag(), (dialog, option) -> {
+                    member.setText("负责人 · " + names[option]);
+                    member.setTag(option);
+                    values.put("assigneeId", ids[option]);
+                    dialog.dismiss();
+                }).setNegativeButton("取消", null).show());
+        host.addBlock(content, member, 10, -2);
+    }
+
     private boolean edited() {
+        if (project != null) {
+            for (Map.Entry<String, EditText> field : inputs.entrySet()) {
+                if (!project.optString(field.getKey()).contentEquals(field.getValue().getText())) return true;
+            }
+            return !project.optString("contactId").equals(values.get("contactId"));
+        }
+        if (command.equals("saveTask")) {
+            return !task.optString("title").contentEquals(inputs.get("title").getText())
+                    || !task.optString("location").contentEquals(inputs.get("location").getText())
+                    || !task.optString("phase","custom").equals(values.get("phase"))
+                    || !task.optString("date").equals(values.get("start")) || !task.optString("end").equals(values.get("end"));
+        }
+        if (command.equals("taskCompletion")) return Boolean.TRUE.equals(values.get("done"))
+                && !WorkspaceDates.today().toString().equals(values.get("actualDate"));
+        if (task != null) {
+            return !task.optString("date").equals(values.get("start")) || !task.optString("end").equals(values.get("end"))
+                    || task.optBoolean("tentative") != (boolean) values.get("tentative")
+                    || values.containsKey("assigneeId") && !task.optString("assigneeId").equals(values.get("assigneeId"));
+        }
         if (calendarSwitch != null) {
             if (!calendarSwitch.getTag().equals(calendarSwitch.isChecked())) return true;
             for (CheckBox box : kinds) {
@@ -161,10 +339,35 @@ final class NativeEditor {
             }
             return false;
         }
+        if (original != null) {
+            return !original.optString("title").contentEquals(inputs.get("title").getText())
+                    || !original.optString("note").contentEquals(inputs.get("note").getText())
+                    || !original.optString("date").equals(values.get("start"))
+                    || !original.optString("end").equals(values.get("end"))
+                    || !original.optString("fromTime").equals(timed.isChecked() ? startTime.getTag() : "")
+                    || !original.optString("toTime").equals(timed.isChecked() ? endTime.getTag() : "")
+                    || original.optBoolean("reserve", true) != (boolean) values.get("busy")
+                    || original.optBoolean("done") != (boolean) values.get("done");
+        }
         for (EditText field : inputs.values()) if (field.length() != 0) return true;
         if (command.equals("createLead")) return !"".equals(values.get("followUpDate"));
         return command.equals("createEvent") && (timed.isChecked() || !Boolean.TRUE.equals(values.get("busy"))
                 || !day.toString().equals(values.get("start")) || !day.toString().equals(values.get("end")));
+    }
+
+    private void confirmRemove() {
+        if (original == null || reload) return;
+        picker = new AlertDialog.Builder(host).setTitle("移除这项个人日程？")
+                .setMessage("「" + original.optString("title") + "」将从工作日历中移除，未保存的修改也会丢失。")
+                .setNegativeButton("保留日程", null)
+                .setPositiveButton("确认移除", (dialog, which) -> {
+                    Map<String, Object> remove = new HashMap<>();
+                    remove.put("revision", values.get("revision"));
+                    remove.put("id", values.get("id"));
+                    remove.put("remove", true);
+                    remove.put("confirmed", true);
+                    send(remove);
+                }).show();
     }
 
     private void closeDraft() {
@@ -223,7 +426,7 @@ final class NativeEditor {
                 values.put(name, result.toString());
                 choose.setText(host.getString(R.string.date_field, label, result));
             }, date.getYear(), date.getMonthValue() - 1, date.getDayOfMonth());
-            if (name.equals("followUpDate")) {
+            if (name.equals("followUpDate") || command.equals("saveTask")) {
                 calendar.setButton(AlertDialog.BUTTON_NEUTRAL, "清除", (dialog, which) -> {
                     values.put(name, "");
                     choose.setText(host.getString(R.string.date_field, label, unset));
@@ -253,6 +456,11 @@ final class NativeEditor {
     private void submit() {
         if (reload) {
             if (command.equals("markTax") || calendarSwitch != null) form.dismiss();
+            else if (task != null || project != null) {
+                picker = new AlertDialog.Builder(host).setTitle(project != null ? "关闭并刷新项目资料？" : "关闭并刷新项目排期？")
+                        .setMessage("请先核对最新记录。关闭后本次修改不会保留。")
+                        .setNegativeButton("保留草稿", null).setPositiveButton("关闭并刷新", (dialog, which) -> form.dismiss()).show();
+            }
             else refreshDraft();
             return;
         }
@@ -271,17 +479,29 @@ final class NativeEditor {
         for (Map.Entry<String, EditText> field : inputs.entrySet()) {
             request.put(field.getKey(), field.getValue().getText().toString().trim());
         }
+        if (project != null) {
+            if (request.get("name").equals("")) {
+                inputs.get("name").setError("请输入项目名称");
+                inputs.get("name").requestFocus();
+                return;
+            }
+            if (!edited()) { form.dismiss(); return; }
+        }
         if (inputs.containsKey("title") && request.get("title").equals("")) {
             inputs.get("title").setError("请填写必填内容");
             inputs.get("title").requestFocus();
             return;
         }
-        if ("createEvent".equals(command)) {
-            request.put("fromTime", timed.isChecked() ? startTime.getTag() : "");
-            request.put("toTime", timed.isChecked() ? endTime.getTag() : "");
+        if (command.equals("saveTask") && !edited()) { form.dismiss(); return; }
+        if (timed != null || command.equals("scheduleEvent")) {
+            if (task != null && !edited()) { form.dismiss(); return; }
+            if (timed != null) {
+                request.put("fromTime", timed.isChecked() ? startTime.getTag() : "");
+                request.put("toTime", timed.isChecked() ? endTime.getTag() : "");
+            }
             String warning = WorkspaceDates.validateEvent(LocalDate.parse((String) request.get("start")),
-                    LocalDate.parse((String) request.get("end")), (String) request.get("fromTime"),
-                    (String) request.get("toTime"));
+                    LocalDate.parse((String) request.get("end")), (String) request.getOrDefault("fromTime", ""),
+                    (String) request.getOrDefault("toTime", ""));
             if (!warning.isEmpty()) {
                 warn(warning);
                 return;
@@ -321,6 +541,21 @@ final class NativeEditor {
                 warn("未能核对，请检查网络和账号权限后重试。");
                 return;
             }
+            if (original != null) {
+                // Never overwrite a concurrent edit by silently attaching a newer revision to this draft.
+                JSONObject target = null;
+                JSONArray entries = result.optJSONArray("items");
+                for (int i = 0; i < entries.length(); i++) {
+                    JSONObject entry = entries.optJSONObject(i);
+                    if (entry != null && "personal".equals(entry.optString("kind"))
+                            && original.optString("ref").equals(entry.optString("ref"))) target = entry;
+                }
+                if (target == null || !target.optBoolean("editable") || !sameEvent(target)) {
+                    warn("原日程已变更或移除。草稿已保留，请复制所需内容，再关闭并核对最新日程。");
+                    enableInputs(true);
+                    return;
+                }
+            }
             values.put("revision", result.optLong("revision"));
             refreshed = true;
             reload = false;
@@ -330,13 +565,21 @@ final class NativeEditor {
             JSONArray items = result.optJSONArray("items");
             for (int i = 0; i < items.length(); i++) {
                 JSONObject item = items.optJSONObject(i);
-                if (item != null && title.equals(item.optString("title"))) {
+                if (item != null && title.equals(item.optString("title"))
+                        && (original == null || !item.optString("ref").equals(original.optString("ref")))) {
                     warn("已有同名记录，请先确认是否重复。");
                     return;
                 }
             }
             warn("已刷新。请核对填写内容后再保存。");
         });
+    }
+
+    private boolean sameEvent(JSONObject item) {
+        for (String field : new String[]{"title","note","date","end","fromTime","toTime","done","reserve"}) {
+            if (!original.optString(field).equals(item.optString(field))) return false;
+        }
+        return true;
     }
 
     private void send(Map<String, Object> request) {
@@ -348,15 +591,15 @@ final class NativeEditor {
                 return;
             }
             if (result != null && result.optBoolean("ok")) {
-                if (command.equals("createEvent")) savedDay = LocalDate.parse((String) request.get("start"));
-                host.notice("已保存");
+                if ((timed != null || command.equals("scheduleEvent")) && request.containsKey("start")) savedDay = LocalDate.parse((String) request.get("start"));
+                host.notice(Boolean.TRUE.equals(request.get("remove")) ? "已移除日程" : "已保存");
                 reload = true;
                 form.dismiss();
                 return;
             }
             Button positive = endRequest();
             String message = result == null ? "未确认保存结果，请先刷新核对。" : result.optString("error");
-            if (status == 412 && command.equals("createEvent")) {
+            if (status == 412 && (timed != null || task != null)) {
                 enableInputs(true);
                 error.setVisibility(View.GONE);
                 picker = new AlertDialog.Builder(host)

@@ -218,6 +218,9 @@ section.by-admit{padding:clamp(16px,3vw,34px)}
 .bb-detail a{display:inline-flex}
 .bb-detail dd{min-width:0;overflow-wrap:anywhere}
 .bb-detail input{min-width:0;width:100%}
+.bb-detail .bb-close-order{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+.bb-detail .bb-close-order small{flex:1 1 215px;font-size:13px;color:var(--muted);line-height:1.6}
+.bb-detail .bb-close-order .by-btn{min-height:44px;border-color:#ead6d1}
 #by-tariff,#by-tariff section,#bb-packs{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
 #by-tariff section{padding-bottom:24px;border-bottom:1px solid var(--line);gap:14px}
 #by-tariff section h3{margin:10px 0 0;color:#354da4;font-size:15px}

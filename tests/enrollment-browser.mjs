@@ -23,7 +23,7 @@ test('柏应 · 审核、付费、开通与老用户直达',{timeout:165000},asy
  });
  const opened=[];
  const gateway={validateGateway(){},async createPayment(o){opened.push(o);return {codeUrl:'weixin://wxpay/bizpayurl?test=EXAMPLE'}},
-  async verifyPayment(o){return o.id===opened[0].id?{paid:false,closed:true}:{paid:true,transactionId:'demo',amountCents:o.amountCents}}};
+  async verifyPayment(o){return opened.length<=3?{paid:false,closed:true}:{paid:true,transactionId:'demo',amountCents:o.amountCents}}};
  hub=openHub(dir,{origin,gateway});
  hub.enrollment.admin({action:'channel',channel:'wechat',enabled:true,credentials:{synthetic:true}},'test');
  const app=await firstOwnerFixture(t);if(!app)return;
@@ -90,6 +90,32 @@ test('柏应 · 审核、付费、开通与老用户直达',{timeout:165000},asy
  assert.equal(opened.length,1);assert.equal(hub.list().length,0);
  await page.locator('.en-pay').click();await page.locator('.en-qr img').waitFor();
  assert.equal(opened.length,2);assert.notEqual(opened[0].id,opened[1].id);
+ // Voluntary cancellation preserves approval and cannot activate or start a new charge.
+ await btn(page,'取消订单').waitFor();
+ await shoot(page,'checkout-cancel');
+ await btn(page,'取消订单').click();
+ await page.getByText(/订单已取消/).waitFor();
+ assert.equal(opened.length,2);
+ assert.equal(await page.locator('.en-qr').count(),0);
+ assert.equal(hub.list().length,0);
+ await page.locator('.en-pay').click();await page.locator('.en-qr img').waitFor();
+ // Owner can cancel membership as well, retaining its record. Refresh a stale workspace checkout.
+ await btn(ops,'订单与开票').click();
+ await ops.getByLabel('订单查询').fill(opened[2].id);
+ await btn(ops,'查询订单').click();
+ await ops.getByText(opened[2].id,{exact:true}).waitFor();
+ await btn(ops.locator('.by-billing'),'详情').click();
+ const detail=ops.locator('#by-dialog');
+ await detail.getByText(/协作入网 · 订单详情/).waitFor();
+ await btn(detail,'取消订单').click();
+ await detail.waitFor({state:'hidden'});
+ await ops.locator('.by-billing').getByText('已关闭',{exact:true}).waitFor();
+ assert.equal(await ops.getByLabel('订单查询').inputValue(),opened[2].id);
+ assert.equal(hub.list().length,0);
+ await page.reload();await page.locator('.sidebar').waitFor();await open();
+ await page.locator('.en-price').last().click();
+ await page.locator('.en-pay').click();await page.locator('.en-qr img').waitFor();
+ assert.equal(new Set(opened.map(o=>o.id)).size,4);
  await btn(page,'查询付款结果并开通').click();await btn(page,'编辑主页').waitFor();
  await shoot(page,'joined');
  assert.equal(hub.list().length,1);

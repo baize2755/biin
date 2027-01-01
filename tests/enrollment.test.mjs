@@ -518,3 +518,22 @@ test('网页付费开通协作权益后，三端用同一工作室取会员订�
   assert.equal(f.admin('billing',{filter:me.code}).orders[0].id,order.id);
   assert.equal(f.gateway.created.length,1);
 });
+
+test('主动取消保留审核结论，可重选方案。未确认、其他工作室和重复请求不会关闭新单',async t=>{
+ const f=await fixture(t),a=f.client(),b=f.client();
+ f.enable('wechat');f.configure('paid');await a.approve();
+ const {order}=await a.buy({channel:'wechat'});
+ const cmd={orderId:order.id,confirmed:true};
+ await assert.rejects(a.send('cancel',{orderId:order.id}),invalid);
+ await assert.rejects(b.send('cancel',cmd),{status:404});
+ await assert.rejects(a.send('cancel',cmd,'android'),conflict);
+ f.gateway.verifyPayment=async(o,c,proof,canClose,requested)=>({paid:false,closed:requested&&canClose()});
+ assert.equal((await a.send('verify',{...cmd,proof:{cancelRequested:true}})).closed,false);
+ assert.deepEqual(await a.send('cancel',cmd),{paid:false,closed:true});
+ assert.equal((await a.send('catalog')).application.status,'approved');
+ const fresh=await a.buy({channel:'wechat'});
+ assert.notEqual(fresh.order.id,order.id);
+ assert.equal((await a.send('cancel',cmd)).closed,true);
+ assert.equal((await a.send('catalog')).application.order.id,fresh.order.id);
+ assert.equal((await f.hub.enrollment.cancelOrder({...cmd,orderId:fresh.order.id},'owner',()=>{})).closed,true);
+});

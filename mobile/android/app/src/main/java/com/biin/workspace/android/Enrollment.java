@@ -68,7 +68,7 @@ final class Enrollment {
             if (closed) return;
             if (response == null || !response.optBoolean("ok")) {
                 String error = response == null ? "连接中断，请刷新核对。已付款请勿重复支付。" : response.optString("error");
-                if ("order".equals(input.get("action")) || "verify".equals(input.get("action"))) {
+                if ("order".equals(input.get("action")) || "verify".equals(input.get("action")) || "cancel".equals(input.get("action"))) {
                     stage.removeAllViews();
                     button(stage, "刷新并查看原订单", true, reload);
                 }
@@ -140,9 +140,10 @@ final class Enrollment {
             JSONObject order = application.optJSONObject("order");
             if (order != null && ("android".equals(order.optString("platform")) || NetworkPayment.webWechat(order))) {
                 pending(data, order);
-                if (!order.optBoolean("expired") && !NetworkPayment.webWechat(order)) verify(order);
+                if (!order.optBoolean("expired") && !NetworkPayment.webWechat(order)) reconcile(order, false);
             } else {
                 add(stage, hint("请在下单时使用的平台核对付款结果。"), 8);
+                if (order != null) cancelOption(order);
                 button(stage, "刷新进度", false, reload);
             }
         } else if (status.equals("review")) {
@@ -307,10 +308,18 @@ final class Enrollment {
         reference.setTextIsSelectable(true);
         add(stage, reference, 8);
         add(stage, host.text(channelName(channel) + "   " + money(order.optLong("amountCents")), 16, host.text, true), 10);
-        Button verify = button(stage, "核对付款结果", true, () -> verify(order));
+        Button verify = button(stage, "核对付款结果", true, () -> reconcile(order, false));
         Button resume = !web && NetworkPayment.configured(channel)
                 ? button(stage, "继续原订单  " + money(order.optLong("amountCents")), false, () -> confirm(catalog, order, channel)) : null;
         NetworkPayment.watchWindow(order, notice, verify, resume, "核对后重选方案");
+        cancelOption(order);
+    }
+
+    private void cancelOption(JSONObject order) {
+        if (NetworkPayment.canCancel(order)) button(stage, "取消订单", false, () -> {
+            if (!busy && !closed) present.accept(NetworkPayment.confirmCancel(host, order,
+                    "加入协作网络  " + money(order.optLong("amountCents")), () -> reconcile(order, true)));
+        });
     }
 
     private void confirm(JSONObject catalog, JSONObject plan, String channel) {
@@ -336,14 +345,15 @@ final class Enrollment {
                         }
                         stage.removeAllViews();
                         pending(catalog, order);
-                        NetworkPayment.launch(host, order, () -> verify(order));
+                        NetworkPayment.launch(host, order, () -> reconcile(order, false));
                     });
                 }).create());
     }
 
-    private void verify(JSONObject order) {
-        Map<String, Object> values = request("verify");
-        NetworkPayment.verification(values, order);
+    private void reconcile(JSONObject order, boolean cancel) {
+        Map<String, Object> values = request(cancel ? "cancel" : "verify");
+        if (cancel) NetworkPayment.cancellation(values, order);
+        else NetworkPayment.verification(values, order);
         send(values, reply -> {
             if (reply.optBoolean("paid")) activate();
             else if (reply.optBoolean("closed")) reload.run();

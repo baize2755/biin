@@ -196,3 +196,21 @@ test('协作入网与服务点购前说明不展示支付方式，已购订单�
   assert.match(pageSource, /恢复购买/);
   assert.match(credits, /invoiceInfo\(row\)/);
 });
+
+test('支持取消原工作室未付款直连订单，保留商店待核对订单，完整工作台在我的页末尾', async()=>{
+  for(const channel of ['apple','huawei']) assert.throws(()=>flow.cancelDirect({...order,channel,platform:'web'}));
+  const {page,app}=fixture();
+  const original={...order,platform:'web',channel:'wechat',wechatH5:true};
+  const calls=[];
+  app.client.workspacePost=async(path,body)=>{
+    assert.equal(path,flow.ENROLL_API); calls.push(body);
+    return body.action==='cancel'?{paid:false,closed:true}:{...catalog,application:{status:'approved'}};
+  };
+  page.acceptCatalog({...catalog,application:{status:'ordered',order:original}});
+  page.cancelPending();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls[0],{action:'cancel',orderId:id,confirmed:true,platform:'web',channel:'wechat',wechatH5:true});
+  assert.equal(calls[1].platform,'harmony');
+  assert.equal(page.stage(),'approved');
+  assert.match(read('pages/Index'),/this\.productLinks\(\)\s+Button\('打开完整工作台'/);
+});

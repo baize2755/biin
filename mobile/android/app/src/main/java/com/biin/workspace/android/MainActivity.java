@@ -58,6 +58,9 @@ import javax.net.ssl.HttpsURLConnection;
 
 public final class MainActivity extends Activity {
     private static final int PICK_FILE = 26;
+    private static final int PICK_CONTRACT = 75;
+    private NativeReview contractPicker;
+    private long contractDocument;
     private static final String[] TAB_IDS = {"overview", "projects", "calendar", "entries", "more"};
     private static final String[] TAB_TITLES = {"总览", "项目", "日历", "流水", "我的"};
     private static final int[] TAB_ICONS = {R.drawable.ic_overview, R.drawable.ic_projects,
@@ -562,6 +565,12 @@ public final class MainActivity extends Activity {
                 && !documentFailed && bridgeReady;
     }
 
+    boolean openLeadSource(NativeLeadDesk.Route route) {
+        if (!trustedDocument() || screens == null || screens.showingWeb()) return false;
+        screens.leadPage(route);
+        return true;
+    }
+
     void shortcut(String id) {
         if (!trustedDocument()) {
             notice("请先登录工作空间。");
@@ -665,6 +674,12 @@ public final class MainActivity extends Activity {
         Button workspaces = button("工作空间与退出", false);
         addBlock(panel, workspaces, 16, -2);
         addProductLinks(panel);
+        Button full = button("打开完整工作台", false);
+        full.setTextSize(13);
+        full.setTextColor(muted);
+        full.setBackground(buttonBackground(android.graphics.Color.TRANSPARENT));
+        full.setOnClickListener(v -> shortcut("overview"));
+        addBlock(panel, full, 4, -2);
         workspaces.setOnClickListener(view -> manageWorkspace());
         setHeader("我的", false, false);
         showPanel(panel);
@@ -946,8 +961,33 @@ public final class MainActivity extends Activity {
         if (request == NearbyCity.REQUEST && screens != null) screens.locationResult();
     }
 
+    boolean pickContract(NativeReview review) {
+        if (!trustedDocument() || contractPicker != null) return false;
+        contractPicker = review;
+        contractDocument = document;
+        Intent choose = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+        try { startActivityForResult(choose, PICK_CONTRACT); return true; }
+        catch (android.content.ActivityNotFoundException | SecurityException e) {
+            contractPicker = null;
+            return false;
+        }
+    }
+
+    void dismissPicker(NativeReview review) {
+        if (contractPicker == review) contractPicker = null;
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent intent) {
         super.onActivityResult(request, result, intent);
+        if (request == PICK_CONTRACT) {
+            NativeReview review = contractPicker;
+            contractPicker = null;
+            if (review != null && trustedDocument() && contractDocument == document)
+                review.picked(result == RESULT_OK && intent != null ? intent.getData() : null);
+            return;
+        }
         if (request == Enrollment.PICK_PHOTO) {
             if (screens != null) screens.picked(result == RESULT_OK && intent != null ? intent.getData() : null);
             return;

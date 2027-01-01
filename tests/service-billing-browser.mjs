@@ -26,10 +26,11 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
   rmSync(dir,{recursive:true,force:true});
  });
  const origin='http://127.0.0.1:'+server.address().port;
- const charges=[];
+ const charges=[],checks=[];
  let check='paid';
  const gateway={validateGateway(){},async createPayment(o){charges.push(o);return o.channel==='alipay'?{url:'https://openapi.alipay.com/gateway.do?test=EXAMPLE'}:{codeUrl:'weixin://wxpay/bizpayurl?test=EXAMPLE'}},
   async verifyPayment(o){
+   checks.push(o.id);
    if(check==='retry')throw Object.assign(Error('微信支付暂时无法查单，请稍后核对原订单。'),{status:424});
    if(check!=='paid')return {paid:false,closed:check==='closed'};
    return {paid:true,transactionId:'demo'+o.id,amountCents:o.amountCents};
@@ -40,12 +41,13 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
   args:['--ignore-certificate-errors-spki-list='+app.spki]});
  t.after(()=>browser.close());
  const errors=[];
+ const acceptDialog=d=>d.accept();
  const createPage=async()=>{
   const page=await browser.newPage({viewport:{width:1440,height:960},locale:'zh-CN'});
   page.setDefaultTimeout(25000);
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>[origin,app.origin].includes(new URL(r.request().url()).origin)?r.continue():r.abort());
-  page.on('dialog',d=>d.accept());
+  page.on('dialog',acceptDialog);
   return page;
  };
  const work=await createPage(),ops=await createPage();
@@ -251,6 +253,8 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await dialog.getByText('不含税金额 ¥100.00').waitFor();
  await dialog.getByText('税额 ¥6.00',{exact:true}).waitFor();
  await shot(ops,'hub-invoice-member');
+ assert.equal(await button(dialog,'取消订单').count(),0);
+ await click(dialog,'×');
  // A pending Android WeChat purchase can be checked here, never reissued as a web payment.
  const count=charges.length;
  const account=await work.evaluate(expectedCode=>window.filmledger.opc('/billing',{platform:'android',action:'status',expectedCode}),code);
@@ -269,6 +273,7 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await narrow(work,320);
  await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));
  await shot(work,'web-expired-mobile');
+ await button(wallet,'取消订单').waitFor();
  check='pending';
  await click(wallet,'核对并重新发起');
  await wallet.getByText(/暂未核实收款/).waitFor();
@@ -285,6 +290,72 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  assert.equal(charges.length,count+2);
  assert.notEqual(charges.at(-1).id,original);
  assert.equal(charges.at(-1).platform,'web');
+ // Dismissing the confirmation is local. An uncertain result keeps the same order, never a fresh charge.
+ const id=charges.at(-1).id,prior=checks.length;
+ await narrow(work,320);
+ await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+ await shot(work,'web-cancel-mobile');
+ work.off('dialog',acceptDialog);
+ let prompt='';
+ work.once('dialog',d=>{prompt=d.message();return d.dismiss()});
+ await click(wallet,'取消订单');
+ assert.ok(prompt.includes(id)&&prompt.includes('¥10'));
+ assert.equal(checks.length,prior);
+ assert.equal(await wallet.locator('.en-qr img').count(),1);
+ work.on('dialog',acceptDialog);
+ check='pending';
+ await click(wallet,'取消订单');
+ await wallet.getByRole('status').filter({hasText:'尚未确认关闭'}).waitFor();
+ assert.equal(await button(wallet,'充值服务点').count(),0);
+ assert.equal(await wallet.locator('.en-qr img').count(),0);
+ assert.equal(checks.at(-1),id);
+ check='closed';
+ await click(wallet,'取消订单');
+ await wallet.getByRole('status').filter({hasText:'订单已取消'}).waitFor();
+ await wallet.locator('.sb-row').filter({hasText:id}).getByText(/已关闭/).waitFor();
+ assert.equal(await wallet.locator('.sb-pay').count(),0);
+ assert.equal(charges.length,count+2);
+ await wallet.getByText('1,000',{exact:true}).waitFor();
+ await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+ await shot(work,'web-cancelled-mobile');
+ const startOrder=async()=>{
+  await click(wallet,'充值服务点');
+  await wallet.locator('.sb-consent input').check();
+  await pay.click();await wallet.locator('.en-qr img').waitFor();
+  return charges.at(-1).id;
+ };
+ // Operator cancellation preserves the search term and the original order.
+ const byOwner=await startOrder();
+ await ops.getByLabel('订单查询').fill(byOwner);
+ await click(ops,'查询订单');
+ await ops.getByText(byOwner,{exact:true}).waitFor();
+ await click(ops.locator('.by-billing'),'详情');
+ await button(dialog,'取消订单').waitFor();
+ await shot(ops,'hub-cancel');
+ check='retry';
+ await click(dialog,'取消订单');
+ await dialog.getByRole('alert').filter({hasText:'微信支付暂时无法查单'}).waitFor();
+ check='closed';
+ await click(dialog,'取消订单');
+ await dialog.waitFor({state:'hidden'});
+ await ops.locator('.by-billing').getByText('已关闭',{exact:true}).waitFor();
+ assert.equal(await ops.getByLabel('订单查询').inputValue(),byOwner);
+ assert.equal(checks.at(-1),byOwner);
+ await click(ops.locator('.by-billing'),'详情');
+ await dialog.getByText('已关闭',{exact:true}).waitFor();
+ assert.equal(await button(dialog,'取消订单').count(),0);
+ await click(dialog,'×');
+ await click(wallet,'刷新账单');
+ await wallet.locator('.sb-row').filter({hasText:byOwner}).getByText(/已关闭/).waitFor();
+ // Payment racing the cancellation is credited exactly once.
+ const raced=await startOrder();
+ check='paid';
+ await click(wallet,'取消订单');
+ await wallet.getByRole('status').filter({hasText:'订单未取消'}).waitFor();
+ await wallet.locator('.sb-row').filter({hasText:raced}).getByText(/已支付/).waitFor();
+ await wallet.getByText('2,000',{exact:true}).waitFor();
+ assert.equal(charges.length,count+4);
+ assert.equal(await button(wallet,'取消订单').count(),0);
  // An embedded mobile browser must never present web checkout.
  await wallet.locator('summary').click();
  await work.evaluate(()=>Object.defineProperty(window,'BiinMobile',{value:{}}));

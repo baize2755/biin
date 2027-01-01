@@ -1,5 +1,6 @@
 package com.biin.workspace.android;
 
+import android.app.AlertDialog;
 import android.net.Uri;
 import android.view.View;
 import android.widget.Button;
@@ -47,6 +48,30 @@ final class NetworkPayment {
             input.put("channel", "wechat");
             if (order.optBoolean("wechatH5")) input.put("wechatH5", true);
         }
+    }
+
+    static boolean canCancel(JSONObject order) {
+        if (!order.optString("id").matches("[a-f0-9]{32}")) return false;
+        String channel = order.optString("channel");
+        return ("web".equals(order.optString("platform")) || "android".equals(order.optString("platform")))
+                && ("wechat".equals(channel) || "alipay".equals(channel));
+    }
+
+    static AlertDialog confirmCancel(MainActivity host, JSONObject order, String description, Runnable cancel) {
+        String method = "wechat".equals(order.optString("channel")) ? "微信支付" : "支付宝";
+        return new AlertDialog.Builder(host).setTitle("取消这笔订单？")
+                .setMessage(description + " · " + method + "\n订单号 " + order.optString("id")
+                        + "\n\n将先核对付款结果。未付款的订单关闭后，可重新下单。已付款的订单会继续处理，不会退款。")
+                .setNegativeButton("保留订单", null)
+                .setPositiveButton("确认取消", (dialog, which) -> cancel.run()).create();
+    }
+
+    static void cancellation(Map<String, Object> fields, JSONObject order) {
+        fields.put("orderId", order.optString("id"));
+        fields.put("originalPlatform", order.optString("platform"));
+        fields.put("wechatH5", webWechat(order) && order.optBoolean("wechatH5"));
+        fields.put("channel", order.optString("channel"));
+        fields.put("confirmed", true);
     }
 
     // A visible payment window may time out while the user is deciding. Retire

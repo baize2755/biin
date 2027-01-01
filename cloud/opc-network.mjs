@@ -225,6 +225,12 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   if(method!==(['state','connection'].includes(op)?'GET':'POST'))fail('请求方式不正确。',405);
   let c=read(),data;
   const active=c?.code&&!c.revoked;
+  if(body?.expectedMembership!==undefined){
+   const {code,revision}=body.expectedMembership||{};
+   if(!active||code!==c.code||revision!==summary(c).revision)fail('协作身份已变化，请刷新。',409);
+   const {expectedMembership,...operation}=body;
+   body=operation;
+  }
   if(op==='connection')return active?summary(c):null;
   if(op==='pitches'){
     const expected=active?providerKey(c):'';
@@ -233,7 +239,7 @@ export function createOpcNetwork({store,root,bridgeToken,drive,analyzed,saveOps,
   }
   if(op==='billing'){
    if(!active)fail('请先接入协作网络。',409);
-   if(!['status','accept','order','verify','invoice'].includes(body?.action))fail('请核对服务点操作。');
+   if(!['status','accept','order','verify','cancel','invoice'].includes(body?.action))fail('请核对服务点操作。');
    if(body.action!=='status'&&body.expectedCode!==c.code)fail('工作室已变化，请刷新账单后核对柏应号。',409);
    return callProvider({action:'billing',request:body},providerKey(c));
   }

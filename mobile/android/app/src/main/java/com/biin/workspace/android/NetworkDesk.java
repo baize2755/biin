@@ -26,7 +26,7 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Transient, read-only order previews. All order changes still require the workspace's confirmation. */
+/** Native inbox. Re-read the selected order and permission before presenting actions. */
 final class NetworkDesk {
     private final MainActivity host;
     private final NativeWorkspace workspace;
@@ -60,7 +60,7 @@ final class NetworkDesk {
         identity.addView(host.text("柏应号 " + data.optString("myCode"), 13, host.muted, false));
         add(panel, identity, 8);
         if (data.optBoolean("canPitch")) add(panel, action("协作线索 · 前期投入与共担", false,
-                () -> host.shortcut("network-pitches")), 12);
+                () -> workspace.open("network-pitches")), 12);
         add(panel, tabs, 16);
         add(panel, body, 12);
         select(0);
@@ -157,7 +157,7 @@ final class NetworkDesk {
         if (!item.optString("amount").isEmpty()) add(detail, hint("约定总额  " + item.optString("amount")), 8);
         add(detail, hint("进入协作单后，核对伙伴与委托名称再办理。此处不会接单或登记付款。"), 18);
         present.accept(new AlertDialog.Builder(host).setView(workspace.scrollable(detail))
-                .setNegativeButton("关闭", null).setPositiveButton("进入协作单", (d, which) -> host.shortcut("network-jobs")).create());
+                .setNegativeButton("关闭", null).setPositiveButton("进入协作单", (d, which) -> workspace.networkPage("network-jobs",item.optString("id"))).create());
     }
 
     private String identity(String type) {
@@ -170,7 +170,7 @@ final class NetworkDesk {
         LinearLayout focus = card();
         add(focus, host.text("合作伙伴  " + count, 19, host.text, true), 0);
         add(focus, hint(data.optBoolean("canOrder") ? "选伙伴 → 核对服务与报价 → 确认委托" : "目前可浏览公开主页，发单权限已暂停。"), 10);
-        add(focus, action("搜索全部伙伴", true, () -> host.shortcut("network-find")), 14);
+        add(focus, action("搜索全部伙伴", true, () -> workspace.open("network-find")), 14);
         add(body, focus, 0);
         for (int i = 0; i < Math.min(count, shown); ++i) {
             JSONObject item = members.optJSONObject(i);
@@ -184,7 +184,7 @@ final class NetworkDesk {
                             + (item.optString("note").isEmpty() ? "" : "\n" + item.optString("note"))
                             + "\n\n进入伙伴列表后，可按上方柏应号搜索并查看报价。")
                     .setNegativeButton("关闭", null)
-                    .setPositiveButton("打开伙伴列表", (d, which) -> host.shortcut("network-find")).create()));
+                    .setPositiveButton("打开伙伴列表", (d, which) -> workspace.networkPage("network-find",item.optString("id"))).create()));
             add(body, tile, 10);
         }
         if (count > shown) more(1);
@@ -205,7 +205,7 @@ final class NetworkDesk {
         if (!data.optString("myHeadline").isEmpty()) add(profile, hint(data.optString("myHeadline")), 6);
         if (!data.optBoolean("canReceive")) add(profile, hint("当前接单权限已暂停。"), 10);
         add(profile, action(data.optBoolean("canPublish") ? "完善能力与报价" : "查看我的主页", true,
-                () -> host.shortcut("network-profile")), 16);
+                () -> workspace.open("network-profile")), 16);
         add(body, profile, 0);
         add(body, link(data.optBoolean("canInvite") ? "邀请伙伴与连接管理" : "连接管理", "network-settings"), 20);
     }
@@ -334,7 +334,7 @@ final class NetworkDesk {
     private LinearLayout.LayoutParams weight() { return new LinearLayout.LayoutParams(0, -2, 1); }
     private TextView hint(String value) { return host.text(value, 14, host.muted, false); }
     private Button link(String label, String route) {
-        Button button = action(label, false, () -> host.shortcut(route));
+        Button button = action(label, false, () -> workspace.open(route));
         button.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         button.setPaddingRelative(host.dp(16), host.dp(8), host.dp(16), host.dp(8));
         button.setBackground(host.buttonBackground(Color.TRANSPARENT));

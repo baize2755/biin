@@ -148,6 +148,9 @@ private struct InsightConversation: View {
     @State private var pending = ""
     @State private var issue = ""
     @State private var loading = false
+    @State private var leadRoute: LeadRoute?
+    @State private var calendarSource: String?
+    @State private var projectSource: String?
     @State private var editing = false
     @State private var policy: InsightResult?
     @State private var pulse = false
@@ -205,6 +208,13 @@ private struct InsightConversation: View {
             }
         }
         .privacySensitive()
+        .navigationDestination(item: $calendarSource) { day in
+            NativeScreen(section: .calendar, client: client, initialDay: day)
+        }
+        .navigationDestination(item: $projectSource) { key in
+            NativeScreen(section: .project, client: client, projectID: key)
+        }
+        .navigationDestination(item: $leadRoute) { link in link.screen(client: client) }
         .sheet(isPresented: $editing) {
             if let policy {
                 InsightSettings(client: client, policy: policy) {
@@ -346,6 +356,18 @@ private struct InsightConversation: View {
 
     private func openSource(_ source: InsightResult.Source, destination: WorkspaceModule) {
         guard !busy, client.available else { return }
+        if let target = source.target {
+            switch target.operation {
+            case "day": calendarSource = target.key; return
+            case "sourceProject": projectSource = target.key; return
+            case "timeline": leadRoute = .lead(target.key, timeline: true); return
+            case "localPitch", "sharedPitch":
+                leadRoute = .pitch(target.key, network: target.operation == "sharedPitch", timeline: false)
+                return
+            default: break
+            }
+        } else if destination == .networkPitches { leadRoute = .board; return }
+        else if destination == .leads { leadRoute = .index; return }
         guard let target = source.target else {
             dismiss()
             client.open(destination)

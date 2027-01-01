@@ -188,7 +188,7 @@ final class BiinUITests: XCTestCase {
         let report = app.buttons["native-contact-report"]
         XCTAssertTrue(report.waitForExistence(timeout: 5))
         report.tap()
-        XCTAssertTrue(app.alerts.firstMatch.staticTexts["report-draft"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["暂无已存报告"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.webViews.firstMatch.exists)
     }
 
@@ -200,8 +200,9 @@ final class BiinUITests: XCTestCase {
         let add = app.buttons["native-project-create"]
         XCTAssertTrue(add.waitForExistence(timeout: 10))
         add.tap()
-        XCTAssertTrue(app.alerts.firstMatch.staticTexts["create"].waitForExistence(timeout: 5))
-        app.alerts.firstMatch.buttons["返回"].tap()
+        XCTAssertTrue(app.textFields["项目名称"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        app.buttons["取消"].tap()
 
         let project = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "春日短片")).firstMatch
         XCTAssertTrue(project.waitForExistence(timeout: 5))

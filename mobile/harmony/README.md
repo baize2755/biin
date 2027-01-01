@@ -1,6 +1,8 @@
 # 柏应 · HarmonyOS
 
-**BIIN-066 鸿蒙原生源码**　[页面变化与真机核对](UI_REVIEW.md) · [图标对照表](SYMBOLS.md) · [鸿蒙设计 Skill](.agents/skills/biin-harmony-hds/SKILL.md)
+**鸿蒙原生源码**　[页面变化与真机核对](UI_REVIEW.md) · [图标对照表](SYMBOLS.md) · [鸿蒙设计 Skill](.agents/skills/biin-harmony-hds/SKILL.md)
+
+**BIIN-071 开发分支**　在线解锁后在「我的」滑到底部，在产品信息下方点「打开完整工作台」。使用当前工作室登录态，仍受原权限限制。线索、前期投入、协作和日历继续使用原生页面。未支付的微信和支付宝入网或充值订单可经核对后取消。华为内购订单请在原商店核对和恢复，不能按普通商户订单关单。
 
 鸿蒙工作台以用户提供的片场账本 2.2.3 原生工程为基础，使用 ArkTS、ArkUI 和 HarmonyOS API 26。项目、账务和协作使用同一个 OPC 工作室账号及账套。
 
@@ -36,7 +38,7 @@
 
 1. 工作台和中台都要包含 BIIN-057。保留中台“邀请”模式验证旧入口。自助入网在中台切换为免费或付费。身份审核、自动识别及会员权益由中台负责。
 2. 在 [HarmonyOS 开发者中心](https://developer.huawei.com/consumer/cn/) 为该包配置 IAP Kit 和应用身份，签约、创建非续期订阅商品，按所用发行流程在本地配置正式签名和应用身份。中台每个期限对应一个独立华为商品 ID，人民币实付价与华为商品标价保持一致。改变价格或期限前先处理待付款订单。只填商户号不足以收款。服务端凭据只配置在运营中台。
-   在本机发行副本运行 `python prepare_huawei_iap.py`，只粘贴华为应用的公开数字 Client ID。也可参照华为[配置应用身份](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides-v5/iap-config-app-identity-info-V5)，在 `entry/src/main/module.json5` 的 `module.metadata` 中加入 `{"name":"client_id","value":"此处换成真实的数字 Client ID"}`，保留现有材质配置。不要放入 Client Secret、私钥或签名密码。若使用增量包，请在合并 module.json5 时保留原有 Client ID。
+   按[华为 IAP Kit 接入说明](https://developer.huawei.com/consumer/cn/codelabsPortal/carddetails/tutorials_IAPKit-ArkTS)核对当前 SDK 和发行配置。若该配置需要显式应用身份，可在本机发行副本运行 `python prepare_huawei_iap.py`，只粘贴华为应用的公开数字 Client ID。也可参照华为[配置应用身份](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides-v5/iap-config-app-identity-info-V5)，在 `entry/src/main/module.json5` 的 `module.metadata` 中加入 `{"name":"client_id","value":"此处换成真实的数字 Client ID"}`，保留现有材质配置。不要放入 Client Secret、私钥或签名密码。若使用增量包，请在合并 module.json5 时保留原有 Client ID。
 
 3. 参考华为[非续期订阅发货说明](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-Guides/iap-delivering-nonrenewable/)和[数据模型](https://developer.huawei.com/consumer/cn/doc/harmonyOS-references/iap-data-model/)。客户端校验商品、币种、金额和订单绑定。购买后只提交匹配订单的购买参考字段，由中台向华为查单。工作台确认开通并返回柏应号后才确认发货。已接入成员可在「我的主页」补确认，无需重复购买。
 4. 上架前使用专用测试环境、测试账号和合成证件，分别核对取消、订单中断、切换账号、恢复购买和真实开通。确认审核、退费、过期与续期运营流程，更新隐私说明和服务条款。使用正式签名重建并在真机和商店测试渠道验收。源码包不含任何签名或商户数据。

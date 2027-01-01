@@ -441,3 +441,50 @@ test('微信拒单返回可操作的固定提示且没有第三方原文、订�
  response=()=>new Response(JSON.stringify({code:'ORDER_NOT_EXIST'}),{status:404});
  await assert.rejects(verifyPayment({...current,expiresAt:Date.now()-1000},wx),{status:424,message:/WX-KEY/});
 });
+
+test('主动取消微信订单先查后关再查，支付中不关，查到成功以支付为准',async t=>{
+ const tx={out_trade_no:order.id,appid:wx.appId,mchid:wx.mchId,trade_type:'APP',
+  amount:{total:order.amountCents,currency:'CNY'},transaction_id:'17000001'};
+ let state='NOTPAY',final='CLOSED',closes=0;
+ t.mock.method(globalThis,'fetch',(url,options)=>{
+  if(url.endsWith('/close')){
+   assert.equal(options.method,'POST');
+   assert.equal(state,'NOTPAY');closes++;state=final;
+   return wxReply({},204);
+  }
+  return wxReply({...tx,trade_state:state});
+ });
+ const query=(requested=true,allow=true)=>verifyPayment({...order,channel:'wechat'},wx,{cancelRequested:true},()=>allow,requested);
+ assert.deepEqual(await query(false),{paid:false});
+ assert.deepEqual(await query(true,false),{paid:false});
+ state='USERPAYING';
+ assert.deepEqual(await query(),{paid:false});
+ assert.equal(closes,0);
+ state='NOTPAY';
+ assert.deepEqual(await query(),{paid:false,closed:true});
+ state='NOTPAY';final='SUCCESS';
+ assert.deepEqual(await query(),accepted(tx.transaction_id));
+ assert.equal(closes,2);
+});
+
+test('支付宝签名链接尚可用时查无交易不释放，等待买家付款时验签关闭并复查',async t=>{
+ let state='missing',closes=0;
+ t.mock.method(globalThis,'fetch',(url,{body})=>{
+   const {method,data}=readAliForm(body);
+   assert.equal(data.out_trade_no,order.id);
+   const response={out_trade_no:order.id,code:'10000',total_amount:'199.00'};
+   if(method==='alipay.trade.close'){
+     closes++;
+     state='TRADE_CLOSED';
+   }else if(state==='missing'){
+     Object.assign(response,{code:'40004',sub_code:'ACQ.TRADE_NOT_EXIST'});
+   }else response.trade_status=state;
+   const object=JSON.stringify(response);
+   return new Response(JSON.stringify({[method.replaceAll('.','_')+'_response']:response,sign:rsa(object)}));
+ });
+ const check=()=>verifyPayment(order,ali,{},()=>true,true);
+ assert.deepEqual(await check(),{paid:false});
+ state='WAIT_BUYER_PAY';
+ assert.deepEqual(await check(),{paid:false,closed:true});
+ assert.equal(closes,1);
+});

@@ -31,7 +31,7 @@ const isOwner=()=>admin?.role==='owner',canInvite=()=>isOwner()||admin?.role==='
 // The operations console only uses local, fixed copy. No account, field or record is included.
 const tips={
  templates:['合同模板','上传 Word 文件，选择我方角色，检查待填位置和资料来源。发布后，工作室可以同步模板。','替换会生成新版本，停用可停止后续分发。已经同步的副本和已签合同会保留。'],
- billing:['入网与订单','入网费和服务点充值统一查单。在订单详情中处理开票、退款登记和入网售后。','在「入网审核」查看新申请。「入网方案」设置周期和联系方式。「收款渠道」管理商户信息。'],
+ billing:['入网与订单','入网费和服务点充值统一查单。在订单详情中取消未付款的微信或支付宝订单，处理开票、退款登记和入网售后。','在「入网审核」查看新申请。「入网方案」设置周期和联系方式。「收款渠道」管理商户信息。'],
  channels:['收款渠道','选择渠道配置商户凭据。微信和支付宝下单时自动带上通知地址。Apple 和华为需复制地址到平台后台。完成测试后再启用。','收到通知后，在「订单与开票」核对支付状态。标记「已核对」只移除待办，不会退款、扣回服务点或调整会员期。'],
  merchant:['配置收款渠道','首次配置或更换凭据时填写完整一组，粘贴 PEM 时保留首尾标记和换行。只调整收款场景或启用状态时，凭据可留空。微信的三种产品须分别审核。','先在隔离环境验证支付、取消、重复通知和退款。保存成功不代表已通过平台验收。不要分享私钥或截图。'],
  admission:['入网与支付','先保存客服和商户信息。添加服务周期、定价与商店商品，核对后选择开通方式。','自助模式下，新人须经审核。已有柏应号可恢复。只有付费订单经支付渠道核验成功才能开通，审核人员无法代替平台确认收款。'],
@@ -95,7 +95,7 @@ function showHelp(topic){
 function toast(message,error=false){clearTimeout(timer);msg.className=error?'by-bad':'by-good';msg.textContent=message;timer=setTimeout(()=>{msg.textContent=''},4300)}
 async function api(url,body,access=false){
  const expected=admin;
- const request=fetch('/admin'+url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json','X-Baoying-CSRF':csrf||''},body:body===undefined?undefined:JSON.stringify(body),...(access?{redirect:'error',signal:AbortSignal.timeout(url==='/templates'?120000:12000)}:{})});
+ const request=fetch('/admin'+url,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json','X-Baoying-CSRF':csrf||''},body:body===undefined?undefined:JSON.stringify(body),...(access?{redirect:'error',signal:AbortSignal.timeout(url==='/templates'?120000:body?.action==='cancelOrder'?45000:12000)}:{})});
  body=undefined;
  const res=await request;
  const result=await res.json().catch(()=>({error:'服务返回异常，请刷新。'}));
@@ -333,6 +333,7 @@ function updateList(){
 const providerNames={doubao:'豆包',qcc:'企查查'};
 const sceneNames={search:'工商基础查询',fuzzy:'企业模糊搜索',verify:'企业信息核验',identity:'客户身份识别（KYC）',risk:'合作风险排查',report:'综合调查报告'};
 const serviceLogs={
+ 'billing.cancelled':'取消未付充值订单','admission.cancelled':'取消未付入网订单','billing.closed':'关闭充值订单','checkout.closed':'关闭入网订单',
  'billing.pricing':'更新服务定价','billing.free':'调整工作室计费','billing.refund':'登记服务点退款','billing.order':'创建充值订单','billing.paid':'充值已核验','billing.accept':'确认服务单价',
  'invoice.request':'申请开票','invoice.view':'查看开票信息','invoice.returned':'退回开票申请','invoice.issued':'登记已开票','service.debit':'服务扣点','service.release':'退回预留服务点',
  'provider-grant':'调整服务授权','provider-use-doubao':'使用中台豆包','provider-use-qcc':'使用中台企查查',
@@ -863,9 +864,20 @@ async function billingSettings(el,tab,orderId=''){
    const result=await api('/admission',body,true);
    if(!live())return;
    if(body.action==='invoiceDetail')return result;
-   if(body.action==='billing')query={filter:body.filter,invoiceOnly:body.invoiceOnly,page:body.page};
-   else{query={filter:'',invoiceOnly:false,page:0};dlg.close()}
-   current=result;draw();
+   if(body.action==='cancelOrder'){
+    if(result?.paid!==true&&result?.closed!==true)throw Error('渠道尚未确认关闭，订单仍待核验。请稍后核对原交易。');
+    success=result.paid?'已核实付款，订单未取消。':'订单已取消，原记录已保留。';
+    dlg.close();
+    // Keep the operator's exact search and page, including when payment won the race.
+    try{current=await api('/admission',{action:'billing',...query},true)}
+    catch{throw Error(success+'订单列表未更新，请重新查询。')}
+    if(!live())return;
+   }else{
+    if(body.action==='billing')query={filter:body.filter,invoiceOnly:body.invoiceOnly,page:body.page};
+    else{query={filter:'',invoiceOnly:false,page:0};dlg.close()}
+    current=result;
+   }
+   draw();
    if(success)toast(success);
   }catch(e){
    if(!live())return;
@@ -907,7 +919,7 @@ async function billingSettings(el,tab,orderId=''){
  async function detail(o){
   if(busy||!o||!live())return;
   const fields=[['工作室',o.name||'待接入'],['柏应号',o.code||'—'],['订单号',o.id],['下单时间',datestr(o.created)],
-   ['交易渠道',title[o.channel]],['渠道交易号',o.transaction||'待核验'],['金额',money(o.amountCents)],['支付状态',statuses[o.status]]];
+   ['交易渠道',title[o.channel]],['渠道交易号',o.transaction||(o.status==='ordered'?'待核验':'—')],['金额',money(o.amountCents)],['支付状态',statuses[o.status]]];
   const invoice=o.invoice,requested=o.status==='paid'&&invoice.status==='requested'&&Object.hasOwn(channels,o.channel);
   // Illustrative split of an inclusive price, in fen. Never sent to a payment or invoicing service.
   let invoiceInfo='';
@@ -930,6 +942,7 @@ async function billingSettings(el,tab,orderId=''){
    if(invoice.note)fields.push(['说明',invoice.note]);
   }
   const refund=o.kind==='credits'&&o.status==='paid'&&!['requested','issued'].includes(invoice.status);
+  const cancellable=o.status==='ordered'&&Object.hasOwn(channels,o.channel);
   modal('billing',requested?'办理开票':type(o)+' · 订单详情','<div class="bb-detail"><dl>'+
    fields.map(([label,value])=>'<dt>'+label+'</dt><dd>'+html(value)+'</dd>').join('')+'</dl>'+
    invoiceInfo+(requested?'<a class="by-btn" target="_blank" rel="noopener noreferrer" href="'+channels[o.channel]+'">前往'+title[o.channel]+'商户平台 ↗</a>'+
@@ -938,7 +951,18 @@ async function billingSettings(el,tab,orderId=''){
     '<button class="by-btn main">登记已开票</button><button class="by-btn" type="button" data-return>退回补充</button></form>':'')+
    (refund?'<details><summary>登记全额退款</summary><p>只登记已完成的渠道退款，并收回 '+points(o.points)+'。不会向用户转账。余额不足时请联系财务。</p>'+
     '<form>'+field('transaction','输入原渠道交易号核对','','required maxlength="256" autocomplete="off"')+'<button class="by-btn danger">登记已全额退款</button></form></details>':'')+
+   (cancellable?'<div class="bb-close-order"><small>仅关闭渠道确认未付的订单，保留记录。已付款的订单不会退款。</small>'+
+    '<button type="button" class="by-btn danger" data-cancel-order>取消订单</button></div>':'')+
    (o.kind==='membership'&&o.status==='paid'?'<button type="button" class="by-btn" data-care>入网售后</button>':'')+'</div>');
+  const cancel=dlg.querySelector('[data-cancel-order]');
+  if(cancel)cancel.onclick=async()=>{
+   if(busy||!live()||!confirm('取消这笔'+type(o)+'订单？\n'+(o.name||'待接入')+' · '+title[o.channel]+' · '+money(o.amountCents)+'\n订单号 '+o.id+
+    '\n\n仅关闭渠道确认未付的订单，保留记录。已付款会按原订单处理，不会退款。'))return;
+   dlg.querySelector('.by-error').textContent='';
+   cancel.disabled=true;cancel.textContent='核对中…';
+   try{await send({action:'cancelOrder',orderId:o.id,confirmed:true})}
+   finally{cancel.disabled=false;cancel.textContent='取消订单'}
+  };
   const care=dlg.querySelector('[data-care]');
   if(care)care.onclick=()=>lookup(o.id);
   const form=dlg.querySelector('form');

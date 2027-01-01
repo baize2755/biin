@@ -885,6 +885,12 @@ async function route(req,res){
   if(p.startsWith('/api/opc/')){
    if(!localActor(actor)||!actor.roles?.includes('admin')||!has(actor,'settings.manage')||!has(actor,'accounts.manage')||!has(actor,'finance.read')||!has(actor,'procurement.approve'))throw fail('仅限本工作室的公司管理员',403);
    if(!['GET','POST'].includes(req.method))throw fail('不支持此请求',405);
+   if(p==='/api/opc/project-options'){
+    if(req.method!=='GET'||!has(actor,'project.read')||!has(actor,'finance.write')||scopedStaff(actor))
+      throw fail('需要项目查看和财务记账权限。',403);
+    return send(res,store.snapshot().records.filter(r=>r.kind==='project')
+      .map(({id,name,code,status})=>({id,name,code,status})));
+   }
    if(p==='/api/opc/disclosure'){
     if(req.method!=='GET')throw fail('共享预览仅支持读取。',405);
     const projectId=u.searchParams.get('projectId');
