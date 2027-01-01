@@ -352,6 +352,10 @@ private struct InsightConversation: View {
                     }.font(.footnote)
                 }
             }
+            if let used = result.used, !used.isEmpty {
+                Text(used).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("insight-provenance")
+            }
             facts(turn, masked: masked)
             if let notice = result.notice, !notice.isEmpty {
                 Text(hide(notice)).font(.footnote).foregroundStyle(.secondary)
@@ -363,14 +367,10 @@ private struct InsightConversation: View {
             }
             if !turn.analysis.isEmpty || (pending == turn.id && result.running == true) {
                 Divider()
-                Label("豆包建议", systemImage: "sparkles").font(.subheadline.weight(.medium))
+                Label("智能分析 · 供参考", systemImage: "sparkles").font(.subheadline.weight(.medium))
                 Text(masked ? "显示金额后查看建议" : turn.analysis).textSelection(.enabled)
             }
             if !turn.warning.isEmpty { Text(turn.warning).font(.footnote).foregroundStyle(.secondary) }
-            if let used = result.used, !used.isEmpty {
-                Text(used).font(.footnote).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("insight-provenance")
-            }
             DisclosureGroup("核对来源") {
                 VStack(alignment: .leading, spacing: 8) {
                     if let stamp = result.asOf, let at = parse(stamp) { Text("核对于 \(at.formatted())") }
@@ -517,6 +517,7 @@ private struct InsightConversation: View {
     private func ask(_ raw: String, analyze: Bool = false, project: String? = nil) {
         let query = clean(raw)
         guard !busy, !query.isEmpty, query.utf16.count <= 600, client.available else { return }
+        writing = false
         sentDraft = clean(text) == query ? text : ""
         if !sentDraft.isEmpty { text = "" }
         let id = UUID().uuidString
@@ -612,7 +613,7 @@ private struct InsightSettings: View {
         ["calendar", "projects", "leads"] + (financial ? ["pitch", "tax", "money"] : [])
     }
     private let labels = ["calendar": "日程", "projects": "项目进度", "leads": "线索",
-                          "pitch": "前期投入", "tax": "税务提醒", "money": "收支"]
+                          "pitch": "前期投入", "tax": "税务", "money": "收支"]
     var body: some View {
         NavigationStack {
             Form {

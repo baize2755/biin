@@ -329,21 +329,22 @@ final class BiinUITests: XCTestCase {
         let toggle = app.buttons["insight-toggle-facts"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已回复")).firstMatch.waitForExistence(timeout: 6))
-        if app.keyboards.firstMatch.exists {
-            let log = app.scrollViews["insight-feed"]
-            if log.exists { log.swipeDown() }
-        }
-        if !toggle.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
         capture("07-Highlights")
+        if !toggle.isHittable { app.scrollViews["insight-feed"].firstMatch.swipeUp() }
         toggle.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已签销售合同")).firstMatch.waitForExistence(timeout: 6))
         XCTAssertTrue(send.isHittable)
         app.terminate()
         app.launchArguments = ["--native-sample", "--empty-network", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["我的"].waitForExistence(timeout: 12))
-        app.tabBars.buttons["我的"].tap()
-        app.buttons["workspace-shortcut-opc-network"].tap()
+        // The iPad floating tab strip exposes cells, whereas the iPhone tab bar exposes buttons.
+        let profile = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "我的")).firstMatch
+        XCTAssertTrue(profile.waitForExistence(timeout: 12))
+        profile.tap()
+        let network = app.descendants(matching: .any).matching(identifier: "workspace-shortcut-opc-network").firstMatch
+        XCTAssertTrue(network.waitForExistence(timeout: 6))
+        network.tap()
         let empty = app.staticTexts["还没有协作单"]
         XCTAssertTrue(empty.waitForExistence(timeout: 8))
         XCTAssertLessThan(empty.frame.midY, app.frame.height * 0.46)
