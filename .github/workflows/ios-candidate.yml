@@ -1,7 +1,7 @@
-name: Verify iOS workspace candidate
+name: BIIN 073 native intake and share verification
 on:
   push:
-    branches: [feat/BIIN-022-project-partnership, feat/BIIN-035-overview, feat/BIIN-036-design-assistant, feat/BIIN-045-calendar, feat/BIIN-059-release]
+    branches: [test/BIIN-073-ios]
     paths:
       - 'mobile/ios/**'
       - 'mobile/shared/**'
@@ -9,14 +9,14 @@ on:
 permissions:
   contents: read
 jobs:
-  simulator:
-    runs-on: ${{ (github.ref_name == 'feat/BIIN-035-overview' || github.ref_name == 'feat/BIIN-036-design-assistant') && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 40
+  release-resources:
+    runs-on: macos-15
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Select Xcode and boot the iPhone simulator
+      - name: Select Xcode 26
         shell: bash
         run: |
           set -eu
@@ -24,107 +24,88 @@ jobs:
           if [ -d /Applications/Xcode_26.3.app ]; then xcode=/Applications/Xcode_26.3.app; fi
           if [[ -n "$xcode" ]]; then export DEVELOPER_DIR="$xcode/Contents/Developer"; fi
           xcodebuild -version
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for rt,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS-26-" in rt for d in devices if d["name"] == "iPhone 17 Pro"))')
+          echo "DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_ENV"
+      - name: Check combined release target for both Apple device families without signing
+        run: |
+          set -eu
+          xcodebuild -quiet -project mobile/ios/Biin.xcodeproj -scheme Biin -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeviceBuild" CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/DeviceBuild/Build/Products/Release-iphoneos/Biin.app"
+          test "$(plutil -extract UILaunchStoryboardName raw "$app/Info.plist")" = LaunchScreen
+          test -n "$(find "$app" -type d -name LaunchScreen.storyboardc)"
+          plutil -extract UIDeviceFamily json -o - "$app/Info.plist"
+          plutil -extract CFBundleShortVersionString raw "$app/Info.plist"
+          plutil -extract CFBundleIdentifier raw "$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.biin.workspace
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = 0.4.4
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = 404
+          python3 -c 'import sys,plistlib; assert sorted(plistlib.load(open(sys.argv[1],"rb"))["UIDeviceFamily"])==[1,2]' "$app/Info.plist"
+          ext="$app/PlugIns/BiinShare.appex"
+          test -e "$ext/BiinShare"
+          test "$(plutil -extract CFBundleIdentifier raw "$ext/Info.plist")" = com.biin.workspace.share
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$ext/Info.plist")" = com.apple.share-services
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$ext/Info.plist")"
+          python3 - <<'PYQA'
+          import plistlib,pathlib
+          p=pathlib.Path("mobile/ios")
+          a,b=(plistlib.loads((p/d/(d+".entitlements")).read_bytes()) for d in ("Biin","BiinShare"))
+          assert a==b and a["com.apple.security.application-groups"]==["group.com.biin.workspace.leads"]
+          print("PASS embedded share extension, host application group and device families")
+          PYQA
+
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPhone, iPad]
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Select Xcode and boot ${{ matrix.family }}
+        shell: bash
+        run: |
+          set -eu
+          xcode=$(python3 -c 'import glob,re; print(max(glob.glob("/Applications/Xcode_26*.app"),key=lambda p:list(map(int,re.findall("[0-9]+",p))),default=""))')
+          if [ -d /Applications/Xcode_26.3.app ]; then xcode=/Applications/Xcode_26.3.app; fi
+          if [[ -n "$xcode" ]]; then export DEVELOPER_DIR="$xcode/Contents/Developer"; fi
+          xcodebuild -version
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for rt,devices in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS-26-" in rt for d in devices if (("iPhone 17 Pro" == d["name"]) if "${{ matrix.family }}" == "iPhone" else ("iPad Pro 13" in d["name"]))))')
           echo "DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}" >> "$GITHUB_ENV"
           echo "device=$device" >> "$GITHUB_ENV"
           xcrun simctl boot "$device"
       - name: Build simulator targets
         run: |
           set -eu
-          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin \
+          xcodebuild -quiet -project mobile/ios/Biin.xcodeproj -scheme Biin \
             -destination "platform=iOS Simulator,id=$device" \
             -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO build-for-testing
 
-      - name: Capture the native overview with simulator-only examples
-        if: github.ref_name == 'feat/BIIN-035-overview'
-        run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/photos"
-          xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log"
-          plutil -extract NSLocationWhenInUseUsageDescription raw "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app/Info.plist"
-          xcrun simctl install "$device" "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app"
-          for style in light dark large; do
-            appearance=$style
-            extra=""
-            if [ "$style" = large ]; then appearance=light; extra=--large-money; fi
-            xcrun simctl ui "$device" appearance "$appearance"
-            # Keep the running overview on screen for the live appearance change.
-            if [ "$style" != dark ]; then
-              xcrun simctl launch --terminate-running-process "$device" com.biin.workspace --native-sample $extra -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-            fi
-            # A slow simulator can capture just the status bar during launch.
-            # The overview gradient produces a much larger PNG than a blank frame.
-            path="$RUNNER_TEMP/photos/overview-$style.png"
-            for attempt in {1..8}; do
-              sleep 6
-              xcrun simctl io "$device" screenshot "$path"
-              if [ "$(stat -f %z "$path")" -ge 200000 ]; then break; fi
-            done
-            test "$(stat -f %z "$path")" -ge 200000
-          done
-          xcrun simctl terminate "$device" com.biin.workspace
-      - name: Capture BIIN-036 from the simulator fixture after each screen is ready
-        if: github.ref_name == 'feat/BIIN-036-design-assistant'
+
+      - name: Verify native intake and follow-ups with synthetic data
         shell: bash
         run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/photos"
-          xcrun simctl bootstatus "$device" -b > "$RUNNER_TEMP/boot.log"
-          xcrun simctl install "$device" "$RUNNER_TEMP/BiinBuild/Build/Products/Debug-iphonesimulator/Biin.app"
-          container=$(xcrun simctl get_app_container "$device" com.biin.workspace data)
-          marker="$container/Documents/biin-ready"
-          xcrun simctl ui "$device" appearance light
-          for screen in overview privacy projects project guide; do
-            rm -f "$marker"
-            extra=""
-            if [ "$screen" != overview ]; then extra="--$screen-sample"; fi
-            xcrun simctl launch --terminate-running-process "$device" com.biin.workspace --native-sample $extra -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-            for attempt in {1..90}; do
-              if [ -f "$marker" ] && [ "$(cat "$marker")" = "$screen" ]; then break; fi
-              sleep 1
-            done
-            if [ ! -f "$marker" ] || [ "$(cat "$marker")" != "$screen" ]; then
-              echo "::warning::No ready signal for $screen"
-              continue
-            fi
-            sleep 4
-            xcrun simctl io "$device" screenshot "$RUNNER_TEMP/photos/$screen.png"
-            if [ "$screen" = overview ]; then
-              xcrun simctl ui "$device" appearance dark
-              sleep 5
-              xcrun simctl io "$device" screenshot "$RUNNER_TEMP/photos/overview-dark.png"
-              xcrun simctl ui "$device" appearance light
-            fi
-          done
-          xcrun simctl terminate "$device" com.biin.workspace || true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: ${{ !cancelled() && (github.ref_name == 'feat/BIIN-035-overview' || github.ref_name == 'feat/BIIN-036-design-assistant') }}
-        with:
-          name: iPhone-overview
-          path: ${{ runner.temp }}/photos/*.png
-          retention-days: 2
-          if-no-files-found: warn
-      - name: Build the unsigned iPhone release for local signing
-        if: github.ref_name == 'feat/BIIN-059-release'
-        run: |
-          set -eu
-          xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DeviceBuild" \
-            CODE_SIGNING_ALLOWED=NO build
-          cd "$RUNNER_TEMP/DeviceBuild/Build/Products/Release-iphoneos"
-          test "$(plutil -extract CFBundleIdentifier raw Biin.app/Info.plist)" = com.biin.workspace
-          ditto -c -k --keepParent Biin.app "$RUNNER_TEMP/BIIN-iOS-unsigned.app.zip"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: github.ref_name == 'feat/BIIN-059-release'
-        with:
-          name: iPhone-unsigned
-          path: ${{ runner.temp }}/BIIN-iOS-unsigned.app.zip
-          retention-days: 2
-          if-no-files-found: error
-      - name: Run the iPhone UI tests on the booted simulator
-        shell: bash
-        run: |
-          set -eu
+          set -e
+          mkdir -p "$RUNNER_TEMP/shots"
+          flags=()
+          if [[ "${{ matrix.family }}" == iPad ]]; then
+            flags+=("-only-testing:BiinUITests/BiinUITests/testLeadMaterialMatchAndFollowUp")
+          fi
           xcodebuild -project mobile/ios/Biin.xcodeproj -scheme Biin \
             -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath "$RUNNER_TEMP/BiinBuild" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test-without-building
+            -derivedDataPath "$RUNNER_TEMP/BiinBuild" -resultBundlePath "$RUNNER_TEMP/Intake.xcresult" \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO "${flags[@]}" test-without-building
+      - name: Read simulator captures
+        if: always()
+        run: |
+          if test -d "$RUNNER_TEMP/Intake.xcresult"; then
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Intake.xcresult" --output-path "$RUNNER_TEMP/shots"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: BIIN-073-${{ matrix.family }}
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: ignore
+          retention-days: 2
