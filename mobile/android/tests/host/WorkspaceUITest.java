@@ -307,6 +307,132 @@ public class WorkspaceUITest {
         assertTrue(web.writes.isEmpty());
     }
 
+    private JSONObject pendingPayment(String platform, boolean expired) throws Exception {
+        return new JSONObject().put("platform", platform).put("expired", expired).put("channel", "wechat")
+                .put("id", "b".repeat(32)).put("amountCents", 1800).put("points", 1000)
+                .put("planId", "credit").put("revision", 8);
+    }
+
+    @Test public void billingShowsWeChatAndConfirmsBeforeSending() throws Exception {
+        JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("channels", new org.json.JSONArray().put("wechat"));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        if (NetworkPayment.configured("wechat")) {
+            screen.click("购买服务点");
+            AlertDialog menu = dialog();
+            assertEquals("1000 点    ¥ 18.00", menu.getListView().getItemAtPosition(0));
+            menu.getListView().performItemClick(menu.getListView().getChildAt(0), 0, 0);
+            idle();
+            assertTrue(Screen.inDialog(dialog(), "购买 1000 服务点？"));
+            screen.capture("billing-confirm", false, dialog());
+            dialog().dismiss();
+        } else {
+            assertFalse(screen.hasAction("购买服务点"));
+            assertTrue(screen.hasAction("刷新服务点与订单"));
+            assertTrue(screen.texts().stream().anyMatch(text -> text.contains("当前安装包不支持")));
+        }
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void billingDisconnectedOpensNetworkWithoutJoining() throws Exception {
+        web.fixture.put("billing", web.fixture.getJSONObject("billingDisconnected"));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertFalse(screen.hasAction("购买服务点"));
+        screen.click("前往协作网络");
+        assertEquals("network", web.action);
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void billingExplainsMissingAndroidPrice() throws Exception {
+        JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("purchaseBlock", "fee_unset").put("channels", new org.json.JSONArray())
+                .put("plans", new org.json.JSONArray()).put("accepted", true);
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertTrue(screen.texts().stream().anyMatch(text -> text.contains("安卓佣金")));
+        assertFalse(screen.hasAction("购买服务点"));
+        screen.capture("billing-unavailable");
+        screen.click("刷新服务点与订单");
+        assertEquals("status", web.payload.optString("action"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void billingExpiredWebOrderRequiresReconciliationBeforeNewPurchase() throws Exception {
+        JSONObject state = web.fixture.getJSONObject("billing");
+        JSONObject wallet = state.getJSONObject("billing");
+        wallet.put("pending", pendingPayment("web", true));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertFalse(screen.hasAction("购买服务点"));
+        assertFalse(screen.hasAction("继续原订单"));
+        assertTrue(web.writes.isEmpty());
+        screen.capture("billing-expired");
+        web.failNext(424, "请联系运营方核对微信支付产品权限。 [WX-AUTH]");
+        screen.click("核对后重新选购");
+        assertEquals("verify", web.payload.optString("action"));
+        assertEquals("web", web.payload.optString("orderPlatform"));
+        assertEquals("wechat", web.payload.optString("channel"));
+        assertFalse(screen.hasAction("购买服务点"));
+        assertTrue(screen.texts().stream().anyMatch(text -> text.contains("[WX-AUTH]")));
+        screen.click("刷新服务点与订单");
+        wallet.remove("pending");
+        state.put("closed", true);
+        screen.click("核对后重新选购");
+        assertEquals(2, web.writes.size());
+        assertTrue(web.writes.stream().allMatch(body -> "verify".equals(body.optString("action"))));
+        assertEquals("status", web.payload.optString("action"));
+        assertEquals(NetworkPayment.configured("wechat") || NetworkPayment.configured("alipay"), screen.hasAction("购买服务点"));
+    }
+
+    @Test public void billingTimeoutOnlyChangesUiUntilUserChecks() throws Exception {
+        JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("pending", pendingPayment("android", false).put("expiresInMs", 1200));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertTrue(screen.hasAction("核对付款结果"));
+        idle();
+        idle();
+        assertFalse(screen.hasAction("继续原订单"));
+        assertTrue(screen.hasAction("核对后重新选购"));
+        assertTrue(web.writes.isEmpty());
+    }
+
+    @Test public void billingResumeBindsOriginalOrderAndSurfacesFailure() throws Exception {
+        JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
+        wallet.put("pending", pendingPayment("android", false));
+        screen.click("我的");
+        screen.click("服务点与订单");
+        assertTrue(screen.hasAction("核对付款结果"));
+        assertFalse(screen.hasAction("购买服务点"));
+        assertEquals(NetworkPayment.configured("wechat"), screen.hasAction("继续原订单"));
+        if (!NetworkPayment.configured("wechat")) return;
+        screen.click("继续原订单");
+        assertTrue(web.writes.isEmpty());
+        web.failNext(409, "订单已变化。");
+        submit(dialog());
+        assertEquals("order", web.payload.optString("action"));
+        assertEquals("b".repeat(32), web.payload.optString("resumeOrderId"));
+        assertEquals(1, web.writes.size());
+        assertTrue(screen.hasAction("刷新服务点与订单"));
+        assertFalse(screen.hasAction("继续原订单"));
+    }
+
+    @Test public void expiredWebEnrollmentNeverLaunchesSdk() throws Exception {
+        web.fixture.put("network", new JSONObject().put("ok", true).put("connected", false).put("canJoin", true));
+        web.fixture.getJSONObject("enroll").getJSONObject("enrollment").put("mode", "paid")
+                .put("application", new JSONObject().put("status", "ordered").put("order", pendingPayment("web", true)));
+        screen.click("我的");
+        screen.click("协作网络");
+        assertTrue(web.writes.isEmpty());
+        assertFalse(screen.texts().stream().anyMatch(text -> text.contains("继续原订单")));
+        screen.click("核对后重选方案");
+        assertEquals("verify", web.payload.optString("action"));
+        assertEquals("web", web.payload.optString("orderPlatform"));
+        assertEquals(1, web.writes.size());
+    }
+
     @Test public void freeDoubaoNoPurchaseOrConsent() throws Exception {
         JSONObject wallet = web.fixture.getJSONObject("billing").getJSONObject("billing");
         wallet.put("paidAccess", false);
@@ -410,7 +536,7 @@ public class WorkspaceUITest {
         screen.click("协作网络");
         assertTrue(screen.texts().contains("年度  ·  12 个月"));
         if (!NetworkPayment.configured("wechat") && !NetworkPayment.configured("alipay")) {
-            assertTrue(screen.texts().contains("当前安装包没有可用的支付渠道，请联系运营方。"));
+            assertTrue(screen.texts().contains("当前安装包不支持已开通的支付方式，请核对柏应版本。"));
         }
         assertEquals("catalog", web.payload.getString("action"));
     }

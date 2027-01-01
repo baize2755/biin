@@ -58,6 +58,7 @@ async function fixture(t) {
     },
     async createPayment(order,config) {
       this.created.push({order,config});
+      if(order.wechatH5)return {h5Url:'https://wx.tenpay.com/cgi-bin/mmpayweb-bin/checkmweb?prepay_id=example'};
       if(order.channel === 'huawei')return {developerPayload:order.id,productId:order.productId};
       if(order.channel === 'apple')return {appAccountToken:order.id,productId:order.productId};
       return {orderInfo:'test-only-not-a-real-payment'};
@@ -282,6 +283,135 @@ test('不同工作台并发验证同一渠道流水仅能有一个成功，确�
   assert.equal(expired.me.code,joined.me.code);
   assert.equal(expired.capabilities.order,false);
   assert.equal(expired.capabilities.receive,false);
+});
+
+test('微信收款场景与渠道原子保存，旧配置只保留扫码和安卓，旧客户端不会重置范围',async t=>{
+  const f=await fixture(t);
+  const scopes=()=>f.admin('status').channels.find(c=>c.channel==='wechat')?.wechatScenes;
+  const set=fields=>f.admin('channel',{channel:'wechat',enabled:true,...fields});
+  assert.equal(scopes(),undefined);
+  assert.throws(()=>set({wechatScenes:['android']}),invalid);
+  assert.equal(scopes(),undefined);
+  f.enable('wechat');
+  assert.deepEqual(scopes(),['web','android']);
+  assert.equal(f.hub.db.prepare("SELECT 1 FROM config WHERE key='wechat-scenes'").get(),undefined);
+  set({wechatScenes:['android']});
+  for(const wechatScenes of [[],null,'web',['ios'],['web','web'],['android','h5','h5'],['web',1]]){
+    assert.throws(()=>set({enabled:false,wechatScenes}),invalid);
+  }
+  assert.throws(()=>set({channel:'alipay',credentials:{key:secret},wechatScenes:['web']}),invalid);
+  assert.equal(f.admin('status').channels.length,1);
+  assert.equal(f.admin('status').channels[0].enabled,1);
+  assert.deepEqual(scopes(),['android']);
+  set({enabled:false});
+  f.enable('wechat','replacement');
+  f.restart();
+  assert.deepEqual(scopes(),['android']);
+  f.hub.db.exec("CREATE TEMP TRIGGER fail_scene BEFORE INSERT ON config WHEN NEW.key='wechat-scenes' BEGIN SELECT RAISE(ABORT,'scope save failed'); END");
+  assert.throws(()=>set({enabled:false,wechatScenes:['web']}),/scope save failed/);
+  assert.equal(f.admin('status').channels[0].enabled,1);
+  assert.deepEqual(scopes(),['android']);
+  f.hub.db.exec('DROP TRIGGER fail_scene');
+  // The HTTP admin handler already holds the transaction while authenticating the owner.
+  f.hub.db.exec('BEGIN IMMEDIATE');
+  set({wechatScenes:['android','web']});
+  assert.deepEqual(scopes(),['web','android']);
+  f.hub.db.exec('ROLLBACK');
+  assert.deepEqual(scopes(),['android']);
+  containsNoSecrets(f.admin('status'));
+});
+
+test('未接入收银台时不允许开放 H5，存量扫码可用，损坏的范围不会自动扩大',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'biin-h5-disabled-'));
+  const hub=openHub(dir,{origin:'https://review.example.invalid',gateway:{validateGateway(){}}});
+  t.after(()=>{hub.close();fs.rmSync(dir,{recursive:true,force:true})});
+  const admin=body=>hub.enrollment.admin(body,'test-owner');
+  const channel={action:'channel',channel:'wechat',enabled:true,credentials:{key:secret}};
+  assert.equal(admin({action:'status'}).wechatH5Ready,false);
+  assert.throws(()=>admin({...channel,wechatScenes:['h5']}),conflict);
+  assert.deepEqual(admin({action:'status'}).channels,[]);
+  admin({...channel,wechatScenes:['web']});
+  const catalog=wechatH5=>hub.enrollment.serve('sample',{action:'catalog',platform:'web',wechatH5});
+  assert.deepEqual((await catalog(false)).channels,['wechat']);
+  hub.db.exec(`UPDATE config SET value='["web","h5"]' WHERE key='wechat-scenes'`);
+  assert.deepEqual((await catalog(true)).channels,[]);
+  assert.deepEqual((await catalog(false)).channels,['wechat']);
+  hub.db.exec("UPDATE config SET value='bad data' WHERE key='wechat-scenes'");
+  assert.deepEqual((await catalog(false)).channels,[]);
+});
+
+test('入网按微信产品校验报价、下单和再次拉起，停用后原单仍可查验开通',async t=>{
+  const f=await fixture(t),a=f.client(),b=f.client();
+  const select=(wechatScenes,enabled=true)=>f.admin('channel',{channel:'wechat',enabled,wechatScenes});
+  f.enable('wechat');f.enable('alipay');f.configure('paid');
+  await a.approve();await b.approve();
+  const options=async(fields={})=>(await a.send('catalog',fields)).channels;
+  assert.deepEqual(await options(),['wechat','alipay']);
+  assert.deepEqual(await options({platform:'android'}),['wechat','alipay']);
+  assert.deepEqual(await options({wechatH5:true}),['alipay']);
+  await assert.rejects(options({wechatH5:'true'}),invalid);
+  await assert.rejects(options({platform:'android',wechatH5:true}),invalid);
+  await assert.rejects(a.buy({channel:'wechat',wechatH5:true}),conflict);
+  const {order}=await a.buy({channel:'wechat'});
+  assert.equal(order.wechatH5,undefined);
+  select(['android']);
+  assert.deepEqual(await options(),['alipay']);
+  assert.deepEqual(await options({platform:'android'}),['wechat','alipay']);
+  await assert.rejects(a.buy({channel:'wechat'}),conflict);
+  await assert.rejects(b.buy({channel:'wechat'}),conflict);
+  assert.equal(f.gateway.created.length,1);
+  const android=(await b.buy({channel:'wechat',platform:'android'})).order;
+  select(['web'],false);
+  assert.deepEqual(await options(),['alipay']);
+  await assert.rejects(b.buy({channel:'wechat',platform:'android'}),conflict);
+  f.restart();
+  for(const [client,purchase] of [[a,order],[b,android]]){
+    f.gateway.result={paid:true,transactionId:'demo-'+purchase.id,amountCents:purchase.amountCents};
+    assert.equal((await client.send('verify',{orderId:purchase.id},purchase.platform)).paid,true);
+    assert((await client.send('activate')).me.code);
+  }
+  assert.equal(f.gateway.created.length,2);
+  assert.equal(f.hub.list().length,2);
+});
+
+test('入网 H5 独立于网页扫码，未发起时不查远端，切换场景不覆盖已发起标记',async t=>{
+  const f=await fixture(t),a=f.client();
+  const choose=wechatScenes=>f.admin('channel',{channel:'wechat',enabled:true,wechatScenes});
+  f.enable('wechat');
+  assert.equal(f.admin('status').wechatH5Ready,true);
+  choose(['h5']);f.configure('paid');
+  await a.approve();
+  assert.deepEqual((await a.send('catalog')).channels,[]);
+  assert.deepEqual((await a.send('catalog',{platform:'android'})).channels,[]);
+  const mobile=await a.send('catalog',{wechatH5:true});
+  assert.deepEqual(mobile.channels,['wechat']);
+  assert.equal(mobile.wechatH5,true);
+  assert.equal((await a.send('catalog')).wechatH5,undefined);
+  await assert.rejects(a.buy({channel:'wechat'}),conflict);
+  const purchase=()=>a.buy({channel:'wechat',wechatH5:true});
+  const {order}=await purchase();
+  assert.equal(order.wechatH5,true);
+  assert.match(order.payload.cashierUrl,/^https:\/\/biin\.work\/payments\/wechat\/checkout\/#[-_a-zA-Z0-9]{43}$/);
+  assert.equal(f.gateway.created.length,0);
+  const verify=()=>a.send('verify',{orderId:order.id});
+  assert.deepEqual(await verify(),{paid:false,closed:false});
+  assert.equal(f.gateway.verified.length,0);
+  choose(['web','h5']);
+  await assert.rejects(a.buy({channel:'wechat'}),conflict);
+  const ticket=new URL(order.payload.cashierUrl).hash.slice(1);
+  await f.hub.enrollment.cashier.prepare(ticket,'203.0.113.15');
+  assert.equal(f.gateway.created[0].order.wechatH5,true);
+  assert.equal(f.gateway.created[0].order.payerClientIp,'203.0.113.15');
+  await assert.rejects(f.hub.enrollment.cashier.prepare(ticket,'203.0.113.15'),conflict);
+  assert.equal((await purchase()).order.id,order.id);
+  choose(['web']);f.restart();
+  await assert.rejects(purchase(),conflict);
+  assert.equal((await a.send('catalog')).application.order.wechatH5,true);
+  f.gateway.result={paid:true,transactionId:'demo-h5',amountCents:order.amountCents};
+  assert.equal((await verify()).paid,true);
+  assert.equal(f.gateway.verified.at(-1).order.wechatH5,true);
+  assert.equal(f.gateway.verified.at(-1).order.payerClientIp,undefined);
+  assert((await a.send('activate')).me.code);
 });
 
 test('移动端只返回适配的商店、产品与原订单凭据，切换平台和缺失购买凭据不会入账',async t=>{

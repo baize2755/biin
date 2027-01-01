@@ -32,6 +32,7 @@ final class ServiceBilling {
     private final IntConsumer refresh;
     private final BooleanSupplier active;
     private boolean busy;
+    private LinearLayout actions;
     private String expectedCode = "";
 
     ServiceBilling(MainActivity host, NativeBridge bridge, Consumer<AlertDialog> present,
@@ -53,7 +54,15 @@ final class ServiceBilling {
             busy = false;
             if (!active.getAsBoolean()) return;
             if (reply == null || !reply.optBoolean("ok")) {
-                host.notice(reply == null ? "请刷新核对。已付款请勿重复支付。" : reply.optString("error"));
+                String error = reply == null ? "请刷新核对。已付款请勿重复支付。" : reply.optString("error");
+                if (action.equals("order") || action.equals("verify")) {
+                    // The server may have created a pending order before the payment app opened.
+                    // Force a status read before another attempt and keep the reason visible.
+                    actions.removeAllViews();
+                    title(actions, "请先核对订单");
+                    hint(actions, error);
+                    refreshOrders(actions);
+                } else host.notice(error);
                 return;
             }
             completion.accept(reply);
@@ -63,6 +72,7 @@ final class ServiceBilling {
     void draw(LinearLayout panel, JSONObject wallet, int page) {
         if (wallet == null || !wallet.has("balance") || !wallet.has("accepted")) {
             hint(panel, "服务点信息不完整，请升级工作台并刷新。");
+            refreshOrders(panel);
             return;
         }
         expectedCode = wallet.optString("code");
@@ -70,15 +80,27 @@ final class ServiceBilling {
         hint(balance, "柏应号 " + wallet.optString("code") + "   ·   可用服务点");
         add(balance, host.text(String.format(Locale.CHINA, "%,d", wallet.optLong("balance")), 30, host.accent, true), 6);
         boolean chargeable = wallet.optBoolean("paidAccess");
-        if (wallet.optBoolean("free")) {
-            hint(balance, "工作室已获免费授权，无需充值。");
+        hint(balance, "处理中预留 " + wallet.optLong("held") + " 点   ·   工作室共享");
+        actions = host.column();
+        add(balance, actions, 2);
+        JSONObject prior = wallet.optJSONObject("pending");
+        if (prior != null) {
+            pending(wallet, prior, chargeable);
+        } else if (chargeable) {
+            offer(wallet);
         } else {
-            hint(balance, "处理中预留 " + wallet.optLong("held") + " 点   ·   工作室共享");
+            String reason = wallet.optBoolean("free") ? "free" : !wallet.optBoolean("enabled") ? "billing_off" : "no_access";
+            hint(actions, NetworkPayment.unavailable(reason, false));
+            refreshOrders(actions);
+        }
+        if (!wallet.optBoolean("free")) {
+            LinearLayout prices = card(panel);
+            title(prices, wallet.optBoolean("enabled") ? "服务单价" : "参考单价 · 计费未启用");
             for (JSONObject row : rows(wallet, "rates")) {
-                add(balance, host.text(row.optString("label") + "    " + row.optString("value"), 15, host.text, false), 10);
+                add(prices, host.text(row.optString("label") + "    " + row.optString("value"), 15, host.text, false), 10);
             }
-            if (chargeable) hint(balance, "免费服务可直接使用。收费项目按成功调用扣点，一个任务可能调用多次。缓存与自有凭据不扣点。");
-            if (chargeable && !wallet.optBoolean("accepted")) button(balance, "确认计费标准", false, () -> {
+            if (chargeable) hint(prices, "免费服务可直接使用。收费项目按成功调用扣点，一个任务可能调用多次。缓存与自有凭据不扣点。");
+            if (chargeable && !wallet.optBoolean("accepted")) button(prices, "确认计费标准", false, () -> {
                 present.accept(new AlertDialog.Builder(host).setTitle("确认工作室计费标准？")
                     .setMessage("团队使用付费项目时按本页单价扣点。确认本身不会扣点。")
                     .setNegativeButton("取消", null).setPositiveButton("确认", (d, which) -> {
@@ -88,44 +110,6 @@ final class ServiceBilling {
                         send("accept", fields, result -> refresh.accept(0));
                     }).create());
             });
-        }
-
-        JSONObject prior = wallet.optJSONObject("pending");
-        if (prior != null) {
-            LinearLayout pending = card(panel);
-            title(pending, "待确认订单   " + money(prior));
-            hint(pending, prior.optString("id"));
-            if ("android".equals(prior.optString("platform"))) {
-                button(pending, "核对付款结果", true, () -> verify(prior));
-                if (chargeable && NetworkPayment.configured(prior.optString("channel"))) {
-                    button(pending, "继续原订单", false, () -> confirm(wallet, prior, prior.optString("channel"), true));
-                }
-            } else hint(pending, "请在原渠道核对订单。");
-        } else if (chargeable) {
-            ArrayList<String> channels = new ArrayList<>();
-            JSONArray available = wallet.optJSONArray("channels");
-            for (int i = 0; available != null && i < available.length(); i++) {
-                String value = available.optString(i);
-                if (NetworkPayment.configured(value)) channels.add(value);
-            }
-            title(panel, "购买服务点");
-            if (channels.isEmpty() || rows(wallet, "plans").isEmpty()) {
-                hint(panel, "暂无可用的充值方案。");
-            } else {
-                for (JSONObject plan : rows(wallet, "plans")) {
-                    button(panel, plan.optLong("points") + " 点    " + money(plan), false, () -> {
-                        if (channels.size() == 1) {
-                            confirm(wallet, plan, channels.get(0), false);
-                            return;
-                        }
-                        String[] labels = new String[channels.size()];
-                        for (int i = 0; i < labels.length; i++) labels[i] = paymentName(channels.get(i));
-                        present.accept(new AlertDialog.Builder(host).setTitle("选择付款方式")
-                            .setItems(labels, (dialog, index) -> confirm(wallet, plan, channels.get(index), false))
-                            .setNegativeButton("取消", null).create());
-                    });
-                }
-            }
         }
 
         title(panel, "订单与开票");
@@ -170,6 +154,69 @@ final class ServiceBilling {
         if (wallet.optBoolean("hasMore")) button(panel, "下一页", false, () -> refresh.accept(page + 1));
     }
 
+    private void refreshOrders(LinearLayout section) {
+        button(section, "刷新服务点与订单", false, () -> refresh.accept(0));
+    }
+
+    private void pending(JSONObject wallet, JSONObject order, boolean chargeable) {
+        boolean android = "android".equals(order.optString("platform"));
+        String channel = order.optString("channel");
+        String origin = android ? "安卓" : NetworkPayment.webWechat(order) ? "网页" : "其他平台";
+        title(actions, "待确认订单");
+        hint(actions, origin + " · " + paymentName(channel) + " · " + order.optLong("points") + " 点 · " + money(order));
+        TextView reference = host.text(order.optString("id"), 13, host.muted, false);
+        reference.setTextIsSelectable(true);
+        add(actions, reference, 6);
+        if (!android && !NetworkPayment.webWechat(order)) {
+            hint(actions, "请在下单的平台核对结果，再刷新本页。");
+            refreshOrders(actions);
+            return;
+        }
+        TextView notice = host.text(android ? "已付款请先核对结果，勿重复支付。" : "请在原网页付款，也可在这里核对结果。", 14, host.muted, false);
+        add(actions, notice, 8);
+        Button verify = button(actions, "核对付款结果", true, () -> verify(order));
+        Button resume = android && chargeable && NetworkPayment.configured(channel)
+                ? button(actions, "继续原订单", false, () -> confirm(wallet, order, channel, true)) : null;
+        NetworkPayment.watchWindow(order, notice, verify, resume, "核对后重新选购");
+    }
+
+    private void offer(JSONObject wallet) {
+        ArrayList<String> channels = new ArrayList<>();
+        JSONArray available = wallet.optJSONArray("channels");
+        for (int i = 0; available != null && i < available.length(); i++) {
+            String channel = available.optString(i);
+            if (NetworkPayment.configured(channel)) channels.add(channel);
+        }
+        ArrayList<JSONObject> plans = rows(wallet, "plans");
+        if (channels.isEmpty() || plans.isEmpty() || !wallet.optString("purchaseBlock").isEmpty()) {
+            String reason = wallet.optString("purchaseBlock");
+            if (reason.isEmpty() && !channels.isEmpty()) reason = "no_plan";
+            hint(actions, NetworkPayment.unavailable(reason, available != null && available.length() > 0));
+            refreshOrders(actions);
+            return;
+        }
+        String[] labels = new String[plans.size()];
+        for (int i = 0; i < plans.size(); i++) {
+            JSONObject plan = plans.get(i);
+            labels[i] = plan.optLong("points") + " 点    " + money(plan);
+        }
+        hint(actions, channels.size() == 1 ? paymentName(channels.get(0)) + " · 按次购买，不自动续费" : "选择套餐后可选择支付方式");
+        button(actions, "购买服务点", true, () -> present.accept(new AlertDialog.Builder(host)
+                .setTitle("选择服务点套餐")
+                .setItems(labels, (dialog, index) -> {
+                    JSONObject plan = plans.get(index);
+                    if (channels.size() == 1) {
+                        confirm(wallet, plan, channels.get(0), false);
+                        return;
+                    }
+                    String[] names = new String[channels.size()];
+                    for (int i = 0; i < names.length; i++) names[i] = paymentName(channels.get(i));
+                    present.accept(new AlertDialog.Builder(host).setTitle("选择付款方式")
+                            .setItems(names, (selection, item) -> confirm(wallet, plan, channels.get(item), false))
+                            .setNegativeButton("取消", null).create());
+                }).setNegativeButton("取消", null).create()));
+    }
+
     private String paymentName(String channel) {
         return switch (channel) {
             case "wechat" -> "微信支付";
@@ -194,6 +241,7 @@ final class ServiceBilling {
                 fields.put("confirmed", true);
                 fields.put("channel", channel);
                 fields.put("planId", planId);
+                if (resume) fields.put("resumeOrderId", offer.optString("id"));
                 fields.put("requestId", UUID.randomUUID().toString());
                 send("order", fields, reply -> {
                     JSONObject order = reply.optJSONObject("billingOrder");
@@ -213,10 +261,10 @@ final class ServiceBilling {
 
     private void verify(JSONObject order) {
         var fields = new HashMap<String, Object>();
-        fields.put("orderId", order.optString("id"));
+        NetworkPayment.verification(fields, order);
         send("verify", fields, result -> {
             host.notice(result.optBoolean("paid") ? "已核验到账。" : result.optBoolean("closed") ?
-                "订单已关闭。" : "付款待确认，请勿重复支付。");
+                "原订单已关闭，可以重新选购。" : "付款待确认，请勿重复支付。");
             refresh.accept(0);
         });
     }
@@ -289,9 +337,10 @@ final class ServiceBilling {
         add(panel, card, 12);
         return card;
     }
-    private void button(LinearLayout panel, String label, boolean primary, Runnable action) {
+    private Button button(LinearLayout panel, String label, boolean primary, Runnable action) {
         Button button = host.button(label, primary);
         button.setOnClickListener(v -> { if (!busy && active.getAsBoolean()) action.run(); });
         add(panel, button, 10);
+        return button;
     }
 }

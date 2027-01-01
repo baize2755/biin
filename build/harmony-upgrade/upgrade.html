@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>柏应 · 鸿蒙工程升级</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(120deg,#eeedff,#f3f7ff 60%,#dff6f0);color:#192d47;min-height:100vh;font:16px/1.7 system-ui,sans-serif;display:grid;align-content:center;justify-items:center;padding:18px}
+main{background:white;width:min(640px,100%);border:1px solid #fff;border-radius:26px;padding:clamp(20px,4vw,45px);box-shadow:0 15px 45px #566cb314}h1{font-size:clamp(25px,4vw,35px);margin:15px 0 3px}strong,b{color:#354da4}p{color:#455872;margin:0 0 22px}ol{padding-left:24px;line-height:1.65}li{padding:5px 0 5px 5px}button{border:0;color:#fff;font:600 17px system-ui;cursor:pointer;width:100%;min-height:54px;background:linear-gradient(120deg,#3451b1,#5541bd);border-radius:15px}button:disabled{opacity:.7}section{background:#f2f5fe;padding:15px;border-radius:14px;font-size:14px;margin:14px 0 0;color:#344b7a;white-space:pre-line;overflow-wrap:anywhere}details{font-size:14px;margin-top:20px}summary{cursor:pointer;color:#334994;font-weight:600}small{display:block;padding-top:18px;color:#53647a}em{display:inline-block;vertical-align:middle;width:31px;height:31px;background:linear-gradient(120deg,#7292ed,#7555dc);border-radius:9px;line-height:31px;text-align:center;color:#fff;font-weight:bold;margin-right:6px}
+</style><main><strong><em>///</em> BIIN　柏应 · 鸿蒙</strong><h1>把原工程升级到 0.5.3</h1>
+<p>适用于通过 DevEco Studio 运行的 0.4.7 版。</p>
+<ol><li>在原来安装 App 的电脑上，保存并关闭 DevEco 工程。</li><li>选择原来的 <b>harmony</b> 文件夹，里面应有 <b>AppScope</b> 和 <b>entry</b>。同意浏览器编辑该目录。</li><li>更新完成后重开同一个工程，同步，连上手机，选择 <b>entry</b> 和你的设备，点绿色 <b>▶ 运行</b>。</li></ol>
+<button id="pick">选择原工程并检查</button><section id="msg" role="status">仅在本机处理。先检查并确认，再备份和写入。无需输入签名密码。</section>
+<details><summary>如果出现签名不一致或询问是否卸载</summary>请点取消，保留原应用。回到原电脑、原工程和原调试签名。先将离线草稿同步到工作台。此工具只备份将改写的工程文件，不能备份手机数据。不要上传私钥和证书。</details>
+<small>用电脑上的 Chrome 或 Edge 打开。升级工具不联网，不修改签名配置、打印库和 EntryAbility.ets。安装到手机仍需在 DevEco 中运行。</small></main><script>/*TOOL*/</script></html>

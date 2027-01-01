@@ -46,8 +46,8 @@ function wxRequest(changes={},event='TRANSACTION.SUCCESS',resourceChanges={},off
 }
 const parseWx = (request,config=wx) => parseMerchantNotification('wechat',config,request);
 
-test('WeChat authenticates the exact bytes, decrypts APP and Native, and separates refund outcomes',async ()=>{
-  for (const trade_type of ['NATIVE','APP']) {
+test('WeChat authenticates the exact bytes, decrypts APP, Native and H5, and separates refund outcomes',async ()=>{
+  for (const trade_type of ['NATIVE','APP','MWEB']) {
     const request = wxRequest({trade_type});
     assert.deepEqual(await parseWx(request),paid);
     assert.deepEqual(await parseWx(request),paid);
@@ -264,4 +264,48 @@ test('Signed WeChat HTTP notifications persist before lookup, issue once and hol
   assert.equal(admin('lookup',{id:b.id}).status,'ordered');
   await assert.rejects(b.send('activate'),{status:409});
   assert.equal(hub.list().length,1);
+});
+
+test('微信入网拒单不会卡住，原商户更新凭据后可查旧单，其他商户和旧页面均不能接手',async t=>{
+ const root=mkdtempSync(join(tmpdir(),'biin-wx-recovery-'));
+ const hub=openHub(root,{origin:'https://hub-biin.bzhome.site:9443'});
+ t.after(()=>{hub.close();rmSync(root,{recursive:true,force:true})});
+ const admin=(action,data={})=>hub.enrollment.admin({action,...data},'fixture-owner');
+ const save=credentials=>admin('channel',{channel:'wechat',enabled:true,credentials});
+ save(wx);
+ const plan={id:'month',months:1,priceCents:amountCents,title:'月',discount:100};
+ const {revision}=admin('settings',{revision:admin('status').revision,mode:'paid',plans:[plan],ocr:false,
+  support:{email:'test@example.invalid',feishu:''}});
+ const pub=generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url');
+ const send=(action,data={})=>hub.enrollment.serve(pub,{platform:'web',action,...data});
+ await send('apply',{name:'合成',legalName:'仅测试',city:'杭州',identityType:'personal',consent:true,
+  image:'data:image/png;base64,'+Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.alloc(160,1)]).toString('base64')});
+ admin('decide',{id:admin('status').pending[0].id,approve:true});
+ const calls=[],fixed={...wx,serialNo:'FEED12341234'};
+ t.mock.method(globalThis,'fetch',async(url,{method,headers})=>{
+  assert.match(url,/^https:\/\/api\.mch\.weixin\.qq\.com\/v3\/pay\/transactions\//);
+  calls.push(method);
+  if(!headers.Authorization.includes(fixed.serialNo))
+   return new Response(JSON.stringify({code:'SIGN_ERROR',message:'must stay private'}),{status:401});
+  const result=wxSign(method==='GET'?{code:'ORDER_NOT_EXIST'}:{code_url:'weixin://wxpay/bizpayurl?pr=demo'});
+  return new Response(result.raw,{headers:result.headers,status:method==='GET'?404:200});
+ });
+ const buy=extra=>send('order',{revision,channel:'wechat',planId:plan.id,...extra});
+ const denied={status:424,message:/WX-SIGN/};
+ await assert.rejects(buy(),denied);
+ assert.equal(admin('status').wechatHealth.issues[0].code,'WX-SIGN');
+ assert(!JSON.stringify(admin('status')).includes('must stay private'));
+ const id=(await send('catalog')).application.order.id;
+ hub.db.prepare("UPDATE by_checkout SET metadata=json_set(metadata,'$.expiresAt',?) WHERE id=?").run(Date.now()-5000,id);
+ save({...fixed,mchId:'1234567890'});
+ await assert.rejects(send('verify',{orderId:id}),denied);
+ assert.deepEqual(calls,['POST','GET']);
+ save(fixed);
+ assert.deepEqual(await send('verify',{orderId:id}),{paid:false,closed:true});
+ assert.deepEqual(calls,['POST','GET','GET','GET']);
+ assert.equal((await send('catalog')).application.status,'approved');
+ await assert.rejects(buy({resumeOrderId:id}),{status:409});
+ assert.notEqual((await buy()).order.id,id);
+ assert.equal(admin('status').wechatHealth.issues.length,0);
+ assert.equal(hub.list().length,0);
 });

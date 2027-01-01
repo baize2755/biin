@@ -27,8 +27,13 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  });
  const origin='http://127.0.0.1:'+server.address().port;
  const charges=[];
+ let check='paid';
  const gateway={validateGateway(){},async createPayment(o){charges.push(o);return o.channel==='alipay'?{url:'https://openapi.alipay.com/gateway.do?test=EXAMPLE'}:{codeUrl:'weixin://wxpay/bizpayurl?test=EXAMPLE'}},
-  async verifyPayment(o){return {paid:true,transactionId:'demo'+o.id,amountCents:o.amountCents}}};
+  async verifyPayment(o){
+   if(check==='retry')throw Object.assign(Error('微信支付暂时无法查单，请稍后核对原订单。'),{status:424});
+   if(check!=='paid')return {paid:false,closed:check==='closed'};
+   return {paid:true,transactionId:'demo'+o.id,amountCents:o.amountCents};
+  }};
  hub=openHub(dir,{origin,gateway,query:assert.fail,chat:assert.fail});
  for(const channel of ['wechat','alipay'])hub.enrollment.admin({action:'channel',channel,enabled:true,credentials:{synthetic:true}},'test');
  const browser=await chromium.launch({headless:true,executablePath:process.env.BROWSER_EXECUTABLE||(existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),
@@ -246,6 +251,40 @@ test('服务账单 · 主账号充值、订单、开票和中台处理',{timeout
  await dialog.getByText('不含税金额 ¥100.00').waitFor();
  await dialog.getByText('税额 ¥6.00',{exact:true}).waitFor();
  await shot(ops,'hub-invoice-member');
+ // A pending Android WeChat purchase can be checked here, never reissued as a web payment.
+ const count=charges.length;
+ const account=await work.evaluate(expectedCode=>window.filmledger.opc('/billing',{platform:'android',action:'status',expectedCode}),code);
+ check='retry';
+ await work.evaluate(({code,planId,revision})=>window.filmledger.opc('/billing',{platform:'android',action:'order',expectedCode:code,
+  channel:'wechat',planId,revision,requestId:crypto.randomUUID(),confirmed:true}),{code,planId:account.plans[0].id,revision:account.revision});
+ const original=charges.at(-1).id;
+ await click(wallet,'刷新账单');
+ await wallet.getByText(/请在安卓应用继续支付/).waitFor();
+ assert.equal(await button(wallet,'继续原订单').count(),0);
+ hub.db.prepare("UPDATE by_checkout SET metadata=json_set(metadata,'$.expiresAt',?) WHERE id=?").run(Date.now()-1000,original);
+ await click(wallet,'刷新账单');
+ await click(wallet,'核对并重新发起');
+ await wallet.getByRole('alert').filter({hasText:'微信支付暂时无法查单'}).waitFor();
+ assert.equal(await button(wallet,'充值服务点').count(),0);
+ await narrow(work,320);
+ await wallet.evaluate(e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+ await shot(work,'web-expired-mobile');
+ check='pending';
+ await click(wallet,'核对并重新发起');
+ await wallet.getByText(/暂未核实收款/).waitFor();
+ assert.equal(await button(wallet,'充值服务点').count(),0);
+ check='closed';
+ await click(wallet,'核对并重新发起');
+ await wallet.getByText(/原订单已关闭/).waitFor();
+ await wallet.getByText('选择充值金额').waitFor();
+ assert.equal(charges.length,count+1);
+ assert.ok(await pay.isDisabled());
+ assert.equal(await wallet.locator('.sb-consent input').isChecked(),false);
+ await wallet.locator('.sb-consent input').check();
+ await pay.click();await wallet.locator('.en-qr img').waitFor();
+ assert.equal(charges.length,count+2);
+ assert.notEqual(charges.at(-1).id,original);
+ assert.equal(charges.at(-1).platform,'web');
  // An embedded mobile browser must never present web checkout.
  await wallet.locator('summary').click();
  await work.evaluate(()=>Object.defineProperty(window,'BiinMobile',{value:{}}));
